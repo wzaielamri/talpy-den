@@ -26,7 +26,7 @@ import type { NewChatForms, PickItem } from "../src/host";
 import type { ChatPanesPort } from "../src/ports";
 import type { ClientKind } from "../src/protocol/hello";
 import { chatOptionArgsOf, type ChatStartOptions } from "../src/settings";
-import { CLAUDE_OPTIONS, NOTHING_SET } from "../src/shared/agentOptions";
+import { asksNothing, CLAUDE_OPTIONS, NOTHING_SET } from "../src/shared/agentOptions";
 import type { NewChatAnswer, NewChatForm } from "../src/shared/newChat";
 import { NEW_CHAT_EFFORTS, ULTRACODE_DETAIL } from "../src/shared/pane";
 import type { ChatRef, FoundChat, Group, PlanItem } from "../src/shared/types";
@@ -1358,6 +1358,23 @@ test("New Chat opens on the agent and account used last, with what that chat sta
   assert.deepEqual([gemini.starts, gemini.recent], [{ model: "pro", effort: "", mode: "" }, ["pro"]], "its mode was that chat's alone");
   await app.actions.newChat(undefined, "");
   assert.deepEqual(opened(), ["Claude (personal)", ""], "asked for here");
+  // (lab answers once the dialog is open on the last one used here: it stays there, neither lab's nor the default account)
+  const hosts = held();
+  const slow = setup({ client: "app", groups: [withFolders(), second], hostGroups: [work("lab")], answering: ["lab"], which: { lab: { gemini: "/opt/gemini/bin/gemini" } }, hold: hosts.hold });
+  slow.fake.values.set("agents", { gemini: true });
+  await slow.fake.state.update("talpyDen.newChat.last", app.fake.state.get("talpyDen.newChat.last", []));
+  agentsOf(slow.actions);
+  const seen: string[] = [];
+  slow.fake.answer.newChat = async (f, later) => {
+    const name = (x: NewChatForm) => x.entries.find((e) => e.id === x.entry)!.name;
+    seen.push(name(f));
+    hosts.go();
+    await until(() => later!.last.entries.some((e) => e.id === "lab\tacp:gemini"));
+    seen.push(name(later!.last));
+    return undefined;
+  };
+  await slow.actions.newChat();
+  assert.deepEqual(seen, ["Claude (personal)", "Claude (personal)"]);
   app.fake.values.delete("agents");
   await app.actions.newChat();
   assert.deepEqual(opened(), ["Claude (personal)", ""], "Gemini CLI isn't added anymore");
@@ -1365,6 +1382,13 @@ test("New Chat opens on the agent and account used last, with what that chat sta
   await app.actions.newChat();
   assert.deepEqual(opened(), ["Claude (work)", ""]);
   kept.forget(["acp:gemini"]);
+});
+
+test("a mode that goes ahead with everything is known by its id or its words, one that still asks by neither", () => {
+  const modes = [...CLAUDE_OPTIONS.modes, { value: "auto-approve", label: "Auto Approve" }, { value: "go", label: "Auto", detail: "Automatically approve tool calls" },
+    { value: "x", label: "Allow all" }, { value: "auto_edit", label: "Auto Edit", detail: "Auto-approve edit tools" }, { value: "smart", label: "Smart", detail: "Ask only for sensitive tool calls" },
+    { value: "approve", label: "Approve", detail: "Ask before every tool call" }, { value: "yolo", label: "YOLO" }];
+  assert.deepEqual(modes.filter((m) => asksNothing(m.value, modes)).map((m) => m.value), ["bypassPermissions", "auto-approve", "go", "x", "yolo"]);
 });
 
 test("New Chat starts the chat though what it started with can't be kept", async () => {

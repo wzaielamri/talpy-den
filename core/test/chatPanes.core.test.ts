@@ -3304,3 +3304,31 @@ test("a read's error goes with the next good one; a place opened meanwhile gets 
     read.dispose();
   }
 });
+
+test("the ⚙ line of a new chat: what you pick is kept for the next one, but never a mode that asks nothing", async () => {
+  const { fake, surfaces, panes, state } = setup();
+  for (const [key, value] of [["newChatEffort", ""], ["newChatMode", "plan"]]) fake.values.set(key, value);
+  const kept = () => fake.recorded.updates.splice(0).map((u) => [u.key, u.value]);
+  const page = (n: number) => surfaces.opened[n];
+  const shown = (n: number) => { const f = (page(n).of("chat").at(-1) as any).chat.fresh; return [f.model, f.effort, f.mode]; };
+  const pick = async (n: number, model: string, effort: string, mode: string) => { page(n).say({ type: "chatOptions", model, effort, mode } as never); await tick(); };
+  const ready = async (n: number) => { page(n).say({ type: "ready" }); await until(() => page(n).of("chat").length > 0, 2000); };
+  try {
+    // Bypass permissions picked in New Chat, for that chat alone: another model picked on its line brings it to no other
+    panes.openNew(state.status!.groups[0], { path: "/home/alice/app", short: "~/app" }, "", undefined, "", { model: "opus", effort: "", mode: "bypassPermissions" });
+    await ready(0);
+    kept();
+    await pick(0, "sonnet", "", "bypassPermissions");
+    assert.deepEqual([kept(), shown(0)], [[["newChatModel", "sonnet"]], ["sonnet", "", "bypassPermissions"]]);
+    // picked on the line itself: this chat's from then on
+    panes.openNew(state.status!.groups[0], { path: "/home/alice/b", short: "~/b" });
+    await ready(1);
+    kept();
+    await pick(1, "sonnet", "", "bypassPermissions");
+    assert.deepEqual([kept(), shown(1)], [[], ["sonnet", "", "bypassPermissions"]]);
+    await pick(1, "sonnet", "high", "acceptEdits");
+    assert.deepEqual([kept(), shown(1)], [[["newChatEffort", "high"], ["newChatMode", "acceptEdits"]], ["sonnet", "high", "acceptEdits"]]);
+  } finally {
+    panes.dispose();
+  }
+});

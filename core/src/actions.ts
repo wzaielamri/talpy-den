@@ -1664,7 +1664,7 @@ export class Actions {
     // (a settings file that can't be written keeps nothing: the chat starts all the same)
     const keepChoices = (): void => {
       const key = agentKeyOf(entry.agent);
-      Promise.all([...(plan ? [] : [noteUsed(this.host, entry.id)]), noteModel(this.host, key, answer.model), keepStarts(this.host, key, entry.starts, answer)])
+      Promise.all([...(plan ? [] : [noteUsed(this.host, entry.id)]), noteModel(this.host, key, answer.model), keepStarts(this.host, key, entry.starts, answer, entry.options.modes)])
         .catch((e: unknown) => this.host.log.warn(`New chat: what it started with isn't kept: ${e instanceof Error ? e.message : String(e)}`));
     };
     if (isAcp(entry.agent)) {

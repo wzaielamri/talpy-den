@@ -68,8 +68,13 @@ export const goneOf = (values: readonly string[], list: readonly Choice[]): stri
 export const NOT_OFFERED = "Not offered anymore";
 
 // Whether a mode goes ahead with everything without asking, by its id (Claude's bypassPermissions, Gemini CLI's yolo,
-// Codex's full access, Copilot's autopilot): New Chat doesn't start the next chat in it because the last one was
-export const asksNothing = (mode: string): boolean => /bypass|yolo|full.?access|autopilot|danger/i.test(mode);
+// Codex's full access, Copilot's autopilot, Mistral Vibe's auto-approve) or its words in modes, the agent's list (goose's
+// "auto"; one that approves edits alone still asks): New Chat doesn't start the next chat in it because the last one was
+const ASKS_NOTHING = /bypass|yolo|full.?access|auto.?pilot|danger|auto(?:matically)?.?approves?(?!.{0,12}edit)|(?:allow|approve).?(?:all|every)|\b(?:everything|all|any\w*)\b.{0,30}without (?:asking|approval|permission|confirm)|never asks?|skips? .{0,12}permission/i;
+export function asksNothing(mode: string, modes: readonly Choice[] = []): boolean {
+  const c = modes.find((m) => m.value === mode);
+  return !!mode && [mode, c?.label, c?.detail].some((text) => !!text && ASKS_NOTHING.test(text));
+}
 
 // A model list longer than this has a search box, and the models used last on top
 export const SEARCH_FROM = 8;

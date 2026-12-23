@@ -145,16 +145,9 @@ test("setSshHosts writes talpyDen.sshHosts", async () => {
   assert.deepEqual(fake.recorded.updates, [{ section: "talpyDen", key: "sshHosts", value: ["h1", "h2"], scope: "global" }]);
 });
 
-// (application settings: only your user settings hold them; FakeHost records the scope as given, so "global"
-// is the one settings.ts names, not the host's default)
-test("setChatOptions writes the model, effort and mode new chats start with in your user settings", async () => {
+test("the model, effort and mode a new chat starts with are Claude's options", () => {
   const { fake, settings } = make();
-  await settings.setChatOptions("sonnet", "high", "plan");
-  assert.deepEqual(fake.recorded.updates, [
-    { section: "talpyDen", key: "newChatModel", value: "sonnet", scope: "global" },
-    { section: "talpyDen", key: "newChatEffort", value: "high", scope: "global" },
-    { section: "talpyDen", key: "newChatMode", value: "plan", scope: "global" },
-  ]);
+  for (const [key, value] of [["newChatModel", "sonnet"], ["newChatEffort", "high"], ["newChatMode", "plan"]]) fake.values.set(key, value);
   assert.deepEqual(settings.chatOptionArgs(), ["--model", "sonnet", "--effort", "high", "--permission-mode", "plan"]);
 });
 

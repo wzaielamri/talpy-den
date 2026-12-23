@@ -13099,8 +13099,9 @@ def kept_on(cache_root, host=""):
         path = state_dir(cache_root) / name
         if not isinstance(read_json(path), dict) and os.path.lexists(str(path)):
             raise OSError(f"what you starred, hid or keep going can't be read ({path}): nothing was deleted")
-    stars = starred_of(load_stars(cache_root), host)
-    chats, plans = set(stars["chats"]), set(stars["plans"])
+    # (and what an older version beside this one starred since: that can only keep more)
+    chats, plans = (set().union(*(starred_of(load_stars(cache_root, older), host)[kind] for older in (False, True)))
+                    for kind in STAR_KINDS)
     chats |= {k["chat"] for k in load_keep(cache_root)["chats"] if k["host"] == host}
     for t in load_queue(cache_root):
         if (t.get("host") or "") != host:
@@ -14398,7 +14399,7 @@ def move_to_state(cache_root, state):
     starting at once move them once and anything else needing them waits until
     they're there. A file already in state stays; the cache's copy goes either
     way, but for STATE_LISTS': an older version still in use beside this one
-    (a desktop widget's) cleans up by the stars it finds there."""
+    (a desktop widget's) goes by it, so it's kept up with (keep_list)."""
     names = (() if os.path.exists(state / STATE_MOVED) else STATE_FILES) + STATE_LISTS
     there = [n for n in names if os.path.lexists(cache_root / n)]
     try:  # (made now, with nothing to move too: only what an older version left is ever taken)
@@ -14506,11 +14507,29 @@ def adopt_legacy_dirs(home):
 STAR_KINDS = ("chats", "plans")
 
 
-def load_stars(cache_root):
+def kept_list(cache_root, name, older=False):
+    """One of STATE_LISTS: {} when there's none. older: the cache's, which a
+    version before 2.0 still in use beside this one (a desktop widget's is
+    updated on its own) shows, changes and cleans up old chats by."""
+    data = read_json(cache_root / name, OWN_JSON_MAX, link=False) if older else read_json(state_dir(cache_root) / name)
+    return data if isinstance(data, dict) else {}
+
+
+def keep_list(cache_root, name, data, older=False):
+    """Write it. Each change goes to both places: without it there, that older version's daily cleanup would delete a
+    chat you starred here."""
+    try:
+        write_json_atomic((cache_root if older else state_dir(cache_root)) / name, data, private=True)
+    except OSError:
+        if not older:
+            raise
+
+
+def load_stars(cache_root, older=False):
     """{"chats": [{"id", "host"}], "plans": [{"id", "host"}]}: what you
-    starred, in the order you did ("host": "" for this computer's)."""
-    data = read_json(state_dir(cache_root) / "stars.json")
-    data = data if isinstance(data, dict) else {}
+    starred, in the order you did ("host": "" for this computer's). older:
+    as a version beside this one that keeps them in the cache has it."""
+    data = kept_list(cache_root, "stars.json", older)
     valid = {"chats": valid_id, "plans": lambda v: isinstance(v, str) and bool(PLAN_SLUG.match(v))}
     out = {}
     for kind in STAR_KINDS:
@@ -14525,13 +14544,14 @@ def change_stars(cache_root, kind, item_id, host="", on=True):
     more, under a lock: every copy of the widget writes stars.json."""
     private_dir(cache_root)
     with own_lock(cache_root, "stars"):
-        stars = load_stars(cache_root)
-        items = [i for i in stars[kind] if (i["id"], i["host"]) != (item_id, host or "")]
-        if on:
-            items.append({"id": item_id, "host": host or ""})
-        if items != stars[kind]:
-            stars[kind] = items
-            write_json_atomic(state_dir(cache_root) / "stars.json", stars, private=True)
+        for older in (False, True):
+            stars = load_stars(cache_root, older)
+            items = [i for i in stars[kind] if (i["id"], i["host"]) != (item_id, host or "")]
+            if on:
+                items.append({"id": item_id, "host": host or ""})
+            if items != stars[kind]:
+                stars[kind] = items
+                keep_list(cache_root, "stars.json", stars, older)
 
 
 def starred_of(stars, host=""):
@@ -15479,11 +15499,10 @@ def hidden_id_ok(kind, item_id):
             and (kind != "projects" or item_id.startswith("/")) and (kind != "accounts" or "/" not in item_id))
 
 
-def load_hidden(cache_root):
+def load_hidden(cache_root, older=False):
     """{"plans": {slug: when}, "memories": {key: when}, "projects": {folder: when},
-    "accounts": {folder name: when}}: what you hid."""
-    data = read_json(state_dir(cache_root) / "hidden.json")
-    data = data if isinstance(data, dict) else {}
+    "accounts": {folder name: when}}: what you hid (older: as load_stars)."""
+    data = kept_list(cache_root, "hidden.json", older)
     out = {}
     for kind in HIDDEN_KINDS:
         items = data.get(kind) if isinstance(data.get(kind), dict) else {}
@@ -15497,17 +15516,18 @@ def change_hidden(cache_root, kind, add=None, forget=(), clear=False, now_ms=Non
     What's hidden of it now."""
     private_dir(cache_root)
     with own_lock(cache_root, "hidden"):
-        hidden = load_hidden(cache_root)
-        before = dict(hidden[kind])
-        if clear:
-            hidden[kind] = {}
-        for i in forget:
-            hidden[kind].pop(i, None)
-        if add is not None:
-            hidden[kind][add] = int(time.time() * 1000) if now_ms is None else now_ms
-        if hidden[kind] != before:
-            write_json_atomic(state_dir(cache_root) / "hidden.json", hidden, private=True)
-        return hidden[kind]
+        now = {}
+        for older in (True, False):
+            hidden = load_hidden(cache_root, older)
+            now = dict(hidden[kind]) if not clear else {}
+            for i in forget:
+                now.pop(i, None)
+            if add is not None:
+                now[add] = int(time.time() * 1000) if now_ms is None else now_ms
+            if now != hidden[kind]:
+                hidden[kind] = now
+                keep_list(cache_root, "hidden.json", hidden, older)
+        return now
 
 
 def hide_item(cache_root, kind, item_id, kept=None):

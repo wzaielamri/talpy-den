@@ -6,7 +6,7 @@
 
 import { CLAUDE_CODE } from "../agents";
 import type { HostServices } from "../host";
-import { asksNothing, OPTION_KINDS, type OptionKind, type StartsWith } from "../shared/agentOptions";
+import { asksNothing, type Choice, OPTION_KINDS, type OptionKind, type StartsWith } from "../shared/agentOptions";
 
 type Host = Pick<HostServices, "settings">;
 type StateHost = Pick<HostServices, "state">;
@@ -46,10 +46,10 @@ export async function setStartsWith(host: Host, key: string, kind: OptionKind, v
 }
 
 /** A chat was started with now where was was offered (New Chat…): the next one with that agent starts the same; but a
- * mode that goes ahead without asking (asksNothing) is that chat's alone */
-export async function keepStarts(host: Host, key: string, was: Readonly<StartsWith>, now: Readonly<StartsWith>): Promise<void> {
+ * mode that goes ahead without asking (asksNothing) is that chat's alone (modes: the ones the agent offers, for what theirs say) */
+export async function keepStarts(host: Host, key: string, was: Readonly<StartsWith>, now: Readonly<StartsWith>, modes: readonly Choice[] = []): Promise<void> {
   for (const kind of OPTION_KINDS)
-    if (now[kind] !== was[kind] && !(kind === "mode" && asksNothing(now.mode))) await setStartsWith(host, key, kind, now[kind]);
+    if (now[kind] !== was[kind] && !(kind === "mode" && asksNothing(now.mode, modes))) await setStartsWith(host, key, kind, now[kind]);
 }
 
 // Whose New Chat's last chats were, newest first, each by its entry (shared/newChat.ts entryId: a Claude account, or an

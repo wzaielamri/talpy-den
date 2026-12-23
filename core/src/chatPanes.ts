@@ -25,7 +25,7 @@ import type { ChatReader, ReadPlace } from "./chatReader";
 import { agentKeyOf, CLAUDE_CODE, isAcp, type AcpAgentId, type AgentId } from "./agents";
 import type { AcpHost, SharedQuestion } from "./agents/acp/host";
 import type { AgentChat, AgentOpens } from "./agents/acp/panes";
-import { modelsUsed, noteModel, setStarred } from "./agents/choices";
+import { keepStarts, modelsUsed, noteModel, setStarred } from "./agents/choices";
 import { agentInfo } from "./agents/info";
 import type { Backend } from "./agents/claudeCode/backend";
 import { sessionDirs } from "./agents/claudeCode/live";
@@ -38,6 +38,7 @@ import { noLinks } from "./notify";
 import type { ChatPage, ChatPanesPort, ChatWhere, EditorPort, PaneSurface, PaneSurfaces, TerminalHandle, TerminalPort } from "./ports";
 import { isComparison } from "./comparisons";
 import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, downloadsDir, homeOf, type Settings, settingsOf, xdgDir } from "./settings";
+import { asksNothing } from "./shared/agentOptions";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { agentChoices, rowTag } from "./shared/machine";
@@ -1928,15 +1929,18 @@ class Pane implements Disposable, ReadPlace {
           this.fresh.draft = "";
         }
         break;
-      case "chatOptions":
+      case "chatOptions": {
         if (![m.model, m.effort, m.mode].every((v) => typeof v === "string")) break;
-        // (a chat the New Chat dialog gave its own: it starts with these now too)
-        if (this.fresh?.options) {
-          this.fresh.options = { model: m.model, effort: m.effort, mode: m.mode };
+        const was = this.fresh?.options ?? this.settings.startsWith(CLAUDE_CODE.id);
+        const now = { model: m.model, effort: m.effort, mode: m.mode };
+        // (a chat the New Chat dialog gave its own, or one in a mode that's never kept: it starts with these)
+        if (this.fresh && (this.fresh.options || asksNothing(now.mode))) {
+          this.fresh.options = now;
           void this.pushChat();
         }
-        await this.settings.setChatOptions(m.model, m.effort, m.mode);
+        await keepStarts(this.owner.ext.host, CLAUDE_CODE.id, was, now);
         break;
+      }
       case "more":
         // Show Earlier: read further back (its chat's read, for this pane: chatRead.ts)
         if (this.fresh) await this.load();

@@ -85,8 +85,9 @@ export class NewChatDialogForms implements NewChatForms {
   private byDefault(entries: readonly NewChatEntry[], was: string | undefined): NewChatEntry | undefined {
     const { machine, not, last } = this.opensOn;
     const ready = entries.filter((e) => !e.problem);
-    const used = last?.flatMap((id) => ready.find((e) => e.id === id && id !== not && (machine === undefined || e.machine === machine)) ?? [])[0];
-    if (used && (!was || used.machine === (machine ?? ""))) return used;
+    const used = last?.flatMap((id) => ready.find((e) => e.id === id && id !== not && (machine === undefined || e.machine === machine)) ?? [])
+      .find((e) => !was || e.id === was || e.machine === (machine ?? ""));
+    if (used) return used;
     const on = opensOnOf(ready, machine, not);
     if (on && (((last ? on.defaultAccount : on.isDefault) && on.machine === (machine ?? "")) || was === not)) return on;
     return entries.find((e) => e.id === was) ?? on;

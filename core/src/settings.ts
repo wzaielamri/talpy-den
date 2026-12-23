@@ -296,14 +296,6 @@ export class Settings {
     return chatOptionArgsOf({ model: this.newChatModel(), effort: this.newChatEffort(), mode: this.newChatMode() });
   }
 
-  // (application settings: only your user settings hold them, never a
-  // workspace's or a remote's, which could start chats with prompts off)
-  async setChatOptions(model: string, effort: string, mode: string): Promise<void> {
-    await this.values.update("newChatModel", model, "global");
-    await this.values.update("newChatEffort", effort, "global");
-    await this.values.update("newChatMode", mode, "global");
-  }
-
   // How lively Talpy is: Talpy level where it's set anywhere (a value it doesn't take: playful, its default), else what
   // Playful Talpy said before there were levels (off: quiet, on: playful)
   talpyLevel(): TalpyLevel {

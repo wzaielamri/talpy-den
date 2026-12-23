@@ -8,7 +8,7 @@ import { cut } from "./chat";
 import { ROW_CHARS, rowText } from "./status";
 
 const ARG_CHARS = 1200, ARG_KEYS = 24; // (talpy_den.py's)
-const SHELL = /(?:^|\/)(?:ba|da|fi|k|z)?sh$/;
+const SHELL = /^(?:\/(?:usr\/(?:local\/)?)?bin\/)?(?:ba|da|fi|k|z)?sh$/; // (your system's; a repository's ./tools/bash is a program like any other: shown)
 
 /** title, kind and input: its step's; change: it shows a change (its lines), which any arguments would only repeat */
 export function askedWith(title: string, kind: string, input: unknown, change: boolean): { command: string; args: string[] } {

@@ -58,7 +58,7 @@ The folders are `$XDG_CACHE_HOME`, `$XDG_STATE_HOME`, `$XDG_DATA_HOME` and `$XDG
 |---|---|---|
 | `queue.json` | Tasks and messages you queue, with their text | Until they start or you cancel them |
 | `keep.json` | The chats that keep going, and the usage cap | Until they stop |
-| `stars.json`, `hidden.json` | What you starred (chats and plans) and hid (plans, memories, projects, accounts), an SSH host's or a container's with its name. (An earlier version kept them in `~/.cache/talpy-den`, and its copies stay there, unread) | Until you unstar or show it |
+| `stars.json`, `hidden.json` | What you starred (chats and plans) and hid (plans, memories, projects, accounts), an SSH host's or a container's with its name. (A copy in `~/.cache/talpy-den` is for a desktop widget of an earlier version, which keeps them there; what it stars is spared by the cleanup of old chats too) | Until you unstar or show it |
 | `hosts/` | The last answer of each SSH host and container shown: its chats' names, folders, your last prompt and Claude's last words, as its rows show them | Until its next answer; once you take it off the list in the app or VS Code, it goes, else a month after its last answer |
 | `dictation/` | A recording while you dictate, and which process records it | Until it's written down, an hour at most |
 | `packed/`, `claude.json` | Talpy Den's code packed for the hosts, and which have no `lzma`; where the `claude` command is, when it isn't on the desktop's PATH | A week unused; looked up again now and then |

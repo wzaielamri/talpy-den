@@ -15,7 +15,7 @@ const Gear = () => <Icon name={I.settings} />;
 const START_TIPS = {
   model: "The chat starts with it (claude --model); /model changes it in the chat. The next new chat starts with the same.",
   effort: "How hard Claude thinks (claude --effort; Ultracode: Extra high effort, with ultracode on); /effort changes it in the chat. The next new chat starts with the same.",
-  mode: "The chat starts in it (claude --permission-mode). The next new chat starts in the same. A background chat can start in auto mode or bypass permissions only once you turned that on in a terminal: Claude says so then.",
+  mode: "The chat starts in it (claude --permission-mode). The next new chat starts in the same, unless it goes ahead without asking you: that mode is this chat's alone. A background chat can start in auto mode or bypass permissions only once you turned that on in a terminal: Claude says so then.",
 };
 
 // A new chat's: the model, effort and permission mode it starts with (as New Chat… has them; a change is kept for the

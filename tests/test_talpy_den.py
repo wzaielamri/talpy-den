@@ -2087,12 +2087,33 @@ class StateTests(Fixture):
         self.assertEqual(td.load_queue(self.cache), [], "the queue was moved before: never again")
         for name in ("stars.json", "hidden.json"):
             self.assertEqual(oct((state / name).stat().st_mode & 0o777), "0o600")
-            os.unlink(self.cache / name)  # (an older version beside this one reads it, this one doesn't)
+            os.unlink(self.cache / name)  # (what this one goes by is the state folder's)
         td._STATE.clear()
         write(self.cache / "hidden.json", {"accounts": {}})
         td.change_stars(self.cache, "chats", "beef0123")
         self.assertEqual([s["id"] for s in td.load_stars(self.cache)["chats"]], ["abcdef12", "beef0123"])
         self.assertEqual(td.load_hidden(self.cache)["accounts"], {".claude-work": 1})
+
+    def test_a_version_that_keeps_them_in_the_cache_is_kept_up_with(self):
+        # (a desktop widget updates on its own: its daily cleanup goes by the stars in the cache, this one's by the
+        # state folder's; each deleted what was starred in the other)
+        old = lambda: json.loads((self.cache / "stars.json").read_text())
+        write(self.cache / "stars.json", {"chats": [{"id": "abcdef12", "host": ""}], "plans": []})
+        td.change_stars(self.cache, "chats", "beef0123")
+        self.assertEqual([c["id"] for c in old()["chats"]], ["abcdef12", "beef0123"])
+        write(self.cache / "stars.json", {**old(), "plans": [{"id": "a-plan", "host": ""}]})  # (starred there since)
+        self.assertEqual(td.kept_on(self.cache), ({"abcdef12", "beef0123"}, {"a-plan"}))
+        self.assertEqual(td.load_stars(self.cache)["plans"], [], "spared by the cleanup, no more than that")
+        td.change_stars(self.cache, "chats", "abcdef12", on=False)
+        self.assertEqual(([c["id"] for c in old()["chats"]], [p["id"] for p in old()["plans"]]), (["beef0123"], ["a-plan"]))
+        self.assertEqual(td.kept_on(self.cache)[0], {"beef0123"})
+        for bad in ("{", "[]"):
+            write(self.cache / "stars.json", bad)  # (damaged by another program: nothing stops)
+            self.assertEqual(td.kept_on(self.cache), ({"beef0123"}, set()))
+        td.hide_item(self.cache, "plans", "a-plan")
+        self.assertIn("a-plan", json.loads((self.cache / "hidden.json").read_text())["plans"])
+        td.show_hidden(self.cache, "plans")
+        self.assertEqual((td.load_hidden(self.cache)["plans"], td.load_hidden(self.cache, older=True)["plans"]), ({}, {}))
 
     def test_nothing_in_the_cache_names_a_program_or_a_hosts_command(self):
         planted = self.cache / "x"
