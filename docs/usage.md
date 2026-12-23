@@ -179,7 +179,7 @@ Where chats open, new chats, permission prompts, Talpy Chat.
 | Talpy Chat text | in your terminal's font | The conversation and your reply in Talpy Chat, as Claude's terminal shows them: in the font of the terminal Talpy Den opens chats in (else a fixed-width one), or in the desktop's font. The size: **A−** / **A+** in the window |
 | Answer permission prompts from Talpy Den | off | The hook that lets rows, the pane and notifications answer permission prompts and Claude's questions (see [Features](features.md)); changes Claude's settings at once. Without it, a chat in tmux is answered with its dialog's keys, where **Always allow** is offered only for an edit, as **Allow All Edits**: what a command's *don't ask again* lets through only Claude's dialog says, so you choose that in the chat |
 | Keyboard answers | off | Two global shortcuts that answer the Claude chat on this computer that has waited longest for a permission, from anywhere: **Meta+Alt+Y** allows it once (a plan: approves it), **Meta+Alt+N** denies it (a plan: keeps planning). Never a prompt that came in the last two seconds, which you may not have seen (*A prompt just came: look at it first*), nor one whose chat no longer waits for it (answered there a moment before), nor one of a chat you put aside (*Snooze*, *Mark as Done*). The app's and VS Code's commands *Allow the Oldest Prompt* and *Deny the Oldest Prompt* take any agent's prompt. They take *Answer permission prompts from Talpy Den*; pick other keys in System Settings → Shortcuts → Talpy Den. The app's *Keyboard answers for Claude's chats* (Settings → Chats, on KDE Plasma) is the same switch: on in one, on in the other |
-| Old chats: deleted by | Claude Code's own cleanup | Who deletes old chats and plans. **Claude Code's own cleanup:** when it starts, Claude Code deletes every chat, and every plan of an account's plans folder, older than its `cleanupPeriodDays` (30 days unless set), starred or not, for good. **Talpy Den, keeping what you starred:** once a day Talpy Den deletes the chats you haven't used for the days you pick (*Not used for*, 30 by default), with their undo history and files, and finished background chats, and moves old plans to the Trash; what you starred stays, and so do chats that are open, queued or keep going, or that you moved to another account within those days, and a plan while its chat stays. On an SSH host or in a container, that's so for what any computer that shows it starred, queued or keeps going, whichever computer's cleanup runs there. Meanwhile Claude Code's own cleanup is off on every account (`cleanupPeriodDays` 3650), here and on the SSH hosts and containers shown; choosing it again (or uninstalling) puts it back. Choosing Talpy Den's, or fewer days, first says what its first run deletes and asks; choosing Claude Code's again asks first when it would delete what Talpy Den keeps (a starred chat older than its days). Below: what its next run would delete, each place's last run, and any project or managed settings that still have Claude Code clean up there (Talpy Den doesn't change those). Changes at once, for GNOME and VS Code too |
+| Old chats: deleted by | Claude Code's own cleanup | Who deletes Claude's old chats and plans: Claude Code's own cleanup (everything older than its `cleanupPeriodDays`, starred or not, for good), or Talpy Den, keeping what you starred: once a day, the chats you haven't used for the days you pick (*Not used for*, 30 by default). It's the same choice as the app's and VS Code's *Old chats* setting, which [Old chats](#old-chats) describes, but the widget's is for Claude's chats only: nothing of another agent is deleted or changed for it. Below it: what the next run would delete, each place's last run, and any project or managed settings that still have Claude Code clean up there |
 | Suggest replies | on | Chips above Talpy Chat's box once the turn is over (the answers to its question and, in a chat with Claude, your usual replies after a turn that ended the same way) and what you type completed in gray; off, nothing is read for them. *Suggest Hidden Replies Again* brings back the replies you hid |
 | Dictation language | auto | The language you dictate in (`en`, `de`, `fr`…), or auto to let whisper tell; below it, set up dictation, download, delete or pick a speech model, or remove faster-whisper |
 
@@ -242,6 +242,41 @@ How often Talpy Den checks, extra Claude folders, where plans open.
 | Live mode | off | A hook that notes each step of each chat as it happens (Claude doesn't wait for it), so rows, the pane and the line under the big Talpy follow every tool call; changes Claude's settings at once |
 | Extra config dirs | – | Claude config folders besides `~/.claude` and `~/.claude-*` |
 | Open plans and runs in | Okular if installed, else your browser | Plans and subagent runs (Markdown): in Okular, your browser (a page Talpy Den makes), VS Code (in a tab of the Talpy Den extension for VS Code, 1.13 or newer), or your app for Markdown files |
+
+## Old chats
+
+How long chats you haven't used are kept is one setting, *Old chats*, for every agent, on this computer and on the SSH hosts and containers shown. In the app it's in Settings → Chats; in VS Code, the command **Talpy Den: Old Chats** opens it. Nothing is deleted unless you choose it.
+
+| Choice | What happens |
+|---|---|
+| Not set | Talpy Den deletes nothing, and each agent goes by its own rule. Claude Code and Gemini CLI delete chats after 30 days, starred or not, unless their own settings say otherwise (`cleanupPeriodDays`, `general.sessionRetention`); none of the other agents below deletes chats by age |
+| Keep all | No chat is deleted unless you delete it. Claude Code's and Gemini CLI's own cleanups are turned off in their settings |
+| Delete after 1 year, 90 days, 30 days or a custom period | Once a day, the chats you haven't used for that long are deleted, whichever agent they're with. Claude Code's and Gemini CLI's own cleanups are turned off meanwhile |
+
+- **Deleted chats can't be restored:** they're deleted at the agent too, not moved to the Trash. With a chat of Claude's go its undo history and files, and finished background chats of that age; old plans go to the Trash.
+- **What always stays:** chats you starred, and those that are open, at work, queued or keep going; Claude's chats that you moved to another account within that time, and the plans of chats that stay; a Kimi Code or Mistral Vibe chat with scheduled tasks, and one you pinned in Vibe. On an SSH host or in a container, what any of your computers keeps there stays. The chats of a Claude account you've hidden stay too. Where Talpy Den can't tell whether a chat is open, or can't read what it has to keep, the chats stay and it says why.
+- **You're asked first:** choosing a limit, or a shorter one, first shows how many chats of each agent it deletes on this computer. **Not set** asks when Claude Code or Gemini CLI would then delete chats that are kept now, and puts their settings back as they were.
+- **One choice for every copy of Talpy Den** on this computer. A choice made in an earlier version, or in the Plasma widget, is for Claude's chats only: the page says so, and **Apply to Every Agent…** extends it once you confirm.
+
+**Stored chats**, under the setting, shows how many chats each agent has on a machine and how much space they take, what a limit would delete there, and what the last cleanup did. **Delete Old Chats…** deletes them right away, for every agent, whatever the setting is; it asks first.
+
+**Delete This Chat…** in a chat's ⋯ menu deletes one chat, starred or not, and asks first. One of Claude's goes to the Trash; any other agent's is deleted for good. A chat that's at work in Talpy Den is stopped first; one that's open in the agent's own terminal has to be closed there.
+
+How a chat is deleted depends on the agent:
+
+| Agent | How its chats are deleted |
+|---|---|
+| Claude Code | Its files, by Talpy Den |
+| Codex | With Codex's own command, `codex delete` (Codex 0.140.0 or later) |
+| Gemini CLI | Its files, by Talpy Den |
+| GitHub Copilot | Not by Talpy Den: only Copilot itself deletes a chat completely. Enter `/session delete` for one chat, or `/session prune --older-than 30` for old ones, in Copilot |
+| goose, Kimi Code, OpenCode, Qwen Code | By the agent, when Talpy Den asks it to (ACP's `session/delete`) |
+| Mistral Vibe | The same way. Vibe may also remove a worktree it made for the chat |
+| pi ACP | pi's files, by Talpy Den |
+
+- **An agent that deletes its chats itself** is started for it, so its old chats are deleted only once you've added it in Settings → Agents, and only where its command can start without asking you. OpenCode can do it from version 2 on.
+- **While goose, Kimi Code, OpenCode or pi runs in a terminal,** none of its chats on that machine are deleted: they don't say which chat is open there. Gemini CLI's chats of the folder it runs in stay, and so does the chat a Qwen Code terminal has open. Codex and Mistral Vibe refuse to delete an open chat themselves.
+- **goose and OpenCode keep all their chats in one database.** Deleting some makes room for new ones, but the file stays as large.
 
 ## Claude accounts
 

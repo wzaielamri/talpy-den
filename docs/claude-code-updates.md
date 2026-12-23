@@ -2661,7 +2661,7 @@ main="$ext/$(jq -r .main "$ext/package.json")"
 - [ ] **What the texts say about Claude's cleanup.** That `cleanupPeriodDays` defaults to 30 days, that at
   startup Claude deletes every chat and every plan older than that, starred or not, and that 3650 turns the
   cleanup off in practice.
-  - Used in: vscode/package.json, core/src/agents/claudeCode/oldChats.ts, configChats.qml, configRecap.qml,
+  - Used in: vscode/package.json, core/src/oldChats.ts, configChats.qml, configRecap.qml,
     gnome/extension/prefs.js (the logic is in cleanup.py).
   - Check: `LC_ALL=C grep -a -o '.\{80\}cleanupPeriodDays.\{80\}' "$B" | head -5`, and the settings docs for
     the default.
