@@ -8120,7 +8120,8 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 
 .quick-input-row.active {
   background: var(--vscode-quickInputList-focusBackground, var(--vscode-list-activeSelectionBackground, #04395e));
-  color: var(--vscode-quickInputList-focusForeground, var(--vscode-list-activeSelectionForeground, #fff));
+  /* (High Contrast sets none: there VS Code leaves the row's own) */
+  color: var(--vscode-quickInputList-focusForeground, var(--vscode-list-activeSelectionForeground, inherit));
 }
 
 /* (a heading: a line over the first row under it, its label at that row's end) */
