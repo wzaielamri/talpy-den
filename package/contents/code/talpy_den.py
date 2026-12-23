@@ -13501,6 +13501,13 @@ def follow_history(cache_root, history):
             pass
 
 
+def good_points(points):
+    """The [ms, percent] pairs of a window's points as the cache has them: what's of another shape (another program may
+    write in ~/.cache) is left out."""
+    return [p for p in points if isinstance(p, list) and len(p) == 2 and number(p[0]) is not None and number(p[1]) is not None] \
+        if isinstance(points, list) else []
+
+
 def trimmed_points(points):
     """A window's points down to USAGE_POINTS_KEPT: first the repeats inside a
     run of one value (the run's first and last point stay, so it draws the
@@ -13542,8 +13549,8 @@ def save_usage_past(cache_root, ended, now_ms, history=None):
         return
     data = own_json(path)
     past = data.get("windows") if isinstance(data, dict) and data.get("version") == USAGE_PAST_VERSION else None
-    past = [w for w in past if isinstance(w, dict) and isinstance(w.get("resetsAt"), (int, float))] \
-        if isinstance(past, list) else []
+    past = [w for w in past if isinstance(w, dict) and number(w.get("resetsAt")) is not None
+            and isinstance(w.get("group"), str) and isinstance(w.get("key"), str)] if isinstance(past, list) else []
     have = {(w.get("group"), w.get("key"), round(w["resetsAt"] / 120_000)): w for w in past}
     for w in ended:
         k = (w["group"], w["key"], round(w["resetsAt"] / 120_000))
@@ -13554,8 +13561,7 @@ def save_usage_past(cache_root, ended, now_ms, history=None):
             continue
         # (one ended again, as when its reset time was off for a moment: its
         # readings joined, the plan it was first kept with stays)
-        points = {p[0]: p[1] for p in (kept.get("points") or []) + w["points"]
-                  if isinstance(p, list) and len(p) == 2}
+        points = {p[0]: p[1] for p in good_points(kept.get("points")) + w["points"]}
         kept["points"] = past_points(w["key"], [[t, points[t]] for t in sorted(points)])
         kept["plan"] = kept.get("plan") or w.get("plan")
     cutoff = max(now_ms - USAGE_PAST_DAYS * 86400_000, since or 0)
@@ -13582,7 +13588,9 @@ class UsageHistory:
         self.path = path
         data = own_json(path)
         ok = isinstance(data, dict) and data.get("version") == USAGE_HISTORY_VERSION and isinstance(data.get("groups"), dict)
-        self.groups = data["groups"] if ok else {}
+        self.groups = {gid: {key: dict(rec, points=good_points(rec.get("points"))) if isinstance(rec, dict) else rec
+                             for key, rec in windows.items()}
+                       for gid, windows in data["groups"].items() if isinstance(windows, dict)} if ok else {}
         self.changed = False
         self.ended = []  # the windows that ended in this check, for usage-past.json
         self.now_ms = None
@@ -13592,8 +13600,7 @@ class UsageHistory:
         """A window that's over (a new one began, or it reset a day ago)."""
         if not isinstance(rec, dict) or not isinstance(rec.get("resetsAt"), (int, float)) or not window_hours(key):
             return
-        points = [p for p in rec.get("points") or [] if isinstance(p, list) and len(p) == 2
-                  and isinstance(p[0], (int, float)) and isinstance(p[1], (int, float))]
+        points = rec["points"]
         if points:
             self.ended.append({"group": gid, "key": key, "plan": plan, "resetsAt": rec["resetsAt"],
                                "points": past_points(key, points)})
@@ -13602,7 +13609,7 @@ class UsageHistory:
         rec = (self.groups.get(gid) or {}).get(window["key"])
         if not isinstance(rec, dict) or not same_window(rec.get("resetsAt"), window.get("resetsAt")):
             return []
-        return [p for p in rec.get("points") or [] if isinstance(p, list) and len(p) == 2]
+        return rec["points"]
 
     def record(self, gid, limits, now_ms, plan=None):
         """Note the group's usage as of its newest status-line snapshot (plan:
@@ -13616,8 +13623,7 @@ class UsageHistory:
             if w["reset"] or not w["resetsAt"] or not window_hours(w["key"]):
                 continue
             rec = group.get(w["key"])
-            if not isinstance(rec, dict) or not same_window(rec.get("resetsAt"), w["resetsAt"]) \
-                    or not isinstance(rec.get("points"), list):
+            if not isinstance(rec, dict) or not same_window(rec.get("resetsAt"), w["resetsAt"]):
                 self.end(gid, w["key"], rec, plan)  # (the window before, if there was one)
                 rec = {"resetsAt": w["resetsAt"], "points": []}
             points = rec["points"]

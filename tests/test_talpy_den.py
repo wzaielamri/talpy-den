@@ -4303,6 +4303,19 @@ class UsageHistoryTests(Fixture):
         self.collect(with_tokens=False)
         self.assertEqual(self.history(), [20])
 
+    def test_a_history_of_another_shape(self):
+        # (another program may write in ~/.cache: the account's limits didn't show till the window ended)
+        gid = self.group(self.collect(with_tokens=False), "work")["id"]
+        now_ms = int(self.now * 1000)
+        self.snapshot(20, 0)
+        for points, kept in ((5, [20]), ([1, None, "x", [], [None, 3], [now_ms - 7200_000, 10]], [10, 20])):
+            write(self.cache / "usage.json", {"version": 1, "groups": {gid: {"five_hour": {
+                "resetsAt": now_ms + 3600_000, "points": points}, "seven_day": 5}, "other": 5}})
+            result = self.collect(with_tokens=False)
+            self.assertEqual(result["errors"], [])
+            self.assertEqual(self.group(result, "work")["limits"]["windows"][0]["pct"], 20)
+            self.assertEqual(self.history(), kept)
+
     def past(self):
         data = json.loads((self.cache / td.USAGE_PAST_FILE).read_text())
         return [(w["key"], w["plan"], [p[1] for p in w["points"]]) for w in data["windows"]]

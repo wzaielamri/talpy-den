@@ -3684,8 +3684,9 @@ def plan_windows(cache_root, profiles, now_ms):
             td.plan_limits(cache_root / "statusline", members, now_ms)
         newest = {w["key"]: w for w in (now or {}).get("windows") or ()}
         windows = []
-        for key, rec in (groups.get(td.short_id(gid)) or {}).items():
-            points = [p for p in rec.get("points") or [] if isinstance(p, list) and len(p) == 2] if isinstance(rec, dict) else []
+        kept = groups.get(td.short_id(gid))
+        for key, rec in kept.items() if isinstance(kept, dict) else ():
+            points = td.good_points(rec.get("points")) if isinstance(rec, dict) else []
             if not points or key not in td.WINDOW_ORDER:
                 continue
             resets = rec.get("resetsAt")
@@ -3777,7 +3778,9 @@ def limit_readings(cache_root, profiles, now_ms, plans, snapshots=True):
     out, archived = {}, set()
 
     def add(aid, key, resets, plan, points):
-        if aid not in groups or not td.window_hours(key) or not isinstance(resets, (int, float)) or resets < cutoff:
+        if not isinstance(aid, str) or not isinstance(key, str) or not isinstance(resets, (int, float)):
+            return None  # (of another shape: another program may write in ~/.cache)
+        if aid not in groups or not td.window_hours(key) or resets < cutoff:
             return None
         slot = round(resets / 120_000)
         w = out.setdefault(aid, {}).setdefault(key, {}).get(slot)
@@ -3785,8 +3788,8 @@ def limit_readings(cache_root, profiles, now_ms, plans, snapshots=True):
             w = out[aid][key][slot] = {"resetsAt": int(resets), "plan": plan, "points": {}}
         w["plan"] = w["plan"] or plan
         start = resets - td.window_hours(key) * HOUR_MS - 60_000
-        for p in points:  # (one from before the window began is no reading of it)
-            if isinstance(p, (list, tuple)) and len(p) == 2 and all(td.number(v) is not None for v in p) and p[0] >= start:
+        for p in td.good_points(points):  # (one from before the window began is no reading of it)
+            if p[0] >= start:
                 w["points"][int(p[0])] = float(p[1])
         return slot
 
