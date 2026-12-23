@@ -36,8 +36,8 @@
 //     the test;
 //   - the backend's hashes, which are of the chats' times too (a row's rev, an answer's or a transcript's stamp: its
 //     size and time), are numbered as they first come in the leg, so where the same one comes again is compared;
-//   - the pages' nonces; a field that's undefined is one that isn't there, as VS Code takes it (what crosses the
-//     connection as JSON has none);
+//   - the pages' nonces and which loading each is (random); a field that's undefined is one that isn't there, as VS
+//     Code takes it (what crosses the connection as JSON has none);
 //   - a chat's tab is shown and in front from the start, as VS Code's is; demo mode's story holds still
 //     (TALPY_DEN_DEMO_STEP_MS, the window's environment, which its core reads too); the checks at their pace are a
 //     minute apart and more (talpyDen.pollInterval, idlePollInterval), so a check's time falls in the step that
@@ -189,7 +189,7 @@ function normalizer(clock: number, start: number, ends: number[]) {
     if (typeof value === "number") return value >= 1e12 && value < 1e13 ? time(value) : value;
     if (typeof value === "string") {
       return value.replace(ISO_TIME, (iso) => time(Date.parse(iso))).replace(/nonce-[A-Za-z0-9+/=]+/g, "nonce-<nonce>")
-        .replace(/nonce="[A-Za-z0-9+/=]+"/g, 'nonce="<nonce>"');
+        .replace(/nonce="[A-Za-z0-9+/=]+"/g, 'nonce="<nonce>"').replace(/"load":"[0-9a-f-]{36}"/g, '"load":"<load>"');
     }
     if (Array.isArray(value)) return value.map((v) => normal(v, "", time));
     if (value && typeof value === "object") {

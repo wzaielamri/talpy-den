@@ -14,9 +14,11 @@ function webview() {
   let state: unknown;
   const posted: unknown[] = [];
   const api = { getState: () => state, setState: (s: unknown) => void (state = JSON.parse(JSON.stringify(s))), postMessage: (m: unknown) => void posted.push(m) };
-  const load = (chat: string, kept?: PageKept) => {
+  // (loading: which one of its surface's this is; the same given again: VS Code loads the same page anew)
+  let loads = 0;
+  const load = (chat: string, kept?: PageKept, loading = `load-${++loads}`) => {
     let hear: (m: PaneHostMessage) => void = () => undefined;
-    const channel = keeping({ post: () => undefined, listen: (fn) => ((hear = fn), () => undefined) }, api, { chat, ...(kept ? { kept } : {}) });
+    const channel = keeping({ post: () => undefined, listen: (fn) => ((hear = fn), () => undefined) }, api, { chat, load: loading, ...(kept ? { kept } : {}) });
     const told = (chatId: string, host = "", profileDir = "") => hear({ type: "chat", chat: { host, profileDir, chatId } } as unknown as PaneHostMessage);
     return { channel, told };
   };
@@ -36,10 +38,24 @@ test("a chat opened in the side bar after another starts with an empty box, not 
 test("a chat moved there from its tab starts with its own words, whatever chat was there", () => {
   const view = webview();
   view.load("|a").channel.keep!(place("A's"));
-  assert.deepEqual(view.load("|c", place("C's own words")).channel.kept, place("C's own words"));
+  const page = view.load("|c", place("C's own words"), "c1").channel;
+  assert.deepEqual(page.kept, place("C's own words"));
   // (the same page loaded again, its config as it was: the newer words, from the state)
-  view.load("|c", place("C's own words")).channel.keep!(place("C's own words, and more"));
-  assert.deepEqual(view.load("|c", place("C's own words")).channel.kept, place("C's own words, and more"));
+  page.keep!(place("C's own words, and more"));
+  assert.deepEqual(view.load("|c", place("C's own words"), "c1").channel.kept, place("C's own words, and more"));
+});
+
+test("a chat moved to a tab and back has what was typed in the tab, or sent there, not what the side bar had before", () => {
+  const sideBar = webview();
+  sideBar.load("|a").channel.keep!(place("fix the login"));
+  const inTab = webview().load("|a", place("fix the login")).channel;
+  inTab.keep!(place("fix the login page, and its tests"));
+  assert.deepEqual(sideBar.load("|a", place("fix the login page, and its tests")).channel.kept,
+                   place("fix the login page, and its tests"));
+  assert.deepEqual(sideBar.load("|a", place("")).channel.kept, place(""), "sent in the tab: an empty box");
+  // (loaded anew with no place of its surface's, as VS Code starts again: its own state)
+  sideBar.load("|a").channel.keep!(place("and the docs"));
+  assert.deepEqual(sideBar.load("|a").channel.kept, place("and the docs"));
 });
 
 test("a new chat that got its id, and a chat Claude moved to a new one, keep theirs", () => {
