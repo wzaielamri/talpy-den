@@ -192,10 +192,10 @@ export function periodWaiting(span: WeekSpan, back: number): string {
   return back !== 0 ? "" : span === "day" ? "Today" : span === "all" ? "Everything" : span === "month" ? "Last 30 days" : "Last 7 days";
 }
 
-// The step back and on: "The day before", "The 30 days after", …
+// The step back and on: "The Day Before", "The 30 Days After", …
 export function stepText(span: WeekSpan, after: boolean): string {
-  const what = span === "day" ? "day" : span === "month" ? "30 days" : "week";
-  return `The ${what} ${after ? "after" : "before"}`;
+  const what = span === "day" ? "Day" : span === "month" ? "30 Days" : "Week";
+  return `The ${what} ${after ? "After" : "Before"}`;
 }
 
 // The day, 7 or 30 days before, when there was anything in them

@@ -246,7 +246,8 @@
 - Hebrew, Arabic and other right-to-left text reads in its own order in Talpy Chat, in messages, in what's asked and in
   every box you type in; code and addresses stay left to right.
 - Talpy Chat in a narrow or short window keeps every tag, the context and the folder in its header, its working line
-  on one line, and a prompt's buttons and Send in reach. A picture or video a chat made shows its whole name there.
+  on one line, and a prompt's buttons, Send and the whole find bar in reach. A picture or video a chat made shows its
+  whole name there.
 - Talpy Chat's menus work with the keyboard, and a screen reader is told whose each message is, what the chat asks and
   what couldn't be sent. The keyboard's focus can be seen on every button.
 - Pictures, plans and videos far back in a long chat open and are saved, and a chat whose command printed a long run
@@ -255,9 +256,9 @@
   recorded.
 - Side questions, Ask from Here and Explain This work once Claude has gone into a subfolder, and so do a project's own
   commands and skills in the `/` list. They failed with *No conversation found*.
-- Commit in Review works when a file was moved or removed with git, and in a project reached through a linked folder.
-  Review counts what a chat's subagents changed, and tests that ran before a subagent's edit don't count as passed
-  since.
+- Commit in Review works when a file was moved or removed with git, and in a project reached through a linked folder;
+  a second Ctrl+Enter no longer commits again. Review counts what a chat's subagents changed, and tests that ran
+  before a subagent's edit don't count as passed since.
 - Files Claude makes in a chat started or woken from Talpy Chat have their usual permissions; they were readable only
   by you.
 - Keep Going goes on in more cases: a chat a usage limit stopped while a command it started runs on, a background chat

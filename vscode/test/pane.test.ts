@@ -927,6 +927,9 @@ test("Claude's Markdown: ``` in a line of words, one-dash rules, line breaks, qu
   assert.match(html("> See:\n> ```ts\n> const a = 1;\n> ```\n> - x"), /^<blockquote><p>See:<\/p><div class="md-codeblock">.*<code>.*const.*<\/code><\/pre><\/div><ul><li>x<\/li><\/ul><\/blockquote>$/s);
   assert.equal(html("> a\n> > b"), "<blockquote><p>a</p><blockquote><p>b</p></blockquote></blockquote>");
   assert.ok(html(">".repeat(5000) + " deep").length < 6000, "quotes in quotes: a few deep, then as written");
+  // (code: the one space that keeps a backtick apart from the marks isn't its own; a \ in it is, at a line's end too)
+  assert.equal(html("the `` `a` `` one, `` x`` and `  `"), "<p>the <code>`a`</code> one, <code> x</code> and <code>  </code></p>");
+  assert.equal(html("Run `npm test \\\n  --all` now\\\nthen `a  \nb`"), "<p>Run <code>npm test \\ --all</code> now<br></br>then <code>a b</code></p>");
   assert.equal(html("***both*** and **bold**"), "<p><strong><em>both</em></strong> and <strong>bold</strong></p>");
   assert.equal(html('[t](https://a.b/c "Its title") <https://d.e/f>'),
                '<p><a href="https://a.b/c" title="https://a.b/c">t</a> <a href="https://d.e/f" title="https://d.e/f">https://d.e/f</a></p>');
@@ -945,6 +948,7 @@ test("a reply's blocks in a right-to-left language say so, each its own", () => 
   assert.equal(md("- one\n- \u05d0"), "<ul><li>one</li><li>\u05d0</li></ul>");
   assert.match(md("- [x] \u05d0"), /^<ul dir="rtl"><li class="md-task">/, "a task's box is no word");
   assert.match(md("| a | b |\n|---|---|\n| c | \u05d0 |"), /<table><thead>.*<td>c<\/td><td dir="rtl">\u05d0<\/td>/);
+  assert.match(md("| \u05d0 | \u05d1 |\n|---|---|\n| 1 | 2 |"), /^<div class="md-table" dir="rtl"><table>/, "its box too, at the block's side");
   assert.match(md("> \u05d0"), /<blockquote dir="rtl">/);
 });
 
@@ -3018,6 +3022,8 @@ test("search reads Markdown as the text it shows: no marks, a link's words, code
   assert.equal(plainOf("keep snake_case_names and 2 * 3 * 4"), "keep snake_case_names and 2 * 3 * 4");
   assert.equal(plainOf("> quoted *word*"), "quoted word");
   assert.equal(plainOf("the `_private_` one, ``a ` b`` and *`x`*"), "the _private_ one, a ` b and x");
+  assert.equal(plainOf("the `` `a` `` one, `` x`` and `  `"), "the `a` one,  x and   ");
+  assert.equal(plainOf("Run `npm test \\\n  --all` now\\\nthen `a  \nb`"), "Run npm test \\ --all now\nthen a b");
   // (a paragraph's lines, and an item's, are one line on the page; code's aren't, at any indentation)
   assert.equal(plainOf("The date parser\nreads **each\nweek** twice.\n- one\n  more\nafter"), "The date parser reads each week twice.\none more\nafter");
   assert.equal(plainOf("1. Run:\n    ```\n    a **b** c\n    d\n    ```\n2. Next"), "Run:\n\n    a **b** c\n    d\n\nNext");

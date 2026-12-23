@@ -123,8 +123,8 @@ export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun
             {line.kids ? (
               // (the ones it started: shown under it until folded up here)
               <button type="button" class="agent-twisty" aria-expanded={!line.folded} onClick={() => onToggle(agentKidsFoldedKey(rowKey, a.id))}
-                title={`${line.folded ? "Show" : "Fold up"} ${plural(line.kids, "the subagent it started", "the %1 subagents it started")}`}
-                aria-label={`${line.folded ? "Show" : "Fold up"} ${plural(line.kids, "the subagent it started", "the %1 subagents it started")}: ${title}`}>
+                title={`${line.folded ? "Show" : "Fold Up"} ${plural(line.kids, "the Subagent It Started", "the %1 Subagents It Started")}`}
+                aria-label={`${line.folded ? "Show" : "Fold Up"} ${plural(line.kids, "the Subagent It Started", "the %1 Subagents It Started")}: ${title}`}>
                 <Icon name={I.folded} class={"chevron" + (line.folded ? "" : " open")} />
               </button>
             ) : (

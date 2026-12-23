@@ -35,7 +35,20 @@ export function Modal({ title, about, onClose, children, buttons, at }: {
   title: string; about?: ComponentChildren; onClose(): void; children: ComponentChildren; buttons: ComponentChildren; at?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => (box.current?.querySelector<HTMLElement>("[data-first]:not(:disabled)") ?? box.current?.querySelector<HTMLElement>(".dialog-buttons .btn:not(:disabled)"))?.focus(), [at]);
+  const first = () => (box.current?.querySelector<HTMLElement>("[data-first]:not(:disabled)") ?? box.current?.querySelector<HTMLElement>(".dialog-buttons .btn:not(:disabled)"))?.focus();
+  useLayoutEffect(first, [at]);
+  // (the keyboard lost as what had it was switched off, a field while its server is asked, say: back there once it's on
+  // again; as it went, a button of the step before: on the first)
+  const had = useRef<HTMLElement | null>(null);
+  const off = useRef(false);
+  useLayoutEffect(() => {
+    if (had.current?.isConnected && had.current.matches(":disabled")) return void (off.current = true);
+    if (document.activeElement === document.body) {
+      if (!had.current?.isConnected) first();
+      else if (off.current) had.current.focus();
+    }
+    off.current = false;
+  });
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (!box.current?.contains(document.activeElement) && document.activeElement !== document.body) return; // (a dialog or a menu over it)
@@ -59,7 +72,7 @@ export function Modal({ title, about, onClose, children, buttons, at }: {
     <div class="dialog-layer with-modal agents-dialog">
       <div class="dialog-modal-block">
         <div class="dialog-shadow">
-          <div ref={box} class="dialog-box add-agent" role="dialog" aria-modal="true" aria-labelledby="agents-dialog-title">
+          <div ref={box} class="dialog-box add-agent" role="dialog" onFocusIn={(e) => void (had.current = e.target as HTMLElement)} aria-modal="true" aria-labelledby="agents-dialog-title">
             <div class="add-agent-head">
               <span class="dialog-message" id="agents-dialog-title">{title}</span>
               {about}

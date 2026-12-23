@@ -113,6 +113,7 @@ test("Add a Model Server: empty as it opens, Enter in any of its fields adds it,
   await told("agentServers", { busy: true });
   await told("agentServers", { said: "That server is listed already." });
   assert.deepEqual([await inBox(".add-agent-said").textContent(), await inBox(".add-agent-said.error").count()], ["That server is listed already.", 1]);
+  assert.ok(await field("Address").evaluate((f) => f === document.activeElement), "the keyboard is back in it, to correct it");
   await field("Name").press("Enter");
   assert.deepEqual(await posts(), ["agentServers add"], "from Name");
 });

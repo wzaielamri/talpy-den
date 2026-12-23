@@ -61,7 +61,7 @@ export const openMade = (post: (m: PaneMessage) => void, m: Made) => post({ type
 export const saveMade = (post: (m: PaneMessage) => void, m: Made) => post({ type: "saveMade", path: m.path, ...(m.step ? { step: m.step } : {}) });
 
 export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
-  item: PaneItem; open: boolean; onToggle: () => void; onGrew?: () => void; gap: string; host: string; post: (m: PaneMessage) => void;
+  item: PaneItem; open: boolean; onToggle: () => void; onGrew?: (kept: boolean) => void; gap: string; host: string; post: (m: PaneMessage) => void;
 }) {
   const m = item.made!;
   const what = madeAsk(m);
@@ -69,6 +69,10 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
   const [source, setSource] = useState(false);   // (a page: its source shown)
   const [unplayed, setUnplayed] = useState("");   // (a video this player can't show, its address: one read again is tried again)
   const asked = useRef(0);
+  // (drawn unfolded, its tab shown again, say, not unfolded by you just now: the list's place is kept)
+  const kept = useRef(open);
+  if (!open) kept.current = false;
+  const grew = () => onGrew?.(kept.current);
   // (unfolded: read now, and again at each unfold; a page's source only once asked for)
   const wanted = open && !!what && (m.type !== "page" || source);
   useEffect(() => {
@@ -84,7 +88,7 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
   }, [wanted, m.path, m.step]);
   // (what it shows came, or its picture's height is known: longer than as you unfolded it)
   useLayoutEffect(() => {
-    if (open && shown) onGrew?.();
+    if (open && shown) grew();
   }, [shown]);
   const video = !!m.video;
   const picture = m.type === "picture" || video;   // (either has Open and Save As…)
@@ -116,7 +120,7 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
         {open ? (
           <div class="pane-made-shown">
             {m.type === "picture" && shown?.ok && shown.src ? (
-              <img class="pane-made-pic" src={shown.src} alt={m.name} decoding="async" onLoad={onGrew} onClick={cant ? undefined : openIt} />
+              <img class="pane-made-pic" src={shown.src} alt={m.name} decoding="async" onLoad={grew} onError={grew} onClick={cant ? undefined : openIt} />
             ) : null}
             {video && shown?.ok && shown.src && !cantPlay ? (
               // (its sound without its picture, a format the player has only half of, isn't shown as if it played)
@@ -124,7 +128,7 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
                 controlsList="nodownload nofullscreen noremoteplayback" aria-label={m.name} onError={() => setUnplayed(shown.src!)}
                 onLoadedMetadata={(e) => {
                   if (!e.currentTarget.videoWidth) setUnplayed(shown.src!);
-                  onGrew?.();
+                  grew();
                 }} />
             ) : null}
             {cantPlay ? <div class="pane-made-note">{CANT_PLAY}</div>

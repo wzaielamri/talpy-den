@@ -50,7 +50,7 @@ export interface RowActs {
   takeBack(id: number, edit: boolean): void;   // its Edit (back in the box) and Cancel
   copyCode(code: string): void;   // a code block's Copy
   sideBySide(split: boolean): void;   // an edit's change side by side or one after the other
-  grew(): void;   // what it unfolded has come, or its picture is there: the row is longer than as you clicked
+  grew(kept: boolean): void;   // what it unfolded has come, or its picture is there: the row is longer than as you clicked (kept: than as it was drawn, unfolded already)
   post(m: PaneMessage): void;   // (a made file's: read it, open it, save it)
 }
 
@@ -131,7 +131,7 @@ export function rowActsOf(latest: { readonly current: RowActs }): RowActs {
     takeBack: (id, edit) => latest.current.takeBack(id, edit),
     copyCode: (code) => latest.current.copyCode(code),
     sideBySide: (split) => latest.current.sideBySide(split),
-    grew: () => latest.current.grew(),
+    grew: (kept) => latest.current.grew(kept),
     post: (m) => latest.current.post(m),
   };
 }

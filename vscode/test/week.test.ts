@@ -358,7 +358,7 @@ test("a month: the last 30 days, a row per 7 days, against the 30 before", () =>
   assert.doesNotMatch(periodText({ ...month, back: 1 }), /^Last/);
   assert.equal(periodWaiting("month", 0), "Last 30 days");
   assert.deepEqual([stepText("month", false), stepText("month", true), stepText("day", false), stepText("week", true)],
-    ["The 30 days before", "The 30 days after", "The day before", "The week after"]);
+    ["The 30 Days Before", "The 30 Days After", "The Day Before", "The Week After"]);
   assert.ok(month.sum.workedMs > 0);
   const tip = weekTiles(month)[0].tip;
   assert.match(tip, /\nThe 30 days before: /);

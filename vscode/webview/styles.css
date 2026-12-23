@@ -204,8 +204,19 @@ code {
 
 /* What an empty box says, in every box: the theme's colour for it, moved as far as it takes to read where it doesn't
    (Dark 2026's #555555 is 2.3:1). High Contrast's, see-through, reads as it is */
+/* (worked out once, on body, as a color of its own: in the rule itself it was worked out again at every letter typed) */
+@property --td-placeholder {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+body {
+  --td-placeholder: color(from var(--vscode-input-placeholderForeground, var(--td-muted)) var(--td-ink-own));
+}
+
 ::placeholder {
-  color: color(from var(--vscode-input-placeholderForeground, var(--td-muted)) var(--td-ink-own));
+  color: var(--td-placeholder);
   opacity: 1;
 }
 
@@ -5939,7 +5950,8 @@ body.vscode-light .chat-bar-state.st-waiting {
   display: flex;
   align-items: center;
   gap: 2px;
-  max-width: calc(100cqw - 32px);
+  box-sizing: border-box;
+  max-width: calc(100cqw - 58px); /* (the page's margins and the list's scroll bar: it ends where the list starts) */
   padding: 2px 2px 2px 8px;
   border: 1px solid var(--vscode-widget-border, var(--td-border));
   border-radius: 4px;
@@ -5980,6 +5992,20 @@ body.vscode-light .chat-bar-state.st-waiting {
   padding: 0 4px;
   color: var(--td-muted);
   font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 360px) {
+  .pane-find > .icon {
+    display: none;
+  }
+
+  .pane-find-text {
+    min-width: 3em;
+  }
+
+  .pane-find-count {
+    min-width: 0;
+  }
 }
 
 .pane-find-up .icon {

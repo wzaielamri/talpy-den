@@ -96,13 +96,13 @@ export function headingOf(line: string): { level: number; text: string } | null 
 // (a code block's line, a table's rule: find.mjs's, so Ctrl+F reads a reply as it's drawn)
 export { tableRule };
 
-// A paragraph's lines, or a list item's, as one: a space between two, a line break (\n: inline) where one ends with two
-// spaces or a \
+// A paragraph's lines, or a list item's, as one: a space between two, a line break where one ends with two spaces (\n)
+// or a \ (\r, in its place: in code it's a \ still; inline draws both)
 function joined(lines: readonly string[]): string {
   let text = "";
   lines.forEach((l, i) => {
     const said = l.trim(), breaks = i < lines.length - 1 && (l.endsWith("  ") || l.endsWith("\\"));
-    text += (breaks && said.endsWith("\\") ? said.slice(0, -1) : said) + (i === lines.length - 1 ? "" : breaks ? "\n" : " ");
+    text += breaks && said.endsWith("\\") ? said.slice(0, -1) + "\r" : said + (i === lines.length - 1 ? "" : breaks ? "\n" : " ");
   });
   return text;
 }
@@ -121,8 +121,15 @@ function emphasis(text: string, m: RegExpExecArray, end: number): boolean {
   return (g.bold_ === undefined && g.slant_ === undefined) || !(WORD.test(before) || WORD.test(after));
 }
 
+// Code in a line as it's shown: its lines' ends a space (joined), and without the one space at each end that keeps a
+// backtick of its own apart from the marks (`` `a` ``)
+function codeWords(code: string | undefined): string | undefined {
+  const said = code?.replace(/\r/g, "\\ ").replace(/\n/g, " ");
+  return said && said.startsWith(" ") && said.endsWith(" ") && said.trim() ? said.slice(1, -1) : said;
+}
+
 // Inline Markdown: `code` (in two or three backticks too), **bold**, *italics* / _italics_, ***both***, ~~struck~~, [links](url "title"), <addresses> and
-// bare ones, a line break (\n: joined); inline code framed from budget (its reply's: all of a reply's code shares one),
+// bare ones, a line break (\n, \r: joined); inline code framed from budget (its reply's: all of a reply's code shares one),
 // set apart (isolated: .md-isolated) only when it holds a hidden character, as other code has nothing in it that could
 // reorder the words around it
 export function inline(text: string, key = "i", budget = frameBudget()): ComponentChildren[] {
@@ -131,12 +138,12 @@ export function inline(text: string, key = "i", budget = frameBudget()): Compone
     /```(?!`)(?<code3>(?:[^`]|`{1,2}(?!`))+)```(?!`)|``(?!`)(?<code2>(?:[^`]|`(?!`))+)``(?!`)|`(?<code1>[^`]+)`|\*\*\*(?<both>[^*\s](?:[^*]*?[^*\s])?)\*\*\*|\*\*(?<bold>\S(?:(?:(?!\*\*).)*?\S)?)\*\*|__(?<bold_>\S(?:(?:(?!__).)*?\S)?)__|\*(?<slant>[^*\s](?:[^*]*?[^*\s])?)\*|_(?<slant_>[^_\s](?:[^_]*?[^_\s])?)_|\[(?<label>[^\][]+)\]\((?<to>(?:[^()\s]|\([^()\s]*\))+)(?:\s{1,9}(?:"[^"]{0,300}"|'[^']{0,300}'))?\)|~~(?<struck>\S(?:(?:(?!~~).)*?\S)?)~~|<(?<address>https?:\/\/[^\s<>]+)>|(?<bare>https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?'"]|\([^\s<>()]*\)))|\\(?<mark>[\\`*_{}\[\]()#+\-.!|~<>])/gs;
   let last = 0;
   let n = 0;
-  const words = (t: string) => t.split("\n").forEach((s, i) => {
+  const words = (t: string) => t.split(/[\n\r]/).forEach((s, i) => {
     if (i) out.push(<br key={`${key}-${n++}`} />);
     if (s) out.push(s);
   });
   for (let m = pattern.exec(text); m; m = pattern.exec(text)) {
-    const g = m.groups!, code = g.code3 ?? g.code2 ?? g.code1;
+    const g = m.groups!, code = codeWords(g.code3 ?? g.code2 ?? g.code1);
     const plain = code ?? g.label ?? g.address ?? g.bare ?? g.mark;   // (the others' marks make emphasis or stay as written)
     if (plain === undefined && !emphasis(text, m, pattern.lastIndex)) {
       pattern.lastIndex = m.index + 1; // (snake_case_names, *.py and *.js stay as they are)
@@ -313,8 +320,8 @@ function blocksOf(lines: string[], budget: FrameBudget, inBlocks: { unmarked: nu
       i--;
       const t = blocks.length;
       blocks.push(
-        <div key={`t${t}`} class="md-table">
-          <table dir={directionOf(head.join(" "))}>
+        <div key={`t${t}`} class="md-table" dir={directionOf(head.join(" "))}>
+          <table>
             <thead>
               <tr>{head.map((c, j) => <th key={j} class={set[j]} dir={directionOf(c)}>{inline(c, `t${t}h${j}`, budget)}</th>)}</tr>
             </thead>

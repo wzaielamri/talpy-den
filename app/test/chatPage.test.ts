@@ -34,6 +34,7 @@ before(async () => {
   for (const html of ["chat.html", "harness.html", "settings.html", "tileHarness.html"])
     fs.writeFileSync(path.join(root, "dev", html), fs.readFileSync(path.join(VSCODE, "dev", html), "utf8")
       .replace('href="../webview/theme.css"', `href="${pathToFileURL(path.join(VSCODE, "webview", "theme.css")).href}"`));
+  fs.cpSync(path.join(VSCODE, "media", "icon.png"), path.join(root, "media", "icon.png"));   // (the pictures its chats made)
   fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "chat-page", main: "main.js" }));
   fs.writeFileSync(path.join(root, "main.js"), [
     'const { app, BrowserWindow } = require("electron");',
@@ -51,6 +52,11 @@ before(async () => {
   };
   app = await _electron.launch({ executablePath: ELECTRON, args: [root, "--ozone-platform=headless", "--disable-gpu"], env, cwd: root, timeout: 60000, chromiumSandbox: true });
   page = await app.firstWindow();
+  // (the last message of each type a page is sent, for a test to send again changed)
+  await page.addInitScript(() => {
+    const told: Record<string, unknown> = ((window as unknown as { told: Record<string, unknown> }).told = {});
+    addEventListener("message", (e: MessageEvent<{ type?: string } | null>) => void (e.data?.type && (told[e.data.type] = e.data)));
+  });
 }, { timeout: 120000 });
 
 after(async () => {
@@ -176,7 +182,13 @@ describe("a key does what you'd mean by it", () => {
     await box.press("Control+Enter");
     assert.ok(await until(async () => (await posted("commit")).length === 1, 3000));
     assert.equal((await posted("commit"))[0].message, "Fix week 53");
+    // (one at a time: another waits till it's answered)
+    const button = page.locator(".commit-box button.btn").last();
+    await box.press("Control+Enter");
     await awhile(60);
+    assert.deepEqual([(await posted("commit")).length, await button.innerText(), await button.isDisabled()], [1, "Committing…", true]);
+    await page.evaluate(() => window.postMessage({ type: "result", kind: "commit", ok: false, message: "No name is set" }, "*"));
+    assert.ok(await until(async () => (await button.innerText()) === "Commit" && !(await button.isDisabled()), 2000));
     assert.deepEqual(await posted("send"), []);
     await page.locator(".pane-tabs [role=tab]", { hasText: "Chat" }).click();
     assert.equal(await reply().inputValue(), "delete the old branch and");
@@ -211,6 +223,32 @@ describe("a key does what you'd mean by it", () => {
     assert.deepEqual(await posted("send", "hold"), []);
   });
 
+  test("a /command that waits for the chat's commands stays in the draft its other places have", skip, async () => {
+    await show("idle=1&where=background&offers=wait&shell=app");
+    await hostKeys();
+    await reply().fill("/compact keep the notes");
+    assert.ok(await until(async () => (await posted("draftChanged")).at(-1)?.text === "/compact keep the notes", 2000));
+    await reply().press("Enter");
+    await page.locator(".pane-hint", { hasText: "Reading the chat's commands" }).waitFor({ timeout: 2000 });
+    await awhile(250);
+    assert.equal((await posted("draftChanged")).at(-1)?.text, "/compact keep the notes");
+    await page.evaluate(() => window.postMessage({ type: "offers", offers: { commands: [{ name: "/compact", about: "", kind: "Claude", run: "here" }], files: [], history: [] } }, "*"));
+    assert.ok(await until(async () => (await posted("draftChanged")).at(-1)?.text === "", 2000), "it went: out of the draft");
+  });
+
+  test("the find bar is inside the list at any width, its × in sight", skip, async () => {
+    for (const width of [300, 380, 700]) {
+      await show(`idle=1&where=background&width=${width}`, width, 460);
+      await key("find");
+      await page.locator(".pane-find").waitFor();
+      const [bar, list, close] = await page.evaluate(() => [".pane-find", ".pane-list", ".pane-find button:last-of-type"].map((s) => {
+        const r = [...document.querySelectorAll(s)].at(-1)!.getBoundingClientRect();
+        return { left: r.left, right: r.right };
+      }));
+      assert.ok(bar.left >= list.left - 0.5 && bar.right <= list.right + 0.5 && close.right <= bar.right, `${width}: ${JSON.stringify({ bar, list, close })}`);
+    }
+  });
+
   test("with something over the chat, no key answers what it asks under it: the keys list, the find bar", skip, async () => {
     await show("agent=acp:gemini&ask=keys");
     await hostKeys();
@@ -243,6 +281,27 @@ describe("a key does what you'd mean by it", () => {
     await page.keyboard.press("Enter");
     assert.ok(await until(async () => (await posted("answer")).length === 1, 3000), "nothing over it: Enter answers");
   });
+});
+
+test("a picture left unfolded near the list's end: Review and back, the list is at its end still, and follows what comes", skip, async () => {
+  await show("made=1&theme=dark", 700, 520);
+  const fromEnd = () => page.evaluate(() => { const l = document.querySelector(".pane-list")!; return Math.round(l.scrollHeight - l.scrollTop - l.clientHeight); });
+  await page.locator(".pane-made-line", { hasText: "week53.png" }).click();
+  await page.locator(".pane-made-pic").waitFor({ timeout: 3000 });
+  await page.evaluate(() => { const l = document.querySelector(".pane-list")!; l.scrollTop = l.scrollHeight; });
+  await awhile(100);
+  for (const tab of ["Review", "Chat"]) await page.locator(".pane-tabs [role=tab]", { hasText: tab }).click();
+  await page.locator(".pane-made-pic").waitFor({ timeout: 3000 });
+  await awhile(300);
+  assert.ok((await fromEnd()) <= 1, `${await fromEnd()} px from the end`);
+  await page.evaluate(() => {
+    const c = (window as unknown as { told: { conversation: { answer: { items: object[] } } } }).told.conversation;
+    const items = [...c.answer.items, { kind: "claude", key: "z1", text: "A new reply", at: Date.now() }];
+    window.postMessage({ ...c, answer: { ...c.answer, items, stamp: "z" } }, "*");
+  });
+  await page.locator(".pane-list", { hasText: "A new reply" }).waitFor({ timeout: 3000 });
+  await awhile(100);
+  assert.ok((await fromEnd()) <= 1, `${await fromEnd()} px from the end after a new reply`);
 });
 
 describe("what you attach to your reply", () => {
@@ -288,6 +347,23 @@ describe("what you attach to your reply", () => {
     assert.ok(await until(async () => (await reply().inputValue()).includes("/x/two.png"), 3000));
     await awhile(60);
     assert.deepEqual((await posted("send")).slice(1).map((m) => m.text), []);
+  });
+
+  test("a message that waits for its picture doesn't answer what the chat asks meanwhile", skip, async () => {
+    await show("where=background&picture=wait");
+    const chat = await page.evaluate(() => (window as unknown as { told: { chat: { chat: object } } }).told.chat.chat);
+    await listen();
+    await reply().fill("Also look at this");
+    await give("paste", ["shot.png"]);
+    assert.ok(await until(async () => (await posted("picture")).length === 1, 3000));
+    await reply().press("Enter");
+    await page.locator(".pane-hint", { hasText: "Your message is sent once it's in" }).waitFor({ timeout: 2000 });
+    const permission = { tool: "Bash", line: "Bash: git push", command: "git push", file: "", diff: [], request: "r1", key: "k1", answer: "hook", toolUse: null };
+    await say({ type: "chat", chat: { ...chat, state: "waiting", stateText: "Needs input", stateShort: "Needs input", atWork: false, permission } });
+    await say({ type: "picture", id: (await posted("picture"))[0].id, path: "/x/shot.png", error: "" });
+    await page.locator(".pane-info", { hasText: "Claude asks you something now, so your message wasn't sent" }).waitFor({ timeout: 3000 });
+    assert.deepEqual(await posted("send", "hold", "answer"), []);
+    assert.equal(await reply().inputValue(), "Also look at this [Image: /x/shot.png] ");
   });
 
   test("every picture of a drop goes in, in its order; the others are named as left out; on a host each paste is asked about", skip, async () => {

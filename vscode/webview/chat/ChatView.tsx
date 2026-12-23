@@ -929,6 +929,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [commitOpen, setCommitOpen] = useState(false);
   const [commitText, setCommitText] = useState("");
   const [commitEdited, setCommitEdited] = useState(false);
+  const [committing, setCommitting] = useState(false);   // (one on its way: no other till it's answered)
   const [scale, setScale] = useState(config.scale ?? 1.15);
   const [font, setFont] = useState(config.font ?? ""); // (the conversation's and your reply's: talpyDen.chatFont)
   const [shown, setShown] = useState(true); // (the tab in front: its working Talpy moves only then)
@@ -1258,8 +1259,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [saving, setSaving] = useState(0);
   const pending = useRef(new Map<string, Incoming>());
   // Enter while one is on its way: what's in the box goes once it's in (goes: text, the box as it was then with what
-  // came in since; changed by anything else, it doesn't go by itself)
-  const [goes, setGoes] = useState<{ text: string; how: SendHow; afterTurn: boolean; now: boolean } | null>(null);
+  // came in since; changed by anything else, it doesn't go by itself; asked: what it answers, answersNow)
+  const [goes, setGoes] = useState<{ text: string; how: SendHow; afterTurn: boolean; now: boolean; asked: string } | null>(null);
   // The one that came goes into the box, at its place (null: it couldn't be had, or you took none: nothing goes by itself)
   const cameTo = (id: string, words: string | null) => {
     const at = pending.current.get(id)?.at ?? Infinity;
@@ -1307,13 +1308,22 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // A / command sent before the offers (each command's kind) were read (else /model would go as a message, and save your
   // default model): the words Enter was pressed on, sent once they're in, a line saying so meanwhile. yours: they were in
   // the box, and are out of it till then (back in it if they can't go: Cancel, the offers couldn't be read, or the command
-  // can't run here). Not read: Enter again sends them as they are
-  const [reading, setReadingNow] = useState<{ typed: string; how: SendHow; afterTurn: boolean; yours: boolean } | null>(null);
+  // can't run here). Not read: Enter again sends them as they are. asked: what the box answered then (answersNow)
+  const [reading, setReadingNow] = useState<{ typed: string; how: SendHow; afterTurn: boolean; yours: boolean; asked: string } | null>(null);
   const readingNow = useRef<typeof reading>(null);   // (as the message handler sees it)
   const setReading = (w: typeof reading) => {
     readingNow.current = w;
     setReadingNow(w);
   };
+  // What your words in the box answer now ("": nothing asked, they go as a message). What waited since Enter goes by
+  // itself only as what it was then: a prompt that came meanwhile isn't answered by words meant for the chat, nor the
+  // next one by an answer to the last
+  const asks = replyAnswers(chat);
+  const answersNow = useRef("");
+  answersNow.current = asks ? `${asks}|${askKeyOf(chat!.permission!)}` : "";
+  const answersElse = (was: string) => was === answersNow.current ? ""
+    : was ? "What it asked has changed, so your answer wasn't sent. Press Enter to send it now"
+    : `${whoNow.current} asks you something now, so your message wasn't sent. Press Enter to answer with it`;
   const offersFailed = useRef(false);
   const typedIn = useRef("");   // (a command on its way to its terminal: out of the box once it's there)
   useEffect(() => {
@@ -1599,9 +1609,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         setOffers(m.offers);
         offersNow.current = m.offers;
         offersFailed.current = !m.offers;
-        const waited = readingNow.current;
+        const waited = readingNow.current, why = waited ? answersElse(waited.asked) : "";
         setReading(null);
-        if (waited && m.offers) sendNow.current(waited.how, waited.afterTurn, waited.typed, false, waited.yours);
+        if (waited && why) {
+          if (waited.yours) setText((t) => boxWith(waited.typed, t));
+          setInfo({ ok: false, message: why });
+        } else if (waited && m.offers) sendNow.current(waited.how, waited.afterTurn, waited.typed, false, waited.yours);
         else if (waited) {
           if (waited.yours) setText((t) => boxWith(waited.typed, t));
           setInfo({ ok: false, message: `Couldn't read the chat's commands, so ${commandName(waited.typed)} wasn't sent. Press Enter again to send it as it is` });
@@ -1833,6 +1846,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           setText((t) => boxAfterSend(t, sent));   // (what went leaves the box; what you typed meanwhile, as it said Sending…, stays)
           setAskHow(false);
         }
+        if (m.kind === "commit") setCommitting(false);
         if (m.kind === "commit" && m.ok) {
           setCommitOpen(false);
           setCommitEdited(false);
@@ -1881,26 +1895,28 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // put in the box as it is, its caret, selection and scroll left where they were (and not said back). VS Code's tab is
   // its only place: nothing goes
   const draftSaid = useRef(text); // (the box as its other place has it, as far as this view knows)
+  // (a command that waits for the chat's commands is out of the box, but still yours to send: in the draft till it went)
+  const draft = reading?.yours ? boxWith(reading.typed, text) : text;
   const keepBox = useRef<{ start: number; end: number; top: number } | null>(null);
   useEffect(() => {
-    if (shell !== "app" || text === draftSaid.current) return undefined;
+    if (shell !== "app" || draft === draftSaid.current) return undefined;
     const say = () => {
-      draftSaid.current = text;
-      post({ type: "draftChanged", text });
+      draftSaid.current = draft;
+      post({ type: "draftChanged", text: draft });
     };
-    if (!text) {
+    if (!draft) {
       say();
       return undefined;
     }
     const t = window.setTimeout(say, 150);
     return () => window.clearTimeout(t);
-  }, [text]);
+  }, [draft]);
   // Where the page is (VS Code's: its channel keeps it, for a page loaded anew), 150 ms after the box, the tab or the list's
   // scroll last changed: its box, its tab (Chat or Steps; the Review tab: Chat), the row at the list's top (none at its
   // end, or on the Review tab: where it was on Chat or Steps last)
   const keepTimer = useRef(0);
-  const keptNow = useRef({ text, tab, top: kept?.top ?? null });
-  keptNow.current = { ...keptNow.current, text, tab };
+  const keptNow = useRef({ text: draft, tab, top: kept?.top ?? null });
+  keptNow.current = { ...keptNow.current, text: draft, tab };
   const keepSoon = () => {
     if (!channel.keep || place !== "page") return;
     window.clearTimeout(keepTimer.current);
@@ -1911,13 +1927,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       channel.keep?.({ draft: now.text, tab: now.tab === "steps" ? "steps" : "chat", top: now.top });
     }, 150);
   };
-  useEffect(() => keepSoon(), [text, tab]);
+  useEffect(() => keepSoon(), [draft, tab]);
   useEffect(() => () => window.clearTimeout(keepTimer.current), []);
   const draftNow = useRef((_text: string) => {});
   draftNow.current = (given) => {
     if (typeof given !== "string") return;
     draftSaid.current = given;
-    if (given === text) return;
+    if (given === draft) return;
+    setReading(null);   // (changed in its other place: a command that waits here is yours again there)
     const box = reply.current;
     keepBox.current = box ? { start: box.selectionStart, end: box.selectionEnd, top: box.scrollTop } : null;
     setText(given);
@@ -2077,7 +2094,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const typed = given ?? text;
     const said = typed.trim();
     if (given === undefined && saving > 0) {   // (a picture or file of it is on its way: once it's in)
-      setGoes({ text, how, afterTurn, now });
+      setGoes({ text, how, afterTurn, now, asked: answersNow.current });
       return;
     }
     if (given === undefined && offer.length) {
@@ -2099,7 +2116,6 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     setNewSince((was) => newSinceAfterSend(was, said));   // (you've read on: the line goes; not for its Recap)
     askUsual();
     // (a background chat that asks you something: your words answer it, as in its own prompt; never stopped for it)
-    const asks = replyAnswers(chat);
     if (asks && !afterTurn && how !== "copy") {
       if (answering) return;
       answeredWith.current = typed;
@@ -2114,7 +2130,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       return;
     }
     if (/^\/\S/.test(said) && !known && !offersFailed.current) {
-      setReading({ typed, how, afterTurn, yours: given === undefined });
+      setReading({ typed, how, afterTurn, yours: given === undefined, asked: answersNow.current });
       if (given === undefined) {
         setText("");
         setCursor(0);
@@ -2208,7 +2224,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   useEffect(() => {
     if (!goes || (saving > 0 && goes.text === text)) return;
     setGoes(null);
-    if (goes.text === text) send(goes.how, goes.afterTurn, undefined, goes.now);   // (else the box changed since: Enter again)
+    if (goes.text !== text) return;   // (the box changed since: Enter again)
+    const why = answersElse(goes.asked);
+    if (why) setInfo({ ok: false, message: why });
+    else send(goes.how, goes.afterTurn, undefined, goes.now);
   }, [goes, saving, text]);
   useEffect(() => {
     if (startNext.current && text.trim() && chat) {
@@ -2480,7 +2499,6 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // (what Enter sends with, and a suggested reply: one open in the panel is taken over, once Claude's idle there; while
   // it works there, copied for the panel)
   const enterHow: SendHow = inPanel && !chat?.busy ? "takeover" : "enter";
-  const asks = replyAnswers(chat);
   // (another agent's permission with a No of its own: your reply picks that No, by its own name, then goes as your next
   // message; the box's button, the line under it and the prompt's note row say that name)
   const agentNo = acp && asks === "deny" ? (askChoiceFor(askChoices(chat?.permission), "deny")?.label ?? "") : "";
@@ -2580,8 +2598,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     setCtxMenu(null);
   };
   // The Review tab's commit box: its button, or Ctrl+Enter in it, as in VS Code's own
-  const canCommit = !!commitText.trim() && !!review?.repos.length;
-  const commitNow = () => { if (canCommit) post({ type: "commit", message: commitText }); };
+  const canCommit = !!commitText.trim() && !!review?.repos.length && !committing;
+  const commitNow = () => {
+    if (!canCommit) return;
+    setCommitting(true);
+    post({ type: "commit", message: commitText });
+  };
   const continueNew = () => {
     send("auto", typedLater(chat), HANDOFF_PROMPT);
     setHandoff(true);
@@ -2891,7 +2913,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     fold: (key, now, e) => toggleFold(key, now)(e),
     toggle: (key) => setOpen((was) => ({ ...was, [key]: !was[key] })),
     toggleAsked: (key) => setOpen((was) => ({ ...was, [key]: !(was[key] ?? allOpen) })),
-    grew: () => { if (list.current) measure(list.current); },
+    grew: (kept) => {
+      const el = list.current;
+      if (el && kept && follow.current) el.scrollTop = el.scrollHeight;
+      else if (el) measure(el);
+    },
     big: setBig,
     release,
     takeBack: (id, edit) => void takeBack(id, edit),
@@ -4360,12 +4386,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                   setCommitText((e.target as HTMLTextAreaElement).value);
                   setCommitEdited(true);
                 }}
-                onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && ownEnter(e)) commitNow(); }}
+                onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && !e.repeat && ownEnter(e)) commitNow(); }}
               />
               <div class="pane-buttons">
                 <button type="button" class="btn secondary" onClick={() => setCommitOpen(false)}>Cancel</button>
                 <button type="button" class="btn" title={`Commit (${MAC ? "Cmd" : "Ctrl"}+Enter)`} disabled={!canCommit} onClick={commitNow}>
-                  Commit
+                  {committing ? "Committing…" : "Commit"}
                 </button>
               </div>
             </div>

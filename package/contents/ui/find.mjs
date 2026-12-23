@@ -133,28 +133,28 @@ export function plainOf(md, fence = "", depth = 0) {
             continue;
         }
         if (block !== null && !mark && (!item || /^\s{2}/.test(line)) && block.length < JOINED_MAX)
-            block += (breaks ? "\n" : " ") + line.trim();
+            block = (!breaks ? block + " " : block.endsWith("\\") ? block.slice(0, -1) + "\r" : block + "\n") + line.trim();
         else {
             close();
             block = mark ? line.slice(mark[0].length).trim() : line.trim();
             item = !!mark;
         }
-        breaks = line.endsWith("  ") || line.endsWith("\\");   // (a line break asked for)
-        if (breaks && block.endsWith("\\"))
-            block = block.slice(0, -1);
+        breaks = line.endsWith("  ") || line.endsWith("\\");   // (a line break asked for: by a \, a \r in its place for wordsOf)
     }
     close();
     return out.join("\n");
 }
-// (a line's marks for bold, italics, code, links, struck text left out; code as it is, whatever marks it holds. Code in
-// two or three backticks can hold fewer of them. No pattern looks past the next mark of its own, as the page's: a
-// reply made of marks that never end takes no time either)
+// (a line's marks for bold, italics, code, links, struck text left out; code as it is, whatever marks it holds, but its
+// lines' ends a space, and without the one space at each end that keeps a backtick of its own apart. Code in two or
+// three backticks can hold fewer of them. No pattern looks past the next mark of its own, as the page's: a reply made of
+// marks that never end takes no time either)
 const CODE = /```(?!`)((?:[^`]|`{1,2}(?!`))+)```(?!`)|``(?!`)((?:[^`]|`(?!`))+)``(?!`)|`([^`]+)`/g;
 function wordsOf(line) {
     const code = [];
     return line
         .replace(CODE, (_all, three, two, one) => {
-            code.push(three || two || one);
+            const said = (three || two || one).replace(/\r/g, "\\ ").replace(/\n/g, " ");
+            code.push(said.startsWith(" ") && said.endsWith(" ") && said.trim() ? said.slice(1, -1) : said);
             return "\u0001";
         })
         .replace(/!?\[([^\][]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
@@ -164,6 +164,7 @@ function wordsOf(line) {
         .replace(/~~(\S(?:(?:(?!~~)[\s\S])*?\S)?)~~/g, "$1")
         .replace(/(^|[^\w*])\*(?=[^\s*])([^*]*?[^\s*])\*(?![\w*])/g, "$1$2")
         .replace(/(^|\W)_(?=[^\s_])([^_]*?[^\s_])_(?!\w)/g, "$1$2")
+        .replace(/\r/g, "\n")
         .replace(/\u0001/g, () => (code.length ? code.shift() : ""));
 }
 
