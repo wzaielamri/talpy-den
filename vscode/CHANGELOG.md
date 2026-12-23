@@ -242,7 +242,7 @@
   between Chat, Steps and Review leaves you at the same part of the conversation.
 - Replies are drawn as written: tables with one dash per column and their alignment, task lists, line breaks, code and
   lists in a quote, and a line that starts with code in three backticks, which turned the rest into one code block.
-  Find finds words a reply breaks over two lines.
+  Paragraphs, lists and what follows code stand apart. Find finds words a reply breaks over two lines.
 - Hebrew, Arabic and other right-to-left text reads in its own order in Talpy Chat, in messages, in what's asked and in
   every box you type in; code and addresses stay left to right.
 - Talpy Chat in a narrow or short window keeps every tag, the context and the folder in its header, its working line

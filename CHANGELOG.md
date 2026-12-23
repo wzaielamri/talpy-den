@@ -120,7 +120,7 @@
 - **Files and pictures go into your reply as you attached them:** in their order, every picture of a paste or drop, and words dragged onto the box too.
 - **A file dropped on a chat in the app is named in your reply;** until now only pictures went in.
 - **Talpy Chat keeps your place:** what you unfold at the end of a working chat stays where you clicked it, and switching between Chat, Steps and Review leaves you at the same part of the conversation.
-- **Replies are drawn as written:** tables with one dash per column and their alignment, task lists, line breaks, code and lists in a quote, and a line that starts with code in three backticks, which turned the rest into one code block. Find finds words a reply breaks over two lines.
+- **Replies are drawn as written:** tables with one dash per column and their alignment, task lists, line breaks, code and lists in a quote, and a line that starts with code in three backticks, which turned the rest into one code block. Paragraphs, lists and what follows code stand apart. Find finds words a reply breaks over two lines.
 - **Hebrew, Arabic and other right-to-left text reads in its own order in Talpy Chat,** in messages, in what's asked and in every box you type in; code and addresses stay left to right.
 - **Talpy Chat in a narrow or short window** keeps every tag, the context and the folder in its header, its working line on one line, and a prompt's buttons and Send in reach. A picture or video a chat made shows its whole name there.
 - **Talpy Chat's menus work with the keyboard,** and a screen reader is told whose each message is, what the chat asks and what couldn't be sent. The keyboard's focus can be seen on every button.
