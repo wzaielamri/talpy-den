@@ -2464,6 +2464,57 @@ class KeepGoingTests(TaskFixture):
     def kept(self):
         return td.kept_chats(self.cache_root())
 
+    def open_with(self, **entry):
+        """The chat open in a session (entry's fields) that runs something in the background, and its row."""
+        write(self.home / ".claude-work/sessions/77.json", session(self.SID, cwd=str(self.folder), **entry))
+        rows = self.group(self.collect(with_tokens=False), "work")["sessions"]
+        return next(s for s in rows if s["sessionId"] == self.SID)
+
+    def test_a_limit_stops_a_chat_whose_background_command_runs_on(self):
+        # a server it started, say: Claude counts it as work, but the turn is over, and only the limit's reset
+        # lets the chat go on
+        job = {"state": "working", "tempo": "idle", "sessionId": self.SID, "updatedAt": iso(self.now - 55),
+               "inFlight": {"tasks": 1, "kinds": ["local_agent"]}}
+        write(self.home / ".claude-work/jobs/aabbccdd/state.json", job)
+        self.say()
+        self.queue("--keep-going", self.SID, "--profile", ".claude-work", "--name", "Fix it")
+        for entry, says in (({"status": "shell"}, "A command still runs in the background"),
+                            ({"status": "idle", "kind": "bg", "jobId": "aabbccdd"}, "Its background work still runs")):
+            self.entries = self.entries[:1]
+            self.say(self.limit(self.now - 60))
+            row = self.open_with(**entry)
+            self.assertEqual((row["state"], (row["stopped"] or {}).get("kind"), row["turnOver"], row["workingOn"]),
+                             ("idle", "limit", False, ""), entry)
+            self.assertEqual(row["stopped"]["text"], "You've hit your session limit · resets 10:40am (UTC) · " + says)
+            (task,) = self.look(self.now_ms, [row])
+            self.assertEqual(task["startAt"], self.reset + 60_000)
+            # your next message has it at work again
+            self.say(prompt("and the docs", self.now - 10))
+            row = self.open_with(**dict(entry, status="busy"))
+            self.assertEqual((row["state"], row["stopped"]), ("working", None))
+            td.change_queue(self.cache_root(), edit=lambda tasks: tasks.clear() or True)
+        # a turn that ended by itself leaves it at work on that, as before
+        self.say(reply("It runs.", self.now - 5, msg_id="m2"))
+        row = self.open_with(status="shell")
+        self.assertEqual((row["state"], row["reason"], row["turnOver"], row["stopped"]), ("working", "background shell", True, None))
+
+    def test_a_chat_a_limit_stopped_can_be_stopped_with_its_background_command(self):
+        # listed as stopped by the limit: the stop button asks nothing about work going on
+        self.say(self.limit(self.now - 60))
+        write(self.home / ".claude-work/sessions/77.json", session(self.SID, cwd=str(self.folder), status="shell"))
+        with mock.patch.object(td, "end_process", return_value=(True, "Stopped")) as ended:
+            self.assertEqual(jump.stop(self.home, [], self.SID), (True, "Stopped"))
+            self.assertEqual(td.stop_chat_by_id(self.home, [], self.SID), (True, "Stopped"))
+            self.assertEqual(ended.call_count, 2)
+            # one that works again isn't
+            self.say(prompt("and the docs", self.now - 10))
+            for stop in (jump.stop, td.stop_chat_by_id):
+                self.assertEqual(stop(self.home, [], self.SID), (False, "It's working again, so it wasn't stopped"))
+        # nor does a move end the command
+        self.say(self.limit(self.now - 5))
+        self.assertEqual(td.end_for_handover(self.home, td.discover_profiles(self.home, []), self.SID),
+                         (False, "It runs something in the background, so it stays where it is"))
+
     def test_it_goes_on_after_every_limit_until_you_switch_it_off(self):
         self.say(self.limit(self.now - 60))
         self.assertEqual(self.queue("--keep-going", self.SID, "--profile", ".claude-work", "--name", "Fix it")["message"],

@@ -2128,6 +2128,8 @@ def send(home, extra_dirs, profile_key, chat_id, text, session_id=None, how="aut
 TURN_RUNS = "Its turn isn't over yet: it's sent when it is"
 # (why: what Claude's background service said; queued: a message for when the turn ends, which waits)
 STOP_WOULD_END = "{why}, and stopping the chat to go on with it would end what it runs in the background: {then}"
+WOULD_END = ("Its turn is over, but it still runs something in the background, which going on here would end: type your "
+             "message in its terminal, or send it once that's done")
 
 
 def stop_would_end(why, queued=False):
@@ -2281,7 +2283,8 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
             return {"ok": False, "message": message}
     elif entry is not None and route != "vscode":
         if state != "idle":
-            return {"ok": False, "message": "It's at work: send it when this turn ends"}
+            return {"ok": False, "message": WOULD_END if td.turn_over(entry, job, td.transcript_turn_ended(path))
+                    else "It's at work: send it when this turn ends"}
         if twice:
             return {"ok": False, "message": twice}
         ok, message = td.stop_chat(entry)

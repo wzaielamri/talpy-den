@@ -2223,10 +2223,17 @@ class SendTests(SendFixture):
             self.assertEqual(self.send("background")["how"], "background")
         stopped.assert_called_once()
         went_on.assert_called_once()
+        self.chat(prompt("fix it", self.now - 100), text_reply("Done.", self.now - 90, "m1", "end_turn"),
+                  prompt("and the tests", self.now - 10))
         self.live(status="busy")
         with mock.patch.object(td, "stop_chat") as stopped:
             answer = self.send("background")
         self.assertIn("send it when this turn ends", answer["message"])
+        # (its turn over, a command it started still running, a server say: the turn's end isn't what it waits for)
+        self.live(status="shell")
+        with mock.patch.object(td, "stop_chat") as stopped:
+            answer = self.send("background")
+        self.assertEqual((answer["ok"], answer["message"]), (False, pane.WOULD_END))
         stopped.assert_not_called()
         with mock.patch.object(pane, "copy_to_clipboard", return_value=True):
             self.assertEqual(self.send("copy")["how"], "copy")
@@ -3169,6 +3176,12 @@ class ChatPickTests(SendFixture):
             with mock.patch.object(td, "background_commands", return_value=["npm run dev"]):
                 said = self.set(model="sonnet")["message"]
             self.assertIn("It runs a command in the background (npm run dev)", said)
+            # (as its status says it too, once its turn is over: not "at work")
+            self.live(kind="bg", status="shell", jobId=SID[:8])
+            for found, says in ((["npm run dev"], "a command in the background (npm run dev): changing"),
+                                ([], "a command in the background: changing")):
+                with mock.patch.object(td, "background_commands", return_value=found):
+                    self.assertIn("It runs " + says, self.set(model="sonnet")["message"])
             # a terminal's: /model there
             self.live(kind="interactive", status="idle")
             answer = self.set(model="sonnet")

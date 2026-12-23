@@ -1474,7 +1474,7 @@ def stop(home, extra_dirs, session_id, profile_dir=None, busy=False):
         return False, "That chat isn't running any more"
     if not job_id:
         if entry is not None and entry.get("kind") == "interactive":
-            return td.stop_chat(entry, busy_ok=busy)
+            return td.stop_chat(entry, busy_ok=busy, path=td.transcript_path(profile, entry.get("sessionId")))
         return False, "Only background chats and chats with a process can be stopped here"
     claude = claude_path(home)
     if not claude:

@@ -782,6 +782,16 @@ def turn_over(entry, job=None, ended=False):
     return status == "busy" and bool(ended)
 
 
+def limit_ended(entry, job, peek):
+    """Did a usage limit end the newest turn (peek: chat_peek) of a live
+    session that counts as at work only on what it runs in the background
+    (turn_over: a server it started, say)? Its chat is stopped then, as one
+    that runs nothing is, until the limit resets. Not one that's "busy": a
+    message you just sent it may not be in its transcript yet."""
+    return ((peek or {}).get("stopped") or {}).get("kind") == "limit" and entry.get("status") != "busy" \
+        and turn_over(entry, job, peek.get("turnEnded"))
+
+
 def turn_ended(e):
     """Does this transcript entry, the newest of the main thread (user or
     assistant), end Claude's turn: a finished reply that calls no tool
@@ -1431,6 +1441,10 @@ def live_row(entry, profile, holder, home, ctx):
     if not row["tmux"] and row["entrypoint"] != "claude-vscode" and row["kind"] != "bg":
         row["terminalApp"] = terminal_name(row["pid"]) or None
     row = finish_row(row, job, job_id, profile, ctx, alive=True)
+    if row["state"] == "working" and limit_ended(entry, job, row["peek"]):
+        stop = row["peek"]["stopped"]
+        runs = "A command still runs in the background" if entry.get("status") == "shell" else "Its background work still runs"
+        row.update(state="idle", workingOn="", stopped=dict(stop, text=f"{stop['text']} · {runs}"))
     # (its turn over, what it runs in the background going on: by its status, else its transcript's end)
     row["turnOver"] = row["state"] == "working" and turn_over(entry, job, (row["peek"] or {}).get("turnEnded"))
     return row
@@ -10903,15 +10917,17 @@ def end_leftovers(tree, wait=LEFTOVER_WAIT):
     return len(left)
 
 
-def stop_chat(entry, busy_ok=False, wait=END_WAIT):
+def stop_chat(entry, busy_ok=False, wait=END_WAIT, path=None):
     """Stop the process of a chat (see above): (ok, message). Unless busy_ok
     (you were told it's working or waiting), only an idle one: a chat that got
-    back to work since you asked isn't touched."""
+    back to work since you asked isn't touched. path: its transcript, where
+    one a usage limit stopped counts as idle too, as its row says it
+    (limit_ended): what it runs in the background ends with it."""
     import signal
     if entry.get("kind") != "interactive":
         return False, "Only chats in a terminal or in VS Code can be stopped this way"
     state = session_state(entry)
-    if not busy_ok and state != "idle":
+    if not busy_ok and state != "idle" and not (path is not None and limit_ended(entry, None, chat_peek(path))):
         return False, ("It's working again" if state == "working" else "It's waiting for you now") + ", so it wasn't stopped"
     sig = signal.SIGINT if entry.get("entrypoint") == "claude-vscode" else signal.SIGTERM
     return end_process(entry, sig, wait, "Stopped; the chat is kept",
@@ -11264,8 +11280,11 @@ def find_chat_live(home, extra_dirs, session_id, profile_key=None):
 
 
 def stop_chat_by_id(home, extra_dirs, session_id, profile_key=None, busy_ok=False, wait=END_WAIT):
-    entry = find_chat_entry(home, extra_dirs, session_id, profile_key)
-    return stop_chat(entry, busy_ok, wait) if entry else (False, "That chat isn't running any more")
+    found = find_chat_live(home, extra_dirs, session_id, profile_key)
+    if found is None:
+        return False, "That chat isn't running any more"
+    entry, runs_on = found
+    return stop_chat(entry, busy_ok, wait, transcript_path(runs_on, session_id))
 
 
 def interrupt_chat_by_id(home, extra_dirs, session_id, profile_key=None):
@@ -12266,7 +12285,7 @@ def end_for_handover(home, profiles, chat_id, claude=None):
     for entry, runs_on in open_chats(profiles, chat_id):
         if entry.get("entrypoint") == "claude-vscode":
             return False, IN_VSCODE
-        if session_state(entry) != "idle":
+        if session_state(entry) != "idle" and entry.get("status") != "shell":  # (a shell: its turn is over, below)
             return False, "It's at work again, so it stays where it is"
         # (idle by its session file, but its job may still have tasks in flight, a shell in its fan: stopping
         # it would end them)
