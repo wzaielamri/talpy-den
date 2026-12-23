@@ -31,6 +31,7 @@ export type Asked =
   | ["send", string, string, { mime: string; data: string }[]]
   | ["send", string, string, { mime: string; data: string }[], string]
   | ["cancel", string]
+  | ["stopAndSend", string]
   | ["answer", string, string | null, ...unknown[]]
   | ["setConfig", string, string, string | boolean];
 
@@ -117,6 +118,9 @@ export class FakeAgents {
   }
   async cancel(key: string): Promise<void> {
     this.asked.push(["cancel", key]);
+  }
+  async stopAndSend(key: string): Promise<void> {
+    this.asked.push(["stopAndSend", key]);
   }
   answer(askId: string, optionId: string | null, answers?: unknown): { ok: boolean; message: string } {
     this.asked.push(["answer", askId, optionId, ...(answers === undefined ? [] : [answers])]);

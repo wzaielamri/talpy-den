@@ -7162,15 +7162,23 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 }
 
 /* Your reply: a box like Claude's prompt, › and what you type */
+/* (in a narrow chat its buttons go under the message, together) */
 .pane-queued {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   color: var(--td-working-text);
 }
 
-.pane-queued span {
-  flex: 1 1 auto;
+.pane-queued-acts {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.pane-queued > span {
+  flex: 1 1 200px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

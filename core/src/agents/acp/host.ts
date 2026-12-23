@@ -650,32 +650,51 @@ export class AcpHost implements Disposable {
       this.notSent(chat, STOPPED_FIRST);
       if (chat.goingOn) clearImmediate(chat.goingOn);
       chat.goingOn = null;
-      for (const open of [...chat.asks.values()]) {
-        open.settle(null);
-        this.closeAsk(open, "cancelled");
-      }
+      this.settleAll(chat);
       this.changed(chat);
       return;
     }
     const p = this.running(chat);
     if (!p) return;
-    const { turns, prompting } = chat;
     const back = chat.queue.length;
     this.handBack(chat);
+    await this.stopTurn(chat, p, back !== chat.queue.length);
+  }
+
+  /** Stop and Send: the agent's turn stopped as cancel does, but the messages queued stay, and the oldest goes as that
+   * turn ends (turnDone), so nothing is lost on its way: not should the agent never answer the Stop, or end (it's handed
+   * back then). Nothing queued any more (it went as the turn ended meanwhile), or a chat still opening: nothing done */
+  async stopAndSend(key: string): Promise<void> {
+    const chat = this.chatList.get(key);
+    const p = chat && this.running(chat);
+    if (!p || chat.opening || !chat.queue.length) return;
+    if (chat.prompting) return chat.stopping ? undefined : this.stopTurn(chat, p, false); // (stopping already: it goes as that ends)
+    if (!chat.asks.size) return; // (on its way)
+    this.goOnSoon(chat);
+    this.settleAll(chat);
+  }
+
+  // (its open asks answered cancelled, then session/cancel; changed: whether its watchers are to be told of more)
+  private async stopTurn(chat: Chat, p: AcpProcess, changed: boolean): Promise<void> {
+    const { turns, prompting } = chat;
     if (prompting) {
       chat.stopping = true;
       this.stopDeadline(chat, turns);
     }
-    for (const open of [...chat.asks.values()]) {
-      open.settle(null);
-      this.closeAsk(open, "cancelled");
-    }
-    if (back !== chat.queue.length) this.changed(chat);
+    this.settleAll(chat);
+    if (changed) this.changed(chat);
     // (their answers go first: the SDK writes them in the microtasks before this)
     await new Promise<void>((done) => setImmediate(done));
     // (the turn it was for ended meanwhile, and your next message may have started another: that one isn't stopped)
     if (chat.turns !== turns || chat.prompting !== prompting || chat.closed) return;
     await p.agent.notify(acp.methods.agent.session.cancel, { sessionId: chat.sessionId }).catch(() => undefined);
+  }
+
+  private settleAll(chat: Chat): void {
+    for (const open of [...chat.asks.values()]) {
+      open.settle(null);
+      this.closeAsk(open, "cancelled");
+    }
   }
 
   /** Your queued messages taken back, as you wrote them: the one at index among those waiting (queued), else every one
@@ -1363,10 +1382,7 @@ export class AcpHost implements Disposable {
       chat.unanswered = true;
       turnEnded(chat.state, "cancelled", null, now);
       addNote(chat.state, `${nameOf(chat.agent)} didn't answer the Stop.`, false, now);
-      for (const open of [...chat.asks.values()]) {
-        open.settle(null);
-        this.closeAsk(open, "cancelled");
-      }
+      this.settleAll(chat);
       this.logTurn(chat, "cancelled");
       this.record(chat, false);
       this.handBack(chat);
@@ -1663,10 +1679,7 @@ export class AcpHost implements Disposable {
     chat.stopping = false;
     // (the turn's end first, so the change that closes an ask still open shows it, with the chat idle: told once)
     if (!chat.closed) turnEnded(chat.state, stop, message, this.now());
-    for (const open of [...chat.asks.values()]) {
-      open.settle(null);
-      this.closeAsk(open, "cancelled");
-    }
+    this.settleAll(chat);
     if (chat.closed) return;
     this.logTurn(chat, stop);
     this.record(chat, false);

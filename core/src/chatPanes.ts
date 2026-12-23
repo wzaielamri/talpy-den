@@ -2252,6 +2252,12 @@ class Pane implements Disposable, ReadPlace {
       case "stop":
         if (!this.fresh) this.result("stop", await this.owner.interrupt(this.chat));
         break;
+      case "stopAndSend": {
+        // (only while the message the page showed still waits: gone as the turn ended meanwhile, it's the turn a stop would stop)
+        const driver = this.fresh ? undefined : this.owner.driverOf(this.chat);
+        if (driver && acpPanes().agentQueued(driver.queued(this.chat), this.chatKey)?.prompt === m.prompt) this.result("stop", await driver.stopAndSend(this.chat));
+        break;
+      }
       case "remoteControl": {
         if (this.agentChat) {
           this.result("remoteControl", { ok: false, message: REMOTE_CLAUDE_ONLY });

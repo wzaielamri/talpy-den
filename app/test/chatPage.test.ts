@@ -1226,6 +1226,25 @@ describe("another coding agent's chat", () => {
     assert.equal(await page.locator('img[src="x"]').count(), 0);
   });
 
+  test("Stop and Send on the message that waits, and Ctrl+Enter in the empty box: posted once for the words shown; not on a Claude chat", skip, async () => {
+    const line = page.locator(".pane-queued"), send = line.getByRole("button", { name: "Stop and Send" });
+    await show("theme=dark&agent=acp:gemini&ask=none&queued=1");
+    await listen();
+    await send.waitFor({ timeout: 10000 });
+    assert.match((await send.getAttribute("title")) ?? "", /^Stops what Gemini CLI is doing and sends this now\. \(Ctrl\+Enter, in an empty box\)$/);
+    const ctrlEnter = () => page.evaluate(() => window.postMessage({ type: "key", key: "sendNow" }, "*"));
+    await ctrlEnter();
+    assert.ok(await until(async () => (await posted("stopAndSend")).length === 1, 3000));
+    assert.deepEqual((await posted("stopAndSend")).map((m) => (m as unknown as { prompt: string }).prompt), ["Then update the changelog."]);
+    assert.ok(await line.getByRole("button", { name: "Stopping…" }).isDisabled());
+    await ctrlEnter();
+    await page.waitForTimeout(100);
+    assert.deepEqual([(await posted("stopAndSend")).length, (await posted("send")).length], [1, 0]);
+    await show("theme=dark&ask=none&queued=1");
+    await line.waitFor({ timeout: 10000 });
+    assert.equal(await send.count(), 0);
+  });
+
   test("Suggest replies: chips for the question its reply ends with, in its name, none of your usual replies; a click sends one, Alt+2 the second", skip, async () => {
     const chip = page.locator(".pane-chip");
     await show("theme=dark&agent=acp:gemini&ask=none&chips=options");

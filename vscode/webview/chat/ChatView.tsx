@@ -22,7 +22,7 @@
 
 import { type ComponentChildren, Fragment, type JSX, render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sideWidthOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, canReach, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
+import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, stopAndSendTitle, sidePickOf, sideWidthOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, canReach, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { TaskList } from "../components/TaskList";
 import { AgentPanel } from "./AgentPanel";
@@ -310,10 +310,13 @@ const TILE_WHAT: Record<string, string> = {
   close: "Close the tile",
 };
 // Another agent's chat (agent: its name and what it can do): none of Claude Code's own keys (the grey rest of a usual
-// reply, Send Now's 5 s wait, a background send, bookmarks, its window), a picture's paste only where
+// reply, a background send, bookmarks, its window), a picture's paste only where
 // it takes pictures, Claude's name its; and the keys of its own choices when it asks
-const AGENT_NO_KEYS: ReadonlySet<string> = new Set(["complete", "sendNow", "sendBackground", "bookmark", "bookmarks", "bookmarkSteps", "openWindow"]);
+const AGENT_NO_KEYS: ReadonlySet<string> = new Set(["complete", "sendBackground", "bookmark", "bookmarks", "bookmarkSteps", "openWindow"]);
 const AGENT_KEY_WHAT: Record<string, string> = {
+  send: "Send (Shift+Enter: a new line)",
+  sendNow: "Stop and Send, in an empty box: stops the turn and sends the message waiting now",
+  history: "Your earlier messages",
   allow: "Its first Allow Once choice, if it offers one (questions: Send Answers)",
   always: "Its first Always Allow choice, if it offers one",
   deny: "Its first Deny choice, with a note, if it offers one (questions: Decline…)",
@@ -2204,6 +2207,23 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const last = outgoingNow.current.filter((x) => x.state === "held").at(-1);
     if (last) release(last.id);
   };
+  // Stop and Send, on another agent's chat (it takes nothing during its turn): its turn stopped, and the message waiting
+  // sent as it ends, all in its host (pane.ts stopAndSend); Ctrl+Enter in an empty box. stopSent: the words it was
+  // pressed for ("Stopping…" till they went, or came back to the box)
+  const stopSent = useRef("");
+  const canStopAndSend = acp && !!chat?.queued && (!!chat.permission || agentStopOf(chat, who).can);
+  const stopAndSend = () => {
+    if (!canStopAndSend || stopping) return;
+    stopSent.current = chat!.queued!.prompt;
+    setStopping(true);
+    post({ type: "stopAndSend", prompt: stopSent.current });
+  };
+  useEffect(() => {
+    if (stopSent.current && chat?.queued?.prompt !== stopSent.current) {
+      stopSent.current = "";
+      setStopping(false);
+    }
+  }, [chat?.queued?.prompt]);
   const takeBack = (id: number, edit: boolean): boolean => {
     const p = outgoingNow.current.find((x) => x.id === id && x.state === "held");
     if (!p) return false;
@@ -3059,7 +3079,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     switch (k) {
       case "sendNow": {   // (in an empty box: the message waiting goes now)
         if (text.trim()) send(enterHow, false, undefined, true);
-        else releaseLast();
+        else if (!acp) releaseLast();
+        else if (Date.now() - heldKey.current > 1000) stopAndSend(); // (the key held down after a message went: its repeats stop nothing)
         return;
       }
       case "sendLater":
@@ -4155,9 +4176,17 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               <span title={(chat.queued.retryAt && chat.queued.refused) || undefined}>
                 {chat.queued.retryAt ? `Tries again at ${clockText(chat.queued.retryAt)}` : "Sent when this turn ends"}: {chat.queued.prompt}{chat.queued.error ? ` (${chat.queued.error})` : ""}
               </span>
-              <button type="button" class="btn secondary small" onClick={() => setUnqueueAsk(unqueueAsk === chat.queued!.id ? "" : chat.queued!.id)}>
-                <Icon name={I.cancel} tone={T.cancel} />Cancel
-              </button>
+              <div class="pane-queued-acts">
+                {canStopAndSend ? (
+                  <button type="button" class="btn secondary small" disabled={stopping} onClick={stopAndSend}
+                    title={`${stopAndSendTitle(who, (chat.queued.count ?? 1) > 1)} (${keyText("sendNow", shell, MAC)}, in an empty box)`}>
+                    <Icon name={I.send} />{stopping ? "Stopping…" : "Stop and Send"}
+                  </button>
+                ) : null}
+                <button type="button" class="btn secondary small" onClick={() => setUnqueueAsk(unqueueAsk === chat.queued!.id ? "" : chat.queued!.id)}>
+                  <Icon name={I.cancel} tone={T.cancel} />Cancel
+                </button>
+              </div>
             </div>
           ) : null}
           {chat?.queued && unqueueAsk === chat.queued.id ? (

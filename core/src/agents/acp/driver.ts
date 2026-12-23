@@ -81,6 +81,13 @@ export class AcpDriver implements ChatDriver {
     return { ok: true, message: "" };
   }
 
+  async stopAndSend(chat: ChatRef): Promise<{ ok: boolean; message: string }> {
+    const v = this.viewOf(chat);
+    if (!v) return { ok: false, message: GONE };
+    await this.host.stopAndSend(v.key);
+    return { ok: true, message: "" };
+  }
+
   async answer(chat: ChatRef, decision: Decision, shown: AskShown | null, answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean; rejected?: boolean }> {
     const v = this.viewOf(chat);
     if (!v) return { ok: false, message: GONE };
@@ -181,6 +188,7 @@ class NoAgents implements ChatDriver {
   folder = (chat: ChatRef): string => chat.cwd ?? "";
   send = async (): Promise<SendResult> => ({ ok: false, message: NO_AGENTS });
   interrupt = async () => ({ ok: false, message: NO_AGENTS });
+  stopAndSend = async () => ({ ok: false, message: NO_AGENTS });
   answer = async () => ({ ok: false, message: NO_AGENTS });
   setOption = async () => ({ ok: false, message: NO_AGENTS });
   offers = (): Offers => ({ commands: [], files: [], history: [] });

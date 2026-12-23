@@ -112,14 +112,14 @@ They show Claude Code's chats only. What works as above isn't repeated.
 
 | Key | What it does |
 |---|---|
-| Enter / Shift+Enter | Send / a new line; Enter again in the empty box: the message waiting goes now |
-| Ctrl+Enter | Send Now: with Claude Code at work, without the 5 s wait; in an empty box, the message waiting goes now |
+| Enter / Shift+Enter | Send / a new line; *Claude Code:* Enter again in the empty box: the message waiting goes now |
+| Ctrl+Enter | Send Now: with Claude Code at work, without the 5 s wait; in an empty box, the message waiting goes now. In a chat with an ACP agent, **Stop and Send** in an empty box: its turn is stopped and the message waiting is sent |
 | Alt+Enter | Send When This Turn Ends |
 | Ctrl+Shift+Enter | *Claude Code:* Send, Go On in the Background (a terminal that takes no text); Go On in Talpy Chat for a chat last open in VS Code's Claude panel |
 | Ctrl+L | Clear the box (Ctrl+Z brings it back) |
 | ↑ / ↓ | Your earlier messages (↑ in an empty box: a waiting one back first) |
 | Tab or → | *Claude Code:* the gray rest of your usual reply |
-| Alt+1 … Alt+4 | *Claude Code:* a suggested reply (with Shift: in the box first) |
+| Alt+1 … Alt+4 | A suggested reply (with Shift: in the box first) |
 | Alt+Y / Alt+A / Alt+N | Allow Once / Always Allow / Deny… what it asks (a plan: Approve / Approve, Accept Edits / Keep Planning…; questions: Send Answers / – / Decline…) |
 | PageUp / PageDown | Scroll the conversation a page, from the box too |
 | Ctrl+↑ / Ctrl+↓ | Your previous / next message (past the last: the end) |

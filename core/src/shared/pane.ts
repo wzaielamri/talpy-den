@@ -597,6 +597,7 @@ export type PaneMessage =
   | { type: "hold"; id: number; text: string; how: SendHow } // held a moment (PendingSent "held"): goes even if the tab closes meanwhile
   | { type: "unhold"; id: number } // a held one taken back (Edit, Cancel)
   | { type: "unqueue" } // the reply waiting for the turn to end
+  | { type: "stopAndSend"; prompt: string } // another agent's turn stopped, and that reply (PaneChat.queued's words) sent as it ends
   | { type: "answer"; decision: Decision; note: string; answers?: Answers; shown: AskShown | null } // shown: the prompt you answer
   | { type: "review"; again?: boolean } // its review (again: Compare Again, never the one kept)
   | { type: "diff"; path: string } // a file's change in VS Code's diff editor ("*": every file, in its changes view)
@@ -2056,6 +2057,11 @@ export function agentStopOf(chat: Pick<PaneChat, "state" | "atWork"> | null | un
 export function agentStopTitle(name: string, waiting = false): string {
   return waiting ? `Stop ${name}'s turn: what it asks is canceled, and the chat takes your next message.`
     : `Stop what ${name} is doing now: the chat stays and takes your next message.`;
+}
+
+// Stop and Send, on the message waiting for its turn to end
+export function stopAndSendTitle(name: string, more: boolean): string {
+  return `Stops what ${name} is doing and sends ${more ? "the first one" : "this"} now.`;
 }
 
 // Of another agent's setting's, choice's or / command's name as its chat shows it (agents/acp/chat.ts cleans them so)

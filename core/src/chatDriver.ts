@@ -34,6 +34,8 @@ export interface ChatDriver {
   // what you wrote (pictures as the box has them), handed back should it not go; files: the ones it names
   send(chat: ChatRef, text: string, pictures: Picture[], o?: { how?: SendHow; draft?: string; files?: FileLink[] }): Promise<SendResult>;
   interrupt(chat: ChatRef): Promise<{ ok: boolean; message: string }>;
+  // Its turn stopped, and the oldest of the messages waiting sent as it ends (never taken out of the queue meanwhile)
+  stopAndSend(chat: ChatRef): Promise<{ ok: boolean; message: string }>;
   // shown: the prompt answered, which must be the one it asks now (changed: it asks another now). rejected: the answer
   // said no (a reject choice, a form declined, a link cancelled)
   answer(chat: ChatRef, decision: Decision, shown: AskShown | null, answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean; rejected?: boolean }>;

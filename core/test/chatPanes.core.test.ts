@@ -2979,6 +2979,11 @@ test("an agent's chat: what waits is shown, Cancel puts it back in the box, and 
     page.say({ type: "send", text: "Then commit\nwith a message", how: "auto", afterTurn: false, id: 2 });
     await until(() => queuedNow()?.prompt === "And the docs (and 1 more)", 2000);
     assert.equal(queuedNow()?.count, 2, "(Cancel's question says how many)");
+    // Stop and Send, for the line as its page showed it: not once the message it named went (its turn would be stopped)
+    page.say({ type: "stopAndSend", prompt: "And the docs" });
+    page.say({ type: "stopAndSend", prompt: "And the docs (and 1 more)" });
+    await tick();
+    assert.deepEqual([agents.asked.filter((a) => a[0] === "stopAndSend"), agents.queue.length], [[["stopAndSend", agents.key]], 2]);
     // Cancel: each one waiting back in the box, oldest first; the line goes
     page.say({ type: "unqueue" });
     await until(() => page.of("putBack").length > 0, 2000);
