@@ -2346,6 +2346,43 @@ class SendTests(SendFixture):
         self.assertEqual([(t["prompt"], t["error"]) for t in td.load_queue(self.cache) if not t["host"]],
                          [("A long reply", ""), ("and the docs", ""), ("and the docs", ""), ("/compact", "")])
 
+    def test_a_message_whose_chat_is_open_in_vscodes_panel_by_then_isnt_lost(self):
+        # (only you can send it there) The text is in the clipboard before the panel comes up, and it stays
+        # in the queue, waiting for you; one the clipboard can't take opens nothing. The chat's next one
+        # doesn't push it out of the clipboard by itself: Start it now copies it
+        import jump
+        self.live(entrypoint="claude-vscode", status="idle")
+        for text in ("Write the handoff note", "and the docs"):
+            self.cli("--send", SID, "--profile", ".claude-work", "--text", text, "--after-turn")
+        first, second = (t["id"] for t in td.load_queue(self.cache))
+        does, works = [], [False]
+        with mock.patch.object(jump.td, "cache_dir", return_value=self.cache), \
+                mock.patch.object(jump, "claude_path", return_value="claude"), \
+                mock.patch.object(pane, "copy_to_clipboard", side_effect=lambda text: does.append(text) or works[0]), \
+                mock.patch.object(jump, "open_vscode_link", side_effect=lambda *a: does.append(a[3]) or (True, "")):
+            start = lambda task, **kw: jump.start_queued(self.home, [], task, **kw)
+            waits = lambda: {t["prompt"]: t["error"] for t in td.load_queue(self.cache)}
+            ok, said = start(first)
+            self.assertEqual((ok, said, does.copy()), (False, pane.PANEL_NO_CLIPBOARD, ["Write the handoff note"]))
+            self.assertEqual(waits(), {"Write the handoff note": said, "and the docs": ""})
+            works[0] = True
+            ok, said = start(first, now=True)
+            self.assertEqual((ok, said, does[1:]), (False, pane.IN_PANEL + " Then cancel it here.",
+                                                    ["Write the handoff note", pane.vscode_open_link(SID)]))
+            self.assertEqual(waits(), {"Write the handoff note": said, "and the docs": ""})
+            self.assertEqual((start(second), len(does)), ((False, jump.BEFORE_IT_IN_PANEL), 3))
+            start(second, now=True)
+            self.assertEqual(does[3:], ["and the docs", pane.vscode_open_link(SID)])
+            self.assertEqual(list(waits()), ["Write the handoff note", "and the docs"])
+
+    def test_a_message_for_vscodes_panel_the_clipboard_cant_take_says_so(self):
+        self.live(entrypoint="claude-vscode")
+        with mock.patch.object(pane, "copy_to_clipboard", return_value=False):
+            for action in ("--send", "--type-in"):
+                self.assertEqual(self.cli(action, SID, "--profile", ".claude-work", "--text", "and the docs"),
+                                 {"ok": False, "message": pane.PANEL_NO_CLIPBOARD})
+                self.assertTrue(self.cli(action, SID, "--profile", ".claude-work", "--text", "and the docs", "--no-copy")["ok"])
+
     def test_cancelled_messages_give_their_text_back_in_order(self):
         # Talpy Chat's Cancel takes back every message that waits; one that went meanwhile isn't given
         # back (you'd send it twice), and a task's text isn't Talpy Chat's

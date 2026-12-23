@@ -2164,6 +2164,29 @@ def refused_reply_stopped(cache_root, entry, at):
     return True
 
 
+BEFORE_IT_IN_PANEL = ("The chat is open in VS Code's Claude panel, and a message before this one waits to be pasted there: "
+                      "Start it now copies this one")
+
+
+def to_panel(home, extra_dirs, cache_root, entry, answer, now):
+    """A queued message (entry) whose chat is open in VS Code's Claude panel,
+    which takes none from outside (pane.send's answer, how "vscode"): put in
+    the clipboard, then the chat shown (the link). Only you can send it there,
+    so it's none that went: it stays in the queue, waiting for you, with what
+    this returns. One of the chat's that waits so already isn't pushed out of
+    the clipboard by the next, unless you started that one (now)."""
+    import pane
+    of = lambda t: (t.get("chat"), t.get("host") or "")
+    if not now and any(t.get("inPanel") and of(t) == of(entry) for t in td.load_queue(cache_root)):
+        return BEFORE_IT_IN_PANEL
+    answer = pane.copied_for_panel(answer, entry.get("prompt"))
+    if not answer.get("ok"):
+        return answer["message"]
+    entry["inPanel"] = True
+    opened, why = open_vscode_link(home, extra_dirs, entry.get("session") or entry["chat"], answer.get("link") or "", entry["profile"])
+    return (answer.get("message") or "") + (" Then cancel it here." if opened else f" (Couldn't open the chat: {why})")
+
+
 def start_queued(home, extra_dirs, task_id, out=None, now=False):
     """Start a queued task now, in the background: (ok, message). It's taken
     out of the queue first, so of several copies of the widget only one
@@ -2239,8 +2262,8 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
                 out.update(refused=why)
                 return True, ""
             ok, message = bool(answer.get("ok")) and answer.get("how") != "ask", answer.get("message") or ""
-            if answer.get("how") == "vscode" and isinstance(answer.get("link"), str):
-                open_vscode_link(home, extra_dirs, entry.get("session") or entry["chat"], answer["link"], entry["profile"])
+            if ok and answer.get("how") == "vscode":
+                ok, message = False, to_panel(home, extra_dirs, cache_root, entry, answer, now)
         elif entry.get("chat") and entry.get("host"):
             import remote
             # (before it starts: a status meanwhile mustn't queue it again, see keep_going)

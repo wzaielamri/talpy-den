@@ -1997,8 +1997,20 @@ IN_PANEL = ("The chat is open in VS Code's Claude panel, which can't take a mess
             "Your message is in the clipboard: paste it there and press Enter.")
 IN_PANEL_TYPED = ("The chat is open in VS Code's Claude panel, which can't take text from Talpy Den. "
                   "It's in the clipboard: paste it there and press Enter.")
+PANEL_NO_CLIPBOARD = ("The chat is open in VS Code's Claude panel, which can't take a message from Talpy Den, "
+                      "and the clipboard couldn't be used here")
 TO_PANEL = ("The chat opens in VS Code's Claude panel with your message in its input: press Enter there. "
             "If VS Code already had the chat open, paste the message from the clipboard.")
+
+
+def copied_for_panel(answer, text):
+    """send's answer for a chat in VS Code's Claude panel (how "vscode"; any
+    other as it is), your message put in the clipboard for it here, before
+    its link is opened: where that can't be done, one that takes it only so
+    ("paste") says so instead, and nothing is opened."""
+    if answer.get("how") != "vscode" or copy_to_clipboard((text or "").strip()) or not answer.get("paste"):
+        return answer
+    return {"ok": False, "message": PANEL_NO_CLIPBOARD}
 
 
 def host_vscode_link(answer, ids, text):
@@ -2374,10 +2386,9 @@ def type_in(home, extra_dirs, profile_key, chat_id, text, session_id=None, copy=
         if ok:
             return {"ok": True, "how": "typed", "message": "It's typed into its terminal: press Enter there"}
     if entry is not None and entry.get("entrypoint") == "claude-vscode":
-        if copy:
-            copy_to_clipboard(text)
-        return {"ok": True, "how": "vscode", "link": vscode_open_link(entry["sessionId"]), "paste": True,
-                "message": IN_PANEL_TYPED}
+        answer = {"ok": True, "how": "vscode", "link": vscode_open_link(entry["sessionId"]), "paste": True,
+                  "message": IN_PANEL_TYPED}
+        return copied_for_panel(answer, text) if copy else answer
     copied = copy and copy_to_clipboard(text)
     first = "It's asking you something: answer that first, then paste it there" if asks else "Paste it into its terminal"
     return {"ok": True, "how": "copy", "copied": copied, "text": "" if copied else text,
@@ -3838,8 +3849,8 @@ def main(argv=None):
             else:
                 result = send(home, config_dirs, profile, target, text, session, how, scoped=not remote,
                               hook_source=source, predict=suggest, if_turn_over=if_turn_over)
-                if result.get("how") == "vscode" and not (remote or no_copy):   # (IN_PANEL, TO_PANEL)
-                    copy_to_clipboard((text or "").strip())
+                if not (remote or no_copy):   # (IN_PANEL, TO_PANEL)
+                    result = copied_for_panel(result, text)
                 if how == "enter" and result.get("how") == "ask" and not remote:  # (on a host: copied here, above)
                     result = copy_answer((text or "").strip(), ENTER_COPIES)
         elif action == "--start":
