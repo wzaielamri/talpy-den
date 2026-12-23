@@ -214,6 +214,7 @@ export interface AcpChatView {
   handedBack: number;
   process: "starting" | "running" | "gone";
   offers: AgentOffers | null;
+  began?: number; // when the chat did (ms); none: not known (one the agent had before Talpy Den did)
 }
 
 export interface StartChat {
@@ -352,7 +353,7 @@ interface Chat {
   opening?: Promise<OpenResult>;
   replayed: boolean;
   bothWrite?: true; // (you said to open it here although VS Code may have it open: not asked again)
-  readonly startedAt: number;
+  readonly startedAt: number; // (0: not known, as its record says)
   recordedAt: number;
   recordedName?: string | null; // the name its record was written with (a new one is written at once)
   unrecorded: boolean; // changed since its record was written
@@ -1181,6 +1182,7 @@ export class AcpHost implements Disposable {
       handedBack: c.handedBack.length,
       process: c.proc && c.proc.status !== "gone" ? c.proc.status : "gone",
       offers: c.offers,
+      ...(c.startedAt ? { began: c.startedAt } : {}),
     };
   }
 
@@ -1805,7 +1807,7 @@ export class AcpHost implements Disposable {
     if (open) this.record(open, true); // (its record as it is now)
     const { yours: _, ...record } = this.records().bySessionId(chat.machine, chat.agent, chat.sessionId) ?? {
       machine: chat.machine, agent: chat.agent, sessionId: chat.sessionId, chatId: chatIdOf(chat.sessionId), cwd: chat.cwd,
-      title: chat.title, startedAt: chat.lastAt, lastAt: chat.lastAt, yours: undefined,
+      title: chat.title, startedAt: 0, lastAt: chat.lastAt, yours: undefined,
     };
     this.records().put({ ...record, ...(name ? { yours: name } : {}) });
     if (open) open.state.yourName = name || null;
@@ -1860,7 +1862,7 @@ export class AcpHost implements Disposable {
     const refused = this.refusal(machine, agent, was?.launch ?? launch, was?.env ?? env);
     if (refused) return Promise.resolve({ ok: false, message: refused, replayed: false });
     const recorded = was ? undefined : this.records().bySessionId(machineKey(machine), agent, sessionId);
-    const chat = was ?? this.newChat(machine, agent, sessionId, cwd, launch, env, recorded?.startedAt ?? this.now());
+    const chat = was ?? this.newChat(machine, agent, sessionId, cwd, launch, env, recorded?.startedAt ?? 0);
     // (its name as its record keeps it, till the agent or its history says another: not its folder's meanwhile)
     if (!was && recorded) {
       chat.state.title = recorded.title;
@@ -2016,6 +2018,7 @@ export class AcpHost implements Disposable {
     }
     if (this.disposed || chat.closed) return { ok: false, message: GONE, replayed: false }; // (closed meanwhile)
     chat.replayed = replayed;
+    if (replayed) chat.state.historyTill = this.now();
     // (an ask the agent sent as it opened: it waits for you)
     if (chat.state.state === "starting" || chat.state.state === "stopped") chat.state.state = chat.asks.size ? "waiting" : "idle";
     chat.state.stoppedWhy = null;

@@ -530,6 +530,8 @@ class AgentLinesTests(MadeFixture):
                             "files": [str(old), str(notes), gone, str(self.folder / "run.sh"), "rel.pdf", 7]})
         self.assertEqual([(i["made"]["path"], i["made"].get("gone", False)) for i in lines],
                          [(str(old), False), (str(notes), False), (gone, True)])
+        step = {"kind": "tool", "key": "tool/x", "at": self.ms(1), "files": [str(old), "/etc/passwd", None]}
+        self.assertEqual([(i["of"], i["made"]["path"]) for i in self.named(step)], [("tool/x", str(old))])
 
     def test_an_answer_never_grows_with_what_an_agent_says(self):
         for n in range(made.NAMED_MAX + 5):

@@ -1621,6 +1621,10 @@ class PictureTests(TaskFixture):
         self.assertEqual((path.parent, path.read_bytes(), stat.S_IMODE(path.stat().st_mode)),
                          (td.images_dir(self.home), self.PNG, 0o600))
         self.assertRegex(path.name, r"^\d{8}-\d{6}\.png$")
+        svg = self.save("image/svg+xml", base64.b64encode(b"<svg/>").decode())   # (one an agent sent, to open it)
+        self.assertRegex(Path(svg["path"]).name, r"^\d{8}-\d{6}(-\d+)?\.svg$")
+        self.assertTrue(td.IMAGES_NAMES.fullmatch(Path(svg["path"]).name))   # (goes with the others)
+        Path(svg["path"]).unlink()
         self.assertEqual(self.save("image/bmp", "AAAA")["message"], "Claude takes PNG, JPEG, WebP and GIF pictures")
         self.assertEqual(self.save("image/png", "not base64!")["message"], "That isn't a picture")
         self.assertEqual(self.save("image/png", "")["message"], "That isn't a picture")

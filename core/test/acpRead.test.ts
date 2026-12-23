@@ -537,6 +537,41 @@ test("a link ask: the chat's page has its whole address, its host set off; the n
   assert.deepEqual(linkParts("a.example"), { before: "", host: "", rest: "a.example" });
 });
 
+// The files it made or names, and the pictures it sends as their bytes: lines under what they're of (made.ts), and only
+// what a place shows may be asked for
+test("a file its reply names and a picture it sent get lines; only those may be unfolded, as long as they're shown", async () => {
+  const PNG = "iVBORw0KGgoAAAA=";
+  const view = viewOf((s) => {
+    turnStarted(s, "Draw it", T0 + 1);
+    applyUpdate(s, said("In out/shot.png.", "m1"), T0 + 2);
+    applyUpdate(s, { sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "image", mimeType: "image/png", data: PNG } }, T0 + 3);
+  });
+  view.began = T0;
+  const fake = new FakeHost();
+  fake.views.set(view.key, view);
+  const asked: Record<string, any>[] = [];
+  const reply = view.state.entries[1].id;
+  const lines = [{ kind: "made", key: `${reply}/made/0`, of: reply, text: "shot.png", made: { path: "/home/u/proj/out/shot.png", type: "picture", name: "shot.png", size: 9 } },
+                 { kind: "made", key: "other/made/0", of: "other", text: "id_rsa", made: { path: "/home/u/.ssh/id_rsa", type: "picture", name: "x", size: 9 } }];
+  const read = new AcpRead(fake.host, view.key, { ...DEPS, named: async (text) => (asked.push(JSON.parse(text)), { ok: true, lines }) });
+  const place = new Place();
+  const told = async () => (fake.changed(view.key), await wait(TICK_MS + 20));
+  read.join(place);
+  await told();
+  assert.equal(asked.length, 0, "as it writes: nothing asked");
+  const sent = () => (place.last.items as PaneItem[]).filter((i) => i.kind === "made").map((i) => [i.key, i.of, i.made!.path, i.made!.name, i.made!.type]);
+  turnEnded(view.state, "end_turn", null, T0 + 4);
+  await told();
+  await wait(TICK_MS + 20);
+  assert.deepEqual([asked.length, asked[0].cwd, asked[0].began], [1, "/home/u/proj", T0]);
+  const pictures = [...view.state.pictures.keys()];
+  assert.deepEqual(sent().sort(), [[`${reply}/made/0`, reply, "/home/u/proj/out/shot.png", "shot.png", "picture"], [`${reply}/picture/0`, reply, "", "picture-1.png", "picture"]].sort());
+  assert.deepEqual([[...read.made.paths], [...read.made.steps]], [["/home/u/proj/out/shot.png"], pictures]);
+  assert.deepEqual([read.picture(pictures[0]), read.picture("nothing"), read.picture("__proto__")], [{ name: "picture-1.png", mime: "image/png", data: PNG }, null, null]);
+  read.leave(place);
+  read.dispose();
+});
+
 test("the Review tab's files: each changed file with its counts and lines, none without its path", () => {
   const files = Array.from({ length: MAX_LIST + 2 }, (_, i) => ({ type: "diff" as const, path: `/home/u/proj/f${i}.txt`, oldText: "a\n", newText: "b\n" }));
   const { read } = setup(viewOf((s) => {

@@ -266,7 +266,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     // (its title as Talpy Den knows it: what its page says while the host hasn't the chat, looked up only then)
     const title = () => this.dash.agentChatOf(pane.host, pane.profileDir as AcpAgentId, pane.chatIdNow)?.title ?? null;
     return acpRead().acpReadOf(agents, { host: pane.host, profileDir: pane.profileDir, chatIdNow: pane.chatIdNow, chatKey: chatKey ?? pane.chatKey, title,
-      suggest: () => suggests(this.host), asks: async (reply) => (await this.backend.pane(["--asks", "-"], 20000, undefined, { "--text": reply })).asks ?? null });
+      suggest: () => suggests(this.host), asks: async (reply) => (await this.backend.pane(["--asks", "-"], 20000, undefined, { "--text": reply })).asks ?? null,
+      named: (said) => this.backend.pane(["--named", "-", ...(pane.host ? ["--host", pane.host] : [])], pane.host ? 60000 : 20000, undefined, { "--text": said }) });
   }
 
   // The driver of a chat that isn't Claude's, else none: another agent's is loaded, its host made (this is something you
@@ -1147,7 +1148,7 @@ const REVIEW_AHEAD_MS = 1500;
 // (how long a chat started here is Starting… while no check lists it: a host that doesn't answer)
 const ROW_AWAITED_MS = 60_000;
 let panesMade = 0;
-// (a picture Claude made or read, as pane.py made.py PICTURES names one)
+// (a picture a chat made or read, as pane.py made.py PICTURES names one)
 const MADE_PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
 // (a video it made, sent you or named: made.py VIDEOS)
 const MADE_VIDEO = /\.(mp4|m4v|webm|mov|mkv)$/i;
@@ -1157,7 +1158,9 @@ const MADE_IN_APP = /\.(html?|pdf|mp4|m4v|webm|mov|mkv)$/i;
 // file a link leads to checked too. Why not, "" once it's open
 async function openedHere(host: HostServices, file: string): Promise<string> {
   const real = await fs.promises.realpath(file).catch(() => "");
-  if (!real) return "it isn't there anymore";
+  const st = real ? await fs.promises.stat(real).catch(() => null) : null;
+  if (!st) return "it isn't there anymore";
+  if (!st.isFile()) return "it isn't a plain file"; // (a viewer would wait on a pipe)
   const viewed = /\.(png|jpe?g|gif|webp|svg|md|markdown)$/i;
   if (viewed.test(file) && viewed.test(real)) return (await host.openFile(file)) ? "" : "no app on this computer opened it";
   if (!MADE_IN_APP.test(file) || !MADE_IN_APP.test(real)) return "it isn't a picture, a plan, a page, a PDF or a video";
@@ -1798,20 +1801,29 @@ class Pane implements Disposable, ReadPlace {
     }
   }
 
+  // pane.py --made's words for a file of this chat: Claude's by its transcript; another agent's ("-") has none, and only
+  // a file its conversation shows is ever asked for (shown, checked before)
+  private madeArgs(file: string, ...more: string[]): string[] {
+    const profile = !this.agentChat && this.chat.profileDir ? ["--profile", this.chat.profileDir] : [];
+    return ["--made", this.agentChat ? "-" : this.chatId, "--path", file, ...more, ...profile, ...(this.host ? ["--host", this.host] : this.settings.configDirArgs())];
+  }
+
   // A made file as a file here, to open or save: this computer's own, as it is; a picture of an SSH host's chat, or one
   // Claude saw (a Read's step) that isn't here any more, as a copy kept here (pane.py --made --as-file, as Plasma's Talpy
-  // Chat shows it: a picture of at most 8 MB, an SVG 2 MB; kept in Talpy Den's pictures folder, gone after 30 days). Only
-  // one the conversation shows, as its page names it (asked: the step it says)
+  // Chat shows it: a picture of at most 8 MB, an SVG 2 MB; kept in Talpy Den's pictures folder, gone after 30 days), as is
+  // a picture another agent sent as its bytes. Only one the conversation shows, as its page names it (asked: the step it says)
   private async madeHere(file: string, asked: unknown): Promise<{ file: string } | { message: string }> {
+    const sent = typeof asked === "string" ? this.read.picture?.(asked) : null;
+    if (sent) {
+      const kept = await this.owner.ext.backend.saveImage(sent.mime, sent.data);
+      return kept.path ? { file: kept.path } : { message: kept.message };
+    }
     const shown = this.read.made;
-    if (this.agentChat || !shown.paths.has(file)) return { message: "it isn't a file this chat made" }; // (pane.py reads Claude's transcripts)
+    if (!shown.paths.has(file)) return { message: "it isn't a file this chat made" };
     const step = typeof asked === "string" && shown.steps.has(asked) ? asked : undefined;
     if (!this.host && (!step || (await fs.promises.stat(file).catch(() => null))?.isFile())) return { file };
     if (!MADE_PICTURE.test(file) && !MADE_VIDEO.test(file)) return { message: `it's ${hostWhere(this.host)}` };
-    const r = await this.owner.ext.backend.pane([
-      "--made", this.chatId, "--path", file, ...(step ? ["--step", step] : []), "--as-file",
-      ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []), ...(this.host ? ["--host", this.host] : this.settings.configDirArgs()),
-    ], !this.host ? 20000 : MADE_VIDEO.test(file) ? VIDEO_BRING_MS : 60000);
+    const r = await this.owner.ext.backend.pane(this.madeArgs(file, ...(step ? ["--step", step] : []), "--as-file"), !this.host ? 20000 : MADE_VIDEO.test(file) ? VIDEO_BRING_MS : 60000);
     if (r.ok && typeof r.file === "string") return { file: r.file };
     const why = String(r.message ?? "it couldn't be read");
     return { message: why.charAt(0).toLowerCase() + why.slice(1) };
@@ -2330,18 +2342,23 @@ class Pane implements Disposable, ReadPlace {
         break;
       case "made": {
         // a made file unfolded: only one the conversation shows (madeOf), read by pane.py --made (which
-        // checks the transcript names it, and caps it); a picture as a data: URL, which the tab's CSP allows; a video by
-        // the address of its file in Talpy Den's folder, which pane.py puts there (nothing elsewhere has one)
+        // checks a Claude transcript names it, and caps it); a picture as a data: URL, which the tab's CSP allows; a video by
+        // the address of its file in Talpy Den's folder, which pane.py puts there (nothing elsewhere has one). A picture
+        // another agent sent as its bytes: from memory
         if (typeof m.id !== "number" || typeof m.path !== "string") break;
+        const sent = typeof m.step === "string" ? this.read.picture?.(m.step) : null;
+        if (sent) {
+          this.post({ type: "made", id: m.id, ok: true, src: `data:${sent.mime};base64,${sent.data}` });
+          break;
+        }
         const shown = this.read.made;
         const step = typeof m.step === "string" && shown.steps.has(m.step) ? m.step : undefined;
-        if (this.agentChat || !shown.paths.has(m.path) || (m.step !== undefined && !step)) {
+        if (!shown.paths.has(m.path) || (m.step !== undefined && !step)) {
           this.post({ type: "made", id: m.id, ok: false, message: "Not a file this chat made" });
           break;
         }
         const video = MADE_VIDEO.test(m.path);
-        const r = await backend.pane(["--made", this.chatId, "--path", m.path, ...(step ? ["--step", step] : []), ...(video ? ["--as-file"] : []),
-                                      ...profile, ...where], video ? VIDEO_BRING_MS : this.host ? 60000 : 20000);
+        const r = await backend.pane(this.madeArgs(m.path, ...(step ? ["--step", step] : []), ...(video ? ["--as-file"] : [])), video ? VIDEO_BRING_MS : this.host ? 60000 : 20000);
         if (video && r.ok) {
           const there = typeof r.file === "string" && path.resolve(r.file).startsWith(videosDir(this.env) + path.sep);
           this.post(there ? { type: "made", id: m.id, ok: true, src: this.surface.resourceUri(path.resolve(r.file)), ...(r.sound ? { sound: true } : {}) }
@@ -2368,14 +2385,15 @@ class Pane implements Disposable, ReadPlace {
         // a picture or a video saved as…: the save dialog in your Downloads folder, with its name; copied there (an SSH host's
         // from its copy here: madeHere). Saved, or why not, said under the box
         if (typeof m.path !== "string") break;
-        const video = MADE_VIDEO.test(m.path);
-        if (!video && !MADE_PICTURE.test(m.path)) break;
+        const named = (typeof m.step === "string" && this.read.picture?.(m.step)?.name) || m.path;
+        const video = MADE_VIDEO.test(named);
+        if (!video && !MADE_PICTURE.test(named)) break;
         const here = await this.madeHere(m.path, m.step);
         if ("message" in here) {
           this.result("saveMade", { ok: false, message: `Couldn't save it: ${here.message}` });
           break;
         }
-        const name = path.basename(m.path), ext = path.extname(name).slice(1).toLowerCase();
+        const name = path.basename(named), ext = path.extname(name).slice(1).toLowerCase();
         const to = await services.saveTo({ defaultPath: path.join(await downloadsDir(this.env), name), title: video ? "Save Video As" : "Save Picture As",
                                            filters: { [`${ext.toUpperCase()} ${video ? "video" : "picture"}`]: ext === "jpg" || ext === "jpeg" ? ["jpg", "jpeg"] : [ext] } });
         if (!to) break;

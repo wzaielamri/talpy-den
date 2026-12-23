@@ -78,18 +78,18 @@ export interface PaneItem {
   report?: boolean; // claude: what it handed back to the main chat
 }
 
-// What Claude made, under the step that made it or the reply that names it (pane.py made.py): a
-// picture, a plan (Markdown in a plans folder), a page (HTML), a video or another file (a PDF it read).
-// Folded, only its name and size; unfolded, the file as it is now (a picture Claude read: what
-// it saw, from the transcript, "step"), asked for then (madeAsk)
+// What a chat made, under the step that made it or the reply that names it (pane.py made.py; another
+// agent's: agents/acp/made.ts): a picture, a plan (Markdown), a page (HTML), a video or another file (a
+// PDF). Folded, only its name and size; unfolded, the file as it is now (a picture Claude read: what
+// it saw, from the transcript; one another agent sent as its bytes: those, in memory; "step"), asked for then (madeAsk)
 export interface Made {
-  path: string; // where it is (on its SSH host, for a host's chat)
+  path: string; // where it is (on its SSH host, for a host's chat); "": nowhere, a picture sent as its bytes
   type: "picture" | "plan" | "page" | "file";
   video?: boolean; // a file it can play (pane.py's type for it is "file": the desktop widget's Talpy Chat only opens it)
   name: string;
   size: number | null; // bytes, when known
   gone?: boolean; // made by a step, not there now
-  step?: string; // a Read's tool call: what Claude saw is in the transcript (pane.py --made --step)
+  step?: string; // a Read's tool call: what Claude saw is in the transcript (pane.py --made --step); a sent picture's id (ChatReader.picture)
 }
 
 // "2 KB", as a made file's folded line says it (Plasma's MadeLine.qml: the same rule)
@@ -119,7 +119,7 @@ export function madeOf(items: readonly PaneItem[] | undefined): { paths: Set<str
   const out = { paths: new Set<string>(), steps: new Set<string>() };
   for (const it of items ?? []) {
     if (it.kind !== "made" || !it.made || typeof it.made.path !== "string") continue;
-    out.paths.add(it.made.path);
+    if (it.made.path) out.paths.add(it.made.path);
     if (it.made.step) out.steps.add(it.made.step);
   }
   return out;

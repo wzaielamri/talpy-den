@@ -350,8 +350,8 @@ def lines_of(said):
     folder, "began": when it did (ms, or null), "items": its turns, each from the message that began it:
     {"kind": "you", "at"}, {"kind": "claude", "key", "at", "text", "files" (whole paths it hands over)} a reply,
     {"kind": "tool", "key", "at", "edited" ([{"path" (whole), "text" (all of it, or its start)}]), "output" (a
-    command's)} a step}. {"ok", "lines": place()'s, LINES_MAX at most, the newest}. What isn't as said is left
-    out: the agent wrote it."""
+    command's), "files"} a step}. {"ok", "lines": place()'s, LINES_MAX at most, the newest}. What isn't as said
+    is left out: the agent wrote it."""
     try:
         given = json.loads(said)
         given = given if isinstance(given, dict) and isinstance(given.get("items"), list) else None
@@ -378,6 +378,8 @@ def lines_of(said):
                     made += found.edited(e.get("path"), e["text"] if isinstance(e.get("text"), str) else None)
             if isinstance(it.get("output"), str):
                 made += new_ones(it["output"], cwd)
+            if isinstance(it.get("files"), list):
+                made += handed_over(it["files"], None)
             found.steps[key] = made
         elif kind != "you":
             continue

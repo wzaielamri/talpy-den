@@ -24,13 +24,19 @@
 //   CONTEXT lines around them, and the count of lines left out before them (`from`); still too long, it's cut at
 //   whole lines (`cut`). So a change past the first MAX_TEXT of a file still shows, at its line, and a cut never
 //   reads as a change. A change that changes nothing isn't kept; past MAX_LIST, only their count (`moreDiffs`).
+// - A picture an agent sends as its bytes (its reply's, a step's) is kept beside the words (pictures), drawn as a line
+//   under them: PNG, JPEG, GIF, WebP or SVG by its bytes, whatever type the agent says, of PICTURE_MAX (an SVG SVG_MAX),
+//   PICTURES_EACH of a reply or a step, and PICTURES_MAX of a chat (past it the oldest let go of their bytes); any other
+//   is said in words. A file on the chat's machine a reply hands over (a resource_link with a file: address, fileOf) is
+//   named in it by its path, and kept in its files: agents/acp/made.ts finds what's shown of them.
 // - What's kept of a longer text (a cut, a change's part) is a copy of its own (owned): it never keeps the whole
 //   text alive.
 // - Unknown kinds of update, and those 2.0.0 doesn't show (plan_update, plan_removed, subagent_update,
 //   session_message, session_message_chunk, compaction_summary_chunk), leave the state as it was.
 
+import { posix } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
-import { shortLine, showControls } from "../../shared/model";
+import { shortLine, showControls, UNSEEN_CHARS } from "../../shared/model";
 import { answerText, type ChatConfigOption, fileMentions, OPTION_NAME_CHARS } from "../../shared/pane";
 import type { Answers, Question } from "../../shared/types";
 
@@ -64,14 +70,24 @@ export interface AcpToolCall {
   diffs: AcpDiff[];
   moreDiffs?: number; // how many more changes its content had, past MAX_LIST: not kept
   locations: { path: string; line?: number }[];
+  pictures?: string[]; // the pictures its content has (AcpChatState.pictures)
+  files?: string[]; // the files its content hands over, whole paths (fileOf)
   chars: number; // of all of it (stepChars), in its chat's
+}
+
+// A picture an agent sent as its bytes: its type by them, base64 (null: let go, for PICTURES_MAX), its size in bytes
+export interface AcpPicture {
+  name: string; // "picture-2.png", as its line and Save As… name it
+  mime: string;
+  data: string | null;
+  size: number;
 }
 
 // messageId: the agent's id of the message the chunks came with, null when it sent none; your own message from
 // turnStarted has none at all, and echo: what the agent repeated of it so far (dropped)
 export type AcpEntry =
   | { kind: "you"; id: string; text: string; at: number; messageId?: string | null; echo?: string }
-  | { kind: "reply"; id: string; text: string; thinking: string; at: number; messageId?: string | null }
+  | { kind: "reply"; id: string; text: string; thinking: string; at: number; messageId?: string | null; pictures?: string[]; files?: string[] }
   | { kind: "tool"; id: string; at: number } // its step's id; the step itself is in tools
   | { kind: "note"; id: string; text: string; error?: boolean; at: number }
   // a form you answered or declined: its own words (said: its message, "" for none), its questions with what you
@@ -92,6 +108,9 @@ export interface AcpChatState {
   entries: AcpEntry[];
   tools: Map<string, AcpToolCall>;
   droppedTools: Set<string>; // the steps whose entries were dropped (makeRoom): their updates are ignored
+  pictures: Map<string, AcpPicture>; // the pictures its replies and steps have, by id, the oldest first
+  picturesSent: number; // (how many it had so far: their names)
+  historyTill: number; // its entries till then (ms) are its history, replayed as it opened: when they were isn't known (0: none)
   chars: number; // of its entries (but the note on earlier ones) and their steps together: CHAT_CHARS at most
   edits: number; // counts each time what its finished steps changed may be another: a step with a change that ended, or was dropped (status.ts changesOf)
   plan: { content: string; status: string }[];
@@ -128,6 +147,9 @@ export const OPTIONS_CHARS = 4 * MAX_TEXT; // of the config options' ids, values
 export const NAME_CHARS = OPTION_NAME_CHARS;
 export const ABOUT_CHARS = 200;
 export const COMMANDS_CHARS = MAX_TEXT; // of the commands' names, descriptions and hints together
+// Of a picture's bytes (made.py's for a file: PICTURE_SHOW_MAX, SVG_SHOW_MAX), a reply's or a step's pictures and files
+// (made.py NAMED_MAX), and a chat's pictures together, bytes and count
+export const PICTURE_MAX = 8 << 20, SVG_MAX = 2 << 20, PICTURES_EACH = 12, PICTURES_MAX = 32 << 20, PICTURES_COUNT = 200;
 const INPUT_FIELD = 4096; // of a field of a raw input whose JSON doesn't fit in MAX_TEXT
 export const EARLIER_ID = "acp-earlier";
 const TURN_FAILED = "The agent's turn ended with an error.";
@@ -158,6 +180,9 @@ export function newChatState(sessionId: string, cwd: string, now: number): AcpCh
     entries: [],
     tools: new Map(),
     droppedTools: new Set(),
+    pictures: new Map(),
+    picturesSent: 0,
+    historyTill: 0,
     chars: 0,
     edits: 0,
     plan: [],
@@ -446,6 +471,7 @@ function makeRoom(s: AcpChatState): void {
   if (to === from) return;
   const gone = list.splice(from, to - from);
   for (const g of gone) {
+    for (const id of (g.kind === "tool" ? s.tools.get(g.id) : g.kind === "reply" ? g : undefined)?.pictures ?? []) s.pictures.delete(id);
     if (g.kind !== "tool") continue;
     if (s.tools.get(g.id)?.diffs.length) s.edits++;
     s.tools.delete(g.id);
@@ -525,20 +551,108 @@ function chunkText(c: acp.ContentBlock): string {
   }
 }
 
-// What an agent sent that isn't drawn here, said in words, so a reply that's only a picture isn't an empty one
+// What an agent sent that isn't drawn here, said in words, so a reply that's only a sound isn't an empty one (a picture
+// that can't be: keepPicture)
 function unshown(c: acp.ContentBlock): string {
   if (c.type === "text") return "";
-  if (c.type === "image") return "(A picture, not shown here yet)";
+  if (c.type === "image") return NO_PICTURE;
   if (c.type === "audio") return "(A sound, not played here yet)";
   // (a file as its own address: all of its bytes)
   const uri = c.type === "resource_link" ? c.uri : c.type === "resource" ? c.resource.uri : "";
-  return /^data:/i.test(uri) ? (/^data:image\//i.test(uri) ? "(A picture, not shown here yet)" : "(A file, not shown here yet)") : "";
+  return /^data:/i.test(uri) ? (/^data:image\//i.test(uri) ? NO_PICTURE : "(A file, not shown here yet)") : "";
+}
+
+const NO_PICTURE = "(A picture that can't be shown here)";
+const BIG_PICTURE = "(A picture, too big to show here)";
+const DATA_PICTURE = /^data:image\/[\w.+-]{1,64}(?:;[\w=.+-]{1,64})*;base64,/i;
+
+// A chunk's picture, its bytes in base64: an image's, a resource's that says it's one, or an address that is one
+// itself; null: it has none
+function pictureData(c: acp.ContentBlock): string | null {
+  if (c.type === "image") return c.data;
+  if (c.type === "resource" && "blob" in c.resource && /^image\//i.test(c.resource.mimeType ?? "")) return c.resource.blob;
+  const uri = c.type === "resource_link" ? c.uri : c.type === "resource" ? c.resource.uri : "";
+  const head = DATA_PICTURE.exec(uri.slice(0, 512))?.[0];
+  return head ? uri.slice(head.length) : null;
+}
+
+// A picture's type by its first bytes; null: none that's shown
+const PICTURE_ENDS: Readonly<Record<string, string>> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg" };
+const SVG_START = /^\ufeff?\s*(?:<\?xml[^>]{0,200}\?>\s*)?(?:<!--(?:[^-]|-(?!->)){0,600}-->\s*)*(?:<!DOCTYPE\s+svg[^>[]{0,300}>\s*)?<svg[\s>]/i;
+function pictureType(data: string): string | null {
+  const head = Buffer.from(data.slice(0, 1368), "base64"); // (1 KB)
+  const at = (text: string, from = 0) => head.toString("latin1", from, from + text.length) === text;
+  if (at("\x89PNG\r\n\x1a\n")) return "image/png";
+  if (at("\xff\xd8\xff")) return "image/jpeg";
+  if (at("GIF87a") || at("GIF89a")) return "image/gif";
+  if (at("RIFF") && at("WEBP", 8)) return "image/webp";
+  return SVG_START.test(head.toString("utf8")) ? "image/svg+xml" : null;
+}
+
+// A picture the agent sent kept with what has it (of: a reply's or a step's list; had: what the step had there before,
+// kept where it's the same: a step's content comes again with each update). "" once it is, else the words for one that isn't
+function keepPicture(s: AcpChatState, of: { pictures?: string[] }, given: string, had?: string): string {
+  const was = had === undefined ? undefined : s.pictures.get(had);
+  if (was && was.data === given) {
+    (of.pictures ??= []).push(had!);
+    return "";
+  }
+  if ((of.pictures?.length ?? 0) >= PICTURES_EACH) return NO_PICTURE;
+  if (given.length > PICTURE_MAX * 1.4) return BIG_PICTURE; // (a line break every 76 characters too)
+  const data = /\s/.test(given) ? given.replace(/\s+/g, "") : given;
+  if (!data || data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return NO_PICTURE;
+  const mime = pictureType(data);
+  if (!mime) return NO_PICTURE;
+  const size = (data.length / 4) * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
+  if (size > (mime === "image/svg+xml" ? SVG_MAX : PICTURE_MAX)) return BIG_PICTURE;
+  const id = nextId();
+  s.pictures.set(id, { name: `picture-${++s.picturesSent}.${PICTURE_ENDS[mime]}`, mime, data, size });
+  (of.pictures ??= []).push(id);
+  roomForPictures(s);
+  return "";
+}
+
+// The oldest pictures past PICTURES_MAX let go of their bytes (their lines say they aren't there anymore), past
+// PICTURES_COUNT gone; never the newest
+function roomForPictures(s: AcpChatState): void {
+  let bytes = 0;
+  for (const p of s.pictures.values()) if (p.data !== null) bytes += p.size;
+  for (const [id, p] of s.pictures) {
+    if (bytes <= PICTURES_MAX && s.pictures.size <= PICTURES_COUNT) return;
+    if (p.data !== null) bytes -= p.size;
+    if (s.pictures.size > PICTURES_COUNT) s.pictures.delete(id);
+    else p.data = null;
+  }
+}
+
+/** The file on the chat's machine a resource_link names, its whole path; null: another scheme, another machine's, or an
+ * address that isn't plainly a path (decoded once: one whose escapes make another folder of it, "..", a control
+ * character) */
+export function fileOf(uri: string): string | null {
+  if (uri.length > 4 * LINE_CHARS || !/^file:\/\//i.test(uri) || uri.includes("\\")) return null;
+  try {
+    const u = new URL(uri);
+    if ((u.hostname && u.hostname !== "localhost") || u.port || u.username || u.password) return null;
+    const file = decodeURIComponent(u.pathname);
+    return file.startsWith("/") && !file.endsWith("/") && file.length <= LINE_CHARS && posix.normalize(file) === file && file.search(UNSEEN_CHARS) < 0 ? file : null;
+  } catch {
+    return null; // (not an address, or not UTF-8)
+  }
+}
+
+// A file a link hands over (fileOf's), added to files: its path in words, as Markdown's code where that's drawn (md)
+function handedOver(of: { files?: string[] }, c: acp.ContentBlock, md: boolean): string | null {
+  const file = c.type === "resource_link" ? fileOf(c.uri) : null;
+  if (!file || (md && file.includes("`"))) return null;
+  if ((of.files?.length ?? 0) < PICTURES_EACH && !of.files?.includes(file)) (of.files ??= []).push(file);
+  return md ? `\`${file}\`` : file;
 }
 
 function said(s: AcpChatState, as: "you" | "reply" | "thinking", u: acp.ContentChunk, now: number): void {
+  const picture = as === "reply" ? pictureData(u.content) : null;
   const own = u.content.type !== "text" && !!unshown(u.content); // (in a reply: a paragraph of its own; your own picture, repeated by the agent: none)
   const text = own && as === "you" ? "" : chunkText(u.content);
-  if (!text) return;
+  if (!text && picture === null) return;
   const messageId = u.messageId ?? null;
   const last = s.entries[s.entries.length - 1];
   if (as === "you") {
@@ -560,9 +674,11 @@ function said(s: AcpChatState, as: "you" | "reply" | "thinking", u: acp.ContentC
     push(s, r);
   }
   const reply = r;
+  const words = picture !== null ? keepPicture(s, reply, picture) : as === "reply" ? handedOver(reply, u.content, true) ?? text : text;
   grown(s, reply, () => {
-    if (as === "thinking") reply.thinking = append(reply.thinking, text);
-    else reply.text = append(reply.text, own ? `${reply.text && !reply.text.endsWith("\n\n") ? "\n\n" : ""}${text}\n\n` : text);
+    if (as === "thinking") reply.thinking = append(reply.thinking, words);
+    else if (own || picture !== null) reply.text = append(reply.text, `${reply.text && !reply.text.endsWith("\n\n") ? "\n\n" : ""}${words && `${words}\n\n`}`);
+    else reply.text = append(reply.text, words);
   });
 }
 
@@ -598,9 +714,11 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
     const diffs: AcpDiff[] = [];
     let more = 0;
     let left = STEP_DIFF_CHARS;
+    const hadPictures = t.pictures ?? [], sent: Pick<AcpToolCall, "pictures" | "files"> = {};
     for (const c of u.content) {
       if (c.type === "content") {
-        const text = chunkText(c.content);
+        const picture = pictureData(c.content);
+        const text = picture !== null ? keepPicture(s, sent, picture, hadPictures[sent.pictures?.length ?? 0]) : handedOver(sent, c.content, false) ?? chunkText(c.content);
         if (text) texts.push(text);
       } else if (c.type === "diff" && c.oldText !== c.newText) { // (one that changes nothing isn't kept)
         if (diffs.length === MAX_LIST) {
@@ -612,6 +730,10 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
         diffs.push(d);
       }
     }
+    for (const id of hadPictures) if (!sent.pictures?.includes(id)) s.pictures.delete(id);
+    delete t.pictures;
+    delete t.files;
+    Object.assign(t, sent);
     if (texts.length || !t.printed) t.output = cut(texts.join("\n"));
     if (diffs.length) {
       t.diffs = diffs;

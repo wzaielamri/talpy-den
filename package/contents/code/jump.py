@@ -1765,6 +1765,7 @@ def trust_folder(home, extra_dirs, profile_key, folder):
 # VS Code extension hands over what was pasted in its page (--save-image).
 
 IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}  # Claude's, best first
+SVG_TYPE = "image/svg+xml"
 IMAGE_MAX = 20 * 2 ** 20
 
 
@@ -1806,8 +1807,9 @@ def paste_image(home):
 
 def save_image(home, kind, data):
     """Save a picture handed over as base64 (data), of type kind, in
-    td.images_dir: (ok, message, {"path": its file})."""
-    if kind not in IMAGE_TYPES:
+    td.images_dir: (ok, message, {"path": its file}). An SVG too: one an
+    agent sent, saved to open it (none is pasted: chatPanes.ts PICTURE_TYPES)."""
+    if kind not in IMAGE_TYPES and kind != SVG_TYPE:
         return False, "Claude takes PNG, JPEG, WebP and GIF pictures", {}
     try:
         picture = base64.b64decode((data or "").strip(), validate=True)
@@ -1827,7 +1829,7 @@ def save_picture(home, picture, kind):
     with td.own_folder(td.cache_dir(home), "images") as folder:  # (yours alone: screenshots can show anything)
         td.let_go(folder, td.IMAGES_NAMES, td.IMAGES_KEEP_DAYS * 86400)
         while True:
-            name = stamp + (f"-{n}" if n > 1 else "") + IMAGE_TYPES[kind]
+            name = stamp + (f"-{n}" if n > 1 else "") + (".svg" if kind == SVG_TYPE else IMAGE_TYPES[kind])
             try:
                 fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600, dir_fd=folder)
                 break

@@ -4,6 +4,8 @@
 //   "tool"; a note → "note"; a form you answered → what was asked, as Claude's answered question is ("tool" with
 //   asked), and your answer under it ("you", answered, key "<its>/answer"). Keys are the entries' ids; a step's is toolKey(its toolCallId), apart from the others
 //   whatever id the agent gave it (an ask finds its step through the state's `tools`).
+// - What a reply or a step made or names (made.ts's lines) and the pictures it sent as their bytes ("made", key "<its>/picture/<n>",
+//   its step the picture's id) come right after it, a picture also where the reply has no words.
 // - A step's changes are unified diff lines as Claude's edits have theirs (no "---"/"+++" lines, which the chat's diff
 //   draws as a line taken out and one added): each hunk's "@@" line (at the file's line numbers: a long change's kept
 //   part starts at its `from`) and its lines (jsdiff, CONTEXT lines around), DIFF_CUT after a change not all kept,
@@ -22,7 +24,7 @@ import { posix } from "node:path";
 import { structuredPatch } from "diff";
 import { showLines } from "../../shared/model";
 import type { PaneItem } from "../../shared/pane";
-import { CONTEXT, cut, differing, LINE_CHARS, plainPrinted, TERMINAL_MARKS, type AcpChatState, type AcpDiff, type AcpToolCall } from "./chat";
+import { CONTEXT, cut, differing, LINE_CHARS, plainPrinted, TERMINAL_MARKS, type AcpChatState, type AcpDiff, type AcpPicture, type AcpToolCall } from "./chat";
 import { toolKey } from "./ids";
 
 export { toolKey };
@@ -52,8 +54,16 @@ export function formLead(said: string, questions: readonly { question: string }[
   return questions.length > 1 ? `${agentName} asked you ${questions.length} questions:` : `${agentName} asked you:`;
 }
 
-export function toPaneItems(s: AcpChatState, agentName: string): PaneItem[] {
+export function toPaneItems(s: AcpChatState, agentName: string, made?: ReadonlyMap<string, readonly PaneItem[]>): PaneItem[] {
   const items: PaneItem[] = [];
+  const under = (key: string, at: number, pictures: readonly string[] | undefined) => {
+    pictures?.forEach((id, n) => {
+      const p = s.pictures.get(id);
+      if (p) items.push(pictureLine(key, n, id, p, at));
+    });
+    const lines = made?.get(key);
+    if (lines) items.push(...lines);
+  };
   for (const e of s.entries) {
     switch (e.kind) {
       case "you":
@@ -62,10 +72,13 @@ export function toPaneItems(s: AcpChatState, agentName: string): PaneItem[] {
       case "reply":
         if (/\S/.test(e.thinking)) items.push({ kind: "claude", key: `${e.id}/thinking`, name: agentName, text: e.thinking, thinking: true, at: e.at });
         if (/\S/.test(e.text)) items.push({ kind: "claude", key: e.id, name: agentName, text: e.text, at: e.at });
+        under(e.id, e.at, e.pictures);
         break;
       case "tool": {
         const t = s.tools.get(e.id);
-        if (t) items.push(toolItem(t, s.cwd, e.at));
+        if (!t) break;
+        items.push(toolItem(t, s.cwd, e.at));
+        under(toolKey(t.id), e.at, t.pictures);
         break;
       }
       case "note":
@@ -79,6 +92,12 @@ export function toPaneItems(s: AcpChatState, agentName: string): PaneItem[] {
     }
   }
   return items;
+}
+
+// A picture's line: as one a file has, with no path; what it shows is the state's own, by its id (read.ts picture)
+function pictureLine(of: string, n: number, id: string, p: AcpPicture, at: number): PaneItem {
+  return { kind: "made", key: `${of}/picture/${n}`, of, at, text: p.name,
+           made: { path: "", type: "picture", name: p.name, size: p.size, ...(p.data === null ? { gone: true } : { step: id }) } };
 }
 
 /** What the chat changed, per file, from the steps that completed (a failed or a refused one changed nothing); hunk

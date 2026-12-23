@@ -37,6 +37,9 @@ export interface ChatReader extends Disposable {
   // A message's whole text by its item's key (Copy on one shown cut), where the read has it (another agent's: in
   // memory; null: it isn't in the chat any more); none: pane.py reads Claude's transcript
   textOf?(key: string): string | null;
+  // A picture it sent as its bytes, by its line's step (another agent's: in memory; null: not one it shows, or let go);
+  // none: pane.py reads what Claude saw in its transcript
+  picture?(step: string): { name: string; mime: string; data: string } | null;
   // Its chat being opened again (another agent's: chatPanes.ts agentOpen), what came of it once it's done: nothing
   // shown meanwhile, then the chat, or why it didn't open
   opening?(open: Promise<{ ok: boolean; message: string; final?: boolean }>): void;

@@ -44,7 +44,7 @@ export interface ChatRecord {
   cwd: string;
   title: string | null;
   yours?: string; // the name you gave it (Rename…)
-  startedAt: number; // ms since the epoch
+  startedAt: number; // ms since the epoch; 0: not known (a chat the agent had before Talpy Den did)
   lastAt: number;
   launch?: RecordedLaunch;
 }

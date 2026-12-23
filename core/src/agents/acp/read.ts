@@ -10,6 +10,8 @@
 // - Sent again as the host says the chat changed: once per TICK_MS at most (a reply streams in many small updates),
 //   only while a place shows it (shown again: at once), and nothing when what it would send is what it sent.
 // - Shown again after nobody saw it: what it did meanwhile (away.ts), read back to where you left it.
+// - The files it made or names have lines, as Claude's do (made.ts: found where the chat runs, a moment after what names
+//   them ended), and a picture it sent as its bytes, in memory (picture).
 // - The host is told a window shows the chat (AcpHost.showing) from the first place's join till the last one leaves:
 //   its agent's process doesn't end for being idle meanwhile.
 // - A chat that closed (it left the host's list) keeps its conversation as it was then, closed, with nothing asked.
@@ -36,6 +38,7 @@ import type { AcpAsk, AcpChatView, AcpHost } from "./host";
 import { chatKeyOf, profileDirOf } from "./ids";
 import { moreChanges, reviewOf, toPaneItems, type ReviewedFile } from "./items";
 import { machineKey, machineOf } from "./machine";
+import { AcpMade } from "./made";
 import { costOf, fileLabel, nameOf, permissionOf, planShown, rowText } from "./status";
 
 export const TICK_MS = 16; // (an animation frame: what the page draws at most)
@@ -63,6 +66,7 @@ export interface AcpReadDeps {
   title?: () => string | null; // (the chat's title as Talpy Den knows it, its record's: said while the host hasn't the chat)
   suggest?: () => boolean; // (Suggest replies is on)
   asks?: (reply: string) => Promise<Asks | null>; // (the question a reply ends with, as chips: pane.py --asks)
+  named?: (said: string) => Promise<Record<string, any>>; // (the lines of the files it made or names: pane.py --named, where it runs)
 }
 
 // A place's past view: the items around key, and whether the chat has more before and after (chatRead.ts's)
@@ -81,7 +85,7 @@ function askShown(ask: AcpAsk): PermissionAsk {
 }
 
 export class AcpRead implements ChatReader {
-  readonly made = madeOf([]); // (an agent's items name nothing made: no file a page may unfold)
+  private readonly files: AcpMade | null;
   private readonly places = new Set<ReadPlace>();
   private readonly wants = new Map<ReadPlace, number>(); // (how far back each place wants it)
   private readonly pasts = new Map<ReadPlace, Past>();
@@ -100,6 +104,18 @@ export class AcpRead implements ChatReader {
     this.heard = host.events((e) => {
       if (e.type === "changed" && e.chatKey === chatKey) this.soon();
     });
+    this.files = deps.named ? new AcpMade(deps.named, () => this.soon()) : null;
+  }
+
+  // The files and pictures its places show lines of: the newest part's, and each past view's
+  get made(): ReturnType<typeof madeOf> {
+    return madeOf([...(this.answer?.items ?? []), ...[...this.pasts.values()].flatMap((p) => p.items)]);
+  }
+
+  // A picture the agent sent as its bytes, by the id its line has (its step), while a place shows that line
+  picture(id: string): { name: string; mime: string; data: string } | null {
+    const p = this.made.steps.has(id) ? this.view?.state.pictures.get(id) : undefined;
+    return p && p.data !== null ? { name: p.name, mime: p.mime, data: p.data } : null;
   }
 
   get empty(): boolean {
@@ -261,6 +277,7 @@ export class AcpRead implements ChatReader {
     this.disposed = true;
     clearTimeout(this.timer);
     this.timer = undefined;
+    this.files?.dispose();
     this.heard.dispose();
     this.letGo();
     this.places.clear();
@@ -279,9 +296,10 @@ export class AcpRead implements ChatReader {
       if (v) lookedAway(v.state, Date.now());
       return false;
     }
+    this.files?.again();
     const away = v && awayOf(v.state, machineKey(v.machine) ? null : homedir(), Date.now());
     if (away) {
-      const at = v.state.entries.length > this.limit / 2 ? this.itemsNow() : []; // (an entry makes two items at most)
+      const at = this.itemsNow();
       const need = at.length - at.findIndex((it) => it.key === away.stepKey) + REACH_ABOVE;
       for (const p of shows) {
         if (need <= LIMIT_MAX && need > this.wants.get(p)! && !this.pasts.has(p)) this.wants.set(p, reachLimit(LIMIT, need));
@@ -330,7 +348,7 @@ export class AcpRead implements ChatReader {
 
   private itemsNow(): PaneItem[] {
     const v = this.chatNow()?.view;
-    return v ? toPaneItems(v.state, this.deps.agentName) : [];
+    return v ? toPaneItems(v.state, this.deps.agentName, this.files?.lines) : [];
   }
 
   // The conversation: its newest items, as far back as its places want, and the rest as Claude's (shared/pane.ts
@@ -341,7 +359,8 @@ export class AcpRead implements ChatReader {
     if (!now) return this.closed(CLOSED_CHAT);
     const { view: v, live } = now;
     const st = v.state;
-    const all = toPaneItems(st, this.deps.agentName);
+    this.files?.look(st, v.began ?? null);
+    const all = toPaneItems(st, this.deps.agentName, this.files?.lines);
     const start = Math.max(0, all.length - this.limit);
     const closed = !live || st.state === "closed";
     return {
@@ -438,7 +457,7 @@ export class AcpRead implements ChatReader {
  * by: chatPanes.ts agentChatOf), else found by the pane's chat id (a chat the Recap or a kept tile names by its id),
  * else the key a chat of that id would have; title: its title as Talpy Den knows it (its record's). Without the agents'
  * host (none in this window), a read that says so */
-export function acpReadOf(host: AcpHost | undefined, place: { host: string; profileDir: string; chatIdNow: string; chatKey: string } & Pick<AcpReadDeps, "title" | "suggest" | "asks">): ChatReader {
+export function acpReadOf(host: AcpHost | undefined, place: { host: string; profileDir: string; chatIdNow: string; chatKey: string } & Pick<AcpReadDeps, "title" | "suggest" | "asks" | "named">): ChatReader {
   if (!host) return new NoAgents();
   const agent = place.profileDir as AcpAgentId;
   const key = place.chatKey.startsWith("acp|") ? place.chatKey
@@ -446,7 +465,7 @@ export function acpReadOf(host: AcpHost | undefined, place: { host: string; prof
       ?? chatKeyOf(machineOf(place.host), agent, place.chatIdNow);
   const info = agentInfo(agent);
   return new AcpRead(host, key, { agentName: info.name, agentIcon: info.icon, capabilities: info.capabilities, ...(place.title ? { title: place.title } : {}),
-                                   ...(place.suggest ? { suggest: place.suggest } : {}), ...(place.asks ? { asks: place.asks } : {}) });
+                                   ...(place.suggest ? { suggest: place.suggest } : {}), ...(place.asks ? { asks: place.asks } : {}), ...(place.named ? { named: place.named } : {}) });
 }
 
 // A read where there's no agents' host: each place told why there's nothing to show

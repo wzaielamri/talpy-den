@@ -4,6 +4,7 @@
 // the host's state: vscode/test/pane.test.ts, on VsCodeHost and VS Code's surfaces.)
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -2728,9 +2729,74 @@ test("an agent's reply that ends with a question: its chips worked out from its 
   }
 });
 
+// The files an agent's chat names, unfolded, opened and saved as Claude's are: only one its conversation shows (else no
+// process at all), asked for by its path alone, where the chat runs. A picture it sent as its bytes: from memory
+test("an agent's chat: a file it names unfolds and opens, one it doesn't isn't asked for; a picture it sent shows from memory", async () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-agent-made-"));
+  const [paper, secret, fifo] = ["paper.pdf", "secret.pdf", "pipe.pdf"].map((n) => path.join(at, n));
+  const kept = path.join(at, "kept.png");
+  for (const f of [paper, secret, kept]) fs.writeFileSync(f, "%PDF-");
+  execFileSync("mkfifo", [fifo]);
+  const PNG = "iVBORw0KGgoAAAA=";
+  for (const host of ["", "lab"]) {
+    const agents = new FakeAgents(host ? { machine: { kind: "remote", ident: host } } : {});
+    applyUpdate(agents.state, { sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: `In ${paper} and ${fifo}` } }, NOW + 1);
+    applyUpdate(agents.state, { sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "image", mimeType: "image/png", data: PNG } }, NOW + 1);
+    const { surfaces, panes, fake, backend } = setup();
+    const asked: string[][] = [], saved: string[][] = [];
+    Object.assign(backend, {
+      pane: async (args: string[]) => {
+        asked.push(args);
+        if (args[0] !== "--named") return { ok: true, type: "file", mime: "application/pdf", data: "JVBERi0=" };
+        const of = agents.state.entries[0].id;
+        return { ok: true, lines: [paper, fifo].map((f, n) => ({ kind: "made", key: `${of}/made/${n}`, of, made: { path: f, type: "file", size: 5 } })) };
+      },
+      saveImage: async (mime: string, data: string) => (saved.push([mime, data]), { path: kept, message: "" }),
+    });
+    panes.agents = () => agents.host;
+    try {
+      panes.open(agentRef(agents, host ? { host } : {}));
+      const page = surfaces.opened[0];
+      page.say({ type: "ready" });
+      const lines = () => ((page.of("conversation").at(-1)?.answer as { items?: PaneItem[] })?.items ?? []).filter((i) => i.kind === "made");
+      await until(() => lines().length === 3, 3000);
+      const where = host ? ["--host", host] : [];
+      assert.deepEqual(asked.splice(0), [["--named", "-", ...where]]);
+      const [sent] = lines().filter((i) => i.made!.path === "");
+      // (what it doesn't show: refused here)
+      for (const m of [{ path: secret }, { path: `${at}/x/../secret.pdf` }, { path: "" }, { path: paper, step: "nothing" }, { path: secret, step: sent.made!.step + "0" }])
+        page.say({ type: "made", id: 1, ...m });
+      page.say({ type: "openMade", path: secret });
+      page.say({ type: "openMade", path: "", step: "nothing" });
+      page.say({ type: "saveMade", path: secret });
+      await until(() => page.of("made").length === 5 && page.of("result").length >= 2, 3000);
+      assert.ok(page.of("made").every((m) => m.ok === false && m.message === "Not a file this chat made"));
+      assert.deepEqual([asked, fake.recorded.inApp, fake.recorded.files, saved], [[], [], [], []]);
+      page.say({ type: "made", id: 9, path: paper });
+      page.say({ type: "made", id: 10, path: "", step: sent.made!.step });
+      await until(() => page.of("made").length === 7, 3000);
+      assert.deepEqual(asked.splice(0).map((a) => (host ? a : a.slice(0, 4))), [["--made", "-", "--path", paper, ...where]]);
+      assert.deepEqual(page.of("made").find((m) => m.id === 10), { type: "made", id: 10, ok: true, src: `data:image/png;base64,${PNG}` });
+      page.say({ type: "openMade", path: "", step: sent.made!.step });
+      await until(() => fake.recorded.files.length === 1, 3000);
+      assert.deepEqual([fake.recorded.files, saved], [[kept], [["image/png", PNG]]]);
+      const before = page.of("result").length;
+      page.say({ type: "openMade", path: fifo });
+      await until(() => page.of("result").length > before, 3000);
+      assert.equal(page.of("result").at(-1)!.message, host ? "Couldn't open it: it's on lab" : "Couldn't open it: it isn't a plain file");
+      page.say({ type: "openMade", path: paper });
+      await until(() => (host ? page.of("result").length > before + 1 : fake.recorded.inApp.length === 1), 3000);
+      assert.deepEqual([fake.recorded.inApp, asked], [host ? [] : [paper], []]);
+    } finally {
+      panes.dispose();
+    }
+  }
+  fs.rmSync(at, { recursive: true, force: true });
+});
+
 // A claude-acp chat has the id of the Claude chat it is, and pane.py finds a Claude chat by its id whatever profile it's
 // told: no action of an agent's Talpy Chat runs pane.py. Each goes to its driver, is answered from the agents' host, or
-// is refused, saying so
+// is refused, saying so (this one names no file: none is looked for)
 test("an agent's Talpy Chat never runs pane.py with its chat's id: each action is driven, answered here or refused", async () => {
   const fake = new FakeHost();
   fake.environment.variables.XDG_CACHE_HOME = "/nonexistent-cache";

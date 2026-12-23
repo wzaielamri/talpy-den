@@ -13,6 +13,7 @@ import {
   COMMANDS_CHARS,
   configOptionsOf,
   differing,
+  fileOf,
   formAnswered,
   ID_CHARS,
   KIND_CHARS,
@@ -24,7 +25,12 @@ import {
   NAME_CHARS,
   newChatState,
   OPTIONS_CHARS,
+  PICTURE_MAX,
+  PICTURES_COUNT,
+  PICTURES_EACH,
+  PICTURES_MAX,
   STEP_DIFF_CHARS,
+  SVG_MAX,
   turnEnded,
   turnStarted,
   type AcpChatState,
@@ -279,26 +285,102 @@ test("a step that ends without words of its own has its rawOutput's; a command t
   assert.equal(said("v", { stdout: "cc a.c\ncc b.c\n", stderr: "" }), "cc a.c\ncc b.c\n");
 });
 
-test("a picture, a sound or a file's bytes an agent sends aren't dropped unsaid: a line says it isn't shown here", () => {
-  const image: acp.ContentBlock = { type: "image", data: "AAAA", mimeType: "image/png" };
-  const reply = (content: acp.ContentBlock): acp.SessionUpdate => ({ sessionUpdate: "agent_message_chunk", content });
-  const s = apply(fresh(), reply(image));
+const b64 = (bytes: string | Buffer) => Buffer.from(bytes as string, typeof bytes === "string" ? "latin1" : undefined).toString("base64");
+const PNG = b64("\x89PNG\r\n\x1a\nrest of it"), SVG = b64('<?xml version="1.0"?>\n<!-- a logo -->\n<svg xmlns="http://www.w3.org/2000/svg"/>');
+const reply = (content: acp.ContentBlock): acp.SessionUpdate => ({ sessionUpdate: "agent_message_chunk", content });
+const image = (data: string, mimeType = "image/png"): acp.ContentBlock => ({ type: "image", data, mimeType });
+
+test("a sound, a file's bytes or a picture that can't be shown: a line in words, never dropped unsaid", () => {
+  const s = apply(fresh(), reply(image("AAAA")));
   const r = s.entries[0];
   assert.ok(r.kind === "reply");
-  assert.equal(r.text.trim(), "(A picture, not shown here yet)");
+  assert.equal(r.text.trim(), "(A picture that can't be shown here)");
   apply(s, chunk("agent_message_chunk", "Here it is."), reply({ type: "audio", data: "AAAA", mimeType: "audio/wav" }));
-  assert.equal(r.text, "(A picture, not shown here yet)\n\nHere it is.\n\n(A sound, not played here yet)\n\n");
+  assert.equal(r.text, "(A picture that can't be shown here)\n\nHere it is.\n\n(A sound, not played here yet)\n\n");
   // (in a step too, beside its words; a link by its address, unless that is the file itself)
   apply(s, { sessionUpdate: "tool_call", toolCallId: "p", title: "Read a.png", content: [
-    { type: "content", content: { type: "text", text: "a.png" } }, { type: "content", content: image },
-    { type: "content", content: { type: "resource_link", name: "a", uri: "file:///home/u/a.pdf" } },
+    { type: "content", content: { type: "text", text: "a.png" } }, { type: "content", content: image("AAAA") },
+    { type: "content", content: { type: "resource_link", name: "a", uri: "https://example.com/a.pdf" } },
     { type: "content", content: { type: "resource_link", name: "b", uri: `data:application/pdf;base64,${"A".repeat(99)}` } }] });
-  assert.equal(s.tools.get("p")!.output, "a.png\n(A picture, not shown here yet)\nfile:///home/u/a.pdf\n(A file, not shown here yet)");
+  assert.equal(s.tools.get("p")!.output, "a.png\n(A picture that can't be shown here)\nhttps://example.com/a.pdf\n(A file, not shown here yet)");
   // (your own, repeated by the agent as it takes your message: nothing new)
   turnStarted(s, "look at this", s.lastAt + 1);
   const before = s.entries.length;
-  apply(s, chunk("user_message_chunk", "look at this"), { sessionUpdate: "user_message_chunk", content: image });
-  assert.equal(s.entries.length, before);
+  apply(s, chunk("user_message_chunk", "look at this"), { sessionUpdate: "user_message_chunk", content: image(PNG) });
+  assert.deepEqual([s.entries.length, s.pictures.size], [before, 0]);
+});
+
+test("a picture an agent sends as its bytes is kept beside the words, its type by its bytes, whatever the agent says", () => {
+  const kept = (c: acp.ContentBlock) => {
+    const s = apply(fresh(), reply(c));
+    const [p] = [...s.pictures.values()];
+    return p ? [p.name, p.mime, p.data, p.size] : (s.entries[0] as { text: string }).text.trim();
+  };
+  assert.deepEqual(kept(image(PNG, "text/html")), ["picture-1.png", "image/png", PNG, 18]);
+  assert.deepEqual(kept(image(b64("\xff\xd8\xff\xe0"), "")), ["picture-1.jpg", "image/jpeg", b64("\xff\xd8\xff\xe0"), 4]);
+  assert.equal(kept(image(b64("GIF89a...")))[1], "image/gif");
+  assert.equal(kept(image(b64("RIFF....WEBPVP8 ")))[1], "image/webp");
+  assert.equal(kept(image(SVG))[1], "image/svg+xml");
+  assert.deepEqual(kept({ type: "resource", resource: { uri: "shot://1", mimeType: "image/png", blob: PNG } })[2], PNG);
+  assert.deepEqual(kept({ type: "resource_link", name: "x", uri: `data:image/png;base64,${PNG}` })[2], PNG);
+  // (a page, a program, words, broken base64, one that would end the address it's shown by)
+  for (const data of [b64("<html><script>alert(1)</script></html>"), b64("\x7fELF"), b64("hello <svg "), "", "!!!!", `${PNG}"onerror="x`, PNG.slice(0, -1)])
+    assert.equal(kept(image(data, "image/png")), "(A picture that can't be shown here)", data);
+  assert.equal(kept(image(PNG.replace(/=*$/, "") + "A".repeat(PICTURE_MAX * 1.5))), "(A picture, too big to show here)");
+  assert.equal(kept(image(b64(`<svg>${" ".repeat(SVG_MAX)}</svg>`))), "(A picture, too big to show here)");
+  // (among words: its own place is a paragraph's end; a step's stays the same as its content comes again)
+  const s = apply(fresh(), chunk("agent_message_chunk", "Before:"), reply(image(PNG)), chunk("agent_message_chunk", "after."));
+  assert.equal((s.entries[0] as { text: string }).text, "Before:\n\nafter.");
+  const step = (...pictures: string[]): acp.SessionUpdate => ({ sessionUpdate: "tool_call_update", toolCallId: "t", content: pictures.map((d) => ({ type: "content", content: image(d) })) });
+  apply(s, step(PNG));
+  const id = s.tools.get("t")!.pictures![0];
+  apply(s, step(PNG, SVG));
+  assert.deepEqual([s.tools.get("t")!.pictures!.length, s.tools.get("t")!.pictures![0], s.pictures.size], [2, id, 3]);
+  apply(s, step(SVG));
+  assert.deepEqual([s.tools.get("t")!.pictures!.length, s.pictures.size, s.pictures.has(id)], [1, 2, false]);
+});
+
+test("a chat's pictures are bounded: so many of a reply, their bytes together, their count; gone with their entry", () => {
+  const s = apply(fresh(), ...Array.from({ length: PICTURES_EACH + 2 }, () => reply(image(PNG))));
+  const r = s.entries[0];
+  assert.ok(r.kind === "reply");
+  assert.deepEqual([r.pictures!.length, r.text.match(/can't be shown/g)!.length], [PICTURES_EACH, 2]);
+  const big = b64(Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.alloc(PICTURE_MAX - 8)]));
+  const t = fresh();
+  for (let i = 0; i < 6; i++) apply(t, chunk("agent_message_chunk", `${i}`, `m${i}`), { ...reply(image(big)), messageId: `m${i}` } as acp.SessionUpdate);
+  assert.deepEqual([...t.pictures.values()].map((p) => p.data === null), [true, true, false, false, false, false]);
+  assert.ok([...t.pictures.values()].reduce((n, p) => n + (p.data ? p.size : 0), 0) <= PICTURES_MAX);
+  const many = fresh();
+  for (let i = 0; i < PICTURES_COUNT + 5; i++) apply(many, { ...reply(image(PNG)), messageId: `m${i}` } as acp.SessionUpdate);
+  assert.equal(many.pictures.size, PICTURES_COUNT);
+  for (let i = 0; i < MAX_ENTRIES; i++) turnStarted(many, "x", T0 + i);
+  assert.equal(many.pictures.size, 0, "gone with the entries that had them");
+});
+
+test("a file: address is a path of the chat's machine only as it plainly is one, decoded once", () => {
+  assert.deepEqual(["file:///home/u/a.pdf", "file://localhost/home/u/my%20report.pdf", "FILE:///home/u/%C3%BC.md", "file:///home/u/100%25.md"].map(fileOf),
+                   ["/home/u/a.pdf", "/home/u/my report.pdf", "/home/u/ü.md", "/home/u/100%.md"]);
+  for (const uri of ["file://other.example/home/u/a.pdf", "file:/home/u/a.pdf", "https://example.com/a.pdf", "smb://box/a.pdf", "vscode://file/home/u/a.pdf",
+                     "javascript:alert(1)//a.pdf", "/home/u/a.pdf", "file:///home/u/..%2f..%2fetc/passwd.md", "file:///home/u/%2e%2e%2fkeys.pdf", "file:///home/u/a%00.pdf",
+                     "file:///home/u/a%0a.pdf", "file:///home/u/%E2%80%AEfdp.md", "file:///home/u/%ff.pdf", "file:///home/u//a.pdf", "file:///home/u/dir/", "file:///",
+                     "file:\\\\\\box\\a.pdf", "file://u@/a.pdf", `file:///${"a".repeat(20000)}.pdf`, ""])
+    assert.equal(fileOf(uri), null, uri.slice(0, 60));
+  // (escapes it has twice stay as they are: no second decoding)
+  assert.equal(fileOf("file:///home/u/%252e%252e%252fkeys.pdf"), "/home/u/%2e%2e%2fkeys.pdf");
+});
+
+test("a file a reply hands over is named in it by its path, and kept once; any other link by its address", () => {
+  const link = (uri: string): acp.ContentBlock => ({ type: "resource_link", name: "x", uri });
+  const s = apply(fresh(), chunk("agent_message_chunk", "Here: "), reply(link("file:///w/my%20report.pdf")), chunk("agent_message_chunk", " and "),
+                  reply(link("file:///w/my%20report.pdf")), reply(link("file:///w/a%60b.md")), reply(link("https://example.com/")));
+  const r = s.entries[0];
+  assert.ok(r.kind === "reply");
+  assert.equal(r.text, "Here: `/w/my report.pdf` and `/w/my report.pdf`file:///w/a%60b.mdhttps://example.com/");
+  assert.deepEqual(r.files, ["/w/my report.pdf"]);
+  apply(s, { sessionUpdate: "tool_call", toolCallId: "t", title: "Export", content: [{ type: "content", content: link("file:///w/a.pdf") }] });
+  assert.deepEqual([s.tools.get("t")!.output, s.tools.get("t")!.files], ["/w/a.pdf", ["/w/a.pdf"]]);
+  apply(s, { sessionUpdate: "tool_call_update", toolCallId: "t", content: [] });
+  assert.equal(s.tools.get("t")!.files, undefined);
 });
 
 test("an update for a step not seen yet makes it; a second tool_call for one step adds no entry", () => {

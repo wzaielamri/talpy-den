@@ -1378,6 +1378,9 @@ test("opening a chat: loaded (its history replayed), else resumed (a note), else
   assert.deepEqual(replies(h, r.key!), ["earlier answer"]);
   assert.equal(stateOf(h, r.key!), "idle");
   assert.equal(chatOf(h, r.key!).chatId, "sess-old");
+  // (when it began isn't known, nor when its history's messages were said)
+  assert.equal(chatOf(h, r.key!).began, undefined);
+  assert.ok(chatOf(h, r.key!).state.entries.every((e) => e.at <= chatOf(h, r.key!).state.historyTill));
   // (open again while it runs: the same chat, nothing asked of the agent)
   assert.deepEqual(await h.open(HERE, GEMINI, "sess-old", root, launchOf(loads)), { ok: true, key: r.key, message: "", replayed: true });
   assert.equal(recordOf(loads.record).got.filter((m) => m.method === "session/load").length, 1);
@@ -1387,6 +1390,7 @@ test("opening a chat: loaded (its history replayed), else resumed (a note), else
   assert.equal(r2.ok, true, r2.message);
   assert.equal(r2.replayed, false);
   assert.deepEqual(notes(h, r2.key!), ["Earlier messages are in Gemini CLI's own history."]);
+  assert.equal(chatOf(h, r2.key!).state.historyTill, 0);
 
   const neither = scenario({ turns: [[]] });
   const r3 = await h.open(HERE, GEMINI, "sess-3", root, launchOf(neither));
