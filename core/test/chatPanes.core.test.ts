@@ -576,7 +576,7 @@ test("a video plays from Talpy Den's folder only, opens in your video player, an
   const made = (key: string, file: string): PaneItem =>
     ({ kind: "made", key, of: key.split("/made/")[0], at: NOW, text: path.basename(file),
        made: { type: "file", video: true, name: path.basename(file), size: 4, path: file } }) as PaneItem;
-  const demo = path.join(home, "demo.mp4"), kept = path.join(home, ".cache", "talpy-den", "images", "videos", "made-1.mp4");
+  const demo = path.join(home, "demo.mp4"), kept = path.join(home, ".local", "state", "talpy-den", "videos", "made-1.mp4");
   const asked: string[][] = [];
   let answer: Record<string, unknown> = {};
   const world = (host?: string) => {
@@ -584,6 +584,7 @@ test("a video plays from Talpy Den's folder only, opens in your video player, an
     w.fake.environment.variables.HOME = home;
     delete w.fake.environment.variables.XDG_CACHE_HOME;
     delete w.fake.environment.variables.XDG_CONFIG_HOME;
+    delete w.fake.environment.variables.XDG_STATE_HOME;
     w.panes.open({ profileDir: ".claude", name: "x", key: "v-1", chatId: "v-1", sessionId: "v-1", ...(host ? { host } : {}) } as ChatRef);
     const surface = w.surfaces.opened[0];
     surface.say({ type: "ready" });
@@ -604,7 +605,7 @@ test("a video plays from Talpy Den's folder only, opens in your video player, an
       answer = { ok: true, type: "video", mime: "video/mp4", file: kept, size: 4, sound: true };
       assert.deepEqual(await unfold(here.surface, 1), { type: "made", id: 1, ok: true, src: here.surface.resourceUri(kept), sound: true });
       assert.deepEqual(asked[0].slice(0, 5), ["--made", "v-1", "--path", demo, "--as-file"]);
-      for (const file of [demo, "/etc/passwd", path.join(path.dirname(kept), "..", "..", "x.mp4"), undefined]) {
+      for (const file of [demo, "/etc/passwd", path.join(path.dirname(kept), "..", "x.mp4"), path.join(home, ".cache", "talpy-den", "images", "videos", "made-1.mp4"), undefined]) {
         answer = { ok: true, type: "video", mime: "video/mp4", file, size: 4 };
         assert.deepEqual(await unfold(here.surface, asked.length + 10), { type: "made", id: asked.length + 9, ok: false, message: "It couldn't be read" }, String(file));
       }

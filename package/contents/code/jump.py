@@ -1482,7 +1482,7 @@ def stop(home, extra_dirs, session_id, profile_dir=None, busy=False):
         return False, "That chat isn't running any more"
     if not job_id:
         if entry is not None and entry.get("kind") == "interactive":
-            return td.stop_chat(entry, busy_ok=busy)
+            return td.stop_chat(entry, busy_ok=busy, path=td.transcript_path(profile, entry.get("sessionId")))
         return False, "Only background chats and chats with a process can be stopped here"
     claude = claude_path(home)
     if not claude:
@@ -1795,27 +1795,19 @@ def save_image(home, kind, data):
 def save_picture(home, picture, kind):
     """picture (bytes of type kind) as a new file in td.images_dir, yours
     alone: (ok, message, {"path"}). Older pictures there are let go."""
-    folder = td.images_dir(home)
-    folder.mkdir(parents=True, exist_ok=True)
-    folder.chmod(0o700)  # (screenshots can show anything)
-    cutoff = time.time() - td.IMAGES_KEEP_DAYS * 86400
-    for old in folder.iterdir():
-        try:
-            if old.stat().st_mtime < cutoff:
-                old.unlink()
-        except OSError:
-            pass
     stamp, n = time.strftime("%Y%m%d-%H%M%S"), 1
-    while True:
-        path = folder / (stamp + (f"-{n}" if n > 1 else "") + IMAGE_TYPES[kind])
-        try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            break
-        except FileExistsError:
-            n += 1
+    with td.own_folder(td.cache_dir(home), "images") as folder:  # (yours alone: screenshots can show anything)
+        td.let_go(folder, td.IMAGES_NAMES, td.IMAGES_KEEP_DAYS * 86400)
+        while True:
+            name = stamp + (f"-{n}" if n > 1 else "") + IMAGE_TYPES[kind]
+            try:
+                fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600, dir_fd=folder)
+                break
+            except FileExistsError:
+                n += 1
     with os.fdopen(fd, "wb") as f:
         f.write(picture)
-    return True, "", {"path": str(path)}
+    return True, "", {"path": str(td.images_dir(home) / name)}
 
 
 def screenshot_tool(path):
@@ -1836,10 +1828,9 @@ def screenshot_tool(path):
 def screenshot(home):
     """A region of the screen you pick, as a picture in td.images_dir: (ok,
     message, {"path"}); nothing if you cancel."""
-    folder = td.images_dir(home)
-    folder.mkdir(parents=True, exist_ok=True)
-    folder.chmod(0o700)
-    target = folder / f".shot-{os.getpid()}.png"
+    target = td.images_dir(home) / f".shot-{os.urandom(4).hex()}.png"
+    with td.own_folder(td.cache_dir(home), "images"):
+        pass   # (made: the tool writes there)
     cmd, missing = screenshot_tool(target)
     if cmd is None:
         return False, missing, {}
@@ -2937,27 +2928,23 @@ def list_changes(home, extra_dirs, session_id, profile_dir=None, turn=False):
 # use for those. The VS Code extension opens the file itself (--no-open).
 
 RUNS_KEEP_S = 86400  # saved runs are removed after a day
+# (save_run's, a page of a Markdown file: markdown_page, a host's plan: remote.open_plan; and any not whole yet)
+RUNS_NAMES = re.compile(r".{1,60} \([A-Za-z0-9]{0,8}\)\.md|plan-[A-Za-z0-9_.-]+\.md|[A-Za-z0-9_.-]{1,80}\.html|\..+\.tmp")
 
 
 def runs_folder(home):
     """The folder for saved runs; files older than a day are removed."""
-    root = td.cache_dir(home) / "agent-runs"
-    td.private_dir(root)
-    now = time.time()
-    for old in root.iterdir():
-        try:
-            if now - old.stat().st_mtime > RUNS_KEEP_S:
-                old.unlink()
-        except OSError:
-            pass
-    return root
+    root = td.cache_dir(home)
+    with td.own_folder(root, "agent-runs") as folder:
+        td.let_go(folder, RUNS_NAMES, RUNS_KEEP_S)
+    return root / "agent-runs"
 
 
 def save_run(home, title, agent_id, markdown):
     """Write a subagent's run to a file named after it; its path."""
     name = " ".join(re.sub(r"[^\w .,()+!'-]+", " ", title or "").split())[:60].strip() or "Subagent"
     path = runs_folder(home) / f"{name} ({re.sub(r'[^A-Za-z0-9]', '', agent_id)[:8]}).md"
-    path.write_text(markdown, encoding="utf-8")
+    td.write_atomic(path, markdown.encode("utf-8", "replace"), 0o600)  # (never through a link at its name)
     return path
 
 
@@ -2997,8 +2984,7 @@ def markdown_page(home, path):
     import markdown_page as mp
     text = Path(path).read_text(encoding="utf-8", errors="replace")
     page = runs_folder(home) / (re.sub(r"[^A-Za-z0-9_.-]", "_", Path(path).stem)[:80] + ".html")
-    with open(page, "w", encoding="utf-8") as f:
-        f.write(mp.page(text))
+    td.write_atomic(page, mp.page(text).encode("utf-8", "replace"), 0o600)
     return page
 
 

@@ -388,6 +388,24 @@ class LiveAttributionTests(World):
         rows, _ = self.listing()
         self.assertEqual(rows, {"personal": [("chat-a", "interactive", "idle", "chat-a", "")], "work": []})
 
+    def test_a_session_file_caught_half_written_keeps_its_row(self):
+        # (Claude writes it in place at every change, which is when a check looks)
+        pid, start = self.spawn(env_dir=self.dir("work"))
+        self.live("work", str(pid), "chat-a", pid=pid, start=start, status="waiting", waitingFor="Bash")
+        path = self.dir("work") / f"sessions/{pid}.json"
+        whole = path.read_text()
+        listed = lambda: [(s["sessionId"], s["state"]) for g in self.collect()["groups"] for s in g["sessions"]]
+        path.write_text("")   # (whole again a moment later: read again then)
+        with mock.patch.object(td.time, "sleep", side_effect=lambda s: path.write_text(whole)) as waited:
+            self.assertEqual(listed(), [("chat-a", "waiting")])
+            self.assertEqual((waited.call_count, listed()), (1, [("chat-a", "waiting")]))
+            self.assertEqual(waited.call_count, 1, "a whole file waits for nothing")
+        path.write_text(whole[:40])   # (still not: as this process read it last)
+        self.assertEqual(listed(), [("chat-a", "waiting")])
+        self.children[-1].kill()   # (its process gone: no row)
+        self.children[-1].wait()
+        self.assertEqual(listed(), [])
+
     def test_process_listed_under_the_profile_it_runs_on(self):
         self.link_default("personal", age=100)
         pid, start = self.spawn(env_dir=self.home / ".claude")
@@ -744,6 +762,14 @@ class PlacementTests(World):
         self.assertEqual(s["shared"]["stoppedCopies"], ["work"])
         work = next(g for g in r["groups"] if g["name"] == "work")
         self.assertTrue(work["sharedHere"][0]["stoppedHere"])
+
+    def test_what_the_other_accounts_status_line_said_stays_there(self):
+        self.snapshot(".claude-work", "T", age=7200, model={"display_name": "Opus 5.5"}, effort={"level": "xhigh"},
+                      context_window={"used_percentage": 40}, cost={"total_cost_usd": 2})
+        told = lambda s: (s["model"], s["effort"], s["context"], s["costUsd"])
+        self.assertEqual(told(self.row(self.collect(), "T")), ("Opus 5.5", "xhigh", 40, 2))
+        self.prompt("personal", "T", age=600)
+        self.assertEqual(told(self.row(self.collect(), "T")), (None, None, None, None))
 
     def test_snapshot_evidence(self):
         self.snapshot(".claude-personal", "T", age=600, context_window={"used_percentage": 61})

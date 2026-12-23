@@ -1161,7 +1161,7 @@ def add_plans_setting(path):
             raise ValueError(f"{os.path.basename(path)} isn't a JSON object: left it as it is")
     data[td.PLANS_SETTING] = td.PROJECT_PLANS_DIR
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    td.write_atomic(path, (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    td.write_atomic(path, td.settings_json(data))
 
 
 def place(src, dest):
@@ -1383,8 +1383,7 @@ def note_move(ctx, home, slug, new_slug, folder, owner):
 def sessions_of(profiles, chat_id):
     """The profile of each Claude that has this chat open now: running
     sessions, those just starting, else the one its lock names."""
-    on = [runs_on for entry, runs_on, _holder in td.live_entries_all(profiles)
-          if entry.get("sessionId") == chat_id and entry.get("kind") in td.SESSION_KINDS and not entry.get("spare")]
+    on = [runs_on for _, runs_on in td.open_chats(profiles, chat_id)]
     on += td.starting_chats(profiles).get(chat_id, [])
     if on:
         return on

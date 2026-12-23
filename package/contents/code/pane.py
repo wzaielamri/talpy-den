@@ -618,12 +618,8 @@ def prompt_pictures(text, blocks, uid, folder):
         if not path.exists():
             try:
                 picture = base64.b64decode(data, validate=True)
-                Path(folder).mkdir(parents=True, exist_ok=True)
-                os.chmod(folder, 0o700)  # (a screenshot can show anything)
-                part = path.with_name(path.name + ".part")
-                with open(os.open(str(part), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
-                    f.write(picture)
-                os.replace(part, path)
+                with td.own_folder(path.parent.parent, path.parent.name):  # (yours alone: a screenshot can show anything)
+                    td.write_atomic(path, picture, 0o600)
             except (ValueError, OSError):
                 continue
         out.append(str(path))
@@ -2214,6 +2210,8 @@ def send(home, extra_dirs, profile_key, chat_id, text, session_id=None, how="aut
 TURN_RUNS = "Its turn isn't over yet: it's sent when it is"
 # (why: what Claude's background service said; queued: a message for when the turn ends, which waits)
 STOP_WOULD_END = "{why}, and stopping the chat to go on with it would end what it runs in the background: {then}"
+WOULD_END = ("Its turn is over, but it still runs something in the background, which going on here would end: type your "
+             "message in its terminal, or send it once that's done")
 
 
 def stop_would_end(why, queued=False):
@@ -2368,7 +2366,8 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
             return {"ok": False, "message": message}
     elif entry is not None and route != "vscode":
         if state != "idle":
-            return {"ok": False, "message": "It's at work: send it when this turn ends"}
+            return {"ok": False, "message": WOULD_END if td.turn_over(entry, job, td.transcript_turn_ended(path))
+                    else "It's at work: send it when this turn ends"}
         cannot = unready()
         if cannot:
             return cannot
@@ -3891,7 +3890,7 @@ def main(argv=None):
             if action == "--made" and as_file and step is None:
                 import made
                 if made.type_of(made_path or "") == "video":   # (its file here, brought in parts, for the chat's page to play)
-                    return emit(made.bring(str(td.images_dir(home)), host, made_path,
+                    return emit(made.bring(home, host, made_path,
                                            lambda at: forward(host, [*rest, "--offset", str(at)], action)))
             answer = forward(host, rest, action)
             if action == "--interrupt" and answer.get("ok"):   # (a chat of it that keeps going, kept here: you took over)
@@ -3973,7 +3972,7 @@ def main(argv=None):
             result = made.show(found, made_path, step, as_file and not remote, offset if remote else None) if found is not None \
                 else {"ok": False, "missing": True, "message": NO_CHAT}
             if result.get("ok") and result.get("type") == "video" and not remote:   # (a file the chat's page may play)
-                result = made.to_play(str(td.images_dir(home)), made_path)
+                result = made.to_play(home, made_path)
             elif as_file and not remote:   # (what Claude saw, as a file here, for Plasma's Talpy Chat)
                 result = made.keep_copy(str(td.images_dir(home)), f"\0{target}\0{step or made_path}", result)
         elif action == "--type-in":

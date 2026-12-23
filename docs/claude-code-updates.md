@@ -321,7 +321,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
 - [ ] **Session files are written at every change.** Claude rewrites `sessions/<pid>.json` (close-write or
   rename) when a chat starts or ends, starts working, waits or ends its turn, and after you answer or
   interrupt it in its terminal. live.py, its host watcher and the VS Code extension wake on those writes.
-  - Used in: live.py session_dirs, Watch (WATCH_MASK), wait; core/src/agents/claudeCode/live.ts sessionDirs, LiveWatch.
+  - Used in: live.py session_dirs, Watch (WATCH_MASK), wait; core/src/agents/claudeCode/live.ts sessionDirs, LiveWatch;
+    talpy_den.py session_entry (one caught half written is read again).
   - Check: `inotifywait -m -e close_write,moved_to,delete $C/sessions` (from inotify-tools) while a throwaway
     chat starts, works, asks a permission, ends its turn and quits: one event at each step. Without
     inotify-tools, run `python3 -I $TD/live.py --wait --timeout 60` in a loop.
@@ -411,7 +412,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   the chat goes by their `createdAt` (a running one's process start). A
   fork's record can name the chat it started from in `resumeSessionId` without `linkScanPath` naming it.
   Checked on 2.1.323.
-  - Used in: talpy_den.py cleared_to, chat_link, without_taken_over.
+  - Used in: talpy_den.py cleared_to, chat_link, without_taken_over, open_chats (a message or a go-on for it goes to
+    that job, never to a second session on the same conversation).
   - Check: a throwaway background chat, `/clear` in it (`claude attach $SHORT`), one prompt, then
     `jq '{sessionId,resumeSessionId,linkScanPath}' $C/jobs/$SHORT/state.json`: `linkScanPath` should end in
     `<resumeSessionId>.jsonl`. Stop it, `claude --bg --resume <resumeSessionId> 'hi'`, and `ls $C/jobs/`
@@ -419,7 +421,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Breaks: a cleared background chat's row shows the conversation before the `/clear` (its last reply, its
     context, what stopped it), and once it's resumed the old record stays listed beside it, waiting for you,
     with nothing that takes it off the list.
-  - Test: ClearedJobTests (test_chats.py).
+  - Test: ClearedJobTests (test_chats.py), BackgroundServiceTests.test_a_chat_you_cleared_goes_on_in_its_own_session.
 - [ ] **One-shot exec jobs.** `template` `exec` with no `respawnFlags` marks a one-shot job. Once its process
   is gone, it is never "waiting" or "settled".
   - Used in: talpy_den.py parked_job_state.

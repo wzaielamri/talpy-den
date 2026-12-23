@@ -127,6 +127,7 @@ download_model(sys.argv[1], output_dir=sys.argv[2], revision=sys.argv[3] or None
 LONGEST_S = 300
 LEFTOVER_S = 3600  # (a recording's files, kept no longer than that: see tidy)
 VALID_ID = set("abcdefghijklmnopqrstuvwxyz0123456789-")
+LEFTOVER = re.compile(r"[a-z0-9-]{1,64}\.(wav|pid|cancel)")
 
 
 def data_dir():
@@ -145,6 +146,8 @@ def fw_models():
 def cache_dir():
     base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
     path = Path(base) / "talpy-den" / "dictation"
+    if path.is_symlink():   # (~/.cache is sometimes given to other programs: a link one put there isn't followed)
+        path.unlink()
     path.mkdir(parents=True, exist_ok=True)
     path.chmod(0o700)   # (what you said)
     return path
@@ -336,13 +339,18 @@ def tidy():
     """What a recording left behind (a pane closed or a widget gone while
     it recorded) goes once its recorder surely has: LONGEST_S, then up to
     10 minutes writing it down."""
-    folder = cache_dir()
-    for path in folder.iterdir():
-        try:
-            if time.time() - path.stat().st_mtime > LEFTOVER_S:
-                path.unlink()
-        except OSError:
-            pass
+    # (through the folder itself, as talpy_den.let_go, whose code this doesn't load: only a recording's own files)
+    folder = os.open(str(cache_dir()), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for name in os.listdir(folder):
+            try:
+                if LEFTOVER.fullmatch(name) \
+                        and time.time() - os.stat(name, dir_fd=folder, follow_symlinks=False).st_mtime > LEFTOVER_S:
+                    os.unlink(name, dir_fd=folder)
+            except OSError:
+                pass
+    finally:
+        os.close(folder)
 
 
 def start(rid):

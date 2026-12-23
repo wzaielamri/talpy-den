@@ -2426,10 +2426,17 @@ class SendTests(SendFixture):
             self.assertEqual(self.send("background")["how"], "background")
         stopped.assert_called_once()
         went_on.assert_called_once()
+        self.chat(prompt("fix it", self.now - 100), text_reply("Done.", self.now - 90, "m1", "end_turn"),
+                  prompt("and the tests", self.now - 10))
         self.live(status="busy")
         with mock.patch.object(td, "stop_chat") as stopped:
             answer = self.send("background")
         self.assertIn("send it when this turn ends", answer["message"])
+        # (its turn over, a command it started still running, a server say: the turn's end isn't what it waits for)
+        self.live(status="shell")
+        with mock.patch.object(td, "stop_chat") as stopped:
+            answer = self.send("background")
+        self.assertEqual((answer["ok"], answer["message"]), (False, pane.WOULD_END))
         stopped.assert_not_called()
         with mock.patch.object(pane, "copy_to_clipboard", return_value=True):
             self.assertEqual(self.send("copy")["how"], "copy")
@@ -3501,6 +3508,12 @@ class ChatPickTests(SendFixture):
             with mock.patch.object(td, "background_commands", return_value=["npm run dev"]):
                 said = self.set(model="sonnet")["message"]
             self.assertIn("It runs a command in the background (npm run dev)", said)
+            # (as its status says it too, once its turn is over: not "at work")
+            self.live(kind="bg", status="shell", jobId=SID[:8])
+            for found, says in ((["npm run dev"], "a command in the background (npm run dev): changing"),
+                                ([], "a command in the background: changing")):
+                with mock.patch.object(td, "background_commands", return_value=found):
+                    self.assertIn("It runs " + says, self.set(model="sonnet")["message"])
             # a terminal's: /model there
             self.live(kind="interactive", status="idle")
             answer = self.set(model="sonnet")
@@ -3971,7 +3984,7 @@ class TestsAfterEditTests(PaneFixture):
                   tool_result("e1", t + 2),
                   tool_use("t1", "Bash", {"command": "npm test"}, t + 3),
                   tool_result("t1", t + 4, error=True))
-        cache = td.TestsCache(self.cache / "tests.json")
+        cache = td.TestsCache(self.cache / td.TESTS_CACHE)
         review = cache.review(self.transcript)
         self.assertEqual((review["tests"]["command"], review["tests"]["ok"]), ("npm test", False))
         # edited again since: no run counts
@@ -3983,19 +3996,54 @@ class TestsAfterEditTests(PaneFixture):
         self.assertTrue(cache.review(self.transcript)["tests"]["ok"])
         cache.save()
         # read once: the next check reads only what was added
-        again = td.TestsCache(self.cache / "tests.json")
+        again = td.TestsCache(self.cache / td.TESTS_CACHE)
         with mock.patch.object(td, "scan_tests", wraps=td.scan_tests) as scanned:
             self.assertTrue(again.review(self.transcript)["tests"]["ok"])
         scanned.assert_not_called()
         # another copy that lists other chats (VS Code, say) keeps what this one read
-        td.TestsCache(self.cache / "tests.json").save()
+        td.TestsCache(self.cache / td.TESTS_CACHE).save()
         with mock.patch.object(td, "scan_tests", wraps=td.scan_tests) as scanned:
-            self.assertTrue(td.TestsCache(self.cache / "tests.json").review(self.transcript)["tests"]["ok"])
+            self.assertTrue(td.TestsCache(self.cache / td.TESTS_CACHE).review(self.transcript)["tests"]["ok"])
         scanned.assert_not_called()
+
+    def test_what_its_subagents_changed_and_tested_counts(self):
+        # (every entry of a subagent's own transcript is a side chain's; one in the chat's own is older Claude Code's
+        # copy of it)
+        t, a = self.now - 100, str(self.folder / "a.py")
+        edit = lambda tid, at: tool_use(tid, "Edit", {"file_path": a, "old_string": "a", "new_string": "b"}, at, isSidechain=True)
+        ran = [tool_use("t1", "Bash", {"command": "npm test"}, t + 3), tool_result("t1", t + 4)]
+        self.chat(prompt("go", t, cwd=str(self.folder)), *ran, edit("e0", t + 5))
+        cache = td.TestsCache(self.cache / td.TESTS_CACHE)
+        self.assertIsNone(cache.review(self.transcript))
+        sub = self.transcript.with_suffix("") / "subagents/agent-a1.jsonl"
+        write(sub, lines(edit("e1", t + 1)))
+        read = lambda: (cache.review(self.transcript), td.chat_tests(self.transcript))
+        for review, tests in (read(),):
+            self.assertEqual((review["editedAt"], review["tests"]["ok"]), (int((t + 1) * 1000), True))
+            self.assertEqual((tests["editAt"], tests["run"]["ok"]), (int((t + 1) * 1000), True))
+        # it edits again after the chat's test run, then runs the tests itself
+        with open(sub, "a") as f:
+            f.write(lines(edit("e2", t + 6)))
+        for review, tests in (read(),):
+            self.assertEqual((review["tests"], tests["run"]), (None, None))
+        with open(sub, "a") as f:
+            f.write(lines(tool_use("t2", "Bash", {"command": "npm test"}, t + 7, isSidechain=True),
+                          dict(tool_result("t2", t + 8, error=True), isSidechain=True)))
+        for review, tests in (read(),):
+            self.assertEqual((review["tests"]["ok"], tests["run"]["ok"]), (False, False))
+
+    def test_an_older_copy_of_talpy_den_keeps_its_own(self):
+        # (a widget not updated yet, next to the app: sharing one file, each would read every transcript again at each check)
+        self.chat(prompt("go", self.now - 9, cwd=str(self.folder)),
+                  tool_use("e1", "Edit", {"file_path": str(self.folder / "a.py"), "old_string": "a", "new_string": "b"}, self.now - 8))
+        write(self.cache / "tests.json", {"version": 1, "files": {}})
+        self.collect()
+        self.assertEqual(json.loads((self.cache / "tests.json").read_text()), {"version": 1, "files": {}})
+        self.assertTrue(json.loads((self.cache / td.TESTS_CACHE).read_text())["files"])
 
     def test_no_edits_no_review(self):
         self.chat(prompt("explain", self.now - 5), tool_use("t1", "Bash", {"command": "pytest"}, self.now - 4))
-        self.assertIsNone(td.TestsCache(self.cache / "tests.json").review(self.transcript))
+        self.assertIsNone(td.TestsCache(self.cache / td.TESTS_CACHE).review(self.transcript))
 
     def test_what_counts_as_a_test_run(self):
         runs = ["python3 -I -m unittest discover -s tests 2>&1 | tail -3", "cd x && npm test", "make -C build test",

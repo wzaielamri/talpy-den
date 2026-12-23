@@ -2,8 +2,8 @@
 // - talpy://ui/<path>: a file of the ui folder (dist/ui: VS Code's bundles and styles, theme.css, the app's pages);
 // - talpy://pictures/<encodeURIComponent(absolute path)>: one of Talpy Den's pictures (picturesDir: those pasted into
 //   a chat), which a Talpy Chat page shows small (PaneSurface.resourceUri), or a video a chat made, which it plays
-//   (made.py to_play, in its videos folder): the part its player asks for (Range), as it takes it, so a long one is
-//   never read whole.
+//   (made.py to_play, in a folder of their own, videosDir): the part its player asks for (Range), as it takes it, so a
+//   long one is never read whole.
 // An address names a file only when it's inside its folder as it is on disk: no "." or ".." segment (escaped or not),
 // no backslash or NUL, nothing a link leads out to (the real path is checked), a regular file; else 404. Every
 // response carries the content security policy (security.ts CSP), a type by the file's name and no sniffing.
@@ -149,10 +149,10 @@ async function part(file: string, type: string, range: string | null): Promise<R
                 { "Accept-Ranges": "bytes", "Content-Length": String(asked.end - asked.start + 1), "Content-Range": `bytes ${asked.start}-${asked.end}/${size}` });
 }
 
-// root: the ui folder; picturesDir: the pictures folder as it is now (the app's environment's)
-export function servePages(session: Session, root: string, picturesDir: () => string): void {
+// root: the ui folder; folders: the pictures folder and the videos', as they are now (the app's environment's)
+export function servePages(session: Session, root: string, folders: () => readonly string[]): void {
   session.protocol.handle(SCHEME, async (request) => {
-    const file = uiFile(request.url, root) ?? pictureFile(request.url, picturesDir());
+    const file = uiFile(request.url, root) ?? folders().map((f) => pictureFile(request.url, f)).find((f) => f !== null) ?? null;
     if (file === null) return answer(404, "Not found", "text/plain; charset=utf-8");
     try {
       const type = TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream";

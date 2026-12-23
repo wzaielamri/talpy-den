@@ -829,6 +829,15 @@ class TokenTests(Fixture):
         today = td.token_totals([cache], self.now + 1)["today"]
         self.assertEqual((today["messages"], today["shared"]), (2, today["total"]))
 
+    def test_a_workflows_agents_count_to_their_chat(self):
+        write(self.transcript(), assistant("a1", self.now - 9, 5) + "\n")
+        agents = self.transcript().with_suffix("") / "subagents"
+        write(agents / "agent-a.jsonl", assistant("s1", self.now - 8, 5) + "\n")
+        for n in "bc":
+            write(agents / f"workflows/wf_1/agent-{n}.jsonl", assistant("w" + n, self.now - 7, 5) + "\n")
+        group = self.group(self.collect(), "work")
+        self.assertEqual((group["tokens"]["today"]["messages"], group["stats"]["sum"]["chats"]), (4, 1))
+
 
 # The shells a status-line script may be written for (on Debian and Ubuntu, sh is dash)
 SHELLS = [s for s in ("sh", "dash", "bash", "zsh") if shutil.which(s)]
@@ -2775,6 +2784,13 @@ class StatusCheckCostTests(unittest.TestCase):
             (bin_dir / "code").write_text("")
             td.cached_vscode_lookup(home, cache, 1052)
             self.assertEqual(len(calls), looked + 1)
+            # two copies of Talpy Den with a PATH each (VS Code's has your shell's): one lookup each, not one a check
+            for n in range(6):
+                os.environ["PATH"] = str(bin_dir) if n % 2 else os.pathsep.join([str(bin_dir), str(home)])
+                td.cached_vscode_lookup(home, cache, 1053 + n)
+            self.assertEqual(len(calls), looked + 2)
+            td.cached_vscode_lookup(home, cache, 1200)   # (one no copy asked for lately goes)
+            self.assertEqual(len(json.loads((cache / "vscode-lookups.json").read_text())), 1)
 
 
 class PrivateDirTests(unittest.TestCase):

@@ -183,13 +183,14 @@ def set_now(home, profiles, profile, chat_id, model, effort, claude, prefix, wai
         state = td.session_state(entry)
         if state == "waiting":
             return {"ok": False, "message": "It's asking you something: answer that first"}
-        if state != "idle":
+        shell = entry.get("status") == "shell"  # (its turn over, a command it started running on)
+        if state != "idle" and not shell:
             return {"ok": False, "message": "Claude is at work: pick it again once this turn ends"}
         commands = td.background_commands(entry, runs_on)
-        if commands:
+        if commands or shell:
             return {"ok": False, "message": "It runs " + (f"{len(commands)} commands" if len(commands) > 1 else "a command")
-                    + " in the background (" + ", ".join(commands[:3]) + "): changing its model stops it, and them. "
-                    "Pick it again once they're done"}
+                    + " in the background" + (" (" + ", ".join(commands[:3]) + ")" if commands else "")
+                    + ": changing its model stops it, and them. Pick it again once they're done"}
         job_id = entry["jobId"]
         state_path = runs_on.path / "jobs" / job_id / "state.json"
         record = td.read_json(state_path)

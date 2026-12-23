@@ -384,7 +384,7 @@ class ShowVideoTests(MadeFixture):
         self.video = self.folder / "demo.mp4"
         self.video.write_bytes(self.BYTES)
         self.chat(prompt("film it", self.t, cwd=self.cwd), text_reply(f"It's {self.video}", self.at(1), "m1"))
-        self.kept = td.images_dir(self.home) / "videos"
+        self.kept = self.home / ".local/state/talpy-den/videos"
 
     def show(self, path, *more):
         return self.cli("--made", SID, "--path", str(path), "--profile", ".claude-work", *more)
@@ -447,12 +447,37 @@ class ShowVideoTests(MadeFixture):
     def test_names_a_day_old_go(self):
         old = Path(self.show(self.video, "--as-file")["file"])
         self.assertTrue(old.exists())
-        later = time.time() + made.VIDEOS_KEEP_S + 5
+        later = time.time() + td.VIDEOS_KEEP_S + 5
         self.video.unlink()
         self.video.write_bytes(b"new")
         with mock.patch("time.time", return_value=later):
-            new = Path(made.to_play(str(td.images_dir(self.home)), str(self.video))["file"])
+            new = Path(made.to_play(self.home, str(self.video))["file"])
         self.assertEqual((old.exists(), new.read_bytes()), (False, b"new"))
+
+    def test_the_names_are_where_no_other_program_is_let_in(self):
+        # (a name there is your own file: ~/.cache is given to containers now and then, and a chat may read images/)
+        before = td.images_dir(self.home) / "videos"   # (an older version's place)
+        before.mkdir(parents=True)
+        os.link(self.video, before / "made-1.mp4")
+        at = Path(self.show(self.video, "--as-file")["file"])
+        self.assertEqual((at.parent, before.exists(), self.video.read_bytes()), (self.kept, False, self.BYTES))
+        self.assertEqual(self.video.stat().st_nlink, 2)
+        state = self.home / "elsewhere"
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(state)}):
+            self.assertEqual(Path(self.show(self.video, "--as-file")["file"]).parent, state / "talpy-den/videos")
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": "relative"}):   # (as the page's side has it: ignored)
+            self.assertEqual(Path(self.show(self.video, "--as-file")["file"]).parent, self.kept)
+
+    def test_a_link_to_what_isnt_a_video_gets_no_name(self):
+        secret = self.folder / "secret.txt"
+        secret.write_text("token")
+        self.video.unlink()
+        self.video.symlink_to(secret)
+        no = {"ok": False, "message": "It leads to a file that isn't a video"}
+        self.assertEqual(self.show(self.video, "--as-file"), no)
+        self.assertFalse(self.kept.exists() and list(self.kept.iterdir()))
+        with self.host():   # (nor does a host send it)
+            self.assertEqual(self.show(self.video, "--host", "devbox", "--as-file"), no)
 
     def test_whether_a_video_has_sound(self):
         """VS Code's own player has no sound for most: its page says so for one that has some."""

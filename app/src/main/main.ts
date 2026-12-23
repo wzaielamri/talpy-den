@@ -70,7 +70,7 @@ import type { AppDesktop } from "../../../core/src/app/schema";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
 import { UpdateCheck } from "../../../core/src/app/updateCheck";
-import { picturesDir } from "../../../core/src/chatPanes";
+import { picturesDir, videosDir } from "../../../core/src/chatPanes";
 import type { KeptSession } from "../../../core/src/client/coreClient";
 import { type Disposable, Emitter } from "../../../core/src/events";
 import { isGnome } from "../../../core/src/platform/linux/desktop";
@@ -141,7 +141,7 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => startOrExit(() => {
     const defaultSession = sessions.defaultSession;
     hardenSession(defaultSession);
-    servePages(defaultSession, path.join(__dirname, "ui"), () => picturesDir(env));
+    servePages(defaultSession, path.join(__dirname, "ui"), () => [picturesDir(env), videosDir(env)]);
     useTheme(path.join(__dirname, "ui", "theme.css")); // (the windows' backgrounds, as their pages have them)
     // (where the app runs, for its settings' defaults: on GNOME with Wayland, Shortcut key is none unless set, schema.ts
     // specIn; the settings file and the settings page go by it)

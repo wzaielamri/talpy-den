@@ -997,7 +997,10 @@ def hide_account(home, extra, key, hide):
     if all(p.real == profile.real or p.key in hidden for p in profiles):
         return False, f"{profile.label} is the only account shown: one always is"
     td.change_hidden(cache_root, "accounts", add=profile.key)
-    return True, f"{profile.label} is hidden: Talpy Den doesn't read it any more, and it shows again while one of its chats runs"
+    message = f"{profile.label} is hidden: Talpy Den doesn't read it any more, and it shows again while one of its chats runs"
+    # (out of sight, nothing of it goes on by itself, as of a chat you hide)
+    words = td.stop_keeping_account(cache_root, lambda key: td.matches_profile(profile, key))
+    return True, f"{message}. {words}" if words else message
 
 
 # ---------------------------------------------------------------- main

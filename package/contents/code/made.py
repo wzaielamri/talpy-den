@@ -38,7 +38,6 @@ import json
 import os
 import re
 import stat
-import time
 
 import talpy_den as td
 
@@ -69,7 +68,6 @@ SVG_SHOW_MAX = 2 << 20
 VIDEO_COPY_MAX = 1 << 30   # bytes of a video copied to play it, when it can't have a second name (it's on another disk)
 VIDEO_BRING_MAX = 100 << 20   # of an SSH host's or a container's, brought here
 VIDEO_PART = 8 << 20   # of it in one answer (base64, it stays under remote.ANSWER_MAX)
-VIDEOS_KEEP_S = 86400   # (their names and copies in Talpy Den's folder)
 TEXT_SHOW_BYTES = 256 << 10   # of a page's or a plan's text
 PLAN_LINES = 3000
 SOURCE_LINES = 400
@@ -358,10 +356,27 @@ def opened(path):
     return None, {"ok": False, "message": "It isn't a plain file"}
 
 
+def opened_video(path):
+    """opened() of a video: a link's own name says nothing of the file it leads to (a project's demo.mp4 can lead to
+    your keys), so that one's has to be a video's too."""
+    fd, st = opened(path)
+    if fd is None:
+        return None, st
+    real = os.path.realpath(path)
+    try:
+        ours = os.path.splitext(real)[1].lower() in VIDEOS and os.path.samestat(os.stat(real), st)
+    except OSError:
+        ours = False
+    if ours:
+        return fd, st
+    os.close(fd)
+    return None, {"ok": False, "message": "It leads to a file that isn't a video"}
+
+
 def part_of(path, offset):
     """An SSH host's video, a part at a time (bring): {"ok", "type", "mime", "size", "stamp"
     (when it was written), "data" (base64: at most VIDEO_PART bytes from offset)}."""
-    fd, st = opened(path)
+    fd, st = opened_video(path)
     if fd is None:
         return st
     with os.fdopen(fd, "rb") as f:
@@ -373,22 +388,10 @@ def part_of(path, offset):
             "stamp": str(st.st_mtime_ns), "data": base64.b64encode(data).decode("ascii")}
 
 
-def videos_folder(images):
-    """The folder a chat's page plays videos from (in Talpy Den's of pictures, yours alone), made
-    here; what's been in it for VIDEOS_KEEP_S goes."""
-    folder = os.path.join(images, "videos")
-    os.makedirs(folder, exist_ok=True)
-    os.chmod(images, 0o700)
-    os.chmod(folder, 0o700)
-    cutoff = time.time() - VIDEOS_KEEP_S
-    for old in os.scandir(folder):
-        try:
-            # (when it got its name here: a video's own time is when it was filmed)
-            if old.stat(follow_symlinks=False).st_ctime < cutoff:
-                os.unlink(old.path)
-        except OSError:
-            pass
-    return folder
+def videos_folder(home):
+    """The folder a chat's page plays videos from (td.videos_dir, yours alone), made here and tidied."""
+    td.tidy_videos(home)
+    return str(td.videos_dir(home))
 
 
 def video_name(folder, ext, *what):
@@ -451,18 +454,18 @@ def played(path, target, size):
             **({"sound": True} if has_sound(target) else {})}
 
 
-def to_play(images, path):
+def to_play(home, path):
     """This computer's video, for a chat's page to play: {"ok", "type": "video", "mime", "file",
-    "size", "sound" (it has some)}, file a second name of it in Talpy Den's folder (images: td.images_dir), which takes
+    "size", "sound" (it has some)}, file a second name of it in Talpy Den's folder (td.videos_dir), which takes
     no space; a copy, of at most VIDEO_COPY_MAX, where it can't have one (another disk)."""
     import shutil
-    fd, st = opened(path)
+    fd, st = opened_video(path)
     if fd is None:
         return st
     part = None
     try:
         with os.fdopen(fd, "rb") as f:
-            folder = videos_folder(images)
+            folder = videos_folder(home)
             target = video_name(folder, os.path.splitext(path)[1].lower(), path, st.st_size, st.st_mtime_ns)
             if there_whole(target, st.st_size):
                 return played(path, target, st.st_size)
@@ -489,7 +492,7 @@ def to_play(images, path):
         return {"ok": False, "message": f"It couldn't be made ready to play: {exc.strerror or exc}"}
 
 
-def bring(images, host, path, ask):
+def bring(home, host, path, ask):
     """An SSH host's or a container's video, copied here a part at a time for a chat's page to
     play (as to_play's answer): ask(offset) is that host's part_of. Not one over VIDEO_BRING_MAX,
     nor one written again while it's brought; what the host says is checked, not trusted."""
@@ -504,7 +507,7 @@ def bring(images, host, path, ask):
         return too_big(size, "bring here")
     part = None
     try:
-        folder = videos_folder(images)
+        folder = videos_folder(home)
         target = video_name(folder, os.path.splitext(path)[1].lower(), host, path, size, stamp)
         if there_whole(target, size):
             return played(path, target, size)
@@ -615,12 +618,8 @@ def keep_copy(folder, key, answer):
         return {"ok": False, "message": "The picture didn't come whole"}
     target = os.path.join(folder, "made-" + hashlib.sha256(key.encode("utf-8", "replace")).hexdigest()[:24] + ext)
     try:
-        os.makedirs(folder, exist_ok=True)
-        os.chmod(folder, 0o700)
-        part = target + ".part"
-        with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
-            f.write(data)
-        os.replace(part, target)
+        with td.own_folder(*os.path.split(folder)):
+            td.write_atomic(target, data, 0o600)
     except OSError as exc:
         return {"ok": False, "message": f"Couldn't keep a copy of it here: {exc.strerror or exc}"}
     out = {k: v for k, v in answer.items() if k != "data"}

@@ -38,17 +38,19 @@ import os
 import re
 import select
 import shlex
+import stat
 import sys
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 SNAPSHOT_MAX_AGE = 8 * 86400  # seconds a status-line snapshot is kept
+SNAPSHOT_NAMES = re.compile(r"\.?[A-Za-z0-9_-]+\.(json|tmp)")  # (statusline-snippet.sh's)
 TOKEN_SCAN_INTERVAL = 60  # seconds between transcript scans
 TOKEN_DAYS = 8  # days of per-message token records kept in the cache
 STATS_DAYS = 30  # days of per-day sums kept for the stats (token_stats)
 STATS_SHOWN_DAYS = 14  # days the stats show
-CACHE_VERSION = 3  # token cache; 3 = keyed by the real profile folder, linked folders followed
+CACHE_VERSION = 4  # token cache; 3 = keyed by the real profile folder, linked folders followed; 4 = a workflow's agents count to their chat
 # (the stats' history, prompts and chatFolders were added without a new version: older
 # copies of this script, e.g. a VS Code extension not updated yet, keep them as they are)
 
@@ -207,6 +209,17 @@ def private_dir(path):
         os.chmod(str(path), 0o700)
 
 
+def open_new(path, mode):
+    """path as a new file, to write: its descriptor. What's there under that name goes first, a link too: nothing is
+    written through one (in ~/.cache another program can have put it there, to a file of yours)."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC
+    try:
+        return os.open(str(path), flags, mode)
+    except FileExistsError:
+        os.unlink(str(path))
+        return os.open(str(path), flags, mode)
+
+
 def write_json_atomic(path, data, private=False):
     """Write path in one go (a new file, renamed over it); private: only you can read it, whatever the umask.
     The text is made whole first (json.dumps, the C encoder in one pass): json.dump into the file goes through the
@@ -216,8 +229,7 @@ def write_json_atomic(path, data, private=False):
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     text = json.dumps(data, separators=(",", ":"))
     try:
-        with (os.fdopen(os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8")
-              if private else open(tmp, "w", encoding="utf-8")) as f:
+        with os.fdopen(open_new(tmp, 0o600 if private else 0o666), "w", encoding="utf-8") as f:
             f.write(text)
         os.replace(tmp, path)
     except BaseException:
@@ -227,6 +239,69 @@ def write_json_atomic(path, data, private=False):
         except OSError:
             pass
         raise
+
+
+# Talpy Den's folders in its cache folder that it empties of what's old. Other programs are sometimes given ~/.cache
+# (a container sharing pip's downloads), and a link one of them puts there must not lead to your other files: below the
+# cache folder none is followed, one found is replaced by a real folder, and what goes, goes through the folder's own
+# descriptor and by the names Talpy Den gives there, so nothing put in its place meanwhile is touched either.
+# (remote.put_image_script sends these three, and private_dir, to a host as text.)
+
+
+@contextlib.contextmanager
+def own_folder(root, *names):
+    """A folder of Talpy Den's below root, its cache folder (names: the way there), made where it isn't there, yours
+    alone (0700): its descriptor (with). OSError when it can't be."""
+    private_dir(root)
+    folder = os.open(str(root), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for name in names:
+            try:
+                if stat.S_ISLNK(os.stat(name, dir_fd=folder, follow_symlinks=False).st_mode):
+                    os.unlink(name, dir_fd=folder)
+            except FileNotFoundError:
+                pass
+            try:
+                os.mkdir(name, 0o700, dir_fd=folder)
+            except FileExistsError:
+                pass
+            inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=folder)
+            os.close(folder)
+            folder = inner
+            st = os.fstat(folder)
+            if os.getuid() not in (0, st.st_uid):
+                raise PermissionError(1, "Not a folder of yours", name)
+            if st.st_mode & 0o077:
+                os.fchmod(folder, 0o700)
+        yield folder
+    finally:
+        os.close(folder)
+
+
+def let_go(folder, names, keep_s, since="st_mtime", now=None):
+    """What's older than keep_s goes from folder (own_folder's), a folder in it with all that's in it: only names Talpy
+    Den gives there (names, a pattern for the whole of one). since: st_ctime for what keeps a time of its own."""
+    cutoff = (time.time() if now is None else now) - keep_s
+    for name in os.listdir(folder):
+        try:
+            if names.fullmatch(name) and getattr(os.stat(name, dir_fd=folder, follow_symlinks=False), since) < cutoff:
+                take_out(folder, name)
+        except (OSError, RecursionError):
+            pass
+
+
+def take_out(folder, name):
+    """Delete name from an open folder: a file, a link (never what it leads to) or a folder with all that's in it."""
+    try:
+        os.unlink(name, dir_fd=folder)
+    except (IsADirectoryError, PermissionError):  # (EPERM: a folder, on macOS)
+        inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=folder)
+        try:
+            for n in os.listdir(inner):
+                take_out(inner, n)
+        finally:
+            os.close(inner)
+        os.rmdir(name, dir_fd=folder)
 
 
 def claude_settings_files(home, profiles):
@@ -265,18 +340,42 @@ class claude_settings_lock:
         return False
 
 
-def write_claude_settings(path, data):
+def file_stamp(path):
+    """What tells that a file changed since, taken before it's read; None: it isn't there."""
+    try:
+        st = os.stat(path)
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+    except OSError:
+        return None
+
+
+def settings_json(data):
+    """data as the bytes of a settings file of Claude's, letters as they are.
+    One with half an emoji in it (Claude cuts texts so, and writes the half
+    as JSON's escape), which UTF-8 can't hold: every letter as an escape."""
+    try:
+        return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    except UnicodeEncodeError:
+        return (json.dumps(data, indent=2) + "\n").encode("ascii")
+
+
+def write_claude_settings(path, data, was=False):
     """Write one of Claude's settings.json in one go (the real file, not a
     link to it: what it points to stays one), keeping its mode; its folder
-    made if it isn't there. Under claude_settings_lock, read to written."""
+    made if it isn't there. Under claude_settings_lock, read to written. was:
+    its file_stamp from before it was read: changed since (Claude wrote it),
+    it stays as it is (False)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.talpy-den.tmp")
     try:
-        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        tmp.write_bytes(settings_json(data))
         if path.exists():
             import shutil
             shutil.copymode(str(path), str(tmp))
+        if was is not False and file_stamp(path) != was:
+            tmp.unlink()
+            return False
         os.replace(str(tmp), str(path))
     except BaseException:
         try:
@@ -284,6 +383,7 @@ def write_claude_settings(path, data):
         except OSError:
             pass
         raise
+    return True
 
 
 def write_atomic(path, data, mode=None, times=None, new=False):
@@ -705,6 +805,16 @@ def turn_over(entry, job=None, ended=False):
     if status == "idle":
         return bool(ended) or not (isinstance(job, dict) and job.get("tempo") == "active")
     return status == "busy" and bool(ended)
+
+
+def limit_ended(entry, job, peek):
+    """Did a usage limit end the newest turn (peek: chat_peek) of a live
+    session that counts as at work only on what it runs in the background
+    (turn_over: a server it started, say)? Its chat is stopped then, as one
+    that runs nothing is, until the limit resets. Not one that's "busy": a
+    message you just sent it may not be in its transcript yet."""
+    return ((peek or {}).get("stopped") or {}).get("kind") == "limit" and entry.get("status") != "busy" \
+        and turn_over(entry, job, peek.get("turnEnded"))
 
 
 def turn_ended(e):
@@ -1172,6 +1282,7 @@ def make_session(profile, home, *, sid, pid, name, cwd, kind, entrypoint, state,
         "profileDir": profile.key,
         "sessionId": sid,
         "chatId": sid,
+        "cleared": False,  # a background chat on the conversation it went on in after a /clear (cleared_to): sessionId is its first
         "pid": pid,
         "name": name or os.path.basename(cwd) or sid[:8],
         "cwd": cwd,
@@ -1262,6 +1373,24 @@ def process_config_dir(pid):
         return None
 
 
+# {a sessions folder: {file name: the entry last read of it}}, for session_entry
+_SESSION_ENTRIES = {}
+
+
+def session_entry(path, last):
+    """The entry of a session file, or None. Claude writes it at every change,
+    also in place, and a check runs right then: one caught half written, of a
+    process that runs, is read again a moment later, and is as it was last
+    read (last) if it still isn't whole. (Else the chat's row went for one
+    check, and one that waits for you notified again.)"""
+    entry = read_json(path)
+    if entry is None and path.stem.isdigit() and is_alive({"pid": int(path.stem)}):
+        time.sleep(0.005)
+        entry = read_json(path)
+        return last if entry is None else entry
+    return entry
+
+
 def live_entries_all(profiles):
     """[(entry, profile it runs on, profile whose sessions/ holds the entry)]
     of every live session process.
@@ -1280,10 +1409,13 @@ def live_entries_all(profiles):
             files = sorted((p.path / "sessions").glob("*.json"))
         except OSError:
             continue
+        last, now = _SESSION_ENTRIES.get(str(p.path)) or {}, {}
+        _SESSION_ENTRIES[str(p.path)] = now
         for f in files:
-            entry = read_json(f)
+            entry = session_entry(f, last.get(f.name))
             if not isinstance(entry, dict) or not is_alive(entry):
                 continue
+            now[f.name] = entry
             key = (entry.get("pid"), str(entry.get("procStart")), f.stem)
             stamp = max(number(entry.get("statusUpdatedAt")) or 0, number(entry.get("updatedAt")) or 0,
                         int((mtime(f) or 0) * 1000))
@@ -1356,6 +1488,10 @@ def live_row(entry, profile, holder, home, ctx):
     if not row["tmux"] and row["entrypoint"] != "claude-vscode" and row["kind"] != "bg":
         row["terminalApp"] = terminal_name(row["pid"]) or None
     row = finish_row(row, job, job_id, profile, ctx, alive=True)
+    if row["state"] == "working" and limit_ended(entry, job, row["peek"]):
+        stop = row["peek"]["stopped"]
+        runs = "A command still runs in the background" if entry.get("status") == "shell" else "Its background work still runs"
+        row.update(state="idle", workingOn="", stopped=dict(stop, text=f"{stop['text']} · {runs}"))
     # (its turn over, what it runs in the background going on: by its status, else its transcript's end)
     row["turnOver"] = row["state"] == "working" and turn_over(entry, job, (row["peek"] or {}).get("turnEnded"))
     return row
@@ -3945,6 +4081,7 @@ DIFF_CHARS = 60000
 DIFF_FILE_MAX = 2 << 20  # a file a prompt's change is compared with, at most (bigger: not read)
 DIFF_COMPARE_LINES = 4000  # of a change, compared line by line (difflib's time grows with their square)
 PERMISSIONS = "permissions"
+REQUEST_NAME = re.compile(r"\d+-[0-9a-f]{8}\.json")  # (permission_hook.py's; its answer's is .answer.json)
 REQUEST_MAX_AGE_MS = 86400_000
 ASK_TOOL = "AskUserQuestion"
 QUESTION_CHARS = 2000  # of a question, an option's label or its description
@@ -4356,11 +4493,13 @@ def request_dirs(cache_root, old=False):
     """requests_dir; on an SSH host's or a container's own run (old), then
     the cache's permissions/, where a copy of the hook older than this one
     still writes there (until it's turned on again there): what it asks
-    still shows, and your answer goes beside it. Never here, where the hook
+    still shows, and your answer goes beside it (a link there isn't followed,
+    as own_folder has it: a stale request is deleted). Never here, where the hook
     is brought up to date at each check (refresh_hooks): whoever may write
     ~/.cache (a container given it) could plant a request in it, which a
     waiting chat would show instead of its own, and refuse its answer."""
-    return [requests_dir(cache_root)] + ([Path(cache_root) / PERMISSIONS] if old else [])
+    theirs = Path(cache_root) / PERMISSIONS
+    return [requests_dir(cache_root)] + ([theirs] if old and not os.path.islink(str(theirs)) else [])
 
 
 def pid_alive(pid):
@@ -4387,7 +4526,7 @@ def permission_requests(cache_root, now_ms=None, old=False):
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
     out = {}
     for folder, name in [(d, n) for d in request_dirs(cache_root, old) for n in sorted(names_in(d))]:
-        if not name.endswith(".json") or name.endswith(".answer.json"):
+        if not REQUEST_NAME.fullmatch(name):
             continue
         path = folder / name
         req = read_json(path)
@@ -4700,7 +4839,9 @@ def reply_route(row):
 
 REVIEWED = "reviewed.json"
 REVIEWED_KEEP_MS = 60 * 86400_000
-TESTS_CACHE_VERSION = 1
+TESTS_CACHE_VERSION = 2  # bump when scan_tests reads transcripts differently (2: a subagent's own)
+# (a file per version: with one, an older widget next to a newer app would have both read every transcript again at each check)
+TESTS_CACHE = f"tests-{TESTS_CACHE_VERSION}.json"
 # A test tool run as the command (not one installed, looked up or named):
 # the tool, a tool's test verb ("go test"), a build tool's test target, a
 # package's test script; after cd …&&, env, timeout, uv run, npx, python -m…
@@ -4834,9 +4975,10 @@ def fold_tests(rec, e):
                 rec["run"] = {"command": command, "ok": not c.get("is_error"), "at": at or started}
 
 
-def scan_tests(path, rec, start=0):
+def scan_tests(path, rec, start=0, agent=False):
     """Fold a transcript's lines from byte offset start into rec (new_tests);
-    returns the offset read up to."""
+    returns the offset read up to. agent: it's a subagent's own, whose every
+    entry is a side chain's (one in the chat's own is a copy of that)."""
     offset = start
     try:
         with open(path, "rb") as f:
@@ -4854,7 +4996,7 @@ def scan_tests(path, rec, start=0):
                     e = json.loads(line)
                 except (ValueError, RecursionError):
                     continue
-                if isinstance(e, dict) and not e.get("isSidechain"):
+                if isinstance(e, dict) and (agent or not e.get("isSidechain")):
                     fold_tests(rec, e)
     except OSError:
         pass
@@ -4877,14 +5019,14 @@ def chat_tests(path):
     recs = []
     for p in [path] + subagent_transcripts(path):
         rec = new_tests()
-        scan_tests(p, rec)
+        scan_tests(p, rec, agent=p is not path)
         recs.append(rec)
     return merge_tests(recs)
 
 
 class TestsCache:
     """new_tests of the transcripts of listed and recent chats that changed
-    files, kept between polls in tests.json (only what was appended is read)."""
+    files, kept between polls in TESTS_CACHE (only what was appended is read)."""
 
     def __init__(self, path):
         self.path = path
@@ -4894,7 +5036,7 @@ class TestsCache:
         self.data = {"version": TESTS_CACHE_VERSION, "files": {}}
         self.changed = not ok
 
-    def rec(self, path):
+    def rec(self, path, agent=False):
         try:
             st = path.stat()
         except OSError:
@@ -4908,7 +5050,7 @@ class TestsCache:
             size, rec = 0, new_tests()
         if size < st.st_size:
             rec = json.loads(json.dumps(rec))
-            size = scan_tests(path, rec, size)
+            size = scan_tests(path, rec, size, agent)
             self.changed = True
         self.data["files"][key] = [size, rec]
         return rec
@@ -4917,7 +5059,7 @@ class TestsCache:
         """{"editedAt", "tests"} of a chat (merge_tests), or None."""
         if path is None:
             return None
-        merged = merge_tests([self.rec(p) for p in [path] + subagent_transcripts(path)])
+        merged = merge_tests([self.rec(path)] + [self.rec(p, agent=True) for p in subagent_transcripts(path)])
         return {"editedAt": merged["editAt"], "tests": merged["run"]} if merged["editAt"] is not None else None
 
     def save(self):
@@ -5284,15 +5426,16 @@ def went_on(links, old, new):
         nbytes *= 4
 
 
-def is_itself(links, profiles, old, new, st, note):
+def is_itself(links, profiles, old, new, st, note, find=transcript_path):
     """Is a chat (old: its id) still the chat it was, though Claude copied it
     (new: the copy's transcript, st: its stat): accounts share it and it went
     on since (went_on), or you moved it to an account, or kept it only there,
     after the copy was made (note: load_moved_accounts' of it), and that
-    account doesn't have the copy."""
-    there = [(p, path) for p in profiles for path in [transcript_path(p, old)] if path is not None]
+    account doesn't have the copy. find: where an account has a chat's
+    transcript (a check has them all listed, chat_moves)."""
+    there = [(p, path) for p in profiles for path in [find(p, old)] if path is not None]
     if note is not None and note["at"] > links.moved_at(new, st) and any(
-            p.key == note["profile"] and transcript_path(p, new.stem) is None for p, _ in there):
+            p.key == note["profile"] and find(p, new.stem) is None for p, _ in there):
         return True
     return (len(there) > 1 or any(links_of(path) > 1 for _, path in there)) and any(went_on(links, path, new) for _, path in there)
 
@@ -5333,8 +5476,12 @@ def chat_moves(ctx):
             moves[old] = f.stem
             copies[old] = (f, st)
     notes = load_moved_accounts(cache_dir(ctx.home)) if copies else {}
+    at, wanted = {}, set(copies) | {new.stem for new, _ in copies.values()}
+    for _t, p, f, _st, sid, _folder in transcript_rows(ctx) if copies else ():
+        if sid in wanted:
+            at.setdefault((p.key, sid), f)  # (the newest, as transcript_path)
     for old, (new, st) in copies.items():
-        if is_itself(ctx.links, ctx.profiles, old, new, st, notes.get(old)):
+        if is_itself(ctx.links, ctx.profiles, old, new, st, notes.get(old), lambda p, sid: at.get((p.key, sid))):
             del moves[old]
             itself.add(old)
             if ctx.links.went_its_way(st):
@@ -5493,6 +5640,7 @@ def chat_link(row, job, profile, ctx):
     job = job if isinstance(job, dict) else {}
     chat, continues = own, None
     now_on = cleared_to(job, own, profile)
+    row["cleared"] = now_on is not None
     if now_on is not None:
         chat = now_on
     elif not has_own_messages(profile, own):
@@ -5720,7 +5868,7 @@ def place_chats(groups, ctx):
             "sessionId": chat, "chatId": chat, "pid": None, "kind": "chat", "entrypoint": "",
             "state": "done", "reason": "", "waitingFor": "", "detail": "", "since": seen[home],
             "startedAt": None, "jobId": None, "jobSessionId": None,
-            "context": None, "contextLeft": None, "contextNear": False, "model": None, "costUsd": None,
+            "context": None, "contextLeft": None, "contextNear": False, "model": None, "effort": None, "costUsd": None,
             "formerIds": [i for _, s in entries for i in (s["sessionId"], s.get("jobSessionId")) if i],
             **({"movedAt": noted[1]} if noted is not None else {}),
         })
@@ -5807,14 +5955,15 @@ def list_kept(groups, ctx, kept):
 def kept_turns(home, extra_dirs, kept, moves):
     """How each chat here that keeps going from the computer that asks
     stands (an SSH host's or a container's run, --kept-chats): {its id (as
-    it goes on now, moves): {"turn": last_turn} or {"gone": True}}."""
+    it goes on now, moves): {"turn": last_turn}, {"gone": True} or, with its
+    account not found here now, {"away": True}}."""
     profiles = discover_profiles(home, extra_dirs)
     out = {}
     for k in kept:
         chat = moved_chat(k["chat"], moves)
         mine = [p for p in profiles if matches_profile(p, k["profile"])]
         path = next((t for t in (transcript_path(p, chat) for p in mine + profiles) if t is not None), None)
-        out[chat] = {"turn": last_turn(path)} if path is not None else {"gone": True}
+        out[chat] = {"turn": last_turn(path)} if path is not None else {"gone" if mine else "away": True}
     return out
 
 
@@ -5964,10 +6113,17 @@ def moved_account(chat, seen, ctx):
 
 def open_chats(profiles, chat_id, profile=None):
     """[(entry, profile it runs on)] of each Claude that has a chat open: a
-    shared one can be open on two accounts at once. Where profile has it
-    open, its own alone: what you do in that account's row is for it."""
-    found = [(entry, runs_on) for entry, runs_on, _holder in live_entries_all(profiles)
-             if entry.get("sessionId") == chat_id and entry.get("kind") in SESSION_KINDS and not entry.get("spare")]
+    shared one can be open on two accounts at once. A background job that
+    went on in it after a /clear has it open too (cleared_to), under its
+    first id. Where profile has it open, its own alone: what you do in that
+    account's row is for it."""
+    def has_it(entry, *on):
+        if entry.get("sessionId") == chat_id:
+            return True
+        job = read_job(dict.fromkeys(on), entry.get("jobId")) if entry.get("kind") == "bg" else None
+        return job is not None and cleared_to(job, entry.get("sessionId"), on[0]) == chat_id
+    found = [(entry, runs_on) for entry, runs_on, holder in live_entries_all(profiles)
+             if entry.get("kind") in SESSION_KINDS and not entry.get("spare") and has_it(entry, runs_on, holder)]
     return [f for f in found if profile is not None and f[1].real == profile.real] or found
 
 
@@ -6179,19 +6335,21 @@ def note_apart(groups, ctx):
     """The rows of chats whose copies came apart ("apart": the labels of the
     accounts with another file of the same id than the row's account:
     Claude writes a transcript anew now and then, and a shared chat's other
-    accounts keep the file it had; sharing.join_copies)."""
-    files = {}  # {chat: {(device, inode): [the profiles with that file]}}
-    for _, p, _, st, sid, _ in transcript_rows(ctx):
-        files.setdefault(sid, {}).setdefault((st.st_dev, st.st_ino), []).append(p)
-    split = {sid: by_file for sid, by_file in files.items() if len(by_file) > 1}
+    accounts keep the file it had; sharing.join_copies). An account's file is
+    its newest one, as sharing.copies takes it: Claude leaves an older one
+    behind when a chat changes folders."""
+    files = {}  # {chat: {profile's key: (profile, (device, inode)) of its newest file}}
+    for _, p, _, st, sid, _ in transcript_rows(ctx):  # (newest first)
+        files.setdefault(sid, {}).setdefault(p.key, (p, (st.st_dev, st.st_ino)))
+    split = {sid: by_key for sid, by_key in files.items() if len(by_key) > 1 and len({at for _, at in by_key.values()}) > 1}
     if not split:
         return
     for g in groups:
         for row in (*g["sessions"], *g.get("recent", []), *g.get("starred", [])):
-            by_file = split.get(row.get("chatId") or row["sessionId"])
-            others = [] if by_file is None else [
-                p.label for ps in by_file.values() if all(p.key != row["profileDir"] for p in ps) for p in ps]
-            if others and any(p.key == row["profileDir"] for ps in by_file.values() for p in ps):
+            by_key = split.get(row.get("chatId") or row["sessionId"], {})
+            mine = by_key.get(row["profileDir"])
+            others = [p.label for p, at in by_key.values() if mine is not None and at != mine[1]]
+            if others:
                 row["apart"] = list(dict.fromkeys(others))
 
 
@@ -6339,15 +6497,32 @@ def recent_extras(ctx, path, group, cwd="", moved_at=None):
 
 # (a reset more than a day out comes with its day: "resets Oct 30, 7pm", and
 # its year when that isn't this one: "resets Jan 2, 2027, 9am")
-RESET_IN_TEXT = re.compile(r"\bresets (?:([A-Z][a-z]{2}) (\d{1,2}),(?: (\d{4}),)? )?(\d{1,2})(?::(\d{2}))?\s*([ap]m)\b",
-                           re.IGNORECASE)
+RESET_IN_TEXT = re.compile(r"\bresets (?:([A-Z][a-z]{2}) (\d{1,2}),(?: (\d{4}),)? )?(\d{1,2})(?::(\d{2}))?\s*([ap]m)\b"
+                           r"(?:\s*\(([A-Z][\w+-]*(?:/[\w+-]+)*)\))?", re.IGNORECASE)
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+
+def named_zone(name):
+    """The time zone Claude's message names (the one it ran in), or None: this
+    computer's own, none named, or one Python can't tell (zoneinfo came with
+    3.9, and costs more to load than a check should wait: only for another)."""
+    if not name:
+        return None
+    if name.upper() in ("UTC", "ETC/UTC", "GMT"):
+        return timezone.utc
+    if name == (os.environ.get("TZ") or os.path.realpath("/etc/localtime").partition("/zoneinfo/")[2]):
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(name)
+    except (ImportError, KeyError, ValueError, OSError):
+        return None
 
 
 def reset_from_text(text, at_ms):
     """When "… · resets 7:10pm (UTC)" (or "resets Oct 30, 7pm") in
-    Claude's message is (taken as this machine's local time), after at_ms
-    when it names no day; None if it names no time of day."""
+    Claude's message is (in the zone it names, else this machine's local
+    time), after at_ms when it names no day; None if it names no time of day."""
     m = RESET_IN_TEXT.search(text or "")
     if not m or not at_ms:
         return None
@@ -6356,7 +6531,7 @@ def reset_from_text(text, at_ms):
     minute = int(m.group(5) or 0)
     if minute > 59 or (month and month.lower() not in MONTHS):
         return None
-    then = datetime.fromtimestamp(at_ms / 1000)
+    then = datetime.fromtimestamp(at_ms / 1000, named_zone(m.group(7)))
     try:
         reset = then.replace(hour=hour, minute=minute, second=0, microsecond=0)
         if month:
@@ -6697,6 +6872,7 @@ RETRY_PROMPT = "Your last turn broke off (an API error): go on where you stopped
 HOST_IDENT = re.compile(r"^[A-Za-z0-9_.@][A-Za-z0-9_.@:-]*$")
 # A host's last answer older than this says too little about its chats that keep going
 KEEP_HOST_STALE_MS = 15 * 60_000
+ACCOUNT_AWAY = "Its account can't be found here now (its folder isn't there, or isn't in the settings): it can go on once it is"
 
 
 def load_keep(cache_root):
@@ -6846,15 +7022,14 @@ def note_user_stop(cache_root, chats, host="", now_ms=None):
     return bool(noted)
 
 
-def stop_keeping_hidden(cache_root, chats, host=""):
-    """Chats you hid (chats: the ids a chat may be kept under; of host)
-    don't keep going any more, and a go-on of theirs that's queued is
-    cancelled: out of sight, nothing of them goes on by itself. In words
-    ("" when none of them kept going)."""
-    ids, host = {c for c in chats if valid_id(c or "")}, host or ""
-    kept = [k["chat"] for k in load_keep(cache_root)["chats"] if k["chat"] in ids and k["host"] == host]
+def stop_keeping(cache_root, which, host=""):
+    """The chats of host that which picks (by keep.json's entry) don't keep
+    going any more, and a go-on of theirs that's queued is cancelled: (how
+    many kept going, how many go-ons)."""
+    host = host or ""
+    kept = [k["chat"] for k in load_keep(cache_root)["chats"] if k["host"] == host and which(k)]
     if not kept:
-        return ""
+        return 0, 0
     for chat in kept:
         keep_chat(cache_root, "", chat, on=False, host=host)
     taken = []
@@ -6865,7 +7040,27 @@ def stop_keeping_hidden(cache_root, chats, host=""):
             taken.append(t)
         return bool(taken)
     change_queue(cache_root, edit=edit)
-    return "It won't go on by itself any more" + (": its queued go-on is cancelled" if taken else "")
+    return len(kept), len(taken)
+
+
+def stop_keeping_hidden(cache_root, chats, host=""):
+    """A chat you hid (chats: the ids it may be kept under; of host) doesn't
+    keep going any more (stop_keeping): out of sight, nothing of it goes on
+    by itself. In words ("" when it didn't keep going)."""
+    ids = {c for c in chats if valid_id(c or "")}
+    kept, taken = stop_keeping(cache_root, lambda k: k["chat"] in ids, host)
+    return "" if not kept else "It won't go on by itself any more" + (": its queued go-on is cancelled" if taken else "")
+
+
+def stop_keeping_account(cache_root, ours, host=""):
+    """The same for the chats of an account you hid (ours: whether a key of
+    keep.json's is that account's)."""
+    kept, taken = stop_keeping(cache_root, lambda k: ours(k["profile"]), host)
+    if not kept:
+        return ""
+    return ("Its chat that keeps going won't go on by itself any more" if kept == 1
+            else f"Its {kept} chats that keep going won't go on by themselves any more") + (
+        "" if not taken else ": the queued go-on is cancelled" if taken == 1 else ": their queued go-ons are cancelled")
 
 
 def kept_chats(cache_root, moves=None):
@@ -6995,6 +7190,14 @@ def interrupted_note(e):
 KEEP_HOST_CLOCK_MS = 5000  # a host's times on this computer's clock may be this far off (its answer's offset)
 
 
+def held_elsewhere(row):
+    """Whether a running chat is open in a Claude Code panel, or in a session
+    it was resumed in: ending that isn't up to Talpy Den. (After a /clear, a
+    background chat's session has another id than its conversation, too:
+    that's the chat itself.)"""
+    return row.get("entrypoint") == "claude-vscode" or row.get("sessionId") != row.get("chatId") and not row.get("cleared")
+
+
 def kept_step(k, turn, row, queued, limits, now_ms, margin=0):
     """What to do now about the chat that keeps going k (keep.json's entry,
     changed in place: tries, note, error), whose newest turn is turn
@@ -7011,8 +7214,7 @@ def kept_step(k, turn, row, queued, limits, now_ms, margin=0):
     if row is not None and row.get("state") in ("working", "waiting"):
         return None  # at work, or waiting for you
     live = row is not None and row.get("pid") is not None
-    # (open in a Claude Code panel, or in a session it was resumed in: ending that isn't up to the widget)
-    in_tab = live and (row.get("entrypoint") == "claude-vscode" or row.get("sessionId") != row.get("chatId"))
+    in_tab = live and held_elsewhere(row)
 
     def go(start, why="", prompt=""):
         if in_tab:
@@ -7255,7 +7457,9 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
             turn, row, task = last_turn(path) if path is not None else None, rows.get(k["chat"]), queued.get(("", k["chat"]))
             step = None if path is None else kept_step(
                 k, turn, row, task is not None, (g.get("limits") or g.get("accountLimits")) if g else None, now_ms)
-            if path is None:  # (its transcript is gone: the chat was deleted)
+            if profile is None:  # (not mounted now, or a folder only another front end has in its settings)
+                k["note"] = ACCOUNT_AWAY
+            elif path is None:  # (its transcript is gone: the chat was deleted)
                 data["chats"].remove(k)
                 changed = True
             elif step is not None:
@@ -7370,8 +7574,7 @@ def sooner_go_on(k, task, turn, row, group, now_ms, offset=0, held=None):
     if not isinstance(task, dict) or task.get("afterTurn") or task.get("why") or task.get("error") \
             or task.get("waits") or number(task.get("startAt")) is None:
         return None
-    if row is not None and (row.get("state") in ("working", "waiting") or (row.get("pid") is not None and (
-            row.get("entrypoint") == "claude-vscode" or row.get("sessionId") != row.get("chatId")))):
+    if row is not None and (row.get("state") in ("working", "waiting") or row.get("pid") is not None and held_elsewhere(row)):
         return None
     if not isinstance(turn, dict) or turn.get("kind") != "limit" or (turn.get("at") or 0) <= (k.get("wentOnAt") or 0):
         return None  # (no limit stops it now: it goes as queued, and finds nothing to do, continue_chat)
@@ -7521,6 +7724,9 @@ def look_after_host_kept(data, k, seen, queued, adds, now_ms, sooner=None, follo
     if turns[chat].get("gone"):  # (its transcript is gone there)
         data["chats"].remove(k)
         return True
+    if turns[chat].get("away"):
+        k["note"] = ACCOUNT_AWAY
+        return k != before
     groups = [g for g in result["groups"] if isinstance(g, dict)]
     rows, open_on = {}, []
     for s in (s for g in groups for s in g.get("sessions") or [] if isinstance(s, dict)):
@@ -9297,6 +9503,7 @@ def find_chats(home, cache_root, extra_dirs, query, limit=FIND_LIMIT):
 # (ReplyTexts), so only the first search reads the transcripts, and later ones only what was appended since.
 REPLIES_SEP = "\x1e"  # after each reply in a chat's reply text
 REPLY_KEY_SEP = "\x1f"  # between a reply's key and its text
+REPLY_FILES, REPLY_PARTS = re.compile(r".+_\d+\.txt"), re.compile(r"\..+\.part")  # (ReplyTexts' files, and those on their way)
 REPLY_HEAD = 21  # a reply text file's first line: how much of its transcript it has read (b"%020d\n")
 # (a search of Claude's replies answers with what it read by then, "partial": the core waits 180 s for this computer's,
 # 170 s for an SSH host's, and the next search goes on from where this one stopped)
@@ -9396,8 +9603,7 @@ class ReplyTexts:
             private_dir(self.folder)
             if fresh or not cache.exists():
                 part = cache.with_name(f".{cache.name}.{os.getpid()}.part")
-                fd = os.open(str(part), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with open(fd, "wb") as f:
+                with open(open_new(part, 0o600), "wb") as f:
                     f.write(head + text)
                 os.replace(part, cache)
             else:  # (killed between the two writes: the text is read again next time, which only repeats it)
@@ -9418,16 +9624,13 @@ class ReplyTexts:
         """The text files of transcripts that are gone (not seen by a search that saw them all), and parts left by a
         search that was stopped mid-write, an hour old."""
         try:
-            files = list(self.folder.iterdir())
+            with own_folder(self.folder.parent, self.folder.name) as folder:
+                let_go(folder, REPLY_PARTS, 3600)
+                for name in os.listdir(folder):
+                    if name not in self.seen and REPLY_FILES.fullmatch(name):
+                        take_out(folder, name)
         except OSError:
-            return
-        old = time.time() - 3600
-        for f in files:
-            try:
-                if (f.suffix == ".txt" and f.name not in self.seen) or (f.suffix == ".part" and f.stat().st_mtime < old):
-                    f.unlink()
-            except OSError:
-                pass
+            pass
 
 
 def reader_gone(fd=1):
@@ -9447,8 +9650,8 @@ def replies_lock(folder, deadline):
     stops as nobody reads its answer any more: reader_gone); yields whether it got the lock before deadline."""
     fd = None
     try:
-        private_dir(folder)
-        fd = os.open(str(folder / ".lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+        with own_folder(folder.parent, folder.name) as own:
+            fd = os.open(".lock", os.O_WRONLY | os.O_CREAT | os.O_CLOEXEC, 0o600, dir_fd=own)
     except OSError:
         yield True   # (no lock to be had: as before)
         return
@@ -9771,13 +9974,10 @@ def trust_folder(profile, folder, home=None):
         return False, "Claude keeps no trust for that folder (your home folder: it asks there every time, in a terminal)"
     with claude_settings_lock(home):
         for _ in range(3):
+            before = {p: file_stamp(p) for p in (profile.path / ".claude.json", home / ".claude.json")}
             path, data = account_file(profile, home)
             real = Path(os.path.realpath(str(path)))  # (a link stays a link: its file changes)
-            try:
-                before = real.stat().st_mtime_ns
-            except OSError:
-                before = None
-            if (data is None and before is not None) or not isinstance((data or {}).get("projects", {}), dict):
+            if (data is None and before[path] is not None) or not isinstance((data or {}).get("projects", {}), dict):
                 return False, f"{short_folder(str(path), home)} isn't JSON Talpy Den can change: trust the folder in a terminal"
             data = data or {}
             projects = data.setdefault("projects", {})
@@ -9787,12 +9987,8 @@ def trust_folder(profile, folder, home=None):
             else:
                 projects[place["key"]] = dict(NEW_PROJECT, hasTrustDialogAccepted=True)
             try:
-                if (real.stat().st_mtime_ns if before is not None else None) != before:
+                if not write_claude_settings(real, data, before[path]):
                     continue  # (Claude wrote it meanwhile: read again, so nothing of that is lost)
-            except OSError:
-                continue
-            try:
-                write_claude_settings(real, data)
             except OSError as exc:
                 return False, f"Couldn't write {short_folder(str(path), home)}: {exc}"
             return True, "Trusted"
@@ -9964,12 +10160,69 @@ def chat_options(model=None, effort=None, mode=None):
 # Outside the chat's folder, Claude would ask before it opens it: a chat whose
 # task names one starts with that folder added. Pictures go after
 # IMAGES_KEEP_DAYS, by when their chats have long read them (a task waits a
-# week at most).
+# week at most): as another is pasted, and once a day (tidy_pictures).
 IMAGES_KEEP_DAYS = 30
+# (pasted here, one pasted elsewhere for a chat on this host: -h2; those in a chat: pane.prompt_pictures; those a chat
+# made: made.keep_copy; a screenshot on its way; and any not whole yet)
+IMAGES_NAMES = re.compile(r"(\d{8}-\d{6}(-\d+)?(-h\d+)?|chat-[0-9A-Za-z-]*-\d+|made-[0-9a-f]{24}|\.shot-[0-9a-f]+)"
+                          r"\.(png|jpg|webp|gif|svg)(\.part)?|\..+\.tmp")
 
 
 def images_dir(home):
     return cache_dir(home) / "images"
+
+
+# Where a chat's page plays a video from (made.py to_play): not in the cache folder, which other programs are given now
+# and then (state_dir's reason), as a name there can be your own file's; nor in images/, which chats may read
+VIDEOS_KEEP_S = 86400
+VIDEOS_NAMES = re.compile(r"made-[0-9a-f]{24}\.(mp4|m4v|webm|mov|mkv)(\.\d+\.part)?")
+
+
+def videos_dir(home):
+    """$XDG_STATE_HOME/talpy-den/videos, else under ~/.local/state, as the core's videosDir finds it for the page."""
+    state = os.environ.get("XDG_STATE_HOME") or ""
+    return (Path(state) if os.path.isabs(state) else Path(home) / ".local" / "state") / "talpy-den" / "videos"
+
+
+def tidy_videos(home):
+    """The names and copies there older than VIDEOS_KEEP_S go (by when each got its name: a video's own time is when it
+    was filmed), and so does what an older version kept in images/videos."""
+    with own_folder(videos_dir(home).parent, "videos") as folder:
+        let_go(folder, VIDEOS_NAMES, VIDEOS_KEEP_S, since="st_ctime")
+    if os.path.lexists(str(images_dir(home) / "videos")):
+        with own_folder(cache_dir(home), "images") as folder:
+            take_out(folder, "videos")
+
+
+TIDY_STAMP = "pictures-tidied"  # (in the cache: touched as a look starts)
+
+
+def tidy_due(home, now):
+    """Is a day's look at the old pictures and videos (tidy_pictures) due? A check that runs by itself asks: one stat,
+    but once a day. Without one, they'd go only as another is pasted or unfolded, and Talpy Chat keeps some there by
+    itself (those of a chat you open, a host's)."""
+    stamp = cache_dir(home) / TIDY_STAMP
+    try:
+        if abs(now - os.stat(str(stamp)).st_mtime) < 86400:
+            return False
+    except OSError:
+        pass
+    try:
+        private_dir(cache_dir(home))
+        os.close(os.open(str(stamp), os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600))
+        os.utime(str(stamp), (now, now))
+    except OSError:
+        return False  # (it would be asked every check)
+    return os.path.lexists(str(images_dir(home))) or os.path.lexists(str(videos_dir(home)))
+
+
+def tidy_pictures(home):
+    """Pictures older than IMAGES_KEEP_DAYS go, and the videos' names (tidy_videos)."""
+    if os.path.lexists(str(images_dir(home))):
+        with own_folder(cache_dir(home), "images") as folder:
+            let_go(folder, IMAGES_NAMES, IMAGES_KEEP_DAYS * 86400)
+    if os.path.lexists(str(videos_dir(home))) or os.path.lexists(str(images_dir(home) / "videos")):
+        tidy_videos(home)
 
 
 # A comparison of a chat's changes (VS Code's changes view): the copies of its
@@ -9977,23 +10230,18 @@ def images_dir(home):
 # changes folder, removed after a day (jump.py --changes here, pane.py
 # --compare on an SSH host or in a container, for a VS Code window connected to it)
 CHANGES_KEEP_S = 86400
+CHANGES_NAMES = re.compile(r"\d{8}-\d{6}-[a-z0-9_]{8}")
 CHANGES_FILE_MAX = 50 << 20  # a file compared, at most (VS Code's diff view stops at 50 MB too)
 
 
 def changes_folder(home):
     """A new, empty folder for one comparison's copies; older ones are removed."""
-    import shutil
-    import tempfile
-    root = cache_dir(home) / "changes"
-    private_dir(root)
-    now = time.time()
-    for old in root.iterdir():
-        try:
-            if now - old.stat().st_mtime > CHANGES_KEEP_S:
-                shutil.rmtree(old, ignore_errors=True)
-        except OSError:
-            pass
-    return Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=root))
+    root = cache_dir(home)
+    with own_folder(root, "changes") as folder:
+        let_go(folder, CHANGES_NAMES, CHANGES_KEEP_S)
+        name = time.strftime("%Y%m%d-%H%M%S-") + os.urandom(4).hex()
+        os.mkdir(name, 0o700, dir_fd=folder)
+    return root / "changes" / name
 
 
 def remote_copy(path):
@@ -10724,8 +10972,7 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     saved = record.get("daemonShort") if isinstance(record, dict) else None
     shorts = {chat_id[:8]} | {s for s in (saved, live[0]["jobId"] if live else None) if valid_id(s)}
     services = [profile] + ([live[1]] if live and live[1] is not profile else [])
-    held = lambda: any(e.get("sessionId") == chat_id for e, _, _ in live_entries_all(profiles)) \
-        or daemon_holds(services, sorted(shorts))
+    held = lambda: bool(open_chats(profiles, chat_id)) or daemon_holds(services, sorted(shorts))
     deadline = time.time() + (0 if in_panel else END_WAIT if wait is None else wait)   # (the panel never lets go)
     holding = held()
     while holding and time.time() < deadline:
@@ -10882,15 +11129,17 @@ def end_leftovers(tree, wait=LEFTOVER_WAIT):
     return len(left)
 
 
-def stop_chat(entry, busy_ok=False, wait=END_WAIT):
+def stop_chat(entry, busy_ok=False, wait=END_WAIT, path=None):
     """Stop the process of a chat (see above): (ok, message). Unless busy_ok
     (you were told it's working or waiting), only an idle one: a chat that got
-    back to work since you asked isn't touched."""
+    back to work since you asked isn't touched. path: its transcript, where
+    one a usage limit stopped counts as idle too, as its row says it
+    (limit_ended): what it runs in the background ends with it."""
     import signal
     if entry.get("kind") != "interactive":
         return False, "Only chats in a terminal or in VS Code can be stopped this way"
     state = session_state(entry)
-    if not busy_ok and state != "idle":
+    if not busy_ok and state != "idle" and not (path is not None and limit_ended(entry, None, chat_peek(path))):
         return False, ("It's working again" if state == "working" else "It's waiting for you now") + ", so it wasn't stopped"
     sig = signal.SIGINT if entry.get("entrypoint") == "claude-vscode" else signal.SIGTERM
     return end_process(entry, sig, wait, "Stopped; the chat is kept",
@@ -11268,8 +11517,11 @@ def find_chat_live(home, extra_dirs, session_id, profile_key=None):
 
 
 def stop_chat_by_id(home, extra_dirs, session_id, profile_key=None, busy_ok=False, wait=END_WAIT):
-    entry = find_chat_entry(home, extra_dirs, session_id, profile_key)
-    return stop_chat(entry, busy_ok, wait) if entry else (False, "That chat isn't running any more")
+    found = find_chat_live(home, extra_dirs, session_id, profile_key)
+    if found is None:
+        return False, "That chat isn't running any more"
+    entry, runs_on = found
+    return stop_chat(entry, busy_ok, wait, transcript_path(runs_on, session_id))
 
 
 def interrupt_chat_by_id(home, extra_dirs, session_id, profile_key=None):
@@ -12271,7 +12523,7 @@ def end_for_handover(home, profiles, chat_id, claude=None):
     for entry, runs_on in open_chats(profiles, chat_id):
         if entry.get("entrypoint") == "claude-vscode":
             return False, IN_VSCODE
-        if session_state(entry) != "idle":
+        if session_state(entry) != "idle" and entry.get("status") != "shell":  # (a shell: its turn is over, below)
             return False, "It's at work again, so it stays where it is"
         # (idle by its session file, but its job may still have tasks in flight, a shell in its fan: stopping
         # it would end them)
@@ -12387,17 +12639,10 @@ def log_go_on(cache_root, text, now=None):
     except OSError:
         old = []
     keep = old[-(GO_ON_LOG_LINES - 1):] + [f"{stamp}  {' '.join(text.split())}"]
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write("\n".join(keep) + "\n")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
+        write_atomic(path, ("\n".join(keep) + "\n").encode("utf-8", "replace"), 0o600)
     except OSError:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        pass
 
 
 # ---------------------------------------------------------------- several widgets at once
@@ -12778,18 +13023,17 @@ def snapshot_files(snapshot_root, profiles):
 
 
 def prune_snapshots(snapshot_root, now):
+    if not names_in(snapshot_root):
+        return   # (no status line of yours writes any)
     try:
-        dirs = list(snapshot_root.iterdir())
+        with own_folder(snapshot_root.parent, snapshot_root.name) as folder:
+            accounts = os.listdir(folder)
     except OSError:
         return
-    for d in dirs:
+    for account in accounts:
         try:
-            for f in d.iterdir():
-                if now - f.stat().st_mtime > SNAPSHOT_MAX_AGE:
-                    try:
-                        f.unlink()
-                    except FileNotFoundError:  # unlink(missing_ok=True) needs Python 3.8
-                        pass
+            with own_folder(snapshot_root.parent, snapshot_root.name, account) as folder:
+                let_go(folder, SNAPSHOT_NAMES, SNAPSHOT_MAX_AGE, now=now)
         except OSError:
             continue
 
@@ -13458,12 +13702,14 @@ def scan_transcripts(profile, cache, now):
         messages[key] = [day, model, *vals, int(shared), cwd, chat]
 
     shared_chats = set()  # the chats whose transcripts are shared now
+    below = len(profile.real.parts) + 1  # (projects/)
     for path, linked in transcript_files(profile):
         try:
             st = path.stat()
         except OSError:
             continue
-        chat = path.stem if path.parent.name != "subagents" else path.parent.parent.name
+        parts = path.parts[below:]  # <project>/<chat>.jsonl, or <project>/<chat>/subagents/… (a workflow's agents: deeper)
+        chat = parts[1] if len(parts) > 3 and parts[2] == "subagents" else path.stem
         if st.st_nlink > 1 or linked:
             shared_chats.add(chat)
         rec = old_files.get(str(path))
@@ -15123,7 +15369,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         agents=AgentCache(cache_root / "agents.json"), workflows=WorkflowCache(cache_root / "workflows.json"),
         links=LinkCache(cache_root / "links.json"),
         chats=ChatCache(cache_root / "chats.json"), slugs=SlugCache(cache_root / "plans.json"), changed={},
-        tests=TestsCache(cache_root / "tests.json"),
+        tests=TestsCache(cache_root / TESTS_CACHE),
         plan_dirs=PlanDirs(cache_root / "plan-dirs.json"), plan_projects=PlanProjects(cache_root),
         own_folders=own_folders(profiles),
         prompts={real: last_prompts(entries) for real, entries in histories.items()},
@@ -15796,18 +16042,24 @@ def vscode_stamp(home):
 def cached_vscode_lookup(home, cache_root, now):
     """vscode_lookup, redone at most every VSCODE_CHECK_INTERVAL seconds or when
     VS Code's settings or the folders on PATH change: it searches PATH and
-    maybe every process, too much to repeat in a status check every 2 s."""
-    path = cache_root / "vscode.json"
+    maybe every process, too much to repeat in a status check every 2 s. Kept
+    for each PATH: VS Code gives its helpers your shell's, the desktop its own
+    another, and with one answer each copy of Talpy Den would find it out of
+    date at every check. (Not in vscode.json: an older copy's one answer.)"""
+    path = cache_root / "vscode-lookups.json"
     stamp = vscode_stamp(home)
+    place = "\0".join(os.environ.get(name) or "" for name in ("PATH", "XDG_CONFIG_HOME"))
+    key = hashlib.sha256(os.fsencode(place)).hexdigest()[:12]
+    fresh = lambda e: isinstance(e, dict) and 0 <= now - (number(e.get("at")) or 0) < VSCODE_CHECK_INTERVAL
     saved = read_json(path)
-    if (isinstance(saved, dict) and saved.get("stamp") == stamp
-            and 0 <= now - (number(saved.get("at")) or 0) < VSCODE_CHECK_INTERVAL):
-        value = saved.get("value")
-        return saved.get("installed") is True, value if isinstance(value, str) else None
+    saved = {k: e for k, e in saved.items() if fresh(e)} if isinstance(saved, dict) else {}
+    if key in saved and saved[key].get("stamp") == stamp:
+        value = saved[key].get("value")
+        return saved[key].get("installed") is True, value if isinstance(value, str) else None
     installed, value = vscode_lookup(home)
     try:
         private_dir(cache_root)
-        write_json_atomic(path, {"at": now, "stamp": stamp, "installed": installed, "value": value})
+        write_json_atomic(path, dict(saved, **{key: {"at": now, "stamp": stamp, "installed": installed, "value": value}}))
     except OSError:
         pass
     return installed, value
@@ -16917,6 +17169,8 @@ def main(argv=None):
                         start_cleanup(cache_root, config_dirs)
                 except Exception as exc:
                     result["errors"].append(f"old chats: {exc}")
+            if (remote or keep_going or cleanup_check or result.get("notifier") is True) and tidy_due(home, time.time()):
+                in_background(lambda: tidy_pictures(home))  # (a process of its own: the check doesn't wait for it)
             if remote and not local and kept_here:  # (how each stands: the computer that asks keeps them going)
                 try:
                     result["keptTurns"] = kept_turns(home, config_dirs, kept_here, result.get("moved") or {})

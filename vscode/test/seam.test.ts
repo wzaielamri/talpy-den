@@ -31,7 +31,7 @@ const ALLOWED: Record<string, "any" | readonly string[]> = {
   // (the window's own coding agents, when it runs the core itself: made at their first use, ended with it)
   "agents/agentHost": ["AcpHost", "agentHostOf"],
   notify: ["noLinks"],
-  chatPanes: ["picturesDir"],
+  chatPanes: ["picturesDir", "videosDir"],
   // (a widget's link to a plan or a run: whether it's one of Talpy Den's, in the window's runs folder)
   agentRun: ["markdownLinkFile", "agentRunsRoot"],
   // (the commands the session runs, one table for VS Code's commands and the app's command menu)

@@ -9,7 +9,7 @@
 
 import * as crypto from "node:crypto";
 import * as vscode from "vscode";
-import { picturesDir } from "../../core/src/chatPanes";
+import { picturesDir, videosDir } from "../../core/src/chatPanes";
 import { Emitter, type Event } from "../../core/src/events";
 import type { HostServices } from "../../core/src/host";
 import type { ChatPage, ChatPlace, ChatWhere, PaneSurface, PaneSurfaces } from "../../core/src/ports";
@@ -227,10 +227,8 @@ export class ChatSurfaces implements PaneSurfaces {
       return dropped;
     }
     const panel = vscode.window.createWebviewPanel("talpyDen.chat", title, vscode.ViewColumn.Active, {
-      enableScripts: true,
       retainContextWhenHidden: true,
-      // (and the pictures in your messages, shown small: Talpy Den's folder of them)
-      localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, "dist"), vscode.Uri.file(picturesDir(this.host.environment.variables))],
+      ...chatWebviewOptions(this.extensionUri, this.host.environment.variables),
     });
     panel.iconPath = vscode.Uri.joinPath(this.extensionUri, "media", "talpy-chat.svg"); // (Talpa with a speech bubble, in colour: both themes)
     return panel;
@@ -261,10 +259,10 @@ export class ChatSurfaces implements PaneSurfaces {
 }
 
 // What the side bar's view lets a chat's page do, as a tab does (ChatSurfaces.open): run its script,
-// load the extension's files, the pictures in your messages and a video you unfold (Talpy Den's folder of
-// them, as the window's environment places it)
+// load the extension's files, the pictures in your messages and a video you unfold (Talpy Den's folders of
+// them, as the window's environment places them)
 function chatWebviewOptions(uri: vscode.Uri, env: Readonly<NodeJS.ProcessEnv>): vscode.WebviewOptions {
-  return { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(uri, "dist"), vscode.Uri.file(picturesDir(env))] };
+  return { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(uri, "dist"), vscode.Uri.file(picturesDir(env)), vscode.Uri.file(videosDir(env))] };
 }
 
 // A chat's page in its panel (an editor tab, or the side bar's view as one), as the core's ChatPanes uses it.
