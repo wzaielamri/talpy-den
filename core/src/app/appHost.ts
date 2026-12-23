@@ -10,8 +10,8 @@
 //   closed is no answer, as a toast closed is; one that expired stays open (DesktopNotifications). A chat's
 //   notification (notice) is shown the same way, with the Plasma widget's touches on the desktop: one per chat (its
 //   next one in place of the last, a waiting one withdrawn once the chat stops waiting), Talpy in a pose, and KDE's
-//   reply field. Another agent's chat's waiting one still open as the app quits is closed then: its buttons would
-//   answer nothing, and the core tells of that chat itself from then on, if no window is left (service/agentNotices.ts).
+//   reply field. A waiting one still open as the app quits is closed then: its buttons would answer nothing (another
+//   agent's chat the core tells of itself from then on, if no window is left: service/agentNotices.ts).
 // - Away is the screen locked (awayMinutes' description in the app): inUse is "the screen isn't locked", since window
 //   focus can't say you're there when the app is in the tray. VS Code's is a window in use.
 // - The focus is any of the app's windows' (focused: a toast shows there, the window leads the notifications); you look
@@ -154,7 +154,7 @@ export class AppHost implements HostServices, Disposable {
   private readonly latestInWindow = new Map<string, object>(); // (a chat's latest notice for a window, by key, till it's answered)
   private readonly onDesktop = new Map<string, object>(); // (a chat's notification the desktop is asked to show, by key: the latest, till it answers)
   private readonly notifications: Notices;
-  private readonly agentsWaiting = new Map<string, object>(); // (another agent's waiting notification open on the desktop, by key: its latest)
+  private readonly waitingOpen = new Map<string, object>(); // (a chat's waiting notification open on the desktop, by key: its latest)
   private readonly focusChanged = new Emitter<boolean>();
   private readonly useChanged = new Emitter<boolean>();
   private readonly subscriptions: Disposable[];
@@ -244,8 +244,8 @@ export class AppHost implements HostServices, Disposable {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const key of this.agentsWaiting.keys()) this.notifications.close(key, true); // (as the app quits: see the top)
-    this.agentsWaiting.clear();
+    for (const key of this.waitingOpen.keys()) this.notifications.close(key, true); // (as the app quits: see the top)
+    this.waitingOpen.clear();
     for (const s of this.subscriptions) s.dispose();
     if (this.settingsTold) clearImmediate(this.settingsTold.timer);
     this.settingsTold = undefined;
@@ -348,8 +348,8 @@ export class AppHost implements HostServices, Disposable {
     const instead = n.reply && Number.isInteger(n.reply.instead) && n.reply.instead >= 0 && n.reply.instead < n.actions.length ? n.reply.instead : -1;
     const shown = {}; // (this notification, as the latest of its key)
     this.onDesktop.set(n.key, shown);
-    if (n.agent && n.kind === "waiting") this.agentsWaiting.set(n.key, shown);
-    else this.agentsWaiting.delete(n.key);
+    if (n.kind === "waiting") this.waitingOpen.set(n.key, shown);
+    else this.waitingOpen.delete(n.key);
     const answer = await this.notifications.show({
       ...noticeText(n.text, n.title || undefined), actions: n.actions, expireMs: expiryOf(n.level, n.actions), key: n.key,
       ...(n.open === undefined ? {} : { open: n.open }),
@@ -358,7 +358,7 @@ export class AppHost implements HostServices, Disposable {
     });
     const latest = this.onDesktop.get(n.key) === shown; // (not withdrawn, nor replaced, meanwhile)
     if (latest) this.onDesktop.delete(n.key);
-    if (this.agentsWaiting.get(n.key) === shown) this.agentsWaiting.delete(n.key); // (answered, closed, replaced)
+    if (this.waitingOpen.get(n.key) === shown) this.waitingOpen.delete(n.key); // (answered, closed, replaced)
     // (no notification server: the dashboard's toast in its place, withdrawn as one in a window is)
     if (answer === "unshown") return latest ? picked(await this.closableNotice(this.quiet, n, options, items)) : null;
     if (answer !== null && typeof answer === "object") return typeof answer.reply === "string" ? { reply: answer.reply } : null;
@@ -392,7 +392,7 @@ export class AppHost implements HostServices, Disposable {
   withdraw(key: string): void {
     if (this.disposed) return;
     this.onDesktop.delete(key);
-    this.agentsWaiting.delete(key);
+    this.waitingOpen.delete(key);
     this.notifications.close(key);
     this.closeInWindow(key);
   }

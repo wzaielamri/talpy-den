@@ -217,6 +217,7 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
     hear(conn, "surface.move", ({ id, where, dropped }) => {
       if (where === "tab" || where === "sideBar") surfaces.get(id)?.surface.moveTo?.(where, typeof dropped === "string" ? dropped : undefined);
     }),
+    hear(conn, "surface.rekeyed", ({ id, key }) => surfaces.get(id)?.surface.rekeyed?.(key)),
     hear(conn, "surface.title", ({ id, title }) => {
       const served = surfaces.get(id);
       if (served) served.surface.title = title;

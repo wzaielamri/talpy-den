@@ -144,6 +144,7 @@ export class FakeSurface implements PaneSurface {
   moves: ChatWhere[] = []; // (moveTo's, in order: VS Code moves it and loads its page there again)
   droppedOn: (string | undefined)[] = []; // (the dropped tab each open or moveTo named, in order: a tab VS Code made for it)
   side = false; // (in the side bar's view: FakeSurfaces.open, moveTo)
+  keys: string[] = []; // (rekeyed's, in order: the chat's new ids)
 
   // shown: on screen as it opens (a tab: yes; the side bar's view: as that is); where: as open was asked
   constructor(readonly key: string, public title: string, readonly page: ChatPage, private shown = true, readonly where?: ChatWhere) {}
@@ -155,6 +156,9 @@ export class FakeSurface implements PaneSurface {
     this.droppedOn.push(dropped);
     this.side = where === "sideBar";
     this.visible = true;
+  }
+  rekeyed(key: string): void {
+    this.keys.push(key);
   }
   get inSideBar(): boolean {
     return !this.disposed && this.side;

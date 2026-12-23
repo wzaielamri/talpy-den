@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AppPages } from "../src/main/dashboard";
-import { PageLoad, PageWindow } from "../src/main/pageWindow";
+import { mappedWindows, PageLoad, PageWindow } from "../src/main/pageWindow";
 import { frameOptions, setTitleBarStyle, type TitleBarStyle, titleBarOf } from "../src/main/titleBar";
 import type { PageStart } from "../src/main/windows";
 import { BrowserWindow, screen } from "./electron-stub";
@@ -195,6 +195,18 @@ test("the dashboard's window takes a changed Title bar setting the next time it 
     pages.restyled();
     third.close();
     assert.equal(third.isDestroyed(), false, "hidden, as always");
+    // changed while it's open but not seen (minimized; covered, as KWin says): it stays, as one you see does
+    await pages.show();
+    third.minimize();
+    setTitleBarStyle("desktop");
+    pages.restyled();
+    assert.equal(third.isDestroyed(), false, "minimized: still in the task bar");
+    third.restore();
+    mappedWindows().at(-1)!.viewed({ kwinSeen: false });
+    pages.restyled();
+    assert.equal(third.isDestroyed(), false, "covered: still behind the others");
+    third.close();
+    assert.equal(third.isDestroyed(), true, "closed for real as you close it");
     pages.dispose();
   } finally {
     setTitleBarStyle("own");

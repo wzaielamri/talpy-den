@@ -165,6 +165,15 @@ export function portsContract(label: string, make: MakePortsWorld): void {
       assert.deepEqual(fakes.chats.opened[0].droppedOn, ["|old", "|older", undefined]);
     });
 
+    test("chats: a chat that goes on under a new id: its surface is told its key from then on", async () => {
+      const { ports, fakes, settle } = make();
+      const surface = ports.chats.open("|new-1", "New chat in ~/app", PAGE);
+      await settle();
+      surface.rekeyed?.("|abc");
+      await settle();
+      assert.deepEqual(fakes.chats.opened[0].keys, ["|abc"]);
+    });
+
     test("chats: open, post, reveal, title, receive, view changes, closed by the user, disposed by the core", async () => {
       const { ports, fakes, settle } = make();
       const surface = ports.chats.open("|abc", "Fix the parser", PAGE);

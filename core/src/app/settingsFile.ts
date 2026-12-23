@@ -2,7 +2,7 @@
 // as VS Code names them. A value that isn't one its setting takes reads as the default, but a list of objects (Model
 // servers) keeps the items it takes, the others said in the log by count (schema.ts itemsTaken); a file that isn't
 // JSON is left alone (broken says why) and nothing writes over it. A change by another program is noticed by watching the
-// folder. onDidChange tells the keys whose value changed; onDidChangeFile, each change of what the file says (a key
+// folder, and a link's target's too (LinkWatch). onDidChange tells the keys whose value changed; onDidChangeFile, each change of what the file says (a key
 // set or unset, a value, the file broken or fixed), also one that changes no value. Of other sections' keys it answers the
 // desktop's fonts once it's given them (useDesktopFonts: Talpy Chat's Terminal font and Interface font), others their
 // fallback.
@@ -40,6 +40,53 @@ export function throughLinks(file: string, hops = 0): string {
   }
 }
 
+// The file a link stands for, watched where it is: a program that writes through the link changes nothing in the link's
+// own folder. changed: that file (or, as the system can't say which, one beside it) changed. No link: nothing watched
+export class LinkWatch implements Disposable {
+  private target = "";
+  private watcher: fs.FSWatcher | undefined;
+
+  constructor(private readonly file: string, private readonly changed: () => void, private readonly log: (m: string) => void) {
+    this.arm();
+  }
+
+  // Its target now, watched (asked again as the link's folder changes: a link made since, or made anew)
+  arm(): void {
+    const target = this.linked();
+    if (target === this.target && (this.watcher || !target)) return;
+    this.dispose();
+    this.target = target;
+    const dir = path.dirname(target);
+    if (!target || !fs.existsSync(dir)) return;
+    try {
+      const watcher = fs.watch(dir, (_event, name) => {
+        if (name === null || String(name) === path.basename(target)) this.changed();
+      });
+      watcher.on("error", (e) => {
+        this.log(`settings: watching ${dir} failed: ${e.message}`);
+        if (this.watcher === watcher) this.dispose();
+      });
+      watcher.unref();
+      this.watcher = watcher;
+    } catch (error) {
+      this.log(`settings: can't watch ${dir}: ${(error as Error).message}`);
+    }
+  }
+
+  dispose(): void {
+    this.watcher?.close();
+    this.watcher = undefined;
+  }
+
+  private linked(): string {
+    try {
+      return fs.lstatSync(this.file).isSymbolicLink() ? throughLinks(this.file) : "";
+    } catch {
+      return "";
+    }
+  }
+}
+
 export class SettingsFile implements HostSettings, Disposable {
   private values: Record<string, unknown> = {};
   private problem: string | null = null;
@@ -49,6 +96,7 @@ export class SettingsFile implements HostSettings, Disposable {
   private said = ""; // (what the file said, as last told: its values and why it can't be read)
   private leftOut = ""; // (the list items the values last read or written leave out, as said in the log)
   private watcher: fs.FSWatcher | undefined;
+  private readonly linked: LinkWatch;
   private timer: NodeJS.Timeout | undefined;
   private fonts: DesktopFontSource | undefined; // (the desktop's, once taken: useDesktopFonts)
   private readonly othersChanged = new Emitter<string[]>();
@@ -58,18 +106,24 @@ export class SettingsFile implements HostSettings, Disposable {
               private readonly desktop?: AppDesktop) {
     this.load();
     this.said = JSON.stringify([this.values, this.problem]);
+    const heard = () => {
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = setTimeout(() => {
+        this.timer = undefined;
+        this.linked.arm();
+        this.refresh();
+      }, DEBOUNCE_MS);
+      this.timer.unref();
+    };
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });   // (a folder that exists keeps its mode)
-      this.watcher = fs.watch(path.dirname(file), () => {
-        if (this.timer) clearTimeout(this.timer);
-        this.timer = setTimeout(() => { this.timer = undefined; this.refresh(); }, DEBOUNCE_MS);
-        this.timer.unref();
-      });
+      this.watcher = fs.watch(path.dirname(file), heard);
       this.watcher.on("error", (e) => log(`settings: watching ${path.dirname(file)} failed: ${e.message}`));
       this.watcher.unref();
     } catch (error) {
       log(`settings: can't watch ${path.dirname(file)}: ${(error as Error).message}`);
     }
+    this.linked = new LinkWatch(file, heard, log);
   }
 
   get broken(): string | null {
@@ -162,6 +216,7 @@ export class SettingsFile implements HostSettings, Disposable {
     this.timer = undefined;
     this.watcher?.close();
     this.watcher = undefined;
+    this.linked.dispose();
     this.fileChanged.dispose();
     this.othersChanged.dispose();
   }

@@ -137,6 +137,9 @@ export interface PaneSurface {
   // shows again), and the place it was in is let go. There already, or no such place now: brought to the front. A host
   // with no such places (the app: its windows) has none
   moveTo?(where: ChatWhere, dropped?: string): void; // (dropped: as PaneSurfaces.open's)
+  // Its chat goes on under a new id (a new chat that started, one Claude moved): its key from now on, as open's. For a
+  // host that keeps something by a chat's key (the app: its window's place, its draft)
+  rekeyed?(key: string): void;
   // In the host's one place for chats (VS Code: Talpy Chat's view in the side bar), which holds one chat: another that
   // opens there closes it (its onDidChangeView as it moves in or out). A host with no such place has none
   readonly inSideBar?: boolean;

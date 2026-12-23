@@ -141,7 +141,7 @@ test("needsYou and hidden.<kind> follow the state", () => {
   assert.deepEqual(context(withStates(demoState(NOW), ["waiting", "working"])), {
     "talpyDen.needsYou": true, "talpyDen.talpyLevel": "playful", "talpyDen.hidden.chats": false, "talpyDen.hidden.plans": false,
     "talpyDen.hidden.memories": false, "talpyDen.hidden.projects": false, "talpyDen.canHideThisComputer": false,
-    "talpyDen.thisComputerHidden": false, "talpyDen.planFolders": [],
+    "talpyDen.thisComputerHidden": false, "talpyDen.planFolders": [], "talpyDen.noClaude": false,
   });
   const hidden = withStates(demoState(NOW), ["working"]);
   hidden.status!.dismissed = 2;
@@ -151,7 +151,7 @@ test("needsYou and hidden.<kind> follow the state", () => {
   assert.deepEqual(context(hidden), {
     "talpyDen.needsYou": false, "talpyDen.talpyLevel": "playful", "talpyDen.hidden.chats": true, "talpyDen.hidden.plans": false,
     "talpyDen.hidden.memories": false, "talpyDen.hidden.projects": true, "talpyDen.canHideThisComputer": false,
-    "talpyDen.thisComputerHidden": false, "talpyDen.planFolders": [],
+    "talpyDen.thisComputerHidden": false, "talpyDen.planFolders": [], "talpyDen.noClaude": false,
   });
 });
 
@@ -211,6 +211,18 @@ test("claudeHere says whether the machine has a Claude account, a hidden one or 
     { finished: 0, waiting: 0 }, null, settings, new Set(), []).context["talpyDen.claudeHere"];
   assert.deepEqual([said({}), said({ groups: state.status!.groups }), said({ hiddenGroups: [state.status!.groups[0]] }), said({ cli: { ...state.status!.cli!, installed: true } })],
                    [false, true, true, true]);
+});
+
+// Open Usage Page on claude.ai, in the menus, is left out with Claude on no machine shown (talpyDen.noClaude), known
+// once a check has answered
+test("noClaude: no machine shown has Claude", () => {
+  const { settings } = windowSettings();
+  const state = { ...withStates(demoState(NOW), []), demo: false };
+  const none = { ...state.status!, groups: [], hiddenGroups: [], cli: { ...state.status!.cli!, installed: false } };
+  const said = (status: ViewState["status"], ...hosts: object[]) => windowView({ ...state, status, hosts: hosts.map((result) => ({ name: "lab", result })) as unknown as ViewState["hosts"] },
+    { finished: 0, waiting: 0 }, null, settings, new Set(), []).context["talpyDen.noClaude"];
+  assert.deepEqual([said(none), said(state.status), said(none, none), said(none, state.status!)], [true, false, true, false]);
+  assert.deepEqual([said(null), said({ ...none, agentsOnly: true })], [false, false], "not known yet");
 });
 
 // The Activity Bar badge: the chats that need you, then the ones that finished unseen (the view's own badgeOf)

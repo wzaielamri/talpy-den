@@ -12,7 +12,8 @@
 // Started with --hidden (the autostart entry's, firstStart.ts autostartEntry): no window while there's a tray (the app
 // is in it); with none, the dashboard shows as at a plain start: an app with no window and no icon would run unseen.
 // Quit (the tray's, the command menu's) while coding agents' chats work or wait for you asks first (quitWithAgents); so
-// does the last window closing with no tray while the app runs the core itself (its agents would end with it).
+// does the last window closing with no tray while the app runs the core itself (its agents would end with it), and
+// Restart Talpy Den, after an update, there.
 
 import type { HostServices } from "../host";
 import { trayShown } from "../platform/linux/trayWatch";
@@ -36,9 +37,14 @@ export async function startsHidden(argv: readonly string[], env: Readonly<NodeJS
   return argv.includes("--hidden") && (await trayShown(env, gdbus));
 }
 
-// Quit's question's buttons (the app's modal box draws Cancel too)
+// The arguments a restart starts the app with (argv: this one's command line): its own, but never hidden, as it was
+// started at login: you asked for it in its window
+export const restartArgs = (argv: readonly string[]): string[] => argv.slice(1).filter((a) => a !== "--hidden");
+
+// Quit's question's buttons (the app's modal box draws Cancel too), and a restart's
 export const KEEP_RUNNING = "Keep Running";
 export const STOP_AND_QUIT = "Stop and Quit";
+export const STOP_AND_RESTART = "Stop and Restart";
 // How long Quit waits for the core at most: for its count (no answer: Quit as before), and for Stop and Quit's stop
 export const QUIT_WAIT_MS = 2000;
 
@@ -53,15 +59,15 @@ async function within<T>(p: Promise<T> | T | undefined, ms: number): Promise<T |
 }
 
 // "2 agent chats are working. Stop them, or keep them running in the background?"; kept false (the app runs the core
-// itself, and its agents end with it): "2 agent chats are working. Stop them and quit?"
-export function agentsQuestion({ working, waiting }: AgentsBusy, kept = true): string {
+// itself, and its agents end with it): "2 agent chats are working. Stop them and quit?" (then: a restart's, "restart")
+export function agentsQuestion({ working, waiting }: AgentsBusy, kept = true, then: "quit" | "restart" = "quit"): string {
   const chats = (n: number) => `${n} agent chat${n === 1 ? "" : "s"}`;
   const is = (n: number) => (n === 1 ? "is" : "are");
   const said = !waiting ? `${chats(working)} ${is(working)} working.`
              : !working ? `${chats(waiting)} ${is(waiting)} waiting for you.`
              : `${chats(working)} ${is(working)} working and ${waiting} ${is(waiting)} waiting for you.`;
   const them = working + waiting === 1 ? "it" : "them";
-  return kept ? `${said} Stop ${them}, or keep ${them} running in the background?` : `${said} Stop ${them} and quit?`;
+  return kept ? `${said} Stop ${them}, or keep ${them} running in the background?` : `${said} Stop ${them} and ${then}?`;
 }
 
 // Quit, asking first while coding agents' chats are at work (atWork: the window's view says so, WindowView.agentsAtWork;
@@ -70,7 +76,9 @@ export function agentsQuestion({ working, waiting }: AgentsBusy, kept = true): s
 // and tells of them through the desktop's notifications; Stop and Quit stops each one first (stop: the session's
 // stopAgents), then quits; Cancel, or the box closed, does nothing. Keep Running only where the chats outlive the app
 // (kept: the session is Talpy Den's core service's); the app's own core ends with it, so there it asks Stop and Quit
-// or Cancel. One question at a time: a Quit while it's open does nothing
+// or Cancel. One question at a time: a Quit while it's open does nothing.
+// restart: to start the app again in place of quitting (after an update), asked the same where its agents end with it;
+// where they outlive it nothing is asked, the app that starts again has them
 export function quitWithAgents(o: {
   host: Pick<HostServices, "message">;
   atWork: () => boolean;
@@ -79,21 +87,23 @@ export function quitWithAgents(o: {
   stop: () => Promise<void> | undefined;
   quit: () => void;
   waitMs?: number;
-}): () => Promise<void> {
+}): (restart?: () => void) => Promise<void> {
   let asking = false;
-  return async () => {
+  return async (restart) => {
     if (asking) return;
-    if (!o.atWork()) return o.quit();
+    const go = restart ?? o.quit;
+    if (!o.atWork() || (restart && o.kept())) return go();
     asking = true;
     try {
       const waitMs = o.waitMs ?? QUIT_WAIT_MS;
       const busy = await within(o.busy(), waitMs);
-      if (!busy || busy.working + busy.waiting <= 0) return o.quit();
+      if (!busy || busy.working + busy.waiting <= 0) return go();
       const kept = o.kept();
-      const choice = kept ? await o.host.message("warning", agentsQuestion(busy), { modal: true }, KEEP_RUNNING, STOP_AND_QUIT)
-        : await o.host.message("warning", agentsQuestion(busy, false), { modal: true }, STOP_AND_QUIT);
-      if (choice === STOP_AND_QUIT) await within(o.stop(), waitMs);
-      if (choice === KEEP_RUNNING || choice === STOP_AND_QUIT) o.quit();
+      const stop = restart ? STOP_AND_RESTART : STOP_AND_QUIT;
+      const choice = kept ? await o.host.message("warning", agentsQuestion(busy), { modal: true }, KEEP_RUNNING, stop)
+        : await o.host.message("warning", agentsQuestion(busy, false, restart ? "restart" : "quit"), { modal: true }, stop);
+      if (choice === stop) await within(o.stop(), waitMs);
+      if (choice === KEEP_RUNNING || choice === stop) go();
     } finally {
       asking = false;
     }

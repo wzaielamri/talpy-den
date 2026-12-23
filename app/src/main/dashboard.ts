@@ -286,7 +286,7 @@ export class AppPages implements ViewSurfaces, Disposable {
   }
 
   // The Title bar setting changed (titleBar.ts): a window made with the other bar takes it the next time it opens, at
-  // once while it's hidden
+  // once while it's hidden (one minimized or behind others stays: you have it open)
   restyled(): void {
     if (!this.open) return;
     this.stale = this.open.bar ? titleBarStyle() !== "own" : titleBarStyle() === "own";
@@ -296,7 +296,7 @@ export class AppPages implements ViewSurfaces, Disposable {
   // Its window closed for real (the desktop has no tray to bring it back from), unless it was shown again meanwhile:
   // made again when it's shown
   closeWindow(): void {
-    if (!this.open || this.visible) return;
+    if (!this.open?.hidden) return;
     this.letGo = true;
     this.open.close();
   }

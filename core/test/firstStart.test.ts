@@ -11,9 +11,10 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { APP_ID, appSetUp, autostartEntry, firstStart, followStartAtLogin, oneAtATime, claudeHereIn, planAccountIn, type SetupDeps, usageBarsWantedIn } from "../src/app/firstStart";
+import { APP_ID, appSetUp, autostartEntry, firstStart, followStartAtLogin, oneAtATime, claudeHereIn, claudeSaid, planAccountIn, type SetupDeps, usageBarsWantedIn } from "../src/app/firstStart";
 import { SettingsFile } from "../src/app/settingsFile";
 import { StateFile } from "../src/app/stateFile";
+import { Emitter } from "../src/events";
 import { settingsOf } from "../src/settings";
 import { MARK_START } from "../src/statusline";
 import { FakeHost } from "./fakeHost";
@@ -376,6 +377,38 @@ test("with no Claude account on this computer, the steps for Claude are skipped 
   assert.deepEqual([undefined, { context: {} }, { context: { "talpyDen.claudeHere": false } }].map(claudeHereIn), [undefined, undefined, false]);
 });
 
+// The app asks as its dashboard first shows, before the first check of this computer has answered: the first message
+// waits for that word, a few seconds at most, so it lists nothing of Claude's where there's none
+test("the first message waits for the first check's word on Claude", async () => {
+  const w = world();
+  let said: boolean | undefined;
+  const changed = new Emitter<void>();
+  const port = { get view() { return said === undefined ? { context: {} } : { context: { "talpyDen.claudeHere": said } }; }, onDidChangeView: changed.event };
+  w.deps.claudeHere = () => claudeHereIn(port.view);
+  w.deps.checked = () => claudeSaid(port);
+  w.answer(setUpAnd());
+  const running = firstStart(w.deps);
+  changed.fire(); // (a view that doesn't say yet)
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(w.texts(), [], "not asked yet");
+  said = false;
+  changed.fire();
+  await running;
+  assert.ok(!/Claude|Live mode/.test(w.host.recorded.messages[0].options?.detail ?? ""), w.host.recorded.messages[0].options?.detail);
+  await claudeSaid(port); // (known already: at once)
+  // no word in time: asked as before
+  said = undefined;
+  await claudeSaid(port, 20);
+  // the app quits meanwhile: nothing asked
+  w.host.recorded.messages.length = 0;
+  const cut = firstStart(w.deps, true);
+  w.quit();
+  said = true;
+  changed.fire();
+  assert.equal(await cut, null);
+  assert.deepEqual(w.texts(), []);
+});
+
 // The status-line snippet is read only as its step needs it: one that can't be read fails that step alone
 test("a status-line snippet that can't be read fails the status line's step alone", async () => {
   const w = world();
@@ -584,7 +617,7 @@ test("it runs once; again runs it again", async () => {
     "• Permission prompts can be answered from Talpy Den. To turn this off, choose Answer Permission Prompts from Talpy Den…",
     "• Live mode is on. To turn it off, choose Live Mode…",
     "• Talpy Den will start when you log in. You can change this with the Start at login setting.",
-    "• Talpy Den will check for new versions once a day. You can change this with the Look for new versions setting.",
+    "• Talpy Den will check for new versions once a day. You can change this with the Check for new versions setting.",
   ].join("\n"));
 
   // once: nothing asked, nothing run
@@ -793,7 +826,7 @@ test("new versions: asked; Yes turns the update check on, No leaves it off; on a
   const asked = w.host.recorded.messages.find((m) => m.text === UPDATES);
   assert.deepEqual([asked?.level, asked?.options?.modal, asked?.options?.detail, asked?.actions], ["info", true,
     "Once a day, Talpy Den asks GitHub for its latest release and tells you when a newer one is available. No information about you " +
-    "or this computer is sent. You can change this with the Look for new versions setting.", ["Yes", "No"]]);
+    "or this computer is sent. You can change this with the Check for new versions setting.", ["Yes", "No"]]);
   assert.equal(w.host.settings.get("updateCheck", undefined), true);
   assert.equal(w.deps.settings.updateCheck(), true);
   assert.equal(w.texts().indexOf(UPDATES), w.texts().indexOf(LOGIN) + 1, "after Start at login");
@@ -804,7 +837,7 @@ test("new versions: asked; Yes turns the update check on, No leaves it off; on a
   assert.equal((await firstStart(w.deps, true))?.updates, "already");
   assert.ok(!w.texts().slice(asking).includes(UPDATES), "not asked");
   assert.equal(w.host.settings.get("updateCheck", undefined), true);
-  assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den already checks for new versions once a day. You can change this with the Look for new versions setting."));
+  assert.ok(w.last()?.detail?.split("\n").includes("• Talpy Den already checks for new versions once a day. You can change this with the Check for new versions setting."));
 
   // No, and Escape: the setting unset (its default, off), so the settings page marks nothing the user didn't set
   const no = world();
@@ -812,7 +845,7 @@ test("new versions: asked; Yes turns the update check on, No leaves it off; on a
   assert.equal((await firstStart(no.deps))?.updates, "skipped");
   assert.equal(no.host.settings.get("updateCheck", undefined), undefined);
   assert.deepEqual(no.host.recorded.updates.at(-1), { section: "talpyDen", key: "updateCheck", value: undefined, scope: undefined });
-  assert.ok(no.last()?.detail?.split("\n").includes("• Talpy Den won't check for new versions. You can change this with the Look for new versions setting."));
+  assert.ok(no.last()?.detail?.split("\n").includes("• Talpy Den won't check for new versions. You can change this with the Check for new versions setting."));
   const escape = world();
   escape.answer(setUpAnd({ [UPDATES]: undefined }));
   assert.equal((await firstStart(escape.deps))?.updates, "skipped");

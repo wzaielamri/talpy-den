@@ -347,6 +347,8 @@ const TILE_WHAT: Record<string, string> = {
   chats: "The next tile of the chat area, in order (with Shift: the one before)",
   close: "Close the tile",
 };
+// (Copy the Last Reply and Stop the Turn, as the commands say them, whatever the chat's agent)
+const asCommand = (what: string) => what.replace("Copy Claude's last reply", "Copy the last reply").replace(/\bStop$/, "stops the turn");
 // Another agent's chat (agent: its name and what it can do): none of Claude Code's own keys (suggested replies, the grey
 // rest of a usual reply, Send now's 5 s wait, a background send, bookmarks, its window), a picture's paste only where
 // it takes pictures, Claude's name its; and the keys of its own choices when it asks
@@ -377,7 +379,7 @@ function KeysHelp({ onClose, place, agent = null }: { onClose: () => void; place
               {KEYS.filter((k) => k.group === g && keyText(k.id, shell) && shows(k.id)).map((k) => (
                 <Fragment key={k.id}>
                   <dt><kbd>{keyText(k.id, shell, MAC)}</kbd></dt>
-                  <dd>{(place === "tile" && TILE_WHAT[k.id]) || whatOf(k.id, k.what)}</dd>
+                  <dd>{(place === "tile" && TILE_WHAT[k.id]) || whatOf(k.id, asCommand(k.what))}</dd>
                 </Fragment>
               ))}
               {agent && g === "Answering" ? AGENT_ASK_KEYS.map(([key, what]) => (

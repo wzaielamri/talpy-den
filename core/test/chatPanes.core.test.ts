@@ -116,6 +116,26 @@ test("a bookmark's message only the original has: that chat opens as it is, not 
   }
 });
 
+test("a chat's surface is told its new key: a new chat that started, one Claude moved", async () => {
+  const { surfaces, panes, state } = setup([], (args) => (args[0] === "--start" ? { ok: true, chat: "c-real", message: "Started" } : { ok: true }));
+  try {
+    panes.openNew(state.status!.groups[0], { path: "/home/alice/app", short: "~/app" });
+    const surface = surfaces.opened[0];
+    surface.say({ type: "ready" });
+    await tick();
+    surface.say({ type: "send", text: "Fix it", how: "auto", afterTurn: false, id: 1 });
+    await tick();
+    assert.deepEqual(surface.keys, ["|c-real"]);
+    // Claude moved it to the background under another id
+    state.status!.moved = { "c-real": "c-moved" };
+    surface.say({ type: "ready" });
+    await tick();
+    assert.deepEqual(surface.keys, ["|c-real", "|c-moved"]);
+  } finally {
+    panes.dispose();
+  }
+});
+
 test("a message typed in the original's window goes to the original, not to the copy it goes on under", async () => {
   const sends: string[][] = [];
   const { surfaces, panes, state } = setup([], (args) => {

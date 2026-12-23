@@ -28,6 +28,7 @@ const BUILT = path.join(APP, "build", "systemd"); // (the rpm's, as the app's bu
 const SOCKET = "talpy-den-core.socket";
 const SERVICE = "talpy-den-core.service";
 const RPM = process.env.TALPY_DEN_RPM ? path.resolve(process.env.TALPY_DEN_RPM) : undefined;
+const VSCODE_ONLY = " Also in Remote-SSH windows."; // (VS Code's description ends with it; the app has no such windows)
 const NO_RPM = "TALPY_DEN_RPM names no built rpm (npm run rpm, then TALPY_DEN_RPM=release/talpy-den-<version>.x86_64.rpm npm test)";
 
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-rpm-")));
@@ -168,13 +169,14 @@ test("the units are core/systemd's but for ExecStart's paths and the Environment
   }
 });
 
-test("the desktop entry's Comment is VS Code's description", () => {
+test("the desktop entry's Comment is VS Code's description, without its sentence on VS Code's windows", () => {
   // (electron-builder writes linux.description as the Comment: electron-builder.yml can't read vscode/package.json)
   const { text } = builderConfig();
   const linux = /^linux:\n((?: {2}.*\n|\n)*)/m.exec(text)?.[1] ?? "";
   const description = /^ {2}description: (".*")$/m.exec(linux)?.[1];
   assert.ok(description, "electron-builder.yml has linux.description, in double quotes");
-  assert.equal(JSON.parse(description), JSON.parse(read(path.join(ROOT, "vscode", "package.json"))).description);
+  const vscode = JSON.parse(read(path.join(ROOT, "vscode", "package.json"))).description;
+  assert.equal(`${JSON.parse(description)}${VSCODE_ONLY}`, vscode);
 });
 
 // The app id the app's KWin script knows its windows by (core's windowPlaces.ts, given firstStart.ts's APP_ID): the one
@@ -304,12 +306,12 @@ test("the rpm carries the app, the core and its units, and nothing of the widget
   assert.deepEqual(postuninstall.slice(0, 3), ['if [ "$1" != 0 ]; then', "    exit 0", "fi"], `its after-remove runs only on an erase:\n${scripts}`);
   assert.ok(postuninstall.includes("    update-alternatives --remove 'talpy-den' '/opt/talpy-den/talpy-den'"), "then removes the link");
   assert.ok(postuninstall.some((l) => l.includes("stop talpy-den-core.socket talpy-den-core.service")), "and stops the core in each user manager");
-  // its desktop entry: VS Code's words, an icon the rpm installs (the one the autostart entry names too: firstStart.ts),
-  // and the binary first start knows as the installed app's (its EXECUTABLE, talpy-den)
+  // its desktop entry: VS Code's words but the sentence on its windows, an icon the rpm installs (the one the autostart
+  // entry names too: firstStart.ts), and the binary first start knows as the installed app's (its EXECUTABLE, talpy-den)
   const desktop = entry(fileOf("/usr/share/applications/org.wzaielamri.talpyden.app.desktop"));
   const vscode = JSON.parse(read(path.join(ROOT, "vscode", "package.json")));
   assert.equal(desktop.get("Name"), "Talpy Den");
-  assert.equal(desktop.get("Comment"), vscode.description);
+  assert.equal(`${desktop.get("Comment")}${VSCODE_ONLY}`, vscode.description);
   // (the windows' own class, as X11 shows it: Electron's WM_CLASS from desktopName, the desktop file's name, which
   // Chromium also gives as the Wayland app id; talpy-den is only Chromium's hidden 10 x 10 leader window's, as seen in
   // a Fedora 45 container)

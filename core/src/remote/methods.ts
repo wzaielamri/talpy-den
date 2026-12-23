@@ -137,6 +137,7 @@ export interface WindowEvents {
   "surface.dispose": { id: number };
   "surface.title": { id: number; title: string };
   "surface.move": { id: number; where: ChatWhere; dropped?: string };
+  "surface.rekeyed": { id: number; key: string }; // (its chat goes on under a new id: PaneSurface.rekeyed)
   // A dashboard's page, by the window's id for it
   "page.post": { id: string; message: HostMessage };
   "window.show": { view: WindowView };

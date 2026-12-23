@@ -569,6 +569,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const place = pane.tile ? this.tiles : this.panes;
     if (place.get(from) === pane) place.delete(from);
     if (!place.has(to)) place.set(to, pane);
+    pane.rekeyed(to);
     // (a message on its way to it under the id it had: the next ones still wait for it)
     const chain = this.sending.get(from);
     if (chain && !this.sending.has(to)) this.sending.set(to, chain);
@@ -1265,6 +1266,11 @@ class Pane implements Disposable, ReadPlace {
     if (this.disposed) return;
     if (this.surface.moveTo) this.surface.moveTo(where, dropped);
     else this.reveal("chat");
+  }
+
+  // (its chat's new key, for the host: ChatPanes.moved)
+  rekeyed(key: string): void {
+    this.surface.rekeyed?.(key);
   }
 
   reveal(tab: "chat" | "review"): void {

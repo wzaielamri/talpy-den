@@ -47,6 +47,12 @@ const got = (method: string): Record<string, any>[] => !fs.existsSync(world!.age
   : fs.readFileSync(world!.agentRecord, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>)
     .filter((l) => l.got?.method === method).map((l) => l.got);
 
+// How many permission prompts were called off, as stopping a chat that waits on one does first. (session/cancel goes
+// after that, but not to an agent that ended the turn on it at once: the chat is stopped already)
+const calledOff = () => !fs.existsSync(world!.agentRecord) ? 0
+  : fs.readFileSync(world!.agentRecord, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>)
+    .filter((l) => l.got?.result?.outcome?.outcome === "cancelled").length;
+
 const settingsNow = () => JSON.parse(fs.readFileSync(path.join(world!.env.XDG_CONFIG_HOME!, "talpy-den", "settings.json"), "utf8")) as Record<string, unknown>;
 
 before(async () => {
@@ -377,6 +383,7 @@ step("8. with no core service: New chat starts an agent there; Quit asks without
   await box.getByRole("button", { name: "Cancel" }).click();
   await box.waitFor({ state: "detached", timeout: 10000 });
   assert.equal(got("session/cancel").length, 1, "Cancel: nothing stopped (the one from step 3)");
+  const before = calledOff();
   // Stop and Quit: the chat stopped, the app gone
   const ended = new Promise<void>((done) => app.process().once("exit", () => done()));
   await dash.keyboard.press("Control+Shift+P");
@@ -385,7 +392,7 @@ step("8. with no core service: New chat starts an agent there; Quit asks without
   await box.waitFor({ timeout: 30000 });
   await box.getByRole("button", { name: "Stop and Quit" }).click().catch(() => undefined); // (the page goes with the app)
   await ended;
-  assert.ok(await until(() => got("session/cancel").length === 2, 10000), "stopped as the app quit");
+  assert.ok(await until(() => calledOff() === before + 1, 10000), "stopped as the app quit");
 });
 
 // Still with no core service, on a desktop with no tray: closing the app's last window quits it, as Quit does. While an
@@ -406,11 +413,11 @@ step("9. with no core service and no tray: closing the last window asks first wh
   await box.waitFor({ timeout: 30000 });
   assert.equal(await box.locator(".dialog-message").innerText(), "1 agent chat is waiting for you. Stop it and quit?");
   assert.deepEqual(await box.locator(".dialog-buttons button").allInnerTexts(), ["Cancel", "Stop and Quit"]); // (VS Code's order on Linux)
-  const cancels = got("session/cancel").length;
+  const before = calledOff();
   const ended = new Promise<void>((done) => app.process().once("exit", () => done()));
   await box.getByRole("button", { name: "Stop and Quit" }).click().catch(() => undefined); // (the page goes with the app)
   await ended;
-  assert.ok(await until(() => got("session/cancel").length === cancels + 1, 10000), "stopped as the app quit");
+  assert.ok(await until(() => calledOff() === before + 1, 10000), "stopped as the app quit");
   // none at work: the last window closed, the app gone at once, no window made for a question
   app = await world!.launch();
   dash = await app.firstWindow();

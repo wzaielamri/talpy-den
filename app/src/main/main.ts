@@ -15,7 +15,7 @@
 //    (the autostart entry's) on a desktop with a tray (core's startsHidden: with none, an app with no window and no
 //    icon would run unseen). Once the dashboard has first shown, the app's first start (core's firstStart: asked once,
 //    the steps install.sh takes); its core turned on, the session tries it again. The setting Start at login is
-//    followed (the autostart entry written or removed), and Look for new versions (core's updateCheck.ts: off, the
+//    followed (the autostart entry written or removed), and Check for new versions (core's updateCheck.ts: off, the
 //    first start's question unanswered or No, nothing asks GitHub; on, once a day, through updates.ts's session).
 // Every web contents is locked down as it's made (security.ts hardenContents). No crash reporter is started.
 // The app lives in its tray (tray.ts): closing the dashboard hides it, and closing every window quits nothing. Quit
@@ -63,9 +63,9 @@ import { AppHost } from "../../../core/src/app/appHost";
 import { AreaKeeper } from "../../../core/src/app/areaState";
 import { colorModeOf, desktopOf, ThemeFollower } from "../../../core/src/app/followTheme";
 import { appActions, runAppCommand } from "../../../core/src/app/commands";
-import { APP_ID, APP_UNITS, appSetUp, firstStart, followStartAtLogin, installedApp, claudeHereIn, planAccountIn, usageBarsWantedIn } from "../../../core/src/app/firstStart";
+import { APP_ID, APP_UNITS, appSetUp, firstStart, followStartAtLogin, installedApp, claudeHereIn, claudeSaid, planAccountIn, usageBarsWantedIn } from "../../../core/src/app/firstStart";
 import { importCounts, importOnce } from "../../../core/src/app/importSettings";
-import { dashboardCloses, lastWindowCloses, quitWithAgents, startsHidden } from "../../../core/src/app/trayHost";
+import { dashboardCloses, lastWindowCloses, quitWithAgents, restartArgs, startsHidden } from "../../../core/src/app/trayHost";
 import type { AppDesktop } from "../../../core/src/app/schema";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
@@ -253,6 +253,7 @@ if (!app.requestSingleInstanceLock()) {
         usageBarsWanted: () => usageBarsWantedIn(shellPort.view),
         planAccount: () => planAccountIn(shellPort.view),
         claudeHere: () => claudeHereIn(shellPort.view),
+        checked: () => claudeSaid(shellPort),
         onSummary: (closed) => void (summary = closed),
       }, again);
       if (report?.core === "done") await joinCore.join();
@@ -284,12 +285,15 @@ if (!app.requestSingleInstanceLock()) {
     });
     shellPort.followView(tray);
     // (an upgrade while the installed app ran: the package restarted the core, which refuses the old app; it runs the core
-    // itself meanwhile, and offers to restart, as VS Code's Restart to Update)
+    // itself meanwhile, and offers to restart, as VS Code's Restart to Update; its agents' chats end with it, so it asks
+    // first while they're at work, as Quit does)
     const RESTART = "Restart Talpy Den";
     const updated = async () => {
       if ((await host.message("info", "Talpy Den was updated. Restart it to use the new version.", undefined, RESTART)) !== RESTART) return;
-      app.relaunch();
-      quit();
+      await quitAsking(() => {
+        app.relaunch({ args: restartArgs(process.argv) });
+        quit();
+      });
     };
     session = startAppSession({
       env, host, ports: { terminals, editor, chats, pages: dashboard, window: tray }, codeDir, lock, log: say("info"),

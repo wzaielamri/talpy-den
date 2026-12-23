@@ -53,9 +53,9 @@ linux:
   category: Utility
   icon: build/icons
   syncDesktopName: true
-  # VS Code's description (vscode/package.json): electron-builder writes it as the desktop file's Comment (over
-  # desktop.entry's) and as the rpm's
-  description: "All your coding agents' chats in one view: Claude Code, Codex, Gemini CLI, GitHub Copilot and more, on this computer, SSH hosts and in containers. See which chat needs you and answer it there. With Talpy, the animated pet. Also in Remote-SSH windows."
+  # VS Code's description (vscode/package.json) without its last sentence, on VS Code's windows: electron-builder
+  # writes it as the desktop file's Comment (over desktop.entry's) and as the rpm's and the deb's
+  description: "All your coding agents' chats in one view: Claude Code, Codex, Gemini CLI, GitHub Copilot and more, on this computer, SSH hosts and in containers. See which chat needs you and answer it there. With Talpy, the animated pet."
   desktop:
     entry:
       Name: Talpy Den

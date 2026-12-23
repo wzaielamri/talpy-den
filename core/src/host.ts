@@ -25,14 +25,12 @@ export interface MessageOptions { modal?: boolean; detail?: string; title?: stri
 // REPLY_ACTION, which the field stands in for where the host shows one (KDE's: "Reply to <name>…", "Send")
 export type NoticeKind = "waiting" | "done" | "stopped" | "overlap" | "reset" | "digest";
 export type NoticePose = "oncall" | "trophy" | "sad" | "limit" | "error";
-// agent: another coding agent's chat, which the core tells of itself once no window is there (service/agentNotices.ts);
 // open: as MessageOptions' (the Notifier's own Open's index; none, no click on the notification answers)
 export interface NoticeRequest {
   key: string; kind: NoticeKind; level: MessageLevel; title: string; text: string; actions: string[];
   icon: string | null;
   open?: number;
   reply?: { placeholder: string; submit: string; instead: number }; // (instead: the index of Talpy Den's own Reply… it stands in for)
-  agent?: true;
 }
 // The action clicked (its index in actions), the text typed in the reply field, or null (closed, replaced, withdrawn)
 export type NoticeAnswer = { action: number } | { reply: string } | null;

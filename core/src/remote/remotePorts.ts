@@ -345,6 +345,10 @@ class RemoteSurface implements PaneSurface {
     if (!this.disposed) tell(this.conn, "surface.move", { id: this.id, where, ...(dropped ? { dropped } : {}) });
   }
 
+  rekeyed(key: string): void {
+    if (!this.disposed) tell(this.conn, "surface.rekeyed", { id: this.id, key });
+  }
+
   dispose(): void {
     this.end(true);
   }
