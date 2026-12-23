@@ -494,6 +494,14 @@ class ChoiceTests(Agents):
         self.put(".gemini/settings.json", {"general": {"sessionRetention": {"enabled": False}}})
         self.assertFalse(self.command("--ask")["ask"])
 
+    def test_a_folder_of_geminis_alone_isnt_gemini_cli(self):
+        self.put(".gemini/GEMINI.md", "")
+        self.put(".gemini/antigravity/brain/x")
+        said = lambda: [a["name"] for a in self.command("--ask")["agents"]]  # noqa: E731
+        self.assertEqual(said(), ["Claude Code"])
+        (self.home / ".gemini/tmp").mkdir()
+        self.assertEqual(said(), ["Claude Code", "Gemini CLI"])
+
     def test_the_daily_run(self):
         due = lambda *more: self.command("--others-due", *more)["due"]  # noqa: E731
         self.command("--set", "talpy", "30")

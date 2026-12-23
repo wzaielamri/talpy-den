@@ -308,6 +308,13 @@ def gemini_settings(home):
     return Path(os.path.realpath(os.path.join(folder, "settings.json"))) if os.path.isdir(folder) else None
 
 
+def gemini_used(home):
+    """Whether Gemini CLI ran here: it has settings, or a project's folder. (Other programs make its folder too, to put
+    their rules or extensions there.)"""
+    path = gemini_settings(home)
+    return path is not None and (os.path.lexists(str(path)) or td.is_dir(path.parent / "tmp"))
+
+
 def retention_of(data):
     general = data.get("general") if isinstance(data, dict) else None
     found = general.get("sessionRetention") if isinstance(general, dict) else None
@@ -1193,7 +1200,7 @@ def ask(home, cache_root, profiles):
     shown = [p for p in td.shown_profiles(profiles, cache_root) if td.is_dir(p.real)]
     days = min([a["days"] for a in claude_days(home, shown)] or [CLAUDE_KEEPS])
     agents = [{"name": "Claude Code", "days": days}] if days < CLAUDE_KEEPS else []
-    gemini = gemini_days(home)
+    gemini = gemini_days(home) if gemini_used(home) else None
     agents += [{"name": "Gemini CLI", "days": gemini}] if gemini and gemini < CLAUDE_KEEPS else []
     return {"ok": True, "ask": s["mode"] == "claude" and not s["asked"] and bool(agents), "set": s["mode"] != "claude",
             "days": min([a["days"] for a in agents] or [CLAUDE_KEEPS]), "agents": agents}
