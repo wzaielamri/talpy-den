@@ -120,11 +120,11 @@ core/                     what runs Talpy Den, with no `vscode` import (TypeScri
 │                         the dashboard's pages, the window's status bar, badge and context keys), session.ts (a window's session:
 │                         startSession builds the rest for one window, every command a SessionCall), settings.ts, and the modules
 │                         by area (dashboard, dashboardPages, windowView, actions, accounts (Claude Accounts…' quick picks, and
-│                         the app's settings page's Claude card: listOn, act, addNamed, page), notify, chatPanes, relay,
+│                         the Agents page's Claude card: listOn, act, addNamed, page), notify, chatPanes, relay,
 │                         dictation, settingRows: the app's settings page's rows the core fills in, phone: what goes to your
 │                         phone while you're away, and when, app/placesKept and app/beside: where the app's windows were, by
 │                         chat, and a chat window beside the dashboard, …);
-│                         src/agents/ (the other coding agents: New Chat's list, Agents…' menu, the app's Settings → Agents,
+│                         src/agents/ (the other coding agents: New Chat's list, Default Agent…'s, the Agents page (Settings → Agents),
 │                         their instructions; loaded when a window first uses one), src/agents/acp/ (their chats over the Agent
 │                         Client Protocol: how one is found, installed and started, model servers through OpenCode, the keyring,
 │                         records, registry.json), src/agents/claudeCode/ (Claude Code's files, the backend and its Python

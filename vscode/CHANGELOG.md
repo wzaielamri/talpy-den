@@ -11,19 +11,21 @@
   their own choices and what else they ask, their context left, model and mode pickers, / commands and Review tab. It
   sends them your messages and pictures (one sent while the agent works waits for its turn, and Cancel puts it back in
   the box), Stop and your answers; a notification's Reply… sends there too.
-- New Chat… starts a chat with any agent the same way: it asks with whom first (your Claude accounts, the agents you
-  added and your model servers, by machine, each where it's ready), then where. With one Claude account and nothing
-  else ready, it goes right on with that account. No Claude Code account is needed.
+- New Chat… is one small window over the dashboard (or over the chat you were in), the same as in Talpy Den's app: the
+  agent and the machine in its title (your Claude accounts, the agents you added and your model servers, each where
+  it's ready), the task, the folder, where it opens, and the model, effort and permission mode for this chat. It took
+  one list after another. No Claude Code account is needed.
 - New Chat… never sends your first message in another permission mode or to another model than you picked: it waits in
   the reply box, with a line that says why.
-- Add Agent… (at the end of that list, and in the view's **⋯** menu under **Agents**) lists the agents, a model server
-  and one more Claude account in one place, then what's left to do on each machine: install it, sign in, and the
-  folders a chat can start in.
-- Agents… lists your agents, Claude first: what each one's new chats start with (model, reasoning effort, permission
-  mode), its starred models, its sign-in, and Remove. Default Agent… picks the one New Chat… starts with.
-- Star the models you use: they come first where you pick a model.
-- Continue With… in every chat's ⋯ menu carries its work on with any agent, also after a usage limit: a new chat in the
-  same folder, with a summary of this one in its reply box, which you can read and change before you send it.
+- Agents… opens your agents in an editor tab, a card for each, Claude first with its accounts, then your model servers:
+  what new chats start with (model, reasoning effort, permission mode), Sign In… or Sign Out…, Set Up… and Remove, for
+  this computer or a host or container you pick. Default Agent… picks the one New Chat… starts with.
+- Add Agent… (in New Chat, on that page, and in the view's **⋯** menu under **Agents**) lists the agents, a model server
+  and one more Claude account in one place, then goes through what's left to do on that machine: install it, sign in,
+  ready.
+- Star the models you use: they come first where you pick a model, and a long list has a search box.
+- Continue With… in every chat's ⋯ menu carries its work on with any agent, also after a usage limit: New Chat opens on
+  the same folder with a summary of this one as its task, which you can read and change before you start it.
 - Rename… in every agent's chat's ⋯ menu: Talpy Den keeps the name and shows it in every list and notification; an
   empty name brings the agent's own back.
 - Videos play in Talpy Chat: one Claude made, sent you or names shows as a line, as pictures do, and unfolds to a
@@ -38,15 +40,15 @@
 - Settings for the agents: `talpyDen.agents` (the ones you added), `talpyDen.newChatAgent`,
   `talpyDen.agentStartsWith`, `talpyDen.starredModels`, `talpyDen.agentCommands` (your own command for one) and
   `talpyDen.localModels` (where the model servers on this computer answer).
-- New Chat… shows the command an agent starts with on each machine. It can be your own (`talpyDen.agentCommands`), or
-  npx or uvx once you've allowed it. A command found by a name other programs use too, or outside the folders agents
+- An agent can start with your own command (`talpyDen.agentCommands`), or through npx or uvx once you've allowed it; its
+  card in Agents… shows the command. A command found by a name other programs use too, or outside the folders agents
   are installed in, is asked about once before it starts.
 - Your model servers (`talpyDen.modelServers`) run as coding agents through OpenCode, here, on SSH hosts and in
   containers (one whose address is on this computer, here only), with their keys from your desktop keyring; a server's
   chat runs OpenCode with a project's own config and plugins turned off, and OpenCode sends the key only to the server's
   address, though the commands the agent runs can see it. Your own OpenCode runs these chats at version 2.5.1 or later,
   before 3.0 (its version checked again at the next start once it changes); otherwise Talpy Den's copy does.
-- Goose can use your local Ollama: its models are in goose's own model list when New Chat… asks what it starts with.
+- Goose can use your local Ollama: its models are in goose's own model list in New Chat….
 - With no window open, agent chats still at work say on the desktop when one asks for permission (answered from the
   notification), finishes, or fails with the agent's error, with your notification sounds and Talpy's poses.
 - An agent on this computer ends with the programs it started in its process group, such as the one npx or uvx runs,
@@ -71,7 +73,7 @@
 - **Instructions** lists every agent's file, not only Claude's: GitHub Copilot's `copilot-instructions.md`, OpenCode's
   `AGENTS.md`, Gemini CLI's `GEMINI.md` and so on, to read or edit, with **Create…** for one that isn't there yet.
 - The Projects tab has every agent's chats by project, on every machine, with the header's Filter.
-- A project's new chat can be with any agent: pick who, and it starts in the project's folder.
+- A project's new chat can be with any agent: its button opens New Chat… on its machine and in its folder.
 - **The Permissions tab has every agent's permissions**, each line with whose it is: Claude's, the agents you allowed to
   start, and GitHub Copilot's own *Always Allow* rules, each with Revoke, and a filter by agent and machine.
 - **The Recap counts every coding agent** beside Claude, from their first turn after this update; tokens, amounts and
@@ -93,8 +95,6 @@
 - **Talpy Den: Show SSH Hosts and Containers…** is the new name of Show Claude on SSH Hosts and Containers….
 - Talpy Chat's Show More and Show Less point where they go: ⌄ to show more of a long text, a question's options or a
   plan, ⌃ to show less. The turning arrow stays beside names, such as a group's or a folder's.
-- New Chat… words Claude's choices as the agents' and the app's: its actions in Title Case (**Start with a Task…**,
-  **Later, at a Time You Pick…**, **Choose a Folder…**, **Type a Folder…**) and the home folder as **Home (~)**.
 - Talpy Chat's header names the account a chat goes on with as its row does (*Claude (work)*), running or not, and
   says *Shared* for a chat that isn't running too. *Goes on at …* names the account as well.
 

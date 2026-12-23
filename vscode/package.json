@@ -1175,7 +1175,7 @@
                 "Claude's default"
               ],
               "default": "opus",
-              "markdownDescription": "The model new chats in a terminal or in the background start with (`claude --model`; **New Chat…** changes it). Not for a Claude Code panel: that has its own model setting.",
+              "markdownDescription": "The model new chats in a terminal or in the background start with (`claude --model`; the Agents page sets it too). Not for a Claude Code panel: that has its own model setting.",
               "order": 4
             },
             "talpyDen.newChatEffort": {
@@ -1200,7 +1200,7 @@
                 "Claude's default"
               ],
               "default": "xhigh",
-              "markdownDescription": "The reasoning effort new chats in a terminal or in the background start with (`claude --effort`; **New Chat…** changes it). **Ultracode** is Extra high effort with ultracode on.",
+              "markdownDescription": "The reasoning effort new chats in a terminal or in the background start with (`claude --effort`; the Agents page sets it too). **Ultracode** is Extra high effort with ultracode on.",
               "order": 5
             },
             "talpyDen.newChatMode": {
@@ -1225,7 +1225,7 @@
                 "Claude's default"
               ],
               "default": "",
-              "markdownDescription": "The permission mode new chats in a terminal or in the background start in (`claude --permission-mode`; **New Chat…** changes it, Shift+Tab in the chat too). A background chat can start in auto mode or bypass permissions only once you turned that on in a terminal.",
+              "markdownDescription": "The permission mode new chats in a terminal or in the background start in (`claude --permission-mode`; the Agents page sets it too, Shift+Tab in the chat changes it). A background chat can start in auto mode or bypass permissions only once you turned that on in a terminal.",
               "order": 6
             },
             "talpyDen.diffSideBySide": {
@@ -1667,7 +1667,7 @@
                 "lmstudio": "http://127.0.0.1:1234",
                 "llamacpp": "http://127.0.0.1:8080"
               },
-              "markdownDescription": "Where the model servers on this computer answer: Ollama, LM Studio and llama.cpp. Talpy Den looks for them there when you open the app's Settings → Agents, and New Chat asks Ollama there for its models when it finds goose on this computer.",
+              "markdownDescription": "Where the model servers on this computer answer: Ollama, LM Studio and llama.cpp. Talpy Den looks for them there when you open its Agents page, and New Chat asks Ollama there for its models when it finds goose on this computer.",
               "order": 7
             }
         }
