@@ -454,13 +454,13 @@ export class DashboardPages implements Disposable {
         break;
       }
       case "moveDescribe": {
-        // what Move to project… (or a plan dropped on a project) would do, for the question
+        // what Move to Project… (or a plan dropped on a project) would do, for the question
         const key = text(m.key), found = this.planOf({ groupId: m.groupId, host: m.host, plan: m.id });
         if (!key) break;
         const folder = text(m.folder), back = m.back === true;
         const answer = found && (!folder || folder.startsWith("/"))
           ? this.actions.describeMove(found.plan, found.group.host, folder, back)
-          : Promise.resolve({ ok: false, answer: null, message: "That plan isn't listed any more." });
+          : Promise.resolve({ ok: false, answer: null, message: "That plan isn't listed anymore." });
         void answer.then(
           (a) => page.post({ type: "moveAsk", key, ...a }),
           () => page.post({ type: "moveAsk", key, ok: false, answer: null, message: "It can't be moved." }),
@@ -587,9 +587,9 @@ export class DashboardPages implements Disposable {
         break;
       case "queueContinue":
         // (found in the extension's own state: the row or recent chat, when it can go on, and its account;
-        // or one of the recent chats a bigger check listed, Show N more: queueContinueOf)
+        // or one of the recent chats a bigger check listed, Show N More: queueContinueOf)
         if (chat) void queueGoOn(this.dash, this.actions, chat, m.keep === true);
-        else this.dash.setActionError("Couldn't queue it: that chat isn't listed any more, or no usage limit stops it now.");
+        else this.dash.setActionError("Couldn't queue it: that chat isn't listed anymore, or no usage limit stops it now.");
         break;
       case "chatAct": {
         // (an item of the chat's menu: only for a chat it knows, as it knows it, and only one of the menu's acts; the
@@ -715,7 +715,7 @@ export class DashboardPages implements Disposable {
         break;
       }
       case "newChatIn": {
-        // (a folder the projects list named, on this computer or the SSH host shown it's on: New chat on that machine, in
+        // (a folder the projects list named, on this computer or the SSH host shown it's on: New Chat on that machine, in
         // that folder, the default agent first. from: the account it's known from, where one there has it)
         const host = this.projectHost(m.host);
         if (host === null || typeof m.path !== "string" || !m.path.startsWith("/")) break;

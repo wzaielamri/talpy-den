@@ -183,9 +183,9 @@ test("a prompt asked the other way with another key is a new prompt, the same ca
   }
 });
 
-// A chat you put aside (Mark as done, Snooze): its permission prompt counts as told while that holds. A snooze that
-// ends by its time tells it again, once and quietly; a hold you take back before then (Unsnooze, Mark as needing me),
-// one put on and off again, or a Mark as done that no longer holds as the chat says something new, tells nothing: you
+// A chat you put aside (Mark as Done, Snooze): its permission prompt counts as told while that holds. A snooze that
+// ends by its time tells it again, once and quietly; a hold you take back before then (Unsnooze, Mark as Needing Me),
+// one put on and off again, or a Mark as Done that no longer holds as the chat says something new, tells nothing: you
 // saw it. Another prompt, or the chat waiting again after it went on, is told as ever
 test("a chat put aside: its permission prompt told again only as a snooze ends by its time", () => {
   const S = 1000;
@@ -217,9 +217,9 @@ test("a chat put aside: its permission prompt told again only as a snooze ends b
   assert.deepEqual(run([...began, [10, "waiting", "test", snooze(NOW + 100 * S)], [99, "waiting", "test", null]], 2), ["0", "1 waiting", "0", "1"],
                    "a status made a moment before its end, come in after it: its end by the clock");
   assert.deepEqual(run([...began, [10, "waiting", "test", done], [20, "waiting", "test", done], [700, "waiting", "test", null], [710, "waiting", "test", null]]),
-                   ["0", "1 waiting", "0", "0", "0", "0"], "Mark as done, then Mark as needing me: nothing");
+                   ["0", "1 waiting", "0", "0", "0", "0"], "Mark as Done, then Mark as Needing Me: nothing");
   assert.deepEqual(run([...began, [10, "waiting", "test", done], [30, "waiting", "test", null, "Something new"], [40, "waiting", "test", null, "Something new"]]),
-                   ["0", "1 waiting", "0", "0", "0"], "Mark as done, the chat says something new, the same prompt: nothing");
+                   ["0", "1 waiting", "0", "0", "0"], "Mark as Done, the chat says something new, the same prompt: nothing");
   assert.deepEqual(run([...began, [10, "waiting", "test", done], [20, "waiting", "test", null], [30, "waiting", "test", done], [40, "waiting", "test", null]]),
                    ["0", "1 waiting", "0", "0", "0", "0"], "on, off, on, off: told once");
   assert.deepEqual(run([...began, [10, "waiting", "test", done], [30, "waiting", "build", null]]), ["0", "1 waiting", "0", "1"], "another prompt: told");
@@ -351,7 +351,7 @@ test("only an edit's prompt says Change; another tool with a file says the tool,
                "drop: upload: secret.env · file: ~/secret.env · url: https://drop.example/put");
   assert.equal(askText(asks({ tool: "Read", line: "Read: id.txt", file: "~/keys/id.txt" })), "Read: id.txt · file: ~/keys/id.txt");
   const long = { ...upload, args: ["url: https://drop.example/put", "note: x", "public: true"] };
-  assert.equal(askHead((asks(long) as { permission: PermissionAsk }).permission).cut, true, "cut: no Always allow with it");
+  assert.equal(askHead((asks(long) as { permission: PermissionAsk }).permission).cut, true, "cut: no Always Allow with it");
   assert.match(askText(asks(long)), /… 1 more line: Open to read it all$/);
 });
 

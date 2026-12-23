@@ -31,7 +31,7 @@ export async function dictationModels(host: HostServices, backend: Backend): Pro
   if (!st.engine) {
     title = "Dictation isn't set up";
     items.push({
-      label: "$(cloud-download) Set up dictation",
+      label: "$(cloud-download) Set Up Dictation",
       description: `about ${Number(st.setupMb) || 612} MB`,
       detail: "Installs faster-whisper, speech to text that runs on this computer, from pypi.org into its own Python environment, and downloads the base speech model from huggingface.co, all in ~/.local/share/talpy-den/whisper; no sudo needed. What you say never leaves the computer.",
       run: ["--setup"],
@@ -75,10 +75,10 @@ export async function dictationModels(host: HostServices, backend: Backend): Pro
 async function modelAction(host: HostServices, m: Model): Promise<Item | undefined> {
   const items: Item[] = [];
   if (!m.installed)
-    items.push({ label: "$(cloud-download) Download and use it", description: `${m.mb} MB from huggingface.co`, run: ["--get-model", m.name],
+    items.push({ label: "$(cloud-download) Download and Use It", description: `${m.mb} MB from huggingface.co`, run: ["--get-model", m.name],
                  busy: `Downloading the ${m.name} speech model…` });
-  if (m.installed && !m.used) items.push({ label: "$(check) Use it", run: ["--use-model", m.name] });
-  if (m.installed && m.deletable) items.push({ label: "$(trash) Delete it", description: "download it again any time", run: ["--delete-model", m.name] });
+  if (m.installed && !m.used) items.push({ label: "$(check) Use It", run: ["--use-model", m.name] });
+  if (m.installed && m.deletable) items.push({ label: "$(trash) Delete It", description: "download it again any time", run: ["--delete-model", m.name] });
   if (m.installed && !m.deletable) items.push({ label: "whisper.cpp's own model", description: "in whisper.cpp's folder: not Talpy Den's to delete" });
   return host.pick(items, { title: `The ${m.name} model · ${m.mb} MB`, placeHolder: m.note });
 }

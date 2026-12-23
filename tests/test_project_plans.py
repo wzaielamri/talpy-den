@@ -383,7 +383,7 @@ class CacheTests(ProjectPlanFixture):
 
 
 class MoveTests(ProjectPlanFixture):
-    """Move to project… and Move back (sharing.move_plan through jump.py)."""
+    """Move to Project… and Move back (sharing.move_plan through jump.py)."""
 
     def setUp(self):
         super().setUp()

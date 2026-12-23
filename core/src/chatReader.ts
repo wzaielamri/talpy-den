@@ -22,8 +22,8 @@ export interface ChatReader extends Disposable {
   leave(place: ReadPlace): void;
   placeReady(place: ReadPlace): void;
   viewChanged(place?: ReadPlace): void;
-  more(place: ReadPlace): Promise<void>; // Show earlier
-  later(place: ReadPlace): Promise<void>; // Show later (the past view's)
+  more(place: ReadPlace): Promise<void>; // Show Earlier
+  later(place: ReadPlace): Promise<void>; // Show Later (the past view's)
   reach(place: ReadPlace, key: string): Promise<void>; // a bookmark further back than shown
   latest(place: ReadPlace): Promise<void>; // back at the newest
   sliceOf(key: string, above: number, below: number): Promise<Record<string, any>>; // the items around a message

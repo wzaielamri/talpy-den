@@ -35,10 +35,10 @@ const TOOL_USE_CHARS = 200;
 // session) keeps the agent's
 type AskChoice = NonNullable<PermissionAsk["options"]>[number];
 const CHOICE_WORDS: Record<AskChoice["kind"], string> = {
-  allow_once: "Allow once",
-  allow_always: "Always allow",
+  allow_once: "Allow Once",
+  allow_always: "Always Allow",
   reject_once: "Deny",
-  reject_always: "Always deny",
+  reject_always: "Always Deny",
 };
 const PLAIN: Record<AskChoice["kind"], RegExp> = {
   allow_once: /^(allow|yes)?( ?(just )?(once|this time))?$/i,

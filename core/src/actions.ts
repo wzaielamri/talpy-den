@@ -96,7 +96,7 @@ import { attachClients, localAncestors, type Place, terminalLine, typeInto } fro
 const CHAT_LINK = "vscode://anthropic.claude-code/open?session=";
 // (Find a Chat: the pause after a key before it searches; a key typed within it searches once, for all of it)
 export const FIND_PAUSE_MS = 150;
-// (where the app's New chat dialog opened its last chat: it opens there again)
+// (where the app's New Chat dialog opened its last chat: it opens there again)
 const NEW_CHAT_PLACE = "talpyDen.newChat.place";
 
 // New Chat…'s choice: a quick pick's item, or the dialog's answer as one (Actions.dialogPick). start: where it starts
@@ -175,7 +175,7 @@ function agentGroupShown(dash: Dashboard, groupId: string, agent: AcpAgentId, ho
   return { ok: true };
 }
 
-// An offer's folders as the New chat dialog lists them: each once, the home folder apart (its Home)
+// An offer's folders as the New Chat dialog lists them: each once, the home folder apart (its Home)
 function listedFolders(o: NewChatOffer): Project[] {
   const seen = new Set<string>();
   return o.folders.filter((f) => f.short !== "~" && !seen.has(f.path) && (seen.add(f.path), true));
@@ -379,9 +379,9 @@ export class Actions {
     else this.panes.open(chat, "chat");
   }
 
-  // direct: its own window all the same (Talpy Chat's Open in a terminal: a background chat's terminal, claude attach; a
+  // direct: its own window all the same (Talpy Chat's Open in a Terminal: a background chat's terminal, claude attach; a
   // chat that isn't running reopens as Click opens says, but not in Talpy Chat); terminal: one that isn't running reopens
-  // in a terminal, not in a Claude Code panel (Open in ▸ Terminal), unless the machine has no claude command; find: in
+  // in a terminal, not in a Claude Code panel (Open In ▸ Terminal), unless the machine has no claude command; find: in
   // Talpy Chat, its find bar open on those words (a chat Find a Chat found)
   async open(chat: ChatRef, direct = false, terminal = false, find?: ChatFind): Promise<void> {
     if (this.demoOnly()) return;
@@ -468,7 +468,7 @@ export class Actions {
       // here; Dev Containers shares your SSH agent and Git credentials with a container)
       if (answer.ask === "vscode") {
         const open = "Open in VS Code";
-        const terminal = "Open in a terminal instead";
+        const terminal = "Open in a Terminal Instead";
         const choice = await this.host.message("warning", answer.message, { modal: true }, open, terminal);
         if (choice === open) return this.openSystem(chat, true);
         if (choice === terminal) {
@@ -488,7 +488,7 @@ export class Actions {
   }
 
   // A recent chat, reopened in a Claude Code panel (Click opens, or its menu's
-  // Open in ▸ Claude Code Panel). This window does it when it has the chat's folder open, on the
+  // Open In ▸ Claude Code Panel). This window does it when it has the chat's folder open, on the
   // chat's machine and account; else VS Code opens that folder (the window
   // that has it, or a new one; a host's through Remote-SSH) and the chat
   // there (jump.py, which also refuses an account Claude Code isn't on). The
@@ -619,7 +619,7 @@ export class Actions {
               : "It's idle, so nothing is interrupted: Claude quits and its terminal stays open. The chat is kept and shows under Recent chats.";
     // (one that keeps going: Stop leaves Keep going on, for the next limit, or turns it off too)
     const kept = keptChat(this.dash.state().status, chat.chatId || chat.sessionId, chat.host);
-    const keepOff = "Stop and turn Keep going off";
+    const keepOff = "Stop and Turn Keep Going Off";
     const choice = await this.host.message(
       "warning",
       interruptible ? `Interrupt or stop “${chat.name}”?` : `Stop “${chat.name}”?`,
@@ -842,7 +842,7 @@ export class Actions {
         : ["--continue", id, "--profile", profile, "--describe", ...this.settings.configDirArgs()]);
       if (!could.ok) return void this.report(could, "Couldn't continue it there");
       const off = await this.remoteControl(chatRefOf(row, host), false, false);
-      if (!off.ok) this.host.log.warn(`Move to another account: ${off.message}`);
+      if (!off.ok) this.host.log.warn(`Move to Another Account: ${off.message}`);
     }
     const answer = host
       ? await this.backend.action("remote.py", ["--continue", host, id, profile, ...endFirst, "--print-command"])
@@ -851,7 +851,7 @@ export class Actions {
       // (said with what else came of it: an older copy of the chat or its plan in the Trash, a plan that didn't come along)
       const more = answer.message.includes(". ") ? answer.message.slice(answer.message.indexOf(". ") + 1) : "";
       const to = shareAccounts(machineStatus(this.dash.state(), host)).find((g) => g.shareProfile === profile)?.title ?? profile;
-      // (a Go on at … it had waited for the other account's limit: it goes on there now)
+      // (a Go On at … it had waited for the other account's limit: it goes on there now)
       const waited = queuedChat(this.dash.state().status, id, host) ? " It goes on by itself there." : "";
       this.dash.setActionInfo(`Moved “${chat.name}” to ${to}.${more}${waited}`);
       if (answer.command) await this.open({ ...(host ? { host } : {}), key: `${profile}/${id}/moved`, sessionId: id, chatId: id, profileDir: profile, name: chat.name,
@@ -860,12 +860,12 @@ export class Actions {
     this.refresh(host);
   }
 
-  // Share or move to another account… (the chat's menu, a Shared tag's click; Share… and Move to another account…
+  // Share or Move to Another Account… (the chat's menu, a Shared tag's click; Share… and Move to Another Account…
   // were two items, and both moved it), between the accounts of the chat's machine: this computer's (jump.py does
   // it, through the widget's sharing.py) or its SSH host's (remote.py runs sharing.py there). First the accounts to
   // move it to, its own left out, the most room first, each with its fullest plan limit (moveTargets): the hand-over
   // above (shared with it, reopened there; a running chat stopped first). Then, for a chat no Claude has open
-  // (canShare; a recent one), Share with all accounts, while one of them hasn't it, and, shared, Keep only on … each
+  // (canShare; a recent one), Share with All Accounts, while one of them hasn't it, and, shared, Keep Only on … each
   // that has it (asked first)
   async moveAccount(chat: ChatRef): Promise<void> {
     if (this.demoOnly()) return;
@@ -884,14 +884,14 @@ export class Actions {
       return { label: `Move to ${g.title}`, ...(said ? { description: said } : {}), kind2: "move" as const, group: g };
     });
     if (shareToo || apart.length) items.push({ label: "", separator: true });
-    if (apart.length) items.push({ label: `Join with the copy on ${apart.join(", ")}`, description: "makes them one chat again", kind2: "join" });
+    if (apart.length) items.push({ label: `Join with the Copy on ${apart.join(", ")}`, description: "makes them one chat again", kind2: "join" });
     if (shareToo) {
       const on = chat.shared ? await this.whoHas(chat) : null;
       const has = (g: Group) => !on || on.some((h) => (g.profileKeys ?? []).includes(h.profile));
       const without = chat.shared ? accounts.filter((g) => !has(g)) : [];
       if (!chat.shared || without.length)
-        items.push({ label: "Share with all accounts", ...(without.length ? { description: `adds ${without.map((g) => g.title).join(", ")}` } : {}), kind2: "share" });
-      if (chat.shared) for (const g of accounts.filter(has)) items.push({ label: `Keep only on ${g.title}…`, kind2: "keeponly", group: g });
+        items.push({ label: "Share with All Accounts", ...(without.length ? { description: `adds ${without.map((g) => g.title).join(", ")}` } : {}), kind2: "share" });
+      if (chat.shared) for (const g of accounts.filter(has)) items.push({ label: `Keep Only on ${g.title}…`, kind2: "keeponly", group: g });
     }
     const where = host ? ` ${hostWhere(host)}` : "";
     const rc = row?.pid != null && row.remoteControl && row.remoteSwitch ? " (turns off Remote Control)" : "";
@@ -905,7 +905,7 @@ export class Actions {
   }
 
   // A shared chat kept only on one account of its machine (profile: that account's shareProfile or one of its profiles;
-  // none: the account the chat is on, its menu's Keep only on …), the others losing it, asked first
+  // none: the account the chat is on, its menu's Keep Only on …), the others losing it, asked first
   async keepOnly(chat: ChatRef, profile?: string): Promise<void> {
     if (this.demoOnly()) return;
     const accounts = shareAccounts(machineStatus(this.dash.state(), chat.host));
@@ -1124,10 +1124,10 @@ export class Actions {
     type Item = PickItem & { to?: string; keep?: string };
     const items: Item[] = [];
     for (const g of accounts) if (g !== here && g.shareProfile) items.push({ label: `Share with ${g.title}`, to: g.shareProfile });
-    if (accounts.length > 2) items.push({ label: "Share with all accounts", to: "" });
+    if (accounts.length > 2) items.push({ label: "Share with All Accounts", to: "" });
     if (plan.shared) {
       items.push({ label: "", separator: true });
-      for (const g of accounts) if (g.shareProfile) items.push({ label: `Keep only on ${g.title}`, keep: g.shareProfile });
+      for (const g of accounts) if (g.shareProfile) items.push({ label: `Keep Only on ${g.title}`, keep: g.shareProfile });
     }
     const pick = await this.host.pick(items, { placeHolder: host ? `${plan.title} ${hostWhere(host)}` : plan.title });
     if (!pick || (pick.to === undefined && pick.keep === undefined)) return;
@@ -1177,8 +1177,8 @@ export class Actions {
     const foundId = (it: Item | undefined): string | undefined =>
       !it ? undefined : it.fold ? `fold ${it.fold}` : it.found ? `chat ${it.host ?? ""}|${it.found.key}` : it.project ? `folder ${it.host ?? ""}|${it.project.folder}`
         : it.plan ? `plan ${it.host ?? ""}|${it.plan.key}` : it.memory ? `memory ${it.host ?? ""}|${it.memory.key}` : undefined;
-    const unfoldAll: PickButton = { icon: "expand-all", tooltip: "Unfold all" };
-    const foldAll: PickButton = { icon: "collapse-all", tooltip: "Fold all" };
+    const unfoldAll: PickButton = { icon: "expand-all", tooltip: "Unfold All" };
+    const foldAll: PickButton = { icon: "collapse-all", tooltip: "Fold All" };
     let asked = 0;
     let closed = false;
     let timer: NodeJS.Timeout | undefined;
@@ -1449,7 +1449,7 @@ export class Actions {
   // (newChatOffer), its answer started as the quick pick's item for it is (startNewChat). With no account given, both
   // first list who it can be with: each Claude account and each agent ready on each machine (agents/newChat.ts); an
   // agent's group: a chat with that agent there. first: a project's folder on host, listed first; with no account given
-  // (a project's New chat here), who it can be with on that machine, the default one first, and VS Code starts it there
+  // (a project's New Chat Here), who it can be with on that machine, the default one first, and VS Code starts it there
   async newChat(groupId?: string, host?: string, plan?: PlanItem, task?: string, first?: ProjectFolder, here?: string): Promise<void> {
     if (this.demoOnly()) return;
     const agent = plan || here !== undefined ? null : groupAgent(groupId); // (only one the dashboard shows, on its machine)
@@ -1469,7 +1469,7 @@ export class Actions {
     let group = groupId !== undefined ? all.find((c) => c.group.id === groupId && (c.group.host ?? "") === (host ?? ""))?.group : undefined;
     let alone = false; // (Claude's own list at once: it ends with Add Agent…)
     if (!group) {
-      const project = first && groupId === undefined ? { machine: host ?? "", folder: first } : undefined; // (New chat here)
+      const project = first && groupId === undefined ? { machine: host ?? "", folder: first } : undefined; // (New Chat Here)
       const agents = plan || (first && !project) || task !== undefined || here !== undefined ? undefined : this.withAgents; // (none: said, and Claude's accounts alone)
       const rows = project ? this.claudeRows().filter((c) => (c.group.host ?? "") === project.machine) : this.claudeRows();
       if (project) here = project.folder.path;
@@ -1517,7 +1517,7 @@ export class Actions {
     if (pick.start === "task") {
       // (kept when you click elsewhere, and offered again when a later question was cancelled)
       const text = await this.host.input({
-        title: `New chat on ${where}`,
+        title: `New Chat on ${where}`,
         prompt: "What should Claude do? The chat starts with it.",
         placeHolder: "e.g. Fix the flaky test in tests/test_parser.py",
         value: this.unsentTask,
@@ -1543,7 +1543,7 @@ export class Actions {
     return isAcp(agent) ? this.withAgents?.onGroup(agent, host) : this.newChat(added()?.id, host || undefined);
   }
 
-  // Continue with… (the chat menu, every agent's): a new chat in the chat's folder on its machine, with the agent or
+  // Continue With… (the chat menu, every agent's): a new chat in the chat's folder on its machine, with the agent or
   // account you pick there, told what was asked, what's done and how it ended (shared/continueWith.ts: from the chat's
   // own messages, no agent asked). You read it first: the app's dialog has it as the task, VS Code's new chat in its reply
   // box. The old chat stays as it is
@@ -1579,7 +1579,7 @@ export class Actions {
     return this.startNewChat(offer, { label: "", start: "talpy", folder: there, ...(trusted ? {} : { choose: "check" as const }) }, undefined, undefined, this.settings.chatOptionArgs(), undefined, text);
   }
 
-  // A Claude chat as Continue with… sums it up, read from its transcript (pane.py --conversation); null: it couldn't be
+  // A Claude chat as Continue With… sums it up, read from its transcript (pane.py --conversation); null: it couldn't be
   private async claudeSoFar(chat: ChatRef, session: Session | undefined): Promise<(Omit<ContinuedChat, "who"> & { cwd: string }) | null> {
     const r = await this.backend.pane(["--conversation", chat.chatId || chat.sessionId, "--limit", "2000", ...(chat.profileDir ? ["--profile", chat.profileDir] : []),
                                        ...(chat.host ? ["--host", chat.host] : this.settings.configDirArgs())], chat.host ? 60000 : 30000);
@@ -1761,8 +1761,8 @@ export class Actions {
   // it comes. While it's open it follows the dashboard: an account that comes in, or can't start one any more, and a
   // machine that answers it (again), looked at then. on: what it opens on, else the default; first: a project's folder,
   // listed first on its machine (host); given: the account it opens on, listed whether it's signed in or not (a
-  // function's: once it's known). going: the title of one that goes on from a chat (Continue with…): on its machine alone,
-  // its task the summary, kept for the next New chat only when you pressed Start and it didn't start
+  // function's: once it's known). going: the title of one that goes on from a chat (Continue With…): on its machine alone,
+  // its task the summary, kept for the next New Chat only when you pressed Start and it didn't start
   private async newChatInDialog(on: OpensOn, plan?: PlanItem, task?: string, first?: ProjectFolder, given?: Group | (() => Group | undefined), host?: string, going?: string): Promise<void> {
     const agents = plan ? undefined : this.withAgents; // (none: said, and the dialog has Claude's accounts alone)
     const wanted = typeof on.entry === "string" ? (on.entry.split("\t")[1] as AgentId) : undefined;
@@ -1794,7 +1794,7 @@ export class Actions {
       if (isAcp(e.agent)) return search?.whyNotOn(e.agent, e.machine) || `${e.name} can't start a chat now.`;
       const row = this.claudeRows(true).find((c) => entryId(c.group.host ?? "", c.group.id) === e.id);
       return offers.find((o) => o.id === e.id)?.offer.blocked || (row?.group.loggedOut ? `Sign in to ${e.name}${e.machine ? ` ${hostWhere(e.machine)}` : ""} first.`
-        : `${e.name} isn't listed ${e.machine ? hostWhere(e.machine) : "on this computer"} any more.`);
+        : `${e.name} isn't listed ${e.machine ? hostWhere(e.machine) : "on this computer"} anymore.`);
     };
     await search?.heard((going && on.machine) || "", this.agentLookMs ?? agentsNewChat().lookHereMs(process.env));
     if (this.disposed) return search?.stop();
@@ -1804,7 +1804,7 @@ export class Actions {
     }
     const kept = this.host.state.get<unknown>(NEW_CHAT_PLACE, "talpy");
     const forms = new NewChatDialogForms({
-      title: going ?? (plan ? `Carry out “${plan.title}”` : "New chat"), plan: !!plan, task: task ?? (plan ? "" : this.unsentTask), fixed: !!plan && !!given,
+      title: going ?? (plan ? `Carry out “${plan.title}”` : "New Chat"), plan: !!plan, task: task ?? (plan ? "" : this.unsentTask), fixed: !!plan && !!given,
       place: NEW_CHAT_PLACES.includes(kept as NewChatPlace) ? (kept as NewChatPlace) : "talpy",
     }, claude, agents && search ? {
       entries: () => agents.entries(search, first && { host: host ?? "", folder: first }, asked), machines: search.machines, noteOn: (m) => search.noteOn(m),
@@ -1829,11 +1829,11 @@ export class Actions {
     if (!plan && (!going || pressed) && typed !== null) this.unsentTask = typed.trim(); // (till it starts with it: every question after answered; kept on a Cancel)
     if (answer?.add) return this.addAgent(answer.machine);
     // (Start pressed on what a newer form doesn't offer any more: nothing starts in its place)
-    if (!answer && pressed) return this.fail("The chat wasn't started: what was picked isn't offered any more. Open New chat again.");
+    if (!answer && pressed) return this.fail("The chat wasn't started: what was picked isn't offered anymore. Open New Chat again.");
     if (!answer?.go) return;
     const text = answer.task.trim();
     const entry = forms.last.entries.find((e) => e.id === answer.entry)!;
-    // (the summary started: the task typed in New chat before is still there)
+    // (the summary started: the task typed in New Chat before is still there)
     const started = async (start: Promise<void> | undefined): Promise<void> => {
       await start;
       if (going && !this.unsentTask) this.unsentTask = before;
@@ -2348,7 +2348,7 @@ export class Actions {
     return done;
   }
 
-  // A chat that needs you put aside (Mark as done, Snooze: what it had said then, and a snooze's end; holds.ts), or
+  // A chat that needs you put aside (Mark as Done, Snooze: what it had said then, and a snooze's end; holds.ts), or
   // needing you again (null), kept with its marks (jump.py --mark --hold), an SSH host's chat's here too
   async hold(chat: ChatRef, hold: { kind: "done" | "snooze"; until: number | null; said: string; ask: string | null } | null): Promise<ActResult> {
     if (this.demoOnly()) return NOT_DONE;
@@ -2523,7 +2523,7 @@ export class Actions {
   // The app's Claude Code chat tab: VS Code's, in a folder picked here (one of the account's, or the dialog's on this
   // computer: the app has none open), as Plasma starts a new chat in VS Code (jump.py --new-chat --vscode; an SSH
   // host's --remote-new-vscode, its Claude first switched to the account when it's on another), the task typed in
-  // there for you to send. chosen: the folder the New chat dialog picked (none asked here; its path "": the host's
+  // there for you to send. chosen: the folder the New Chat dialog picked (none asked here; its path "": the host's
   // home folder)
   private async newChatInVscode(group: Group, folders: Project[], label: (f: Project) => string, task?: string, plan?: PlanItem,
                                 chosen?: { path: string }): Promise<void> {

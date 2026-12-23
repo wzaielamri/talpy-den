@@ -1252,7 +1252,7 @@ def jump(home, extra_dirs, session_id, profile_dir=None):
         chat_profile, path = find_chat(home, extra_dirs, session_id, profile_dir)
         if chat_profile is not None:
             return resume_chat(chat_profile, path, session_id, home, kept_options(home, extra_dirs, session_id, chat_profile))
-        return False, "That chat isn't running any more"
+        return False, "That chat isn't running anymore"
     if entry is not None and entry.get("kind") == "interactive":
         if entry.get("entrypoint") == "claude-vscode":
             return jump_vscode(entry)
@@ -1275,7 +1275,7 @@ def jump(home, extra_dirs, session_id, profile_dir=None):
 JOB_ID_MAX = live.JOB_ID_MAX
 JOB_ID = live.JOB_ID   # (one rule: the open requests' taker checks the same)
 JOB_KINDS = ("live", "job", "chat")
-JOB_NOT_LISTED = "That chat isn't listed any more"
+JOB_NOT_LISTED = "That chat isn't listed anymore"
 JOB_VSCODE_ASKS = "Open it from Talpy Den first: it asks before connecting VS Code"
 
 
@@ -1479,7 +1479,7 @@ def stop(home, extra_dirs, session_id, profile_dir=None, busy=False):
     the conversation is kept."""
     profile, entry, job, job_id = find_session(home, extra_dirs, session_id, profile_dir)
     if profile is None:
-        return False, "That chat isn't running any more"
+        return False, "That chat isn't running anymore"
     if not job_id:
         if entry is not None and entry.get("kind") == "interactive":
             return td.stop_chat(entry, busy_ok=busy, path=td.transcript_path(profile, entry.get("sessionId")))
@@ -1516,7 +1516,7 @@ def interrupt(home, extra_dirs, session_id, profile_dir=None):
     it stays open."""
     profile, entry, _job, job_id = find_session(home, extra_dirs, session_id, profile_dir)
     if profile is None or entry is None:
-        return False, "That chat isn't running any more"
+        return False, "That chat isn't running anymore"
     if job_id:
         return td.interrupt_background(profile, entry)
     return td.interrupt_chat(entry)
@@ -1557,7 +1557,7 @@ class Task:
         if self.plan:
             path = td.find_plan(profiles, self.plan, self.plan_profile, home)
             if path is None:
-                raise ValueError("That plan isn't there any more")
+                raise ValueError("That plan isn't there anymore")
         return td.task_prompt(self.text, path, home, fits)
 
 
@@ -1920,7 +1920,7 @@ def queue_task(home, extra_dirs, dirname, folder, task, start_at, host="", accou
         if task.plan:
             path = td.find_plan(profiles, task.plan, task.plan_profile, home)
             if path is None:
-                return False, "That plan isn't there any more"
+                return False, "That plan isn't there anymore"
             plan_title = td.plan_title(path)
     entry = td.queue_entry(dirname, folder or "", task.text, start_at, host, account, task.plan, task.plan_profile,
                            plan_title, scheduled=scheduled, model=task.model, effort=task.effort, mode=task.mode)
@@ -1941,7 +1941,7 @@ def chat_goes_on_where(home, extra_dirs, chat_id, profile_dir, folder):
         return None, f"No Claude profile called {profile_dir}"
     path = td.transcript_path(profile, chat_id)
     if path is None:
-        return None, "That chat isn't on this account any more"
+        return None, "That chat isn't on this account anymore"
     if not (folder and os.path.isdir(folder)):
         folder = td.chat_folder(path) or str(home)
     if not td.folder_trusted(profile, folder, home):
@@ -1971,7 +1971,7 @@ def queue_continue(home, extra_dirs, chat_id, profile_dir, folder, text, start_a
     if keep:
         td.keep_chat(cache_root, profile_dir, chat_id, name, folder, host=host)
         return True, (f"Queued: it goes on {start_time(start_at)}, when the limit resets, and after every later limit too, "
-                      "until you switch Keep going off")
+                      "until you switch Keep Going off")
     return True, f"Queued: it goes on once, {start_time(start_at)}, when the limit resets"
 
 
@@ -1988,7 +1988,7 @@ def keep_going(home, extra_dirs, chat_id, profile_dir, folder, name="", host="")
             return False, why
     td.keep_chat(td.cache_dir(home), profile_dir, chat_id, name, folder or "", host=host)
     return True, ("It keeps going: after every usage limit that stops it, it goes on by itself once the limit "
-                  "resets, until you switch Keep going off")
+                  "resets, until you switch Keep Going off")
 
 
 def keep_off(home, extra_dirs, chat_id, host=""):
@@ -2000,7 +2000,7 @@ def keep_off(home, extra_dirs, chat_id, host=""):
                    if t.get("chat") == chat_id and (t.get("host") or "") == (host or "") and not t.get("afterTurn")), None)
     if queued is not None:
         return True, f"It goes on {start_time(queued['startAt'])} as queued, but not after later limits"
-    return True, "It won't go on by itself any more"
+    return True, "It won't go on by itself anymore"
 
 
 def star(home, kind, item_id, host="", on=True):
@@ -2023,7 +2023,7 @@ def mark(home, chat_id, color=None, notify=None, host="", hold=None):
     if color is None and notify is None and hold is None:
         return False, "Nothing to change: give --color, --notify or --hold"
     if color is not None and color != "none" and color not in td.MARK_COLORS:
-        return False, f"Not a colour: {color}"
+        return False, f"Not a color: {color}"
     held = td.KEEP
     if hold is not None:
         held = None if hold["kind"] == "none" else td.valid_hold(
@@ -2082,11 +2082,11 @@ def unqueue(home, extra_dirs, task_id, out=None):
     if replies and out is not None:
         out["text"] = "\n".join(t.get("prompt") or "" for t in replies)
     if replies and len(replies) == len(taken):  # (a reply for when its turn ends: keep going stays as it was)
-        return True, "Cancelled your messages" if len(replies) > 1 else "Cancelled your message"
+        return True, "Canceled your messages" if len(replies) > 1 else "Canceled your message"
     for t in taken:
         if t.get("chat") and not t.get("afterTurn"):
             td.keep_chat(cache_root, "", t["chat"], on=False, host=t.get("host") or "")  # (else it would be queued again at once)
-    return True, "Cancelled the queued task" if taken else "It isn't queued any more"
+    return True, "Canceled the queued task" if taken else "It isn't queued anymore"
 
 
 def background_named(commands):
@@ -2149,7 +2149,7 @@ def refused_reply_stopped(cache_root, entry, at):
     go-on's): a stop of yours since it was queued (a chat that keeps going,
     td.note_user_stop: you took over) means it isn't sent by itself any
     more. It carries your text, so it isn't dropped: it goes back where it
-    was (at), waiting for you, Start it now or Cancel, and says why.
+    was (at), waiting for you, Start It Now or Cancel It, and says why.
     (td.note_user_stop does that to the ones queued; this one a copy took
     out meanwhile.)"""
     if not entry.get("afterTurn") or not entry.get("refusals"):
@@ -2164,7 +2164,7 @@ def refused_reply_stopped(cache_root, entry, at):
 
 
 BEFORE_IT_IN_PANEL = ("The chat is open in VS Code's Claude panel, and a message before this one waits to be pasted there: "
-                      "Start it now copies this one")
+                      "Start It Now copies this one")
 
 
 def to_panel(home, extra_dirs, cache_root, entry, answer, now):
@@ -2198,7 +2198,7 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
     start or cancel it. A chat's go-on that waits for its background
     commands (go_on_waits) goes back too, and out (a dict) gets "waits" and
     "notify"; one that ended them to go on gets "ended" and "notify".
-    now (Start it now, --now): a chat's go-on doesn't wait for its
+    now (Start It Now, --now): a chat's go-on doesn't wait for its
     background commands, it ends them at once (and says so). A message for
     when a chat's turn ends goes only once Claude's own turn is over there
     (pane.send's if_turn_over: what the chat runs in the background goes on,
@@ -2237,7 +2237,7 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
             if entry.get("session"):
                 args += ["--session", entry["session"]]
             # (only once Claude's own turn is over, there and then: the status it was sent by is a moment
-            # old; what it runs in the background goes on. Start it now: as it is)
+            # old; what it runs in the background goes on. Start It Now: as it is)
             if not now:
                 args.append("--if-turn-over")
             import pane
@@ -2323,7 +2323,7 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
             error=f"{(message or 'It could not be reached').rstrip('.')}. It starts once {remote.label(entry['host'])} answers again"),
             after=at)
     elif not ok:
-        # (it waits for you now, Start it now or Cancel: not to be tried again, as a refused one was)
+        # (it waits for you now, Start It Now or Cancel It: not to be tried again, as a refused one was)
         entry = {k: v for k, v in entry.items() if k not in ("refused", "refusals", "untilIdle")}
         td.change_queue(cache_root, put_back=dict(entry, error=message or "It didn't start"), after=at)
     elif entry.get("chat") and not message:
@@ -2510,7 +2510,7 @@ def resume_vscode(home, extra_dirs, session_id, profile_dir):
     if started and started != str(home) and os.path.isdir(started):
         folder = started
     if not folder or not os.path.isdir(folder):
-        return False, f"The chat's folder {folder or '(unknown)'} isn't there any more; reopen it in a terminal"
+        return False, f"The chat's folder {folder or '(unknown)'} isn't there anymore; reopen it in a terminal"
     start_vscode_chat(code, folder, vscode_chat_link(session_id))
     return True, f"Reopening the chat in VS Code ({td.short_path(folder, home)})"
 
@@ -2602,7 +2602,7 @@ def send_to_phone(message, device=None):
     if device:
         targets = [d for d in devices if d["id"] == device]
         if not targets:
-            return False, "That phone isn't paired with KDE Connect any more"
+            return False, "That phone isn't paired with KDE Connect anymore"
         if not targets[0]["reachable"]:
             return False, f"{targets[0]['name']} isn't reachable (is it on the same network?)"
     else:
@@ -3133,7 +3133,7 @@ def open_plan(home, extra_dirs, slug, profile_dir=None):
     for Markdown, a change you make there is the plan's)."""
     path = td.find_plan(td.discover_profiles(home, extra_dirs), slug, profile_dir, home)
     if path is None:
-        return False, "That plan isn't there any more"
+        return False, "That plan isn't there anymore"
     ok, why = open_markdown(path, home)
     if not ok:
         return False, why
@@ -3144,7 +3144,7 @@ def edit_plan(home, extra_dirs, slug, profile_dir=None):
     """Open a plan's Markdown file itself, to change it (edit_markdown)."""
     path = td.find_plan(td.discover_profiles(home, extra_dirs), slug, profile_dir, home)
     if path is None:
-        return False, "That plan isn't there any more"
+        return False, "That plan isn't there anymore"
     ok, why = edit_markdown(path, home)
     return (True, f"Opened the plan's file {td.short_folder(str(path), home)}") if ok else (False, why)
 
@@ -3154,7 +3154,7 @@ def open_memory(home, extra_dirs, path, edit=False):
     rendered to read, or (edit) itself, to change it."""
     found = td.memory_file(td.discover_profiles(home, extra_dirs), path)
     if found is None:
-        return False, "That isn't one of Claude's memories (any more)"
+        return False, "That isn't one of Claude's memories (anymore)"
     ok, why = (edit_markdown if edit else open_markdown)(found, home)
     return (True, "") if ok else (False, why)
 
@@ -3191,11 +3191,11 @@ def send_plan_feedback(home, extra_dirs, slug, profile_dir, chat_id, comments=()
     profiles = td.discover_profiles(home, extra_dirs)
     plan = td.find_plan(profiles, slug, profile_dir, home)
     if plan is None:
-        return False, "That plan isn't there any more", {}
+        return False, "That plan isn't there anymore", {}
     chat_profile, transcript = (find_chat(home, extra_dirs, chat_id) if chat_id != "-"
                                 else td.plan_chat(profiles, slug))
     if transcript is None:
-        return False, "The chat that made it isn't there any more: carry the plan out in a new chat instead", {}
+        return False, "The chat that made it isn't there anymore: carry the plan out in a new chat instead", {}
     chat_id = transcript.stem
     asked = next((p for p in profiles if profile_dir and td.matches_profile(p, profile_dir)), None)
     on = td.account_of(home, profiles, chat_id, asked if asked and td.transcript_path(asked, chat_id) else chat_profile)
@@ -3383,7 +3383,7 @@ USAGE = ("usage: jump.py [--stop [--busy] | --interrupt] SESSION_ID [--profile P
          "       jump.py --stop|--interrupt|--dismiss SESSION_ID ... --kept CHAT_ID   (of a chat that keeps going)\n"
          "               (a chat goes on by itself after every usage limit, until --keep-off)\n"
          "       jump.py --unqueue TASK_ID[,TASK_ID]... | --start-queued TASK_ID [--now]\n"
-         "               (--now: Start it now; a chat's go-on ends the background commands it waits for at once)\n"
+         "               (--now: Start It Now; a chat's go-on ends the background commands it waits for at once)\n"
          "       jump.py --star|--unstar CHAT_ID [--host HOST]   (starred: listed under the account's Starred)\n"
          "       jump.py --mark CHAT_ID [--color black|red|green|yellow|blue|magenta|cyan|white|none] [--notify on|off]\n"
          "               [--hold done|snooze|none [--until MS] [--said WORD] [--ask TOOL_USE] [--held-at MS]]\n"
@@ -3511,7 +3511,7 @@ def main(argv=None):
         elif arg in ("--unqueue", "--start-queued") and args:
             action, session_id = (unqueue if arg == "--unqueue" else start_queued), args.pop(0)  # the task's id
         elif arg == "--now":
-            start_now = True  # (with --start-queued: Start it now ends what a chat's go-on waits for at once)
+            start_now = True  # (with --start-queued: Start It Now ends what a chat's go-on waits for at once)
         elif arg == "--at" and args and args[0].isdigit():
             start_at = int(args.pop(0))
         elif arg == "--scheduled":

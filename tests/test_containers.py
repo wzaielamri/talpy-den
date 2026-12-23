@@ -442,7 +442,7 @@ class ContainerStatusTests(FakeEngines):
         self.assertEqual((out["error"], out.get("paused"), out.get("stopped")), ("held is paused (podman unpause held).", True, None))
         self.assertEqual(remote.status("docker:off")["error"], "off is stopped.")
         out = remote.status("podman:nope")
-        self.assertEqual((out["error"], out.get("gone")), ("There's no container nope any more.", True))
+        self.assertEqual((out["error"], out.get("gone")), ("There's no container nope anymore.", True))
         self.assertEqual(remote.status("podman:bare")["error"], "python3 isn't installed in bare; Talpy Den needs it there.")
         self.engine_mode("socket")
         self.assertIn("You can't use Docker's socket", remote.status("docker:x")["error"])
@@ -459,7 +459,7 @@ class ContainerStatusTests(FakeEngines):
         self.assertEqual(remote.run("podman:off", "true"), (False, "off is stopped."))
         self.assertEqual(remote.start("podman:off"), (True, "Started off"))
         self.assertEqual(remote.run("podman:off", "echo up"), (True, "up"))
-        self.assertEqual(remote.start("podman:nope"), (False, "There's no container nope any more."))
+        self.assertEqual(remote.start("podman:nope"), (False, "There's no container nope anymore."))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             remote.main(["--start", "podman:box"])
@@ -552,7 +552,7 @@ class AttachTests(FakeEngines):
         self.assertEqual((code, ran), (1, []))
         self.assertIn("off is stopped. Start it with Start in Talpy Den, or: podman start off", said)
         code, ran, said = self.attach("podman:nope")
-        self.assertEqual((code, said.strip()), (1, "There's no container nope any more."))
+        self.assertEqual((code, said.strip()), (1, "There's no container nope anymore."))
 
     def test_one_on_an_ssh_host(self):
         self.engine("docker", self.host_engines)

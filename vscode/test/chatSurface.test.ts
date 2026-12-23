@@ -84,7 +84,7 @@ test("the view is a chat's place until the chat closes: its name beside the view
   assert.equal(gone, 1, "said once");
   surface.title = "another chat's";
   surface.reveal();
-  assert.deepEqual([view.description, view.shown, surface.visible], ["fix the tests", 1, false], "given back: nothing of it changes the view any more");
+  assert.deepEqual([view.description, view.shown, surface.visible], ["fix the tests", 1, false], "given back: nothing of it changes the view anymore");
   emptyView(view as never);
   assert.equal(view.description, undefined);
   assert.equal(view.webview.options.enableScripts, false);
@@ -97,14 +97,14 @@ test("the empty view starts a chat in each folder this window has open, or any o
   const links = [...page.matchAll(/<a class="([^"]+)" href="([^"]+)"[^>]*>([^<]+)<\/a>/g)]
     .map((m) => [m[1], decodeURIComponent(m[2].replace(/&#38;/g, "&")), m[3]]);
   assert.deepEqual(links, [
-    ["button", 'command:talpyDen.newChatHere?["file:///home/me/repos/talpy-den"]', "New chat in talpy-den"],
-    ["button", 'command:talpyDen.newChatHere?["file:///home/me/a&b"]', "New chat in &#60;a&#38;b&#62;"],
-    ["button secondary", "command:talpyDen.newChat", "Other folder or account…"],
+    ["button", 'command:talpyDen.newChatHere?["file:///home/me/repos/talpy-den"]', "New Chat in talpy-den"],
+    ["button", 'command:talpyDen.newChatHere?["file:///home/me/a&b"]', "New Chat in &#60;a&#38;b&#62;"],
+    ["button secondary", "command:talpyDen.newChat", "Other Folder or Account…"],
   ]);
   assert.match(page, /On work, the default account\./);
   assert.doesNotMatch(page, /<script/);
   const none = emptyHtml({ folders: [], account: "work" });
-  assert.match(none, /<a class="button" href="command:talpyDen.newChat">New chat…<\/a>/, "no folder open: New chat… only");
+  assert.match(none, /<a class="button" href="command:talpyDen.newChat">New Chat…<\/a>/, "no folder open: New Chat… only");
   assert.doesNotMatch(none, /default account/);
 
   const { view } = fakeView();
@@ -122,7 +122,7 @@ test("a chat opens in Talpy Chat's view in the side bar, one at a time; with Cha
     opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
     onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }),
   };
-  const noWindow = { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) }; // (its empty view: New chat… only)
+  const noWindow = { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) }; // (its empty view: New Chat… only)
   const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, noWindow);
   const panes = new ChatPanes(host, { pane: async () => ({ ok: true, message: "" }) } as never, dash as never, surfaces, {} as never,
                               { find: async () => undefined } as never, new VsCodeEditor(host));
@@ -176,13 +176,13 @@ test("a chat opens in Talpy Chat's view in the side bar, one at a time; with Cha
     panes.open(chatRefOf(rows[2]));
     assert.deepEqual([made.view.description, made.view.shown, tabs()], [rows[2].name, 3, before + 2]);
 
-    // tabs the default: the view and its chat stay (it's still there, for Open in ▸ Side Bar), the next one opens in a tab
+    // tabs the default: the view and its chat stay (it's still there, for Open In ▸ Side Bar), the next one opens in a tab
     overrides.set("chatPlace", "tab");
     changeSettings("talpyDen.chatPlace");
     assert.equal(made.view.description, rows[2].name);
     panes.open(chatRefOf(rows[1]));
     assert.equal(tabs(), before + 3);
-    // Open in ▸ Side Bar: moved there, the same pane (its tab closed), the view's chat closing as when another opens there
+    // Open In ▸ Side Bar: moved there, the same pane (its tab closed), the view's chat closing as when another opens there
     const tab = recorded.panels.at(-1)!;
     panes.openInSideBar(chatRefOf(rows[1]));
     assert.deepEqual([made.view.description, tabs(), tab.disposed], [rows[1].name, before + 3, true]);
@@ -268,7 +268,7 @@ test("Open in Editor Tab and Move to Side Bar move a chat between the view and a
     await settle();
     assert.equal(recorded.panels.length, before + 1);
     assert.match(made.view.webview.html, /No chat here yet/);
-    assert.equal(reads.length, read, "the old page's Show earlier didn't reach it");
+    assert.equal(reads.length, read, "the old page's Show Earlier didn't reach it");
     assert.equal(tab.sent.length, heard + 2, "brought up: its Chat tab and its box (tab:chat, focusReply)");
 
     // another chat in the view meanwhile; Move to Side Bar puts the tab in front back there, in its place
@@ -325,9 +325,9 @@ test("Talpy Chat's empty view offers what the window shows, again when that chan
   try {
     const made = fakeView();
     provider.resolveWebviewView(made.view);
-    assert.match(made.view.webview.html, /<a class="button" href="command:talpyDen.newChat">New chat…<\/a>/, "nothing shown yet: New chat… only");
+    assert.match(made.view.webview.html, /<a class="button" href="command:talpyDen.newChat">New Chat…<\/a>/, "nothing shown yet: New Chat… only");
     window.show(windowView(state, { finished: 0, waiting: 0 }, null, settingsOf(host), new Set(), folders));
-    assert.match(made.view.webview.html, /New chat in talpy-den/);
+    assert.match(made.view.webview.html, /New Chat in talpy-den/);
     assert.doesNotMatch(made.view.webview.html, /default account/, "one account: not named");
     state.status!.groups.push({ ...state.status!.groups[0], id: "work", title: "work · Team", defaultHere: true, sessions: [] });
     window.show(windowView(state, { finished: 0, waiting: 0 }, null, settingsOf(host), new Set(), folders));
@@ -371,7 +371,7 @@ test("whether a chat waits for Talpy Chat's view is read without making it, and 
     changeSettings("talpyDen.chatPlace");
     assert.equal(surfaces.opensLater, false, "a tab of its own: now");
     assert.deepEqual(told, [false, true, false]);
-    // the side bar asked with tabs the default (Open in ▸ Side Bar): the view made first; a tab asked waits for nothing
+    // the side bar asked with tabs the default (Open In ▸ Side Bar): the view made first; a tab asked waits for nothing
     assert.equal(surfaces.openLater(() => undefined, "tab"), false);
     assert.equal(surfaces.openLater(() => undefined, "sideBar"), true);
     assert.equal(focused(), before + 2, "its focus command again");

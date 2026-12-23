@@ -202,11 +202,11 @@ test("Add Account… and Claude Accounts…, from their commands and from the ac
 
   // work shown again: the switch lists both, and its last row adds an account
   fs.writeFileSync(hidden, JSON.stringify({ accounts: {} }));
-  await until("Default Claude account", () => void run("talpyDen.refresh"));
+  await until("Default Claude Account", () => void run("talpyDen.refresh"));
   stub.answers.set("showQuickPick", (items: { label: string }[]) => items.find((i) => i.label === "$(person-add) Add Account…"));
   from = stub.calls.length;
   await run("talpyDen.switchAccount");
-  assert.deepEqual(opened(from), ["Default Claude account", "Add a Claude Account (1/3)"]);
+  assert.deepEqual(opened(from), ["Default Claude Account", "Add a Claude Account (1/3)"]);
 });
 
 // Send Feedback as the extension wires it: a comment added on a plan's line (talpyDen.planComment.add, the plan

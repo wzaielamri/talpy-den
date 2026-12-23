@@ -64,7 +64,7 @@ export function serveHost(conn: Connection, host: HostServices, settingKeys: rea
   };
   const pickLists = new Map<number, ServedPickList>();
   const progresses = new Map<number, () => void>(); // (each one's end)
-  const newChats = new Map<number, (form: NewChatForm) => void>(); // (each open New chat dialog's newer form)
+  const newChats = new Map<number, (form: NewChatForm) => void>(); // (each open New Chat dialog's newer form)
   let toldAuthority: string | undefined;
   let focusAhead = false; // (onDidChange heard, its onDidChangeUse not yet)
 

@@ -25,11 +25,11 @@ its permission prompt and its review.
         "over", and the question it ends with as chips, "asks" (replies.asks_of)
         --reach KEY (a bookmark further back than what's shown): enough
         items to show the message with that key and a few above it, the
-        limit grown as Show earlier grows it ("limit"; STAMP isn't looked
+        limit grown as Show Earlier grows it ("limit"; STAMP isn't looked
         at), and "reached": "here", "far" (further back than PANE_ITEMS_MAX
         items) or "gone" (not in the chat any more)
         --slice KEY [--above N] [--below N] (Talpy Chat's past view: a bookmark
-        further back than the newest PANE_ITEMS_MAX items, Show earlier past
+        further back than the newest PANE_ITEMS_MAX items, Show Earlier past
         them): only the items around the message with that key, N above it and
         N below (PANE_ITEMS_MAX at most), read around where it is in the file:
         {"ok", "key", "found", "items", "earlier", "later"} (chat_slice)
@@ -258,7 +258,7 @@ import talpy_den as td  # noqa: E402
 
 # ---------------------------------------------------------------- the conversation
 
-PANE_ITEMS = 120  # items the pane gets at first ("Show earlier" asks for more)
+PANE_ITEMS = 120  # items the pane gets at first ("Show Earlier" asks for more)
 PANE_ITEMS_MAX = 2000
 PANE_TAIL_BYTES = 512 << 10
 PANE_TAIL_MAX = 64 << 20
@@ -271,7 +271,7 @@ DETAIL_LINES = 24
 PANE_LINE = re.compile(rb'"type":\s*"(?:user|assistant|system|queue-operation|queued_command)"')
 INTERRUPTED = "[Request interrupted"
 THOUGHT = "/thinking"   # (a thinking line's key: its message's id and this; replies.THOUGHT)
-NO_CHAT = "This chat hasn't started yet, or it isn't there any more"   # (no transcript: none yet, or deleted)
+NO_CHAT = "This chat hasn't started yet, or it isn't there anymore"   # (no transcript: none yet, or deleted)
 
 
 def clip(text, chars=DETAIL_CHARS, lines=DETAIL_LINES):
@@ -977,8 +977,8 @@ REACH_ABOVE = 3  # items shown above a message --reach goes to
 
 
 def reach_limit(limit, need):
-    """The limit that shows need items: limit doubled as Show earlier doubles
-    it (so the next Show earlier goes on from there), at most PANE_ITEMS_MAX."""
+    """The limit that shows need items: limit doubled as Show Earlier doubles
+    it (so the next Show Earlier goes on from there), at most PANE_ITEMS_MAX."""
     n = max(limit, PANE_ITEMS)
     while n < need and n < PANE_ITEMS_MAX:
         n = min(PANE_ITEMS_MAX, n * 2)
@@ -1018,7 +1018,7 @@ def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, 
         if reach is not None:
             at = next((n for n, item in enumerate(items) if item.get("key") == reach), -1)
             if at < 0 and not whole and nbytes < PANE_TAIL_MAX:
-                nbytes *= 4   # (as Show earlier reads further back)
+                nbytes *= 4   # (as Show Earlier reads further back)
                 continue
             need = len(items) - at + REACH_ABOVE
             reached = "here" if at >= 0 and need <= PANE_ITEMS_MAX else "far" if at >= 0 or not whole else "gone"
@@ -1096,7 +1096,7 @@ def conversation_slice(path, key, above, below, pictures=None):
     before it and below after it (fewer at the chat's start or end), and whether the chat has items before them
     (earlier) or after them (later). None: it isn't in the chat. Read around where its key is in the file, not from
     the end: as quick for a message 100 steps back as for one 100,000 steps back (Talpy Chat's past view: a bookmark
-    further back than the newest PANE_ITEMS_MAX items, Show earlier past them)"""
+    further back than the newest PANE_ITEMS_MAX items, Show Earlier past them)"""
     import mmap
     import made
     needles = key_needles(key)
@@ -1435,7 +1435,7 @@ def plan_decision(decision, note, inp):
     return out
 
 
-NOT_ASKING = "It isn't asking any more: answered in the chat or another window"
+NOT_ASKING = "It isn't asking anymore: answered in the chat or another window"
 ANSWERED_ELSEWHERE = "It was just answered from another window"
 
 
@@ -1570,7 +1570,7 @@ def chat_replies(home, extra_dirs, cache_root, chat_id, profile_key=None, cwd=No
 # ---------------------------------------------------------------- keyboard answers
 #
 # Two global shortcuts answer the oldest prompt a chat waits on (relayed by
-# the hook): Allow once (a plan: Approve) and Deny (a plan: Keep planning),
+# the hook): Allow Once (a plan: Approve) and Deny (a plan: Keep planning),
 # then a note on screen says what was answered (Plasma's on-screen display,
 # else a notification). --shortcuts on puts a desktop file with the two
 # actions in ~/.local/share/kglobalaccel (Plasma loads those at login, and
@@ -1581,8 +1581,8 @@ def chat_replies(home, extra_dirs, cache_root, chat_id, profile_key=None, cwd=No
 
 SHORTCUTS_COMPONENT = "org.wzaielamri.talpyden.answers.desktop"
 SHORTCUT_ACTIONS = (  # (action, its name, default keys, the same as Qt's key code)
-    ("allow", "Allow the oldest prompt", "Meta+Alt+Y", 0x10000000 | 0x08000000 | 0x59),
-    ("deny", "Deny the oldest prompt", "Meta+Alt+N", 0x10000000 | 0x08000000 | 0x4E),
+    ("allow", "Allow the Oldest Prompt", "Meta+Alt+Y", 0x10000000 | 0x08000000 | 0x59),
+    ("deny", "Deny the Oldest Prompt", "Meta+Alt+N", 0x10000000 | 0x08000000 | 0x4E),
 )
 KGLOBALACCEL = ("--dest", "org.kde.kglobalaccel", "--object-path", "/kglobalaccel")
 
@@ -2013,7 +2013,7 @@ def answer_with_keys(entry, decision, note="", still=None):
         # command's "and don't ask again for …", which lets through what Claude names there, unseen in Talpy Den)
         key = next((n for n, t in sorted(options.items()) if t.startswith("Yes, allow all edits")), None)
         if key is None:
-            return False, "What its Always allow lets through is said in its dialog: choose it in the chat"
+            return False, "What its Always Allow lets through is said in its dialog: choose it in the chat"
     else:
         key = next((n for n, t in sorted(options.items()) if t == "No" or t.startswith("No,") or t.startswith("No ")), None)
     if key is None:
@@ -2101,7 +2101,7 @@ PANEL_STARTED_AGAIN = ("Claude in its Claude Code panel was stopped, but Claude 
 # (once Claude in the panel was stopped for a takeover and the chat couldn't go on here: what went wrong after it)
 PANEL_STOPPED_BUT = "Claude in its Claude Code panel was stopped, but the chat couldn't go on here: {why}"
 # (what frees a chat a takeover moved to the background for the panel: its menu's Stop, not the working line's)
-PANEL_FREED_BY = "The panel can continue it once this background chat is stopped (its ⋯ menu: Stop this background chat…)."
+PANEL_FREED_BY = "The panel can continue it once this background chat is stopped (its ⋯ menu: Stop This Background Chat…)."
 
 
 def go_on_in_background(home, extra_dirs, profile, chat_id, text, claude, scoped=True, hook=None, branch=False):
@@ -2414,7 +2414,7 @@ def interrupt(home, extra_dirs, profile_key, chat_id, session_id=None):
         found = td.find_chat_live(home, extra_dirs, sid, profile_key)
         if found is not None:
             return td.interrupt_live(*found)
-    return False, "That chat isn't running any more"
+    return False, "That chat isn't running anymore"
 
 
 def remote_control(home, extra_dirs, profile_key, chat_id, session_id=None, on=True):
@@ -2430,7 +2430,7 @@ def remote_control(home, extra_dirs, profile_key, chat_id, session_id=None, on=T
         if found is not None:
             ok, said, link = td.remote_control_live(home, extra_dirs, found[0], found[1], on, profile_key)
             return {"ok": ok, "message": said, "link": link}
-    return {"ok": False, "message": "That chat isn't running any more", "link": None}
+    return {"ok": False, "message": "That chat isn't running anymore", "link": None}
 
 
 def type_in(home, extra_dirs, profile_key, chat_id, text, session_id=None, copy=True):
@@ -2494,7 +2494,7 @@ def start_chat(home, extra_dirs, profile_key, folder, text, model=None, effort=N
     if plan:
         plan_path = td.find_plan(profiles, plan, plan_profile, home)
         if plan_path is None:
-            return {"ok": False, "message": "That plan isn't there any more"}
+            return {"ok": False, "message": "That plan isn't there anymore"}
     claude = claude or td.find_claude(home, ask_shell=True)
     hook = chat_hook_of(home, profile, hook_source, predict)
     options = (["--settings", hook["settings"]] if hook["settings"] else []) + options + td.picture_options(home, text)
@@ -3520,7 +3520,7 @@ def reply_text(home, extra_dirs, chat_id, profile_key, key):
         return {"ok": False, "missing": True, "message": NO_CHAT}
     import replies
     text = replies.whole_text(path, key)
-    return {"ok": True, "text": text} if text is not None else {"ok": False, "message": "That message isn't in the chat any more"}
+    return {"ok": True, "text": text} if text is not None else {"ok": False, "message": "That message isn't in the chat anymore"}
 
 
 def side_part(home, extra_dirs, chat_id, profile_key, key):
@@ -3854,7 +3854,7 @@ def main(argv=None):
         if action == "--conversation" and agent_id is not None:   # (a subagent's: read where it runs, nothing kept here)
             return emit(forward(host, rest, action) if host and not remote
                         else agent_conversation(home, config_dirs, target, agent_id, profile, limit, stamp, wait))
-        if action == "--trust-folder":   # (Talpy Chat's Trust it and send: a folder of this computer's)
+        if action == "--trust-folder":   # (Talpy Chat's Trust It and Send: a folder of this computer's)
             if host:
                 return emit({"ok": False, "message": "Trust a folder on another computer in a terminal there"})
             import jump
@@ -4011,7 +4011,7 @@ def main(argv=None):
             # (open on two accounts, what its transcript says is asked may be the other's: td.note_permissions)
             twice = td.open_twice(td.discover_profiles(home, config_dirs), target)
             ok, said = (False, twice) if twice else answer_with_keys(entry, decision, note, still) if entry \
-                else (False, "That chat isn't running any more")
+                else (False, "That chat isn't running anymore")
             result = {"ok": ok, "message": said, **({"changed": True} if not ok and said == ASKS_ELSE else {})}
         elif action == "--review":
             result = chat_review(home, config_dirs, target, profile,

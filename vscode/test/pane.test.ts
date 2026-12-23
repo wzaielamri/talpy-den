@@ -69,7 +69,7 @@ function ownCache(prefix: string): string {
   return dir;
 }
 
-// (Talpy Chat's empty view, as a window that showed nothing yet offers it: New chat… only)
+// (Talpy Chat's empty view, as a window that showed nothing yet offers it: New Chat… only)
 const noWindow = { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) };
 
 // Talpy Chat as extension.ts makes it: the core's ChatPanes on VS Code's surfaces (the stub's panels), on a
@@ -230,7 +230,7 @@ test("a command runs as its kind says on the chat's route (Plasma's commandRun: 
   // its list as you type the name: each sets it at once
   assert.deepEqual(suggestFor("/model ", OFFERS, "", closed).items.map((o) => [o.text, o.insert, !!o.run]),
                    [["Opus", "/model opus", true], ["Sonnet", "/model sonnet", true], ["Fable", "/model fable", true], ["Haiku", "/model haiku", true],
-                    ["Claude's default model", "/model default", true]]);
+                    ["Default model", "/model default", true]]);
   assert.deepEqual(suggestFor("/effort x", null, "", closed).items.map((o) => o.insert), ["/effort xhigh"]);
   assert.deepEqual(suggestFor("/model ", OFFERS, "", tmux).items, []);   // (a terminal's: Claude's own list there)
   // what it uses now, marked (its full name as the list names it); the line under the box says it
@@ -242,11 +242,11 @@ test("a command runs as its kind says on the chat's route (Plasma's commandRun: 
   const effort = (o: ChatOptions) => suggestFor("/effort ", null, "", closed, o).items.map((s) => [s.text, s.insert, s.about, !!s.now]);
   assert.deepEqual(effort(now).slice(2, 6), [["High", "/effort high", "now · for this chat alone", true],
     ["Extra high", "/effort xhigh", "for this chat alone", false], ["Max", "/effort max", "for this chat alone", false],
-    ["Turn ultracode on", "/effort ultracode", "with Extra high effort · for this chat alone", false]]);
+    ["Turn Ultracode On", "/effort ultracode", "with Extra high effort · for this chat alone", false]]);
   const on = withPick(now, "effort", "ultracode", "next");
   assert.deepEqual(on, { model: "claude-sonnet-5-5[1m]", effort: "xhigh", ultracode: true, next: true });
   assert.deepEqual(effort(on).slice(3, 6), [["Extra high", "/effort xhigh", "from your next message, with ultracode · for this chat alone", true],
-    ["Max", "/effort max", "for this chat alone", false], ["Turn ultracode off", "/effort xhigh", "Extra high effort stays · for this chat alone", false]]);
+    ["Max", "/effort max", "for this chat alone", false], ["Turn Ultracode Off", "/effort xhigh", "Extra high effort stays · for this chat alone", false]]);
   assert.match(commandHint(commandRun("/effort ", null, closed), "background", "", on)!,
                /^From your next message: Sonnet · Extra high effort, with ultracode\. Enter lists/);
   assert.deepEqual(withPick(on, "effort", "xhigh", "now"), { ...on, ultracode: false, next: false });
@@ -398,9 +398,9 @@ test("the tests badge, a queued reply and how a reply goes", () => {
   assert.equal(queuedReply(status, "c1", "gpu"), null);
   assert.match(routeHint("terminal", true, "interactive", ""), /takes no text from outside/);
   assert.match(routeHint("vscode", true, "interactive", ""), /take it over here \(Claude stops there and this chat goes on here\), continue it as a copy \(the panel keeps the original\)/);
-  // (Claude at work there: Enter copies it for the panel, Send when this turn ends is the takeover then)
+  // (Claude at work there: Enter copies it for the panel, Send When This Turn Ends is the takeover then)
   assert.equal(routeHint("vscode", true, "interactive", "", "", true),
-               "Claude works in its Claude Code panel, which takes no text from outside: Enter copies your message and opens the panel; Send when this turn ends takes the chat over here once Claude's idle there.");
+               "Claude works in its Claude Code panel, which takes no text from outside: Enter copies your message and opens the panel; Send When This Turn Ends takes the chat over here once Claude's idle there.");
   assert.match(routeHint("tmux", true, "interactive", "gpu"), /tmux pane\. \(on gpu\)/);
 });
 
@@ -524,7 +524,7 @@ test("a code block's Copy leaves out the ! of a command for Claude's prompt, eac
     assert.equal(clipboardCode(code), code);
 });
 
-test("Show earlier goes up to the most the newest part shows, then on in the past view, read around its first item", async () => {
+test("Show Earlier goes up to the most the newest part shows, then on in the past view, read around its first item", async () => {
   const row = demoState(NOW).status!.groups.flatMap((g) => g.sessions)[0];
   const limits: string[] = [], slices: string[][] = [];
   const item = { kind: "you", key: "u1", text: "x", at: NOW };
@@ -619,7 +619,7 @@ test("Claude's Markdown: bare web addresses, \\| in a table, globs and *args, a 
     assert.equal(md(text), `<p>${text}</p>`);
   assert.equal(md("**Note:** a *b* and __c__, a*b*c"), "<p><strong>Note:</strong> a <em>b</em> and <strong>c</strong>, a<em>b</em>c</p>");
   // (a one-character bold before another on the line ends at its own marks; a bold never runs over another's)
-  assert.equal(md("with **Edit**, **✕** and **Send now**."), "<p>with <strong>Edit</strong>, <strong>✕</strong> and <strong>Send now</strong>.</p>");
+  assert.equal(md("with **Edit**, **✕** and **Send Now**."), "<p>with <strong>Edit</strong>, <strong>✕</strong> and <strong>Send Now</strong>.</p>");
   assert.equal(md("f(*args, **kw) and **bold**"), "<p>f(*args, **kw) and <strong>bold</strong></p>");
   const copied: string[] = [];
   const tree = Markdown({ text: "1. Run:\n   ```python\n   if x:\n       go()\n   ```", onCopy: (code) => copied.push(code) });
@@ -1607,7 +1607,7 @@ test("your answer as the conversation will have it: the options, what you typed,
   assert.equal(answerText(plan, "approve-edits", ""), "Approved the plan");
   assert.equal(answerText(plan, "keep", "fewer colours"), "Keep planning\nfewer colours");
   assert.equal(answerText(plan, "keep", ""), "Keep planning");
-  // a permission: a Deny's note; Allow, Always allow and a plain Deny show nothing
+  // a permission: a Deny's note; Allow, Always Allow and a plain Deny show nothing
   assert.equal(answerText({}, "deny", "use make instead"), "use make instead");
   assert.deepEqual(["allow", "always", "deny"].map((d) => answerText({}, d as "allow", "")), ["", "", ""]);
   assert.deepEqual([answerKind(ask), answerKind(plan), answerKind({})], ["question", "plan", "permission"]);
@@ -1926,7 +1926,7 @@ test("the new-messages badge: what came in below since you scrolled up, as its t
   assert.equal(newBelow(seen, items, false), 4);   // (Chat: not the tool calls, but a denied one and a question)
   assert.equal(newBelow(seen, items, true), 5);
   assert.equal(newBelow(new Set(items.map((it) => it.key)), items, true), 0);
-  // (Show earlier meanwhile: those came in above, not below)
+  // (Show Earlier meanwhile: those came in above, not below)
   const earlier = [{ kind: "you" as const, key: "u0", text: "Before", at: 0 }, { kind: "claude" as const, key: "m0", text: "Sure", at: 0 }];
   assert.equal(newBelow(seen, [...earlier, ...items], false), 4);
   assert.equal(newBelow(seen, [...earlier, ...items.slice(0, 3)], false), 0);
@@ -2152,7 +2152,7 @@ test("new since: seen, then scrolled away before the 10 s, it stays", () => {
   assert.equal(lineAfter(fresh(), back, 30_000), null);
 });
 
-// The agent panel's box (Open its chat): Claude Code takes no message for a subagent from outside, so the main chat is
+// The agent panel's box (Open Its Chat): Claude Code takes no message for a subagent from outside, so the main chat is
 // asked to pass your words on with SendMessage, word for word, and not to act on them; they go at once while it works
 // (Claude takes them in at its next step) and wait for its turn's end while it asks something, never its answer; an
 // agent that ended gets no box (a message would start it again)
@@ -2464,13 +2464,13 @@ test("the agent panel's read ends once the dashboard lists its agent ended or it
 
 // A chat's tab tells pane.py how far it showed the chat (--seen), and asks what it did since a
 // window last showed it once, when it first reads it and again once shown again (--away)
-// The context tag's menu (Plasma's CompactMenu.qml: the same words): Compact now with what it must keep,
-// and Continue in a new chat (Claude's handoff note, once its turn is over, in a new chat's box)
+// The context tag's menu (Plasma's CompactMenu.qml: the same words): Compact Now with what it must keep,
+// and Continue in a New Chat (Claude's handoff note, once its turn is over, in a new chat's box)
 test("compact now and continue in a new chat: the command, the handoff note once it's written, the new chat's draft", () => {
   assert.equal(compactCommand(""), "/compact");
   assert.equal(compactCommand("  the parser work,\n the open bug "), "/compact the parser work, the open bug");
-  assert.equal(compactLabel(false), "Compact now");
-  assert.equal(compactLabel(true), "Compact when this turn ends");
+  assert.equal(compactLabel(false), "Compact Now");
+  assert.equal(compactLabel(true), "Compact When This Turn Ends");
   // (it waits while Claude's own turn goes on, or it asks you something; not while only what it runs in the background
   // goes on after its turn, where Claude takes it at its prompt at once, as in its terminal; a terminal that takes no
   // text waits for all of it, as a reply queued for the turn's end does: afterTurnWaits)
@@ -2566,7 +2566,7 @@ test("the selection bar follows its selection's end through a scroll and hides w
   assert.equal(barY(300, view.top, view.bottom, gap, NaN), null);
 });
 
-test("Continue in a new chat opens a new chat in the same account and folder with the note in its box, not sent", async () => {
+test("Continue in a New Chat opens a new chat in the same account and folder with the note in its box, not sent", async () => {
   const calls: string[][] = [];
   const backend = { pane: async (args: string[]) => (calls.push(args), args[0] === "--conversation" ? { ok: true, unchanged: true } : { ok: true }) };
   const state = demoState(NOW);
@@ -2681,7 +2681,7 @@ test("bookmarks: where each one is, Alt+↑ / Alt+↓ from what you read, and wh
   const loaded = new Map([["a", 0], ["b", 1]]);
   assert.equal(stateOf(m("a"), loaded, true, false), "here");
   assert.equal(stateOf(m("a"), { a: 0 }, true, false), "here");
-  assert.equal(stateOf(m("z"), loaded, true, false), "earlier");   // (Show earlier, or a reach, reads it)
+  assert.equal(stateOf(m("z"), loaded, true, false), "earlier");   // (Show Earlier, or a reach, reads it)
   assert.equal(stateOf(m("z"), loaded, true, true), "far");        // (further back than the most the tab shows)
   assert.equal(stateOf(m("z"), loaded, false, false), "gone");     // (all of the chat is there: it isn't)
   assert.equal(stateOf(m("z"), loaded, true, false, { z: "gone" }), "gone");
@@ -2811,7 +2811,7 @@ test("a bookmark further back than what's shown: the next read has --reach, and 
   assert.deepEqual(reads.map((a) => a.slice(0, 4).concat(a.includes("--reach") ? a.slice(4, 6) : [])), [
     ["--conversation", "reach-1", "--limit", "120"],
     ["--conversation", "reach-1", "--limit", "120", "--reach", "u0"],
-    ["--conversation", "reach-1", "--limit", "960"],   // (Show earlier doubles from the reach's 480)
+    ["--conversation", "reach-1", "--limit", "960"],   // (Show Earlier doubles from the reach's 480)
   ]);
   assert.ok(!reads[1].includes("--if-changed"), "a reach reads in any case");
   assert.deepEqual([conv[1].reach, conv[1].reached, conv[1].stamp], ["u0", "here", "900:5/480"], "taken: read for the limit it needed");
@@ -2862,7 +2862,7 @@ test("the keys table: each command's key is its default keybinding, in a chat ta
   assert.deepEqual(manifest.contributes.views.talpyDenChat, [{ type: "webview", id: "talpyDen.chatView", name: "Talpy Chat", when: "talpyDen.chatSideBar" }]);
   assert.equal(keyText("sendNow", "vscode"), "Ctrl+Enter");
   assert.equal(keyText("sendNow", "vscode", true), "Cmd+Enter");
-  assert.equal(withKey("Send now", "sendNow", "plasma"), "Send now (Ctrl+Enter)");
+  assert.equal(withKey("Send Now", "sendNow", "plasma"), "Send Now (Ctrl+Enter)");
   assert.equal(withKey("Your other windows", "chats", "vscode"), "Your other windows");   // (none there: VS Code's own)
   assert.equal(withKey("Bookmark this reply", "bookmark", "vscode", true), "Bookmark this reply (Cmd+D)");
   // (each command of the tab goes to the page as the id its onKey takes)
@@ -2930,11 +2930,11 @@ test("Copy copies all of it: a reply shown cut is read whole first, and Copied i
   assert.equal(clipboardWrites.at(-1), "the whole reply, all 30000 characters of it");
   assert.deepEqual(copied().at(-1), { type: "copied", id: 2, ok: true, message: "" });
   // (it can't be read: nothing copied, and it says why)
-  Object.assign(answers, { ok: false, text: undefined, message: "That message isn't in the chat any more" });
+  Object.assign(answers, { ok: false, text: undefined, message: "That message isn't in the chat anymore" });
   panel.receive({ type: "copyItem", id: 3, key: "m3", text: "cut\n…" });
   await done();
   assert.equal(clipboardWrites.at(-1), "the whole reply, all 30000 characters of it");
-  assert.deepEqual(copied().at(-1), { type: "copied", id: 3, ok: false, message: "Couldn't copy all of it: That message isn't in the chat any more" });
+  assert.deepEqual(copied().at(-1), { type: "copied", id: 3, ok: false, message: "Couldn't copy all of it: That message isn't in the chat anymore" });
   assert.equal(copyCut("cut\n…"), true);
   assert.equal(copyCut("Wait…"), false);
   assert.equal(lastReply([{ kind: "claude", key: "m1", text: "one", at: 1 }, { kind: "you", key: "u2", text: "two", at: 2 },
@@ -3228,8 +3228,8 @@ test("Ask from here: since and from taken only as what they can be; which keys c
   assert.deepEqual(sidePartAnswerOf(4, "c1", { ok: true, part: { ...PART, junk: 1 }, extra: 1 }),
                    { type: "side", kind: "part", id: 4, chatId: "c1", ok: true, message: "", part: PART });
   assert.deepEqual(sidePartAnswerOf(5, "c1", { ok: true, part: null }), { type: "side", kind: "part", id: 5, chatId: "c1", ok: true, message: "", part: null });
-  assert.deepEqual(sidePartAnswerOf(6, "c1", { ok: false, missing: true, message: "This chat hasn't started yet, or it isn't there any more" }),
-                   { type: "side", kind: "part", id: 6, chatId: "c1", ok: false, message: "This chat hasn't started yet, or it isn't there any more", part: null, missing: true });
+  assert.deepEqual(sidePartAnswerOf(6, "c1", { ok: false, missing: true, message: "This chat hasn't started yet, or it isn't there anymore" }),
+                   { type: "side", kind: "part", id: 6, chatId: "c1", ok: false, message: "This chat hasn't started yet, or it isn't there anymore", part: null, missing: true });
   assert.deepEqual(sidePartAnswerOf(7, "c1", { ok: false, part: PART, missing: "yes" }),
                    { type: "side", kind: "part", id: 7, chatId: "c1", ok: false, message: "That didn't work", part: null });
 });
@@ -3408,8 +3408,8 @@ test("Remote Control: its page only from a claude.ai/code session, and the switc
   assert.equal(remoteSwitchCan({ waitingFor: "" }), true);
   assert.equal(remoteSwitchCan({ waitingFor: "permission prompt" }), false);
   assert.equal(remoteSwitchCan(null), false);
-  assert.match(remoteSwitchTitle(false, true), /^Turn on Remote Control\n/);
-  assert.match(remoteSwitchTitle(true, false), /^Turn off Remote Control\n[\s\S]*Once its prompt is answered/);
+  assert.match(remoteSwitchTitle(false, true), /^Turn On Remote Control\n/);
+  assert.match(remoteSwitchTitle(true, false), /^Turn Off Remote Control\n[\s\S]*Once its prompt is answered/);
 });
 
 test("opening a chat puts the cursor in its reply box, also when its tab is brought up again", async () => {

@@ -871,7 +871,7 @@ class RecentChatTests(World):
         self.assertEqual(self.recent(recent=0), {"personal": [], "work": []})
 
     def test_all_recent_chats_are_counted(self):
-        # (for "Show N more" and "Recent chats (3 of 5)": the first page listed, all of them counted)
+        # (for "Show N More" and "Recent chats (3 of 5)": the first page listed, all of them counted)
         for i, age in enumerate([50, 400, 300, 200, 100, 600]):
             self.chat("work", f"c{i}", age)
         self.chat("personal", "p0", 70)

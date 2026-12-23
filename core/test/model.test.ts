@@ -275,7 +275,7 @@ test("this computer hidden: its pages get the chats that run alone, with nothing
 
 // A row that stays under This computer keeps its menu's account items: Share or move… and Move to another
 // account… go by the accounts of its machine, which the page still has
-test("this computer hidden: a row's menu still offers Share or move… and Move to another account…", () => {
+test("this computer hidden: a row's menu still offers Share or move… and Move to Another Account…", () => {
   const base = demoState(NOW);
   const [g0] = base.status!.groups;
   const done = { ...g0.sessions[0], sessionId: "c1", chatId: "c1", key: "k-c1", pid: null, state: "done" } as Session;
@@ -551,7 +551,7 @@ test("Recent chats: a page at a time, the next one asked for before it's wanted,
   let page = recentPage(group, null, 1, 5);
   assert.deepEqual([page.shown, page.count, page.fetch], [5, 23, 0]);
   assert.equal(pagedTitle("Recent chats", page.shown, page.count), "Recent chats (5 of 23)");
-  assert.equal(moreText(page.shown, page.count, 5), "Show 5 more");
+  assert.equal(moreText(page.shown, page.count, 5), "Show 5 More");
   assert.equal(moreTitle(page.shown, page.count), "5 of 23 show. Folded again, the list shows its first ones again.");
   // two pages show: the third is asked for (a check that lists 15)
   page = recentPage(group, null, 2, 5);
@@ -566,7 +566,7 @@ test("Recent chats: a page at a time, the next one asked for before it's wanted,
   page = recentPage(group, { recent: more.recent.slice(0, 13), asked: 20 }, 4, 5);
   assert.deepEqual([page.shown, page.count, page.fetch], [13, 13, 0]);
   assert.equal(pagedTitle("Recent chats", page.shown, page.count), "Recent chats (13)");
-  assert.equal(moreText(18, 20, 5), "Show 2 more");
+  assert.equal(moreText(18, 20, 5), "Show 2 More");
   // a page the status hasn't got yet isn't shown as empty lines
   page = recentPage({ recent: [recentChat(0)], recentCount: 9 }, null, 2, 5);
   assert.deepEqual([page.shown, page.count, page.fetch], [1, 9, 9]);

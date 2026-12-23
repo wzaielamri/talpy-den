@@ -100,7 +100,7 @@ test("Send a Test pings the phone picked, or says why not", async () => {
   await w.rows.hear({ type: "settingRow", key: "phoneDevice", act: "run", id: "phoneTest" });
   assert.equal(w.read("pings").split("\n").filter(Boolean).length, 2);
   // one not reachable, one no longer paired, none reachable: why, and no ping
-  for (const [device, why] of [["bbb", "Old tablet isn't reachable (is it on the same network?)"], ["zzz", "That phone isn't paired with KDE Connect any more"]]) {
+  for (const [device, why] of [["bbb", "Old tablet isn't reachable (is it on the same network?)"], ["zzz", "That phone isn't paired with KDE Connect anymore"]]) {
     w.host.set("phoneDevice", device);
     await w.rows.hear({ type: "settingRow", key: "phoneDevice", act: "run", id: "phoneTest" });
     assert.equal(w.last("phoneDevice")!.said, why);
@@ -147,7 +147,7 @@ test("keyboard answers: status, on, then status again", async () => {
   assert.equal(fs.existsSync(path.join(off.home, ".local", "share", "kglobalaccel")), false);
 });
 
-test("Pick SSH Hosts and Containers… runs pickHosts", async () => {
+test("Show SSH Hosts and Containers… runs pickHosts", async () => {
   const w = world();
   await w.rows.hear({ type: "settingRow", key: "sshHosts", act: "run", id: "pickHosts" });
   assert.deepEqual(w.runs, [{ call: "pickHosts" }]);

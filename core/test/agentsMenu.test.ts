@@ -208,7 +208,7 @@ test("a model server added in three boxes, OpenCode offered where there's none; 
   const there = menuOf({ opencode: { own: "/usr/bin/opencode", copy: "" } });
   answers(there.fake, "https://b.example/v1", "", "");
   await there.menu.server();
-  assert.deepEqual(there.fake.recorded.messages.map((m) => m.text), ["b.example is added. New chat lists it."]);
+  assert.deepEqual(there.fake.recorded.messages.map((m) => m.text), ["b.example is added. New Chat lists it."]);
   const refused = menuOf({ saidOn: { add: "Use https:// for a server that isn't on this computer." } });
   answers(refused.fake, "http://far.example/v1", "Far", "");
   await refused.menu.server();
@@ -226,7 +226,7 @@ test("Install Talpy Den's Copy…: said while it runs, then that it's there or w
   };
   const told = (o: object, more: object = {}) => ({ opencode: { own: "", copy: "", installing: false, ...o }, ...more });
   assert.deepEqual(await run(async (tell) => (tell(told({ installing: true })), await Promise.resolve(), tell(told({ copy: "/c/opencode" })))),
-    [["Installing OpenCode…"], [["info", "Talpy Den's copy of OpenCode is installed on this computer. New chat lists your model servers."]]]);
+    [["Installing OpenCode…"], [["info", "Talpy Den's copy of OpenCode is installed on this computer. New Chat lists your model servers."]]]);
   assert.deepEqual(await run(async (tell) => (tell(told({ installing: true })), await Promise.resolve(), tell(told({ said: "The download didn't match its checksum." })))),
     [["Installing OpenCode…"], [["warning", "The download didn't match its checksum."]]]);
   assert.deepEqual(await run(async (tell) => (tell(told({ installing: true })), tell(told({}, { problem: "Couldn't check this computer." })))),

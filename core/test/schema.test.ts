@@ -180,7 +180,7 @@ test("modelServers: a list of { name, url }, default [], in the schema and in pa
   assert.deepEqual(SETTINGS.filter((s) => s.ownPage).map((s) => s.key), ["newChatModel", "newChatEffort", "newChatMode", "agents", "newChatAgent", "agentStartsWith", "starredModels", "agentCommands", "modelServers", "localModels"]);
 });
 
-// The coding agents added (true by registry id), the one New chat starts with, what each one's new chats start with and
+// The coding agents added (true by registry id), the one New Chat starts with, what each one's new chats start with and
 // its starred models, your own command for an agent (an argv each, no shell), and where the local model servers answer: in
 // the schema and in package.json alike, under Agents, only your user settings', off the app's settings page (its Agents
 // section edits them)
@@ -241,7 +241,7 @@ test("the phone, shortcut and keyboard answers rows: app only, in their sections
   // the rows the core fills in: the phones and Send a Test; keyboard answers, the system's and KDE's alone; the hosts' picker
   assert.equal(specOf("phoneDevice")!.choicesFrom, "phones");
   assert.deepEqual(specOf("phoneDevice")!.actions, [{ id: "phoneTest", label: "Send a Test" }]);
-  assert.deepEqual(specOf("sshHosts")!.actions, [{ id: "pickHosts", label: "Pick SSH Hosts and Containers…" }]);
+  assert.deepEqual(specOf("sshHosts")!.actions, [{ id: "pickHosts", label: "Show SSH Hosts and Containers…" }]);
   assert.deepEqual([specOf("keyboardAnswers")!.system, specOf("keyboardAnswers")!.kdeOnly], [true, true]);
   assert.match(specOf("keyboardAnswers")!.description, /^Meta\+Alt\+Y allows the oldest prompt, Meta\+Alt\+N denies it/);
   assert.match(specOf("shortcutKey")!.description, /System Settings → Shortcuts → Talpy Den/);
@@ -287,7 +287,7 @@ test("no setting the app shows has VS Code in the text the app shows", () => {
   assert.equal(descriptionFor(specOf("awayMinutes")!, "vscode").includes("window"), true);
   assert.equal(SETTINGS.filter((s) => s.descriptionApp !== undefined).length, 3);
   // (the hosts row names its own button, not VS Code's command: one name for one action)
-  assert.match(descriptionFor(specOf("sshHosts")!, "app"), /Pick them with Pick SSH Hosts and Containers… below/);
+  assert.match(descriptionFor(specOf("sshHosts")!, "app"), /Pick them with Show SSH Hosts and Containers… below/);
   assert.equal(descriptionFor(specOf("sshHosts")!, "app").includes("Talpy Den: Show Claude"), false);
 });
 

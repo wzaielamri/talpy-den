@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Claude Code's PermissionRequest hook for Talpy Den, so a
-permission prompt can be answered from Talpy Den (Allow once, Always
+permission prompt can be answered from Talpy Den (Allow Once, Always
 allow, Deny with a note) as well as in the chat; and Claude's questions
 (AskUserQuestion asks for a permission too: the answers go back in it).
 

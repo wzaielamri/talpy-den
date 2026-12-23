@@ -143,7 +143,7 @@ test("Install command… for an npx agent: the exact line it runs; allowed, your
   // (started once, to see that it does: said while it runs, then what it is, on its row)
   assert.deepEqual(checks, ["acp:gemini npx -y @google/gemini-cli@0.73.0 --acp"]);
   assert.ok(heard.some((x) => x.type === "agentsPage" && x.busy === "gemini" && x.doing === "Checking… The first start downloads Gemini CLI with npx, which can take a while."));
-  assert.deepEqual([after.said, after.saidOn, after.doing], ["Gemini CLI 0.73.0 starts with npx on this computer. New chat can start it now.", "gemini", undefined]);
+  assert.deepEqual([after.said, after.saidOn, after.doing], ["Gemini CLI 0.73.0 starts with npx on this computer. New Chat can start it now.", "gemini", undefined]);
   assert.equal(consent.allowed("gemini", "0.73.0", "npx", []), true, "your yes, kept");
   assert.deepEqual([row(after, "gemini").runner?.allowed, row(after, "gemini").ready, after.busy], [true, true, null]);
   consent.allowCommand("gemini", "/usr/bin/gemini");
@@ -209,7 +209,7 @@ test("what new chats start with, for Claude and an agent added alike: the defaul
   assert.deepEqual([fake.values.get("newChatEffort"), t.claude.starts.effort], ["high", "high"], "Claude's: its own setting");
   t = await act({ act: "star", key: "claude-code", model: "opus", on: true });
   assert.deepEqual(t.claude.starred, ["opus"]);
-  // (the default agent removed: New chat starts with Claude again)
+  // (the default agent removed: New Chat starts with Claude again)
   t = await act({ act: "remove", agent: "codex-acp" });
   assert.deepEqual([fake.values.has("newChatAgent"), t.newChatAgent], [false, ""]);
 });
@@ -347,7 +347,7 @@ test("on a host: what it found there; your own command isn't offered there; a se
   (failing.page as unknown as { p: AgentsPagePorts }).p.find = async () => { throw new Error("lab: ssh: connect to host lab port 22: No route to host"); };
   const f = lastAgents(await failing.hear({ type: "agentsPage", act: "load", host: "lab" }));
   assert.equal(f.problem, "Couldn't check lab. lab: ssh: connect to host lab port 22: No route to host.");
-  // (found there before, then a search that fails as the section loads again: none ready there, as New chat offers
+  // (found there before, then a search that fails as the section loads again: none ready there, as New Chat offers
   // none, till one answers again)
   const p = (failing.page as unknown as { p: AgentsPagePorts }).p;
   p.find = async () => [{ agentId: "opencode", bin: "opencode", path: "/home/me/.opencode/bin/opencode" }];
@@ -357,7 +357,7 @@ test("on a host: what it found there; your own command isn't offered there; a se
   assert.deepEqual([after.problem !== undefined, after.agents.filter((a) => a.ready).map((a) => a.id)], [true, []]);
 });
 
-test("Sign in…: the agent's ways there, its process started for them; one way runs as New chat's sign-in runs it", async () => {
+test("Sign in…: the agent's ways there, its process started for them; one way runs as New Chat's sign-in runs it", async () => {
   const OAUTH: AuthAction = { kind: "agent", methodId: "oauth", label: "Sign in with Google" };
   const started: string[] = [];
   const acp: Partial<AcpHost> = {
@@ -447,7 +447,7 @@ test("model servers: a name another one has is refused, however it's spaced or c
   assert.deepEqual((fake.values.get("modelServers") as unknown[])[1], { name: "Same", url: "https://c.example/v1" });
 });
 
-// Goose with this computer's Ollama, as New chat offers it: its models are in goose's list, and can be its default
+// Goose with this computer's Ollama, as New Chat offers it: its models are in goose's list, and can be its default
 test("goose on this computer has its local Ollama's models in its list, once Ollama answered; one of them can be its default or starred", async () => {
   const models: Record<string, string[]> = {};
   const { hear, page, fake } = pageOf({ found: [{ agentId: "goose", bin: "goose", path: "/home/me/.local/bin/goose" }], models });
@@ -760,7 +760,7 @@ test("Install OpenCode: asked first, run on the machine shown, told while it run
   assert.deepEqual(fake.recorded.messages.at(-1), { level: "info", text: "Install Talpy Den's copy of OpenCode on this computer?", actions: ["Install"],
     options: { modal: true, detail: `Talpy Den downloads OpenCode ${OPENCODE_VERSION} from its release on GitHub, checks it against the checksum Talpy Den ` +
       "has for it, and puts it in ~/.local/share/talpy-den/agents/opencode. Only your model servers' chats use it, where your own OpenCode isn't installed, " +
-      "or isn't version 2.5.1 or later (before 3.0). The agent OpenCode in New chat needs an install of its own." } });
+      "or isn't version 2.5.1 or later (before 3.0). The agent OpenCode in New Chat needs an install of its own." } });
   fake.answer.message = (_text, actions) => (actions.includes("Install") ? "Install" : undefined);
   const told: AgentsTold[] = [];
   const running = hear({ type: "agentsPage", act: "installOpenCode", host: null });
@@ -871,7 +871,7 @@ test("model servers: a new address says nothing of a key the server didn't have;
   assert.deepEqual([s.said, s.ok, fake.values.get("modelServers")],
     ["Its key wasn't moved: no key found in the keyring (it may be locked).", true, [{ name: "Box", url: c }]]);
   s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "Box", url: a, key: null }));
-  assert.deepEqual([s.said, s.ok], ["That server isn't listed any more.", undefined]);
+  assert.deepEqual([s.said, s.ok], ["That server isn't listed anymore.", undefined]);
 });
 
 test("model servers: a new address takes its chats along: they start on the server as it's listed now; the processes of all of them end", async () => {

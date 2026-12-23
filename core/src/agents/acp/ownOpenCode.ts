@@ -10,7 +10,7 @@
 // - there remote.py --agent-version's line, which says Talpy Den's copy there too.
 // What it said is kept per machine and path with the file's stamp (find.ts keepOwn; a link's is the program's behind
 // it): the same file isn't asked again while the core runs. One that didn't say a version is asked again at the next
-// start. New chat offers your model servers wherever your own OpenCode is found, whatever was kept: a start decides.
+// start. New Chat offers your model servers wherever your own OpenCode is found, whatever was kept: a start decides.
 
 import { execFile } from "node:child_process";
 import { mkdir, stat } from "node:fs/promises";

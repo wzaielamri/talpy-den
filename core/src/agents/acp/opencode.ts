@@ -168,7 +168,7 @@ const APP_PAGE_TOO = / or in the app's Settings → Agents/g;
 const APP_PAGE = /in the app's Settings → Agents/g;
 
 /** A message of the agents' (a server's run, a start's yes to give: host.ts) as a window of this client says it: the
- * app's name its Settings → Agents, which VS Code doesn't have. There New chat alone, where it does the same; else (your
+ * app's name its Settings → Agents, which VS Code doesn't have. There New Chat alone, where it does the same; else (your
  * model servers, their keys, Talpy Den's copy of OpenCode) VS Code's own Agents… (agentsMenu.ts) */
 export function forClient(text: string, client: ClientKind | undefined): string {
   if (client !== "vscode") return text;
@@ -193,7 +193,7 @@ export interface ServerRunDeps {
  * read, a model list that didn't come: rejects, saying so */
 export async function serverRun(m: Machine, serverId: string, stateDir: string, deps: ServerRunDeps, servers?: readonly ModelServer[]): Promise<ServerRun> {
   const s = serverOf(stateDir, serverId, servers ?? deps.servers());
-  if (!s) throw new ServerRunError("This model server isn't in your settings any more. Add it again in the app's Settings → Agents.");
+  if (!s) throw new ServerRunError("This model server isn't in your settings anymore. Add it again in the app's Settings → Agents.");
   // (its address there would be that machine's own: its key and the chat would go to whatever answers there)
   if (m.kind !== "here" && addressIsLocal(s.url)) throw new ServerRunError(LOCAL_ADDRESS);
   // (no secret-tool or session bus at all: no key, which many servers don't need; a keyring that's there and fails may

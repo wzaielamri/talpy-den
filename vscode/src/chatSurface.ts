@@ -78,7 +78,7 @@ export class ViewSurface implements vscode.WebviewPanel {
   }
 }
 
-// The command the empty view's "New chat in <folder>" runs (a folder this window has open, by its URI)
+// The command the empty view's "New Chat in <folder>" runs (a folder this window has open, by its URI)
 export const NEW_CHAT_HERE = "talpyDen.newChatHere";
 
 // What the empty view offers: a new chat in each folder this window has open (on the default account,
@@ -95,8 +95,8 @@ function escaped(text: string): string {
 // The view with no chat in it, in the theme's colours (no script: its buttons are command links)
 export function emptyHtml(starts: EmptyStarts): string {
   const here = starts.folders.map((f) =>
-    `<a class="button" href="command:${NEW_CHAT_HERE}?${escaped(encodeURIComponent(JSON.stringify([f.uri])))}" title="${escaped(f.path)}">New chat in ${escaped(f.name)}</a>`);
-  const other = `<a class="button${here.length ? " secondary" : ""}" href="command:talpyDen.newChat">${here.length ? "Other folder or account…" : "New chat…"}</a>`;
+    `<a class="button" href="command:${NEW_CHAT_HERE}?${escaped(encodeURIComponent(JSON.stringify([f.uri])))}" title="${escaped(f.path)}">New Chat in ${escaped(f.name)}</a>`);
+  const other = `<a class="button${here.length ? " secondary" : ""}" href="command:talpyDen.newChat">${here.length ? "Other Folder or Account…" : "New Chat…"}</a>`;
   const account = here.length && starts.account ? `<p class="small">On ${escaped(starts.account)}, the default account.</p>` : "";
   return `<!DOCTYPE html>
 <html lang="en">

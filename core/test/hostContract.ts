@@ -120,11 +120,11 @@ export function hostContract(label: string, make: MakeHostWorld): void {
       assert.equal(await host.choose({ kind: "file" }), undefined, "Escape");
     });
 
-    // The app's New chat dialog: the form goes as it is, the page's answer comes back as it gave it (the core checks it)
+    // The app's New Chat dialog: the form goes as it is, the page's answer comes back as it gave it (the core checks it)
     test("newChatDialog shows the form and returns the page's answer, undefined when its page went", async () => {
       const { host, fake, settle } = make();
       const form: NewChatForm = {
-        title: "New chat", plan: false, task: "", machines: [{ id: "", label: "This computer", note: "" }], machine: "", entry: "a",
+        title: "New Chat", plan: false, task: "", machines: [{ id: "", label: "This computer", note: "" }], machine: "", entry: "a",
         entries: [{ id: "a", agent: "claude-code", name: "Claude (work)", machine: "", isDefault: true,
                     account: { folders: [{ path: "/w/app", short: "~/app", talpy: "", background: true }], home: null, other: "choose", homeDir: "/home/me", otherTalpy: "",
                                otherBackground: true, places: [{ place: "terminal", hint: "a", task: "b" }], off: [], needsTask: "", limit: "", later: true },

@@ -112,7 +112,7 @@ export function registryAgent(id: string): RegistryAgent | undefined {
 }
 
 /** The agents you added (true in talpyDen.agents) that the registry has, the featured ones first, then by name: those
- * New chat offers */
+ * New Chat offers */
 export function addedAgents(choices: Readonly<Record<string, boolean>>): AcpAgentId[] {
   return registryAgents().filter((a) => Object.hasOwn(choices, a.id) && choices[a.id] === true).map((a) => acpId(a.id));
 }

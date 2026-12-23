@@ -91,7 +91,7 @@ test("nextActive skips headings and wraps round", () => {
 
 test("iconText keeps a known codicon and drops an unknown one", () => {
   const known = (name: string) => name in CODICONS;
-  assert.deepEqual(iconText("$(check) Use it", known), { icon: "check", text: "Use it" });
+  assert.deepEqual(iconText("$(check) Use It", known), { icon: "check", text: "Use It" });
   assert.deepEqual(iconText("$(sparkle) Start with a Task…", known), { icon: "sparkle", text: "Start with a Task…" });
   assert.deepEqual(iconText("$(no-such-icon) Start with a Task…", known), { text: "Start with a Task…" });
   assert.deepEqual(iconText("$(folder-opened) ~/src", known), { icon: "folder-opened", text: "~/src" });
@@ -319,7 +319,7 @@ test("a modal message's buttons go in VS Code's order: Cancel before the first a
   const order = (actions: string[]) => modalButtons(actions).map((b) => `${b.label}${b.index === null ? "" : `#${b.index}`}${b.primary ? "*" : ""}`);
   assert.deepEqual(order([]), ["OK*"], "no action: OK, which dismisses");
   assert.deepEqual(order(["Delete"]), ["Cancel", "Delete#0*"]);
-  assert.deepEqual(order(["Open", "Open in a terminal"]), ["Open in a terminal#1", "Cancel", "Open#0*"]);
+  assert.deepEqual(order(["Open", "Open in a Terminal"]), ["Open in a Terminal#1", "Cancel", "Open#0*"]);
   assert.deepEqual(order(["A", "B", "C"]), ["C#2", "B#1", "Cancel", "A#0*"]);
   // (the app's Quit with agents' chats at work: its three buttons, Keep Running the default)
   assert.deepEqual(order([KEEP_RUNNING, STOP_AND_QUIT]), ["Stop and Quit#1", "Cancel", "Keep Running#0*"]);

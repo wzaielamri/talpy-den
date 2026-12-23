@@ -1,4 +1,4 @@
-// Chats you put aside while they needed you (the chat menu's Mark as done and Snooze; holds.ts, model.ts shownState,
+// Chats you put aside while they needed you (the chat menu's Mark as Done and Snooze; holds.ts, model.ts shownState,
 // needsYou, holdNow): while the chat waits as it did then, it counts as done or snoozed everywhere (the counts, the
 // chat that needs you, Focus, the status item's state, notifications), its session's own state kept; once it changes
 // or its snooze ends, it needs you again and its mark is cleared (that hold only), with no new sound.
@@ -162,7 +162,7 @@ test("holds of an agent's chat and its Claude twin of one id: each by its own ma
   assert.equal(groups[1].sessions[0].held?.kind, "done", "the Claude chat's hold holds");
 });
 
-test("the chat menu: Mark as done and Snooze for a chat that needs you, then the way back", () => {
+test("the chat menu: Mark as Done and Snooze for a chat that needs you, then the way back", () => {
   const facts = (hold: ChatMenuFacts["hold"]): ChatMenuFacts => ({
     ref: { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude", name: "Fix it", kind: "chat", pid: null },
     fresh: false, color: null, notify: true, starred: false, keep: "none", kept: null, goOnAt: null, place: "", rename: false, share: false,
@@ -170,11 +170,11 @@ test("the chat menu: Mark as done and Snooze for a chat that needs you, then the
   });
   const aside = (hold: ChatMenuFacts["hold"]) => chatMenu(facts(hold), "row", "app", NOW)[1];
   const needs = aside("needs");
-  assert.deepEqual(needs.map((i) => [i.label, i.act ?? null]), [["Mark as done", { act: "hold", hold: "done" }], ["Snooze", null]]);
+  assert.deepEqual(needs.map((i) => [i.label, i.act ?? null]), [["Mark as Done", { act: "hold", hold: "done" }], ["Snooze", null]]);
   assert.deepEqual(needs[1].items?.map((i) => [i.label, i.act]), [
-    ["For 1 hour", { act: "hold", hold: "1h" }], ["For 3 hours", { act: "hold", hold: "3h" }],
-    ["Until tomorrow, 09:00", { act: "hold", hold: "tomorrow" }], ["Until it changes", { act: "hold", hold: "change" }]]);
-  assert.deepEqual(aside("done").map((i) => [i.label, i.act]), [["Mark as needing me", { act: "hold", hold: "none" }]]);
+    ["For 1 Hour", { act: "hold", hold: "1h" }], ["For 3 Hours", { act: "hold", hold: "3h" }],
+    ["Until Tomorrow, 09:00", { act: "hold", hold: "tomorrow" }], ["Until It Changes", { act: "hold", hold: "change" }]]);
+  assert.deepEqual(aside("done").map((i) => [i.label, i.act]), [["Mark as Needing Me", { act: "hold", hold: "none" }]]);
   assert.deepEqual(aside("snooze").map((i) => [i.label, i.act]), [["Unsnooze", { act: "hold", hold: "none" }]]);
   assert.equal(chatMenu(facts(null), "row", "app", NOW).flat().some((i) => i.id === "hold" || i.id === "snooze"), false, "none for the rest");
   for (const ok of ["done", "1h", "3h", "tomorrow", "change", "none"]) assert.ok(isChatAct({ act: "hold", hold: ok }), ok);

@@ -1854,7 +1854,7 @@ class OneAccountTwoProfilesTests(unittest.TestCase):
             chat = home / ".claude-a/projects/p/chat.jsonl"
             write(chat, assistant("m1", now - 5, 1000) + "\n")
             (home / ".claude-b/projects/p").mkdir(parents=True)
-            os.link(chat, home / ".claude-b/projects/p/chat.jsonl")  # what "Share with all accounts" does
+            os.link(chat, home / ".claude-b/projects/p/chat.jsonl")  # what "Share with All Accounts" does
             (g,) = td.collect(home, cache, now=now)["groups"]
         self.assertEqual((g["tokens"]["today"]["output"], g["tokens"]["today"]["messages"]), (1000, 1))
         self.assertEqual(g["stats"]["days"][-1]["messages"], 1)
@@ -2076,7 +2076,7 @@ class MarkTests(Fixture):
                                                                            {"chat": self.NEW, "host": "", "color": "blue"}])
 
     def test_a_hold_is_kept_with_the_marks_and_goes_only_as_asked(self):
-        # (a chat put aside while it needed you, Mark as done or Snooze: kept beside its colour; taken off
+        # (a chat put aside while it needed you, Mark as Done or Snooze: kept beside its colour; taken off
         # with held_at only while it's that hold, so the core's clear of a stale one never takes one put since)
         hold = {"kind": "snooze", "at": 1000, "until": 5000, "said": "0123abcd", "ask": "toolu_01X"}
         td.change_mark(self.cache, self.ID, color="red")
@@ -2148,7 +2148,7 @@ class MarkTests(Fixture):
                 td.main(["--no-tokens", "--usage-refresh", "0"])
         answer = json.loads(out.getvalue().rsplit("@@talpy-den@@", 1)[-1])
         self.assertEqual(answer["marks"], [{"chat": self.ID, "host": "", "notify": False}])
-        self.assertIn("chats' colours and Notify me: Read-only file system", answer["errors"])
+        self.assertIn("chats' colors and Notify Me: Read-only file system", answer["errors"])
 
     def test_status_lists_marks(self):
         # this computer's status lists them, an SSH host's chats' too (kept here, as their stars); an SSH host's own
@@ -3067,7 +3067,7 @@ class BackgroundStopTests(Fixture):
                 mock.patch.object(td, "interrupt_chat", side_effect=lambda e: calls.append(("tmux", e["sessionId"])) or (True, "tmux")):
             self.assertEqual(td.interrupt_chat_by_id(self.home, [], "bgworking", ".claude-work"), (True, "bg"))
             self.assertEqual(td.interrupt_chat_by_id(self.home, [], "in-tmux"), (True, "tmux"))
-            self.assertEqual(td.interrupt_chat_by_id(self.home, [], "gone"), (False, "That chat isn't running any more"))
+            self.assertEqual(td.interrupt_chat_by_id(self.home, [], "gone"), (False, "That chat isn't running anymore"))
         self.assertEqual(calls, [("work", "job3"), ("tmux", "in-tmux")])
 
 
@@ -3790,7 +3790,7 @@ class JobsFileTests(unittest.TestCase):
         self.assertEqual([j["host"] for j in self.jobs()], ["", ""])
 
     def test_a_chat_you_put_aside_is_in_it_as_its_row_shows_it(self):
-        # (Mark as done, Snooze: done, or idle snoozed, while its hold holds; the core's shownState and holdNow)
+        # (Mark as Done, Snooze: done, or idle snoozed, while its hold holds; the core's shownState and holdNow)
         now = 10_000_000
 
         def asks(chat, **more):

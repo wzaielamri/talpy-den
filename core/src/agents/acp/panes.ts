@@ -95,7 +95,7 @@ export async function sendThrough(driver: ChatDriver, chat: ChatRef, text: strin
   let total = 0;
   for (const x of files) {
     const st = await fs.promises.stat(x.file).catch(() => null);
-    if (!st?.isFile()) return { ok: false, message: `That picture isn't there any more: ${path.basename(x.file)}` };
+    if (!st?.isFile()) return { ok: false, message: `That picture isn't there anymore: ${path.basename(x.file)}` };
     if (st.size > PICTURE_MAX) return { ok: false, message: `That picture is too big (over ${PICTURE_MAX / 2 ** 20} MB).` };
     total += st.size;
     if (total > PICTURES_MAX) return { ok: false, message: `Those pictures are too big together (over ${PICTURES_MAX / 2 ** 20} MB).` };
@@ -104,7 +104,7 @@ export async function sendThrough(driver: ChatDriver, chat: ChatRef, text: strin
   let said = text;
   for (const x of files) {
     const data = await fs.promises.readFile(x.file).catch(() => null);
-    if (!data) return { ok: false, message: `That picture isn't there any more: ${path.basename(x.file)}` };
+    if (!data) return { ok: false, message: `That picture isn't there anymore: ${path.basename(x.file)}` };
     pictures.push({ mime: x.mime, data: data.toString("base64") });
     said = said.split(x.token).join(`[Image #${pictures.length}]`);
   }

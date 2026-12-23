@@ -629,7 +629,7 @@ class FindSessionTests(Fixture):
             for sid in ("busy", "vscode", "bgperm"):
                 jump.jump(self.home, [], sid)
         self.assertEqual(calls, [("terminal", "busy"), ("vscode", "vscode"), ("job", "job5")])
-        self.assertEqual(jump.jump(self.home, [], "nope"), (False, "That chat isn't running any more"))
+        self.assertEqual(jump.jump(self.home, [], "nope"), (False, "That chat isn't running anymore"))
 
 
 class StopTests(Fixture):
@@ -667,7 +667,7 @@ class StopTests(Fixture):
     def test_reports_claude_errors(self):
         (ok, msg), _ = self.run_stop("bgperm", returncode=1, stderr="No job matching 'job5'.\n")
         self.assertEqual((ok, msg), (False, "No job matching 'job5'."))
-        self.assertEqual(self.run_stop("nope")[0], (False, "That chat isn't running any more"))
+        self.assertEqual(self.run_stop("nope")[0], (False, "That chat isn't running anymore"))
 
 
 class ChatStopTests(Fixture):
@@ -692,7 +692,7 @@ class ChatStopTests(Fixture):
         proc = self.chat("idle-chat")
         self.assertEqual(jump.stop(self.home, [], "idle-chat", ".claude-work"), (True, "Stopped; the chat is kept"))
         self.assertEqual(proc.wait(timeout=5), -15)   # SIGTERM: Claude shuts down as when its terminal closes
-        self.assertEqual(jump.stop(self.home, [], "idle-chat"), (False, "That chat isn't running any more"))
+        self.assertEqual(jump.stop(self.home, [], "idle-chat"), (False, "That chat isn't running anymore"))
 
     def test_vscode_chat_gets_sigint(self):
         # VS Code's panel takes Claude's exit after SIGINT (code 0) like its own stop button
@@ -770,10 +770,10 @@ class ChatStopTests(Fixture):
     def test_profile_and_pid_reuse(self):
         proc = self.chat("mine")
         self.assertEqual(td.stop_chat_by_id(self.home, [], "mine", ".claude-personal"),
-                         (False, "That chat isn't running any more"))
+                         (False, "That chat isn't running anymore"))
         # its pid now belongs to another process: the file's start time doesn't match
         write(self.home / f".claude-work/sessions/{proc.pid}.json", session("mine", pid=proc.pid, procStart="1"))
-        self.assertEqual(td.stop_chat_by_id(self.home, [], "mine"), (False, "That chat isn't running any more"))
+        self.assertEqual(td.stop_chat_by_id(self.home, [], "mine"), (False, "That chat isn't running anymore"))
         self.assertIsNone(proc.poll())
 
     @unittest.skipUnless(shutil.which("tmux"), "needs tmux")
@@ -968,7 +968,7 @@ class ChooseFolderTests(Fixture):
         for chosen, said in ((str(trusted), (True, "", {"path": str(trusted), "short": "~/repos/b", "trusted": True})),
                              (str(other), (True, "", {"path": str(other), "short": "~/repos/c", "trusted": False})),
                              (None, (True, "", {}))):
-            # (one it doesn't trust: asked whether you do, here answered "Open in a terminal")
+            # (one it doesn't trust: asked whether you do, here answered "Open in a Terminal")
             with Patch(choose_folder=lambda title, start: (chosen, ""), ask_trust=lambda title, question: "terminal"):
                 self.assertEqual(jump.pick_folder(self.home, [], ".claude-work"), said)
         with Patch(choose_folder=lambda title, start: (None, "No folder dialog found (install kdialog)")):
@@ -1079,7 +1079,7 @@ class ResumeChatTests(Fixture):
 
     def test_only_on_the_profile_asked_for(self):
         (ok, msg), opened = self.opened("chatx", ".claude-work")
-        self.assertEqual((ok, msg, opened), (False, "That chat isn't running any more", []))
+        self.assertEqual((ok, msg, opened), (False, "That chat isn't running anymore", []))
 
     def test_explains_trust_question(self):
         td.write_json_atomic(self.home / ".claude-personal/.claude.json", {"projects": {}})
@@ -2071,7 +2071,7 @@ class JobIdTests(unittest.TestCase):
     of the id may become a command, an option or a path: it's only compared with what Talpy Den lists."""
 
     UUID = "0b1c2d3e-aaaa-bbbb-cccc-1234567890ab"
-    NOT_LISTED = "That chat isn't listed any more"
+    NOT_LISTED = "That chat isn't listed anymore"
 
     def setUp(self):
         import remote
@@ -3041,7 +3041,7 @@ class MarkTests(unittest.TestCase):
         self.assertEqual(self.mark(self.ID, "--color", "none", "--notify", "on", "--host", "box"), {"ok": True, "message": ""})
         self.assertEqual(td.load_marks(self.root)["chats"], [])
         # what isn't one is said, and changes nothing
-        self.assertEqual(self.mark(self.ID, "--color", "purple"), {"ok": False, "message": "Not a colour: purple"})
+        self.assertEqual(self.mark(self.ID, "--color", "purple"), {"ok": False, "message": "Not a color: purple"})
         self.assertEqual(self.mark("-x", "--color", "red"), {"ok": False, "message": "Not a chat: -x"})
         self.assertFalse(self.mark(self.ID, "--color", "red", "--host", "-oProxyCommand=x")["ok"])
         self.assertEqual(td.load_marks(self.root)["chats"], [])
@@ -3054,7 +3054,7 @@ class MarkTests(unittest.TestCase):
         self.assertFalse((td.state_dir(self.root) / "marks.json").exists())
 
     def test_hold_flags(self):
-        # (Mark as done and Snooze, from the core: when it's put aside is noted here)
+        # (Mark as Done and Snooze, from the core: when it's put aside is noted here)
         with mock.patch("time.time", return_value=1700000000.0):
             self.assertTrue(self.mark(self.ID, "--hold", "snooze", "--until", "1700003600000", "--said", "0123abcd",
                                       "--ask", "toolu_01X", "--host", "box")["ok"])

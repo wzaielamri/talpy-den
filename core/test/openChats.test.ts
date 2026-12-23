@@ -119,7 +119,7 @@ test("a Not running row says so, can be hidden and deleted, and reopens where it
   assert.deepEqual([facts.hide, facts.remove, facts.notRunning, facts.stop, facts.rename], [true, true, true, null, true]);
   const items = chatMenu(facts, "row", "vscode").flat().map((i) => i.id);
   assert.ok(items.includes("hide") && items.includes("delete"), items.join());
-  // where it reopens (Open in ▸'s second group, what a click opens): as its Recent line's, with Claude Code here too
+  // where it reopens (Open In ▸'s second group, what a click opens): as its Recent line's, with Claude Code here too
   const code = { ...state, claudeCode: { available: true, profileKey: ".claude-work" } } as ViewState;
   const lineFacts = chatMenuFacts({ recent: line("old") }, work, undefined, code);
   const rowFacts = chatMenuFacts({ session: s }, work, undefined, code);

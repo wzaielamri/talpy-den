@@ -4064,7 +4064,7 @@ class ChatCache:
 # ---------------------------------------------------------------- permission prompts
 #
 # A chat waiting for a permission shows what it asks (the command, the file
-# and the change) and, where the widget can answer, Allow once, Always allow
+# and the change) and, where the widget can answer, Allow Once, Always Allow
 # and Deny. Without the hook, what it asks comes from the transcript: its
 # oldest tool call without a result (pending_tool), and a chat in tmux can be
 # answered with keys (pane.py --keys). With the hook (permission_hook.py,
@@ -4247,7 +4247,7 @@ def permission_view(tool, inp, cwd, suggestions=()):
     {"tool", "line" (one line), "key" (the exact call: ask_key), "command"
     (a Bash command), "file", "diff" (lines), "args" (the rest of what it
     asks with, "key: value", when there's no command or change to show: an
-    MCP tool's, a page's), "always" (what Always allow lets through, or ""),
+    MCP tool's, a page's), "always" (what Always Allow lets through, or ""),
     "questions" (Claude's multiple-choice questions: question_view)}."""
     inp = inp if isinstance(inp, dict) else {}
     view = {"tool": tool or "", "line": describe_tool({"name": tool, "input": inp}), "key": ask_key(tool, inp), "command": "",
@@ -4301,7 +4301,7 @@ def tool_args(inp, skip=()):
     return out
 
 
-# What Always allow lets through, by what Claude suggests: the kinds Talpy
+# What Always Allow lets through, by what Claude suggests: the kinds Talpy
 # Den says in words (a mode that lets more through; a rule that allows, a
 # folder), and where each goes (a suggestion for anywhere else isn't sent)
 ALWAYS_MODES = {"acceptEdits": "all edits (accept edits mode)", "bypassPermissions": "everything (bypass permissions mode)",
@@ -4313,7 +4313,7 @@ ALWAYS_WHERE = {"session": "in this chat", "cliArg": "in this chat",
 
 
 def always_allow(suggestions):
-    """(the suggestions Always allow sends, what they let through in words:
+    """(the suggestions Always Allow sends, what they let through in words:
     "all edits (accept edits mode) and access to ~/other, in this chat",
     "Bash(git push:*) in this project (.claude/settings.local.json)"; ""
     when there's none). Only those the words name are sent (pane.py
@@ -4347,20 +4347,20 @@ def always_allow(suggestions):
     return kept, "; ".join(text)
 
 
-# What the Always allow button reads when it does more than allow what's
+# What the Always Allow button reads when it does more than allow what's
 # asked from now on: it changes the chat's mode (Claude's own second choice
 # for an edit is "Yes, allow all edits during this session", its accept
 # edits mode: the chat's mode tag changes with it, and commands still ask)
-ALWAYS_LABELS = {"acceptEdits": "Allow all edits", "bypassPermissions": "Allow everything", "auto": "Switch to auto mode"}
+ALWAYS_LABELS = {"acceptEdits": "Allow All Edits", "bypassPermissions": "Allow Everything", "auto": "Switch to Auto Mode"}
 
 
 def always_label(kept, tool=None):
-    """The Always allow button's words for the suggestions it sends
+    """The Always Allow button's words for the suggestions it sends
     (always_allow's): the mode it changes the chat to, said as what that
-    lets through ("Allow all edits"), else "" (Always allow: a rule, a
+    lets through ("Allow All Edits"), else "" (Always Allow: a rule, a
     folder). With no suggestions (a prompt answered with keys in its
     terminal, where the button is Claude's second choice): an edit's is
-    "Allow all edits" too."""
+    "Allow All Edits" too."""
     for s in kept:
         if s.get("type") == "setMode":
             return ALWAYS_LABELS.get(s.get("mode"), "")
@@ -4600,7 +4600,7 @@ def note_permissions(groups, ctx, requests):
                 # about: the keys would answer whatever Claude shows)
                 keys = s.get("tmux") and not question and view["tool"] != PLAN_TOOL and sure
                 if keys:
-                    # (Always allow with keys: an edit's second choice alone, "Yes, allow all edits during this
+                    # (Always Allow with keys: an edit's second choice alone, "Yes, allow all edits during this
                     # session", which the button says; a command's names what Claude picked there, unseen here)
                     view["always"] = KEYS_ALWAYS if view["tool"] in EDIT_TOOLS else ""
                     view["alwaysLabel"] = view["alwaysLabel"] if view["always"] else ""
@@ -4608,7 +4608,7 @@ def note_permissions(groups, ctx, requests):
 
 
 QUESTION_WAIT = "input needed"  # (also an MCP server's question: only AskUserQuestion's count)
-# What Always allow lets through when it's an edit's keys: Claude's "Yes, allow all edits during this session" (pane.py
+# What Always Allow lets through when it's an edit's keys: Claude's "Yes, allow all edits during this session" (pane.py
 # answer_with_keys presses it alone), as always_allow says a setMode for the session
 KEYS_ALWAYS = "%s %s" % (ALWAYS_MODES["acceptEdits"], ALWAYS_WHERE["session"])
 SUBAGENT_TOOLS = ("Agent", "Task")  # (a subagent's call: "Task" in older Claude Code)
@@ -6383,7 +6383,7 @@ def count_chats(groups):
 def recent_chats(groups, ctx, limit=RECENT_CHATS, starred=frozenset()):
     """Each account's latest chats that aren't listed as a session already
     (group["recent"]: the first limit of them; group["recentCount"]: how many
-    there are, for "Show N more"), and of those its starred ones (ids in
+    there are, for "Show N More"), and of those its starred ones (ids in
     starred), however old (group["starred"]). A chat shared across accounts
     shows up under the one it was used on last; of a chat and its copies
     (its id again, where Claude wrote it anew on one account; same first entry), only the newest (a starred older one under Starred
@@ -6839,7 +6839,7 @@ def queued_tasks(cache_root, now_ms):
 #
 # A chat can keep going: whenever a usage limit stops it, it goes on a minute
 # after the limit resets, after every limit, until you switch Keep going off
-# (jump.py --keep-off; ■'s Stop and turn Keep going off; cancelling its
+# (jump.py --keep-off; ■'s Stop and Turn Keep Going Off; cancelling its
 # queued go-on), hide the chat, or it's deleted (here or there). Nothing lets
 # it go by itself: a turn that ends by itself (an orchestrating chat ends its
 # turn while its subagents work), one you interrupted and weeks of nothing new
@@ -6976,7 +6976,7 @@ def went_on_undone(cache_root, chat_id, noted, was, host=""):
 # A refused reply's keys (jump.py --start-queued: tried again by itself), and what one says once a stop of
 # yours means it waits for you instead (note_user_stop)
 REFUSED_KEYS = ("refused", "refusals", "untilIdle")
-STOPPED_REPLY = "You stopped the chat after its background service refused this: it waits for you, Start it now or Cancel"
+STOPPED_REPLY = "You stopped the chat after its background service refused this: it waits for you, Start It Now or Cancel It"
 
 
 def note_user_stop(cache_root, chats, host="", now_ms=None):
@@ -7010,7 +7010,7 @@ def note_user_stop(cache_root, chats, host="", now_ms=None):
         for t in retries:
             tasks.remove(t)
         # (a reply for when its turn ends that its background service refused, tried again by itself: it
-        # carries your text, so it isn't dropped; it waits for you, Start it now or Cancel)
+        # carries your text, so it isn't dropped; it waits for you, Start It Now or Cancel It)
         refused = [t for t in mine if t.get("afterTurn") and t.get("refusals") and not t.get("error")]
         for t in refused:
             for key in REFUSED_KEYS:
@@ -7049,7 +7049,7 @@ def stop_keeping_hidden(cache_root, chats, host=""):
     by itself. In words ("" when it didn't keep going)."""
     ids = {c for c in chats if valid_id(c or "")}
     kept, taken = stop_keeping(cache_root, lambda k: k["chat"] in ids, host)
-    return "" if not kept else "It won't go on by itself any more" + (": its queued go-on is cancelled" if taken else "")
+    return "" if not kept else "It won't go on by itself anymore" + (": its queued go-on is canceled" if taken else "")
 
 
 def stop_keeping_account(cache_root, ours, host=""):
@@ -7058,9 +7058,9 @@ def stop_keeping_account(cache_root, ours, host=""):
     kept, taken = stop_keeping(cache_root, lambda k: ours(k["profile"]), host)
     if not kept:
         return ""
-    return ("Its chat that keeps going won't go on by itself any more" if kept == 1
-            else f"Its {kept} chats that keep going won't go on by themselves any more") + (
-        "" if not taken else ": the queued go-on is cancelled" if taken == 1 else ": their queued go-ons are cancelled")
+    return ("Its chat that keeps going won't go on by itself anymore" if kept == 1
+            else f"Its {kept} chats that keep going won't go on by themselves anymore") + (
+        "" if not taken else ": the queued go-on is canceled" if taken == 1 else ": their queued go-ons are canceled")
 
 
 def kept_chats(cache_root, moves=None):
@@ -8392,7 +8392,7 @@ def find_written_plan_chats(plans, ctx, writes, found):
 # settings.json (then it's for every project). Talpy Den lists the plans in
 # that folder of each project chats started in (and of each folder Claude
 # keeps in its list of projects, once their chats are deleted:
-# plan_folders), and in the project's .claude/plans (where Move to project
+# plan_folders), and in the project's .claude/plans (where Move to Project
 # puts a plan when the project names no folder), each once: under the
 # account whose chat made it, else the one with the newest chat there, with
 # the project's folder. What it read of
@@ -8407,7 +8407,7 @@ def find_written_plan_chats(plans, ctx, writes, found):
 # that made it is noted the first time they're matched (plan-projects.json).
 
 PLANS_SETTING = "plansDirectory"
-PROJECT_PLANS_DIR = os.path.join(".claude", "plans")  # (Move to project, where the project names no folder)
+PROJECT_PLANS_DIR = os.path.join(".claude", "plans")  # (Move to Project, where the project names no folder)
 LOCAL_SETTINGS = os.path.join(".claude", "settings.local.json")
 PROJECT_SETTINGS = os.path.join(".claude", "settings.json")
 PLAN_DIRS_CHECK_S = 3600  # the folder a plansDirectory value names is looked up again after this long
@@ -10588,7 +10588,7 @@ def run_task(home, extra_dirs, background, folder, profile_key, text, plan_slug=
     if plan_slug:
         plan = find_plan(profiles, plan_slug, plan_profile, home)
         if plan is None:
-            return {"ok": False, "message": "That plan isn't there any more"}
+            return {"ok": False, "message": "That plan isn't there anymore"}
     prompt = task_prompt(text, plan, home)
     folder = folder if isinstance(folder, str) and folder.startswith("/") else str(home)
     claude = claude or find_claude(home, ask_shell=True)
@@ -10927,7 +10927,7 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
         profile = next((p for p in [profile] + profiles if transcript_path(p, chat_id) is not None), profile)
     path = transcript_path(profile, chat_id)
     if path is None:
-        return {"ok": False, "message": "That chat isn't on this account any more"}
+        return {"ok": False, "message": "That chat isn't on this account anymore"}
     peek = chat_peek(path) or {}
     limited = (peek.get("stopped") or {}).get("kind") == "limit"
     if not force and not limited:
@@ -11053,7 +11053,7 @@ def plan_markdown(home, extra_dirs, slug, profile_key=None):
     host's plan opened here)."""
     path = find_plan(discover_profiles(home, extra_dirs), slug, profile_key, home)
     if path is None:
-        return {"ok": False, "message": "That plan isn't there any more"}
+        return {"ok": False, "message": "That plan isn't there anymore"}
     with open(path, "rb") as f:
         markdown = f.read(TASK_PLAN_MAX * 10).decode("utf-8", "replace")
     return {"ok": True, "message": "", "title": plan_title(path) or slug, "markdown": markdown, "path": str(path),
@@ -11477,7 +11477,7 @@ def interrupt_chat(entry):
         return False, "It doesn't run in tmux, so it can't be interrupted from here; stop it instead"
     state = session_state(entry)
     if state not in ("working", "waiting"):
-        return False, "It isn't working any more, so there's nothing to interrupt"
+        return False, "It isn't working anymore, so there's nothing to interrupt"
     if entry.get("status") == "shell":  # its turn is over: Claude is at its prompt
         return False, "Its turn is over (only a background command still runs), so a Ctrl+C would land at its prompt"
     tmux = shutil.which("tmux", path=os.pathsep.join([os.environ.get("PATH", ""), "/usr/bin", "/usr/local/bin", "/bin"]))
@@ -11527,7 +11527,7 @@ def find_chat_live(home, extra_dirs, session_id, profile_key=None):
 def stop_chat_by_id(home, extra_dirs, session_id, profile_key=None, busy_ok=False, wait=END_WAIT):
     found = find_chat_live(home, extra_dirs, session_id, profile_key)
     if found is None:
-        return False, "That chat isn't running any more"
+        return False, "That chat isn't running anymore"
     entry, runs_on = found
     return stop_chat(entry, busy_ok, wait, transcript_path(runs_on, session_id))
 
@@ -11536,7 +11536,7 @@ def interrupt_chat_by_id(home, extra_dirs, session_id, profile_key=None):
     """Interrupt a working chat: Ctrl+C in its tmux pane (interrupt_chat), or
     Esc into a background session (interrupt_background)."""
     found = find_chat_live(home, extra_dirs, session_id, profile_key)
-    return interrupt_live(*found) if found else (False, "That chat isn't running any more")
+    return interrupt_live(*found) if found else (False, "That chat isn't running anymore")
 
 
 def interrupt_live(entry, runs_on):
@@ -11924,7 +11924,7 @@ def interrupt_background(profile, entry):
     if entry.get("status") == "shell":
         return False, "Its turn is over (only a background command still runs), so there's nothing to stop"
     if session_state(entry) != "working":
-        return False, "It isn't working any more, so there's nothing to stop"
+        return False, "It isn't working anymore, so there's nothing to stop"
     size = tty_size(entry.get("pid"))
     if size is None:
         return False, ("Talpy Den can't read the size of its terminal (a terminal that shows it would be resized): "
@@ -12031,7 +12031,7 @@ def esc_through_attach(path, key, job_id, size):
 #   So Talpy Den reads what the session shows till that dialog is there or
 #   the chat is on (its session file), presses ↑ till the mark is on
 #   Enable Remote Control, then Enter; Esc if it never gets there. Your
-#   click on Turn on Remote Control is that answer: its tooltip says what
+#   click on Turn On Remote Control is that answer: its tooltip says what
 #   the dialog does. Answered, Claude doesn't ask again in that profile;
 # - off: with it on, the command opens Claude's dialog instead:
 #   "Disconnect this session", "Show QR code" (not always), "Continue", the
@@ -14241,7 +14241,7 @@ def starred_of(stars, host=""):
 # every client of the core shows the same. (The Plasma widget ignores them
 # until its list becomes the thin one.)
 #
-# A chat that needs you can be put aside there too (its menu's Mark as done
+# A chat that needs you can be put aside there too (its menu's Mark as Done
 # and Snooze): its "hold" ({"kind": "done" or "snooze", "at": when, "until": a
 # snooze's end or None, "said": a word for what it had said, "ask": the tool
 # use it asked about or None}). The core decides with it (it counts as done or
@@ -14372,9 +14372,9 @@ def change_mark(cache_root, chat_id, host="", color=KEEP, notify=KEEP, hold=KEEP
     if host and not HOST_IDENT.match(host):
         raise ValueError(f"Not a host: {host!r}")
     if color is not KEEP and color is not None and color not in MARK_COLORS:
-        raise ValueError(f"Not a colour: {color!r}")
+        raise ValueError(f"Not a color: {color!r}")
     if notify is not KEEP and not isinstance(notify, bool):
-        raise ValueError(f"Notify me is on or off: {notify!r}")
+        raise ValueError(f"Notify Me is on or off: {notify!r}")
     if hold is not KEEP and hold is not None and valid_hold(hold) != hold:
         raise ValueError(f"Not a hold: {hold!r}")
 
@@ -15491,7 +15491,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
             plan = next((p.plan for p in members if p.plan), None)
             detail = next((p.plan_detail for p in members if p.plan), None)
             group = {
-                # not logged in to an account: "Log in…" (accounts.py --login chatProfile)
+                # not logged in to an account: "Log In…" (accounts.py --login chatProfile)
                 "loggedOut": all(needs_login(p, logged_out) for p in members),
                 "id": short_id(gid),
                 "name": named.label,
@@ -15511,7 +15511,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
                 "projects": recent_projects([histories[p.real] for p in members], home),
             }
             if group["loggedOut"] and any(starts_without_login(p, logged_out) for p in members):
-                group["noLogin"] = True  # (its chats start all the same: New chat lists it)
+                group["noLogin"] = True  # (its chats start all the same: New Chat lists it)
             if any(p in in_use for p in members):
                 group["hidden"] = True  # (one you hid: shown while a chat of it is listed)
             # (a task can start in the background only where Claude trusts the folder)
@@ -17215,12 +17215,12 @@ def main(argv=None):
                 try:  # (a chat Claude moved: its colour and Notify me go with it in the file, as its star)
                     marks_moved(cache_root, result.get("moved") or {})
                 except Exception as exc:
-                    result["errors"].append(f"chats' colours and Notify me: {exc}")
+                    result["errors"].append(f"chats' colors and Notify Me: {exc}")
                 try:  # (listed whatever the move did, each under the id it goes on under: a quiet chat stays quiet;
                     # an SSH host's chats' too, kept here as their stars)
                     result["marks"] = marked_chats(cache_root, result.get("moved"))
                 except Exception as exc:
-                    result["errors"].append(f"chats' colours and Notify me: {exc}")
+                    result["errors"].append(f"chats' colors and Notify Me: {exc}")
             if (not remote or local) and (keep_going or cleanup_check or result.get("notifier") is True):
                 try:  # (this computer's chats and accounts for other programs: the jobs file, when they changed;
                     # a chat you put aside as its row shows it, by the marks listed above)

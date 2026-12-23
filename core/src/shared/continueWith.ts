@@ -1,4 +1,4 @@
-// Continue with… (the chat menu, every agent's chats): what a new chat, with any agent, is told of the chat it goes on
+// Continue With… (the chat menu, every agent's chats): what a new chat, with any agent, is told of the chat it goes on
 // from. Talpy Den puts it together from the chat's own messages, with no agent asked: it works at a usage limit and with
 // an agent that's gone, and the old chat stays as it is. You read it, and can change it, before it's sent
 

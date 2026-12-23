@@ -16,7 +16,7 @@
 // - A page that closes with a dialog open: it resolves as dismissed (undefined; a quickPick hides, as Escape), and a
 //   progress task runs on. Disposed: the same, and the page told to close them.
 // - statusMessage and progress go to the page without waiting for an answer; progress shows till its task ends.
-// - modalOn(page): a modal message box (or the New chat dialog) is open there (from when it's posted till it's
+// - modalOn(page): a modal message box (or the New Chat dialog) is open there (from when it's posted till it's
 //   answered, closed or its page goes), which holds that window's keys and its close, as VS Code's dialog holds VS
 //   Code's (the app's chat windows: Ctrl+W doesn't take the task you're typing with it)
 // - No timeouts: a dialog may stay open for hours.
@@ -164,7 +164,7 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
     return typeof answer === "string" ? answer : undefined;
   }
 
-  // The New chat dialog (shared/newChat.ts), over the page as a modal message is: its answer as the page gave it (the
+  // The New Chat dialog (shared/newChat.ts), over the page as a modal message is: its answer as the page gave it (the
   // core checks it: newChat.ts answerOf), or undefined when its page went. Its Choose a Folder… asks choose (the app's
   // folder dialog, while the dialog stays), and the folder picked is told back (dialogUpdate's chosen). later: the form
   // shown is its last as the dialog shows, and each newer one is told (dialogUpdate's form)

@@ -1,5 +1,5 @@
 // What you allowed other coding agents, for the Permissions tab: your yeses to start one (consent.ts), and GitHub
-// Copilot's own Always allow list on each machine (its permissions-config.json, read and written there by week.py: no
+// Copilot's own Always Allow list on each machine (its permissions-config.json, read and written there by week.py: no
 // other agent's list is documented), each taken back one by one.
 //
 // Copilot reads its list as a chat starts and writes it as you allow things, so a rule goes out of the file only while
@@ -194,7 +194,7 @@ export class AgentRules {
     for (;;) {
       if (!look.ok || look.problem) return { ok: false, message: look.problem || look.message || "no answer" };
       const rule = look.rules.find((r) => r.id === id);
-      if (!rule) return { ok: false, message: `That rule isn't in ${look.where} any more` };
+      if (!rule) return { ok: false, message: `That rule isn't in ${look.where} anymore` };
       const host = this.p.host();
       if (began && host !== began) return { ok: false, message: "Talpy Den is closing" }; // (the agents' host went meanwhile)
       const working = () => (host?.atWorkThere(at, COPILOT) ?? []).filter((c) => !agreed.stop.has(c.key));

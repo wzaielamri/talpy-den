@@ -15,7 +15,7 @@
   "retry": [
     {"what": "refused, tried again in a minute", "refused": "its service said no", "error": "", "inMs": 60000, "shows": true},
     {"what": "refused, its try's time has come", "refused": "its service said no", "error": "", "inMs": -1000, "shows": false},
-    {"what": "refused, then Start it now failed", "refused": "its service said no", "error": "its terminal is gone", "inMs": 60000, "shows": false},
+    {"what": "refused, then Start It Now failed", "refused": "its service said no", "error": "its terminal is gone", "inMs": 60000, "shows": false},
     {"what": "never refused, waiting for a usage limit", "refused": "", "error": "", "inMs": 3600000, "shows": false}
   ]
 }

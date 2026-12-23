@@ -1,4 +1,4 @@
-// Chats you put aside while they needed you (the chat menu's Mark as done and Snooze, kept with the chat's marks:
+// Chats you put aside while they needed you (the chat menu's Mark as Done and Snooze, kept with the chat's marks:
 // talpy_den.py change_mark's hold, in this computer's status, an SSH host's chats' too). The core decides here, as each
 // status comes in and when a snooze's time comes (Dashboard): while the chat waits as it did when you put it aside
 // (model.ts holdNow), its rows carry the hold (session.held), so it counts as done or snoozed everywhere (the badge,

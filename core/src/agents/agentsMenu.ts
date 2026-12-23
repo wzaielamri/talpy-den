@@ -78,7 +78,7 @@ export class AgentsMenu {
     const known = OPTION_KINDS.some((k) => listOf(l.options, k).length > 0);
     const starred = settings.starredModels(key).length;
     const items: Item[] = [
-      ...(isDefault ? [] : [{ label: "$(star-full) Make Default", description: "New chat starts with it", go: () => setDefaultAgent(host, key) }]),
+      ...(isDefault ? [] : [{ label: "$(star-full) Make Default", description: "New Chat starts with it", go: () => setDefaultAgent(host, key) }]),
       ...(known || l.server || !other ? [{ label: "$(settings-gear) New Chats Start With…", description: startsText(l.options, settings.startsWith(key)),
         go: async () => (other ? chats.pickStartsWith(other, l.name, await this.optionsNow(l)) : this.p.claudeStarts()) }] : []),
       ...(l.options.models.length || l.server || starred ? [{ label: "$(star-empty) Starred Models…", ...(starred ? { description: `${starred} starred` } : {}),
@@ -91,7 +91,7 @@ export class AgentsMenu {
       items.push(...(allow.length ? [{ label: "$(check) Allow…", description: "its command may be another program", go: () => this.allowOn(allow, id) }] : []),
         ...(signIn.length ? [{ label: "$(sign-in) Sign In…", go: () => this.signs("signIn", id, signIn) }] : []),
         ...(signOut.length ? [{ label: "$(sign-out) Sign Out…", go: () => this.signs("signOut", id, signOut) }] : []),
-        { label: "$(trash) Remove", description: "New chat stops offering it; the agent itself stays installed", go: () => this.ask({ type: "agentsPage", act: "remove", host: null, agent: id }) });
+        { label: "$(trash) Remove", description: "New Chat stops offering it; the agent itself stays installed", go: () => this.ask({ type: "agentsPage", act: "remove", host: null, agent: id }) });
     } else {
       const server = settings.modelServers().find((s) => key.endsWith(s.id));
       const has = this.p.page.now().servers.servers.find((s) => s.id === server?.id)?.key; // ("": not looked up yet)
@@ -136,7 +136,7 @@ export class AgentsMenu {
     return !!r?.ask && !r.command;
   }
 
-  // Allow…: its question, in the words New chat asks it with; whether it's allowed (or was never asked about)
+  // Allow…: its question, in the words New Chat asks it with; whether it's allowed (or was never asked about)
   private async allow(host: string | null, agent: string): Promise<boolean> {
     if (!this.asksFirst(host, agent)) return true;
     const r = this.rowOn(host, agent)!;
@@ -218,7 +218,7 @@ export class AgentsMenu {
         return checked && !checked.ok ? checked.message : null;
       } });
     if (!url?.trim()) return;
-    const name = await host.input({ title: `${title} (2/3)`, prompt: "Its name in New chat", value: was?.name ?? hostOf(url), ignoreFocusOut: true });
+    const name = await host.input({ title: `${title} (2/3)`, prompt: "Its name in New Chat", value: was?.name ?? hostOf(url), ignoreFocusOut: true });
     if (name === undefined) return;
     const key = await host.input({ title: `${title} (3/3)`, prompt: was ? "Its API key. Leave it empty to keep the one it has." : "Its API key, kept in your desktop keyring. Leave it empty if it needs none.", password: true, ignoreFocusOut: true });
     if (key === undefined) return;
@@ -229,7 +229,7 @@ export class AgentsMenu {
     const label = name.trim() || hostOf(url);
     await this.look(null, "Looking for OpenCode…");
     const there = this.p.page.now().agents.opencode;
-    if (!needsCopy(there)) return void host.message("info", noLinks(`${label} is added. New chat lists it.`));
+    if (!needsCopy(there)) return void host.message("info", noLinks(`${label} is added. New Chat lists it.`));
     const not = there.own && there.checked ? `, and ${there.checked.why}` : ", which isn't installed on this computer";
     if ((await host.message("info", noLinks(`${label} is added. Its chats run through OpenCode${not}.`), {}, INSTALL_COPY)) === INSTALL_COPY)
       await this.install(null);
@@ -266,7 +266,7 @@ export class AgentsMenu {
     await this.p.host.progress({ where: "notification", title: "Installing OpenCode…" }, () => done);
     const wrong = last?.opencode.said || last?.problem;
     if (wrong) return void this.p.host.message("warning", noLinks(wrong));
-    this.say(`Talpy Den's copy of OpenCode is installed ${where}. New chat lists your model servers.`);
+    this.say(`Talpy Den's copy of OpenCode is installed ${where}. New Chat lists your model servers.`);
   }
 }
 

@@ -48,19 +48,19 @@ test("Claude's other ways to send are refused with the agent's name; pictures as
   assert.deepEqual(seeing.asked, [["send", seeing.key, "Look [Image #1]", [PNG], "Look [Image: /p/a.png]"]]);
   // (a chat the host doesn't have open)
   assert.deepEqual(await driver.send(chatOf(agents, { key: "acp||acp:gemini|gone", chatId: "gone", sessionId: "gone" }), "Hi", []),
-                   { ok: false, message: "This chat isn't open any more." });
+                   { ok: false, message: "This chat isn't open anymore." });
 });
 
 test("Stop cancels the agent's turn; one at rest has nothing to stop", async () => {
   const agents = new FakeAgents();
   const driver = new AcpDriver(agents.host);
-  assert.deepEqual(await driver.interrupt(chatOf(agents)), { ok: false, message: "It isn't working any more, so there's nothing to stop" });
+  assert.deepEqual(await driver.interrupt(chatOf(agents)), { ok: false, message: "It isn't working anymore, so there's nothing to stop" });
   turnStarted(agents.state, "Fix it", AGENT_T0 + 1);
   assert.deepEqual(await driver.interrupt(chatOf(agents)), { ok: true, message: "" });
   assert.deepEqual(agents.asked, [["cancel", agents.key]]);
 });
 
-test("an answer picks the agent's own choice: by its id, or Allow, Always allow and Deny as the first of their kind", async () => {
+test("an answer picks the agent's own choice: by its id, or Allow, Always Allow and Deny as the first of their kind", async () => {
   const agents = new FakeAgents();
   const driver = new AcpDriver(agents.host);
   const ask = (id: string) => (agents.view.asks = [askOf(id, agents.key)]);
@@ -81,7 +81,7 @@ test("an answer picks the agent's own choice: by its id, or Allow, Always allow 
                                   ["answer", "a5", "never"], ["answer", "a6", "always"]]);
 });
 
-test("an answer to a prompt that isn't asked any more is refused, nothing asked of the host; one it can't take, said", async () => {
+test("an answer to a prompt that isn't asked anymore is refused, nothing asked of the host; one it can't take, said", async () => {
   const agents = new FakeAgents();
   const driver = new AcpDriver(agents.host);
   assert.deepEqual(await driver.answer(chatOf(agents), "allow", shownOf("old")), { ok: false, message: "That prompt was already answered." });
@@ -188,6 +188,6 @@ test("a chat found by its row's key, else by its agent, machine and id", async (
   assert.deepEqual(agents.asked, [["send", agents.key, "Hi", []]]);
   // (another agent's, another machine's, another id: none of them)
   for (const other of [{ profileDir: "acp:codex" }, { host: undefined }, { chatId: "s-1", sessionId: "s-1" }])
-    assert.deepEqual(await driver.send({ ...ref, ...other }, "Hi", []), { ok: false, message: "This chat isn't open any more." }, JSON.stringify(other));
+    assert.deepEqual(await driver.send({ ...ref, ...other }, "Hi", []), { ok: false, message: "This chat isn't open anymore." }, JSON.stringify(other));
   assert.equal(agents.asked.length, 1);
 });

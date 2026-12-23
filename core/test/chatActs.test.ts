@@ -1,6 +1,6 @@
 // What each act of the chat menu does (chatActs.ts runChatAct, the same for a row's message and a chat pane's): the
 // action the row's button ran, once, for the chat by its id and host; a colour and Notify me through jump.py --mark;
-// Rename by /rename sent after the turn, Move to another account by a pick of the machine's other accounts, then the
+// Rename by /rename sent after the turn, Move to Another Account by a pick of the machine's other accounts, then the
 // hand-over. A chat's name is for display only: what runs goes by its id.
 
 import assert from "node:assert/strict";
@@ -87,9 +87,9 @@ test("an agent's chat: Claude Code's acts refused by name, Stop through Talpy Ch
   const deps: ChatActDeps = { actions, panes, dash, queueContinue: (chat, keep) => (calls.push({ name: "queueContinue", args: [chat, keep] }), Promise.resolve({ ok: true, message: "" })) };
   const chat = { key: "acp|lab|acp:claude-acp|c1", sessionId: "c1", chatId: "c1", profileDir: "acp:claude-acp", name: "Fix it", host: "lab", pid: null } as ChatRef;
   const refused: [ChatAct, string][] = [
-    [{ act: "keepGoing", on: true }, "Keep going after limits"], [{ act: "goOn" }, "Go on at the limit's reset"],
-    [{ act: "share" }, "Share or move to another account"], [{ act: "moveAccount" }, "Move to another account"],
-    [{ act: "moveToClaudeCode" }, "Move to a Claude Code panel"], [{ act: "remoteControl", on: true }, "Remote Control"],
+    [{ act: "keepGoing", on: true }, "Keep Going After Limits"], [{ act: "goOn" }, "Go On at the Limit's Reset"],
+    [{ act: "share" }, "Share or Move to Another Account"], [{ act: "moveAccount" }, "Move to Another Account"],
+    [{ act: "moveToClaudeCode" }, "Move to a Claude Code Panel"], [{ act: "remoteControl", on: true }, "Remote Control"],
     [{ act: "pickMode" }, "Permission mode"],
   ];
   for (const [act, feature] of refused)
@@ -163,14 +163,14 @@ test("each act runs its action once, with the chat's id and host", async () => {
     [{ act: "keepGoing", on: true }, "keepGoing", [chat, true]],
     [{ act: "keepGoing", on: false }, "keepGoing", [chat, false]],
     [{ act: "window" }, "panes.open", [chat, "chat", false]], // (its own window, whatever Open chats in says)
-    [{ act: "tab" }, "panes.openInTab", [chat]], // (VS Code's Open in ▸ Editor Tab)
-    [{ act: "sideBar" }, "panes.openInSideBar", [chat]], // (VS Code's Open in ▸ Side Bar)
-    [{ act: "tile" }, "panes.showTile", [chat, "chat", true, false]], // (Open in ▸ Chat area, side by side: beside the others)
-    [{ act: "full" }, "panes.showTile", [chat, "chat", true, true]], // (Open in ▸ Chat area: in place of the one you were in)
-    [{ act: "defaultSetting" }, "panes.showOpensInSetting", []], // (Open in ▸ Change default…: Settings at Click opens)
+    [{ act: "tab" }, "panes.openInTab", [chat]], // (VS Code's Open In ▸ Editor Tab)
+    [{ act: "sideBar" }, "panes.openInSideBar", [chat]], // (VS Code's Open In ▸ Side Bar)
+    [{ act: "tile" }, "panes.showTile", [chat, "chat", true, false]], // (Open In ▸ Chat Area, Side by Side: beside the others)
+    [{ act: "full" }, "panes.showTile", [chat, "chat", true, true]], // (Open In ▸ Chat area: in place of the one you were in)
+    [{ act: "defaultSetting" }, "panes.showOpensInSetting", []], // (Open In ▸ Change Default…: Settings at Click opens)
     [{ act: "place" }, "open", [chat]],
-    [{ act: "terminal" }, "open", [chat, true, true]], // (Open in ▸ Terminal: where it runs; one that isn't running, reopened in one)
-    [{ act: "claudeCode" }, "open", [chat, true, false]], // (Open in ▸ Claude Code Panel, where it runs)
+    [{ act: "terminal" }, "open", [chat, true, true]], // (Open In ▸ Terminal: where it runs; one that isn't running, reopened in one)
+    [{ act: "claudeCode" }, "open", [chat, true, false]], // (Open In ▸ Claude Code Panel, where it runs)
     [{ act: "goOn" }, "queueContinue", [chat, false]],
     [{ act: "rename" }, "panes.rename", [chat]],
     [{ act: "share" }, "share", [chat]],
@@ -194,7 +194,7 @@ test("each act runs its action once, with the chat's id and host", async () => {
   const ref = { ...chat, host: undefined, pid: null };
   await runChatAct(atLimit, ref, { act: "keepGoing", on: true });
   assert.deepEqual(calls, [{ name: "queueContinue", args: [ref, true] }]);
-  // Open in ▸ Claude Code Panel for one that isn't running: reopened in a Claude Code panel
+  // Open In ▸ Claude Code Panel for one that isn't running: reopened in a Claude Code panel
   calls.length = 0;
   await runChatAct(deps, { ...chat, pid: null }, { act: "claudeCode" });
   assert.deepEqual(calls, [{ name: "openInClaudeCode", args: [{ ...chat, pid: null }] }]);
@@ -204,7 +204,7 @@ test("each act runs its action once, with the chat's id and host", async () => {
   for (const act of [{ act: "tile" }, { act: "full" }] as ChatAct[])
     assert.deepEqual(await runChatAct(noArea, chat, act), { ok: false, message: "" }, JSON.stringify(act));
   assert.deepEqual(calls, []);
-  // Change default… opens Settings wherever (ChatPanes picks Click opens, with Chat Place or Open chats in where there are)
+  // Change Default… opens Settings wherever (ChatPanes picks Click opens, with Chat Place or Open chats in where there are)
   for (const where of [noArea, { ...deps, panes: { ...panes, tilesHere: false, sideCan: true } as unknown as ChatPanes }]) {
     calls.length = 0;
     await runChatAct(where, chat, { act: "defaultSetting" });
@@ -242,10 +242,10 @@ test("color and notify are one jump.py --mark each", async () => {
   ]);
 });
 
-// Mark as done and Snooze put a chat that waits for you aside, with what it had said then (holdSaid) and
+// Mark as Done and Snooze put a chat that waits for you aside, with what it had said then (holdSaid) and
 // the prompt it asks (its tool use), a snooze's end from this computer's clock; back with --hold none; a chat that
 // doesn't wait (any more) is refused; hidden, a chat put aside loses its hold too
-test("Mark as done, Snooze and back are jump.py --mark --hold, for a chat that waits for you", async () => {
+test("Mark as Done, Snooze and back are jump.py --mark --hold, for a chat that waits for you", async () => {
   const waits = session({ state: "waiting", detail: "Shall I push?", permission: { tool: "Bash", line: "Bash: git push", command: "git push", file: "",
     diff: [], always: "", request: null, toolUse: "toolu_01A", answer: "hook" } });
   const { helpers, deps, errors } = realActions(stateOf([account("personal", 40, { sessions: [waits] })]));
@@ -352,7 +352,7 @@ test("Hide on an agent's chat that asks or works by now: refused, nothing closed
 
 // A row's key gone stale (the chat's row changed meanwhile): found by its id among its own kind's rows, so a claude-acp
 // chat and the Claude chat it is (one id) never stand in for each other; here the twin waits, the chat itself doesn't
-test("Mark as done by a stale key: an agent's chat and its Claude twin of one id never stand in for each other", async () => {
+test("Mark as Done by a stale key: an agent's chat and its Claude twin of one id never stand in for each other", async () => {
   const ask = { tool: "Bash", line: "Bash: git push", command: "git push", file: "", diff: [], always: "", request: null, toolUse: "toolu_01A", answer: "hook" as const };
   const claudeRow = (state: Session["state"]) => session({ state, ...(state === "waiting" ? { permission: ask } : {}) });
   const agentRow = (state: Session["state"]) => session({ key: "acp||acp:claude|c1", profileDir: "acp:claude", agent: "acp:claude", state,
@@ -459,7 +459,7 @@ test("a switch's act says whether its action took; a failure says why", async ()
   assert.deepEqual(failing.errors, ["Couldn't star it: jump.py: no such chat"], "said on the error line too, as before");
   // a go-on that can't be queued (no limit stops it now): not ok, and why
   assert.deepEqual(await runChatAct(failing.deps, { ...chat, host: undefined }, { act: "goOn" }),
-    { ok: false, message: "Couldn't queue it: that chat isn't listed any more, or no usage limit stops it now." });
+    { ok: false, message: "Couldn't queue it: that chat isn't listed anymore, or no usage limit stops it now." });
 });
 
 test("share or move to another account: the machine's other accounts to move it to, then sharing it; a pick hands over", async () => {
@@ -475,10 +475,10 @@ test("share or move to another account: the machine's other accounts to move it 
   // the chat's own account left out; the most room first, by the fullest limit of each (moveTargets);
   // then, a chat no Claude has open, sharing it with all of them (Share… was an item of its own)
   assert.deepEqual(items.map((i) => [i.label, i.description, !!i.separator]),
-    [["Move to work · Max", "5-hour limit 10% used", false], ["Move to team · Max", undefined, false], ["", undefined, true], ["Share with all accounts", undefined, false]]);
+    [["Move to work · Max", "5-hour limit 10% used", false], ["Move to team · Max", undefined, false], ["", undefined, true], ["Share with All Accounts", undefined, false]]);
   assert.deepEqual(helpers, [["jump.py", ["--continue", "c1", "--profile", "team", "--print-command"]]]);
   // the old Share… message goes there too: shared with all of them, nothing reopened
-  fake.answer.pick = (items) => items.find((i) => i.label === "Share with all accounts");
+  fake.answer.pick = (items) => items.find((i) => i.label === "Share with All Accounts");
   await runChatAct(deps, chat, { act: "share" });
   assert.deepEqual(helpers[1], ["jump.py", ["--share", "c1", "--profile", ".claude-personal"]]);
   // a shared one: shared with those that haven't it, or kept on one that has, asked first, naming those that lose it, one
@@ -489,23 +489,23 @@ test("share or move to another account: the machine's other accounts to move it 
   let offered: [string, string | undefined][] = [];
   shared.fake.answer.pick = (items) => {
     offered = items.map((i) => [i.label, i.description]);
-    return items.find((i) => i.label.startsWith("Keep only on work"));
+    return items.find((i) => i.label.startsWith("Keep Only on work"));
   };
   await runChatAct(shared.deps, { ...chat, shared: true } as ChatRef, { act: "moveAccount" });
-  assert.deepEqual(offered.slice(-3), [["Share with all accounts", "adds team · Max"], ["Keep only on personal · Max…", undefined], ["Keep only on work · Max…", undefined]]);
+  assert.deepEqual(offered.slice(-3), [["Share with All Accounts", "adds team · Max"], ["Keep Only on personal · Max…", undefined], ["Keep Only on work · Max…", undefined]]);
   assert.deepEqual(shared.helpers, [["jump.py", ["--who", "c1"]], ["jump.py", ["--who", "c1"]]]);
   assert.equal(shared.fake.recorded.messages[0].options?.detail, "Removes it from personal · Max, old (hidden). Its plan stays there.");
   // (copies that came apart are one chat again before it's kept: who has the other one loses it too)
   const copies = [on("personal", "work", "old")].map((a) => ({ ...a, on: a.on!.map((h, i) => ({ ...h, copy: i, joins: i < 2 })) }));
   const joined = realActions(stateOf(groups), [...copies, ...copies] as unknown as Partial<Answer>[]);
-  joined.fake.answer.pick = (items) => items.find((i) => i.label.startsWith("Keep only on work"));
+  joined.fake.answer.pick = (items) => items.find((i) => i.label.startsWith("Keep Only on work"));
   await runChatAct(joined.deps, { ...chat, shared: true } as ChatRef, { act: "moveAccount" });
   assert.match(joined.fake.recorded.messages[0].options?.detail ?? "", /^Removes it from personal · Max\./);
   // (it couldn't be asked: each account offered, as before)
   const unasked = realActions(stateOf(groups), [{ ok: false }]);
   unasked.fake.answer.pick = (items) => ((offered = items.map((i) => [i.label, i.description])), undefined);
   await runChatAct(unasked.deps, { ...chat, shared: true } as ChatRef, { act: "moveAccount" });
-  assert.deepEqual(offered.slice(-3).map(([l]) => l), ["Keep only on personal · Max…", "Keep only on team · Max…", "Keep only on work · Max…"]);
+  assert.deepEqual(offered.slice(-3).map(([l]) => l), ["Keep Only on personal · Max…", "Keep Only on team · Max…", "Keep Only on work · Max…"]);
   // running, idle in its terminal: the accounts alone, and Claude there quits first
   const idle = session({ pid: 4242, state: "idle" });
   const live = realActions(stateOf([account("personal", 97, { sessions: [idle] }), account("work", 10)]));
@@ -532,7 +532,7 @@ test("a moved chat opens where chats open, on the account it was moved to; a cop
   await term.actions.handOver(chat, "work");
   assert.deepEqual(term.terminals.runs.map((r) => [r.name, r.command]), [["Fix it", said.command]]);
   assert.deepEqual(infos, ["Moved “Fix it” to work · Max. Its plan came along; the older one on work is in the Trash."]);
-  // a Go on at … queued for it goes along, and goes on there
+  // a Go On at … queued for it goes along, and goes on there
   const state = stateOf(groups);
   Object.assign(state.status!, { queue: [{ id: "q1", chat: "c1", startAt: Date.now() + 3_600_000 }] });
   const waits = realActions(state, [{ ...said, message: "Continuing it on work" }]);
@@ -553,7 +553,7 @@ test("a moved chat opens where chats open, on the account it was moved to; a cop
   assert.deepEqual([refused.terminals.runs, refused.errors], [[], ["Couldn't continue it there: It's open on personal."]]);
   // the copy on work doesn't follow it any more: offered with the accounts
   const join = realActions(stateOf(groups));
-  join.fake.answer.pick = (items) => items.find((i) => i.label === "Join with the copy on work");
+  join.fake.answer.pick = (items) => items.find((i) => i.label === "Join with the Copy on work");
   await runChatAct(join.deps, chat, { act: "moveAccount" });
   assert.deepEqual(join.helpers, [["jump.py", ["--join", "c1"]]]);
 });
@@ -579,7 +579,7 @@ test("a move turns Remote Control off first; one that won't go off moves all the
   stuck.fake.answer.pick = (items) => items[0];
   await runChatAct(stuck.deps, chat, { act: "moveAccount" });
   assert.deepEqual(stuck.helpers, [could, off, moved]);
-  assert.ok(stuck.fake.recorded.logs.some((l) => l.includes("Move to another account: Remote Control: Its prompt has text in it")), stuck.fake.recorded.logs.join("\n"));
+  assert.ok(stuck.fake.recorded.logs.some((l) => l.includes("Move to Another Account: Remote Control: Its prompt has text in it")), stuck.fake.recorded.logs.join("\n"));
   // Remote Control off already, or a chat no Claude has open: nothing typed
   const plain = realActions(stateOf([account("personal", 97, { sessions: [{ ...rc, remoteControl: null }] }), account("work", 10)]));
   plain.fake.answer.pick = (items) => items[0];

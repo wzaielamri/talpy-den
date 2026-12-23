@@ -313,7 +313,7 @@ test("no window: an agent at work keeps the agents' host till it's done, then it
 });
 
 // Windows with model servers of their own (talpyDen.modelServers): the agents' host knows every window's, named as the
-// newest window names them, from its start (a chat recorded with a server's agent is named before any New chat); a
+// newest window names them, from its start (a chat recorded with a server's agent is named before any New Chat); a
 // start passes its own window's (acpOpencode.test.ts)
 test("the agents' host: the model servers of every window sharing the core, named from the start", { timeout: 60000 }, async (t) => {
   const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" });
@@ -353,7 +353,7 @@ test("no window: the core tells of its agents' chats on the desktop, a permissio
   fs.mkdirSync(pets);
   for (const pose of ["oncall", "trophy"]) fs.writeFileSync(path.join(pets, `notify-${pose}.svg`), "<svg/>");
   const options = [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Deny", kind: "reject_once" },
-                   { optionId: "always", name: "Always allow", kind: "allow_always" }];
+                   { optionId: "always", name: "Always Allow", kind: "allow_always" }];
   fs.writeFileSync(scenario, JSON.stringify({ record, turns: [[{ ask: { toolCallId: "t1", options } }, { ask: { toolCallId: "t2", options } }, { say: "Done." }]] }));
   t.after(() => {
     try {
@@ -376,13 +376,13 @@ test("no window: the core tells of its agents' chats on the desktop, a permissio
   assert.ok(await until(() => c.journal.filter((l) => / left: 0 open$/.test(l)).length === 2), c.journal.join("\n"));
   assert.ok(await until(() => shown.length === 1), "the ask that waited as the window left, taken over");
   const taken = shown[0].n;
-  assert.deepEqual([taken.actions, taken.expireMs > 0, typeof taken.key], [["Allow once", "Deny", "Always allow"], true, "string"], "the agent's own choices");
+  assert.deepEqual([taken.actions, taken.expireMs > 0, typeof taken.key], [["Allow Once", "Deny", "Always Allow"], true, "string"], "the agent's own choices");
   await sleep(100);
   assert.deepEqual([shown.length, closed], [1, []], "once, and open while it waits");
   shown[0].answer(0); // (Allow, from the notification: through the agents' host)
   assert.ok(await until(() => shown.length === 2), "its next ask told");
   const ask = shown[1].n;
-  assert.deepEqual([ask.actions, ask.key, closed], [["Allow once", "Deny", "Always allow"], taken.key, [taken.key]], "the one answered withdrawn");
+  assert.deepEqual([ask.actions, ask.key, closed], [["Allow Once", "Deny", "Always Allow"], taken.key, [taken.key]], "the one answered withdrawn");
   shown[1].answer(0);
   assert.ok(await until(() => shown.length === 3), "its turn's end told");
   assert.deepEqual([shown[2].n.actions, closed], [[], [taken.key, ask.key]], "the ask's notification withdrawn once answered");
@@ -529,7 +529,7 @@ test("no window, an agent's ask after it left: the core tells of it from then on
   assert.equal(made, 0, "none at work: nothing started");
   fs.writeFileSync(ask, "");
   assert.ok(await until(() => shown.length === 1), "the ask told");
-  assert.deepEqual([shown[0].n.summary, shown[0].n.actions, made], ["PROMPT-WORDS asks for a permission", ["Allow once", "Deny"], 1]);
+  assert.deepEqual([shown[0].n.summary, shown[0].n.actions, made], ["PROMPT-WORDS asks for a permission", ["Allow Once", "Deny"], 1]);
   shown[0].answer(0);
   assert.ok(await until(() => fs.readFileSync(record, "utf8").includes('"answered"')), "answered from its notification");
   assert.ok(fs.readFileSync(record, "utf8").includes('"optionId":"yes"'));
@@ -571,7 +571,7 @@ test("a window comes while the core tells of an agent's chat that waits: that wi
   assert.deepEqual([handed, closed], [[undefined, [key]], [key]]);
   const told = () => w2.fake.recorded.messages.filter((m) => m.text.startsWith("PROMPT-WORDS asks for a permission"));
   assert.ok(await until(() => told().length === 1), "the window tells it");
-  assert.deepEqual(told()[0].actions.slice(0, 2), ["Allow once", "Deny…"]);
+  assert.deepEqual(told()[0].actions.slice(0, 2), ["Allow Once", "Deny…"]);
   await windowOn(c.socket);
   assert.deepEqual(handed.at(-1), undefined, "once");
   await agents.cancel(r.key);

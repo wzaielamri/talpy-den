@@ -306,7 +306,7 @@ test("a server's chat here: its config written in the state folder (0600, its fo
   hosts.push(gone);
   const g = await gone.start({ machine: HERE, agent, cwd: root, launch: serverLaunch(fakeLaunch(w)) });
   assert.equal(g.ok, false);
-  assert.match(g.ok ? "" : g.message, /^Lab models \(OpenCode\) didn't start\. This model server isn't in your settings any more\./);
+  assert.match(g.ok ? "" : g.message, /^Lab models \(OpenCode\) didn't start\. This model server isn't in your settings anymore\./);
   // (its config goes as its process ends; the next start's has a name and a key variable of its own)
   h.dispose();
   await until(() => !holding(KEY).environ.length);
@@ -437,7 +437,7 @@ test("a server's chat in a folder with an OpenCode config and a plugin of its ow
 });
 
 // The app and a VS Code window may share one core, each with its own talpyDen.modelServers: a start uses the servers of
-// the window it comes from (New chat's offers are that window's too), whatever the other window lists
+// the window it comes from (New Chat's offers are that window's too), whatever the other window lists
 test("a server's chat starts with the servers of the window that starts it, not another window's", async () => {
   const state = join(root, "state-windows");
   const other: ModelServer = { id: serverId("https://other.example.org/v1"), name: "Other", url: "https://other.example.org/v1" };
@@ -456,9 +456,9 @@ test("a server's chat starts with the servers of the window that starts it, not 
   hosts.push(listed);
   const refused = await listed.start({ machine: HERE, agent, cwd: root, launch: serverLaunch(fakeLaunch(scenario({ turns: [[]] }))), servers: [other] });
   assert.equal(refused.ok, false);
-  assert.match(refused.ok ? "" : refused.message, /This model server isn't in your settings any more\. Add it again in the app's Settings → Agents\./);
+  assert.match(refused.ok ? "" : refused.message, /This model server isn't in your settings anymore\. Add it again in the app's Settings → Agents\./);
   const vs = await listed.start({ machine: HERE, agent, cwd: root, launch: serverLaunch(fakeLaunch(scenario({ turns: [[]] }))), servers: [other], client: "vscode" });
-  assert.match(vs.ok ? "" : vs.message, /This model server isn't in your settings any more\. Add it again with Agents… in Talpy Den's ⋯ menu\.$/);
+  assert.match(vs.ok ? "" : vs.message, /This model server isn't in your settings anymore\. Add it again with Agents… in Talpy Den's ⋯ menu\.$/);
   listed.dispose();
   await until(() => !holding(KEY).environ.length);
 });
@@ -555,7 +555,7 @@ test("New chat: Goose with each model of a local Ollama, \"goose · <model> (Oll
   const plain = search.offers().find((o) => o.id === "acp:goose" && !o.machine)!;
   const late = await search.ollamaOffer(plain, "model-22");
   assert.equal(typeof late === "string" ? late : late.launch?.env.GOOSE_MODEL, "model-22");
-  assert.match(String(await search.ollamaOffer(plain, "model-30")), /has no model model-30 any more/);
+  assert.match(String(await search.ollamaOffer(plain, "model-30")), /has no model model-30 anymore/);
   assert.deepEqual(search.offers().filter((o) => o.id === "acp:goose").map((o) => [o.machine, o.launch?.env]), [["", {}], ["lab", {}]]);
   // (no Goose here: Ollama never asked; no Ollama: none offered)
   asked = 0;
@@ -590,8 +590,8 @@ test("your own OpenCode's version: what --version printed read as a version (its
   assert.equal(forClient(ownRefusal("on lab", ownOpenCode("1.0.12")), "vscode"), "Your OpenCode on lab is 1.0.12. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Update it, or install Talpy Den's copy with Agents… in Talpy Den's ⋯ menu.");
   assert.equal(forClient("The key kept for Lab isn't one line of text. Enter it again in the app's Settings → Agents.", "vscode"),
     "The key kept for Lab isn't one line of text. Enter it again with Agents… in Talpy Den's ⋯ menu.");
-  assert.equal(forClient("This model server isn't in your settings any more. Add it again in the app's Settings → Agents.", "vscode"),
-    "This model server isn't in your settings any more. Add it again with Agents… in Talpy Den's ⋯ menu.");
+  assert.equal(forClient("This model server isn't in your settings anymore. Add it again in the app's Settings → Agents.", "vscode"),
+    "This model server isn't in your settings anymore. Add it again with Agents… in Talpy Den's ⋯ menu.");
   assert.equal(forClient(ownRefusal("on lab", ownOpenCode("1.0.12")), "app"), ownRefusal("on lab", ownOpenCode("1.0.12")));
   assert.equal(ownRefusal("on lab", ownOpenCode("3.0.0")), "Your OpenCode on lab is 3.0.0. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Use a version before 3.0, or install Talpy Den's copy in the app's Settings → Agents.");
   assert.deepEqual([OPENCODE_FLOOR, OPENCODE_BEFORE], ["2.5.1", "3.0.0"]);
@@ -692,7 +692,7 @@ test("a server's chat with an OpenCode of yours outside the agents' folders: not
   const { h, home } = ownHost();
   const own = ownOpenCodeIn(home, "2.5.1\n", "", join(home, "tools"));
   const r = await ownStart(h, own.path);
-  assert.match(r.r.ok ? "" : r.r.message, /Allow this command first, in New chat or in the app's Settings → Agents/);
+  assert.match(r.r.ok ? "" : r.r.message, /Allow this command first, in New Chat or in the app's Settings → Agents/);
   assert.deepEqual(own.asked(), []);
   assert.equal(ownKept(HERE, own.path), undefined);
 });
@@ -797,7 +797,7 @@ test("New chat: your model servers offered wherever your own OpenCode is found, 
   assert.deepEqual(search.offers().filter((o) => o.id === "acp:opencode").map((o) => o.machine), ["lab", "box"]);
 });
 
-test("a server's chat refused for your own OpenCode's version: once it's updated, New chat offers it and its start runs it; one that didn't report a version is asked again at the next start", async () => {
+test("a server's chat refused for your own OpenCode's version: once it's updated, New Chat offers it and its start runs it; one that didn't report a version is asked again at the next start", async () => {
   const agent = serverAgentId(SERVER.id);
   const offered = async (path: string) => {
     const search = searchOf(["acp:opencode"], [""], { "": [{ agentId: "opencode", bin: "opencode", path }] }, { servers: [SERVER] });

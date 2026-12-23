@@ -275,7 +275,7 @@ test("an action's button posts run and shows what the core said under the row", 
   // busy), off till told; its list stays the file's
   const hosts = row("sshHosts");
   assert.deepEqual(loadAsk(hosts.spec), { type: "settingRow", key: "sshHosts", act: "load" });
-  assert.deepEqual(rowActions(hosts, undefined), [{ id: "pickHosts", label: "Pick SSH Hosts and Containers…", disabled: true }]);
+  assert.deepEqual(rowActions(hosts, undefined), [{ id: "pickHosts", label: "Show SSH Hosts and Containers…", disabled: true }]);
   assert.deepEqual(rowActions(hosts, { busy: false }).map((a) => a.disabled), [false]);
   assert.deepEqual(rowActions(hosts, { busy: true }).map((a) => a.disabled), [true]);
   assert.deepEqual(rowValue(hosts, { busy: false }), [], "the file's");

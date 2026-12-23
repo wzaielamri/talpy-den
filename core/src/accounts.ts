@@ -7,7 +7,7 @@
 //
 // Two ways in: Claude Accounts… and Add Account… (quick picks: VS Code's, and the app's command menu), and the app's
 // settings page's Accounts section (listOn, act and addNamed, which page() runs for it), as the Plasma
-// widget's Accounts page. Both run the same flows: Make Default (this computer's), Log out… and Remove… ask first with
+// widget's Accounts page. Both run the same flows: Make Default (this computer's), Log Out… and Remove… ask first with
 // a modal message, and what accounts.py says is said the same way; Make Default on an SSH host or container the window
 // isn't on runs at once (accounts.py --default there), as the widget's does.
 
@@ -252,7 +252,7 @@ export class Accounts {
   }
 
   // The settings page's buttons on an account (by its key, among the machine's accounts listed last), through the
-  // quick pick's flows: Make Default (the app's asks first), Log in… (Claude's login in a terminal), Log out… and
+  // quick pick's flows: Make Default (the app's asks first), Log In… (Claude's login in a terminal), Log Out… and
   // Remove… (ask first, and say why not while chats run or accounts.py won't let it go), Hide and Show, and its
   // claude-NAME command. One the widget's page wouldn't offer now (shared/model.ts accountCan) does nothing
   async act(act: AccountAct, key: string, host?: string): Promise<void> {
@@ -384,7 +384,7 @@ export class Accounts {
     const problem = accountNameProblem(name, listed.accounts.map((a) => a.folder));
     if (problem) return this.fail(`Couldn't add ${name || "the account"}: ${problem}`);
     if (add.shareFrom && !listed.accounts.some((a) => a.key === add.shareFrom))
-      return this.fail(`Couldn't add ${name}: the account to share settings with isn't there any more`);
+      return this.fail(`Couldn't add ${name}: the account to share settings with isn't there anymore`);
     await this.added(name, add.shareFrom, add.command, host, true);
   }
 

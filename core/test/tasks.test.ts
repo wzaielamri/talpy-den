@@ -63,7 +63,7 @@ test("a chat the network blocked, or a Claude Code too old for its model: not a 
   const network: Stop = { kind: "network", window: null, text: "API Error: 403 Attention Required! | Cloudflare", at: NOW, resetsAt: null, over: false };
   assert.equal(stateText(chat({ stopped: network }), NOW), "Network blocked");
   assert.deepEqual(peekLine(chat({ stopped: network })), { kind: "stopped",
-    text: "Blocked before it reached Anthropic (Cloudflare 403): a VPN or network issue, not your login. Tell it to go on later; Keep going retries it." });
+    text: "Blocked before it reached Anthropic (Cloudflare 403): a VPN or network issue, not your login. Tell it to go on later; Keep Going retries it." });
   const old = (text: string): Stop => ({ kind: "update", window: null, text, at: NOW, resetsAt: null, over: false });
   const model = old("API Error: Claude Code 2.1.168 does not support this model; version 2.1.280 or newer is required");
   assert.equal(stateText(chat({ stopped: model }), NOW), "Needs a Claude update");

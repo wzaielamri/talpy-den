@@ -23,7 +23,7 @@ const invoked = (id: number, key: string) => `${SIGNALS}.ActionInvoked (uint32 $
 const closed = (id: number, reason: number) => `${SIGNALS}.NotificationClosed (uint32 ${id}, uint32 ${reason})\n`;
 
 // (open: the Notifier's own Open, a click on the notification itself)
-const notice = (o: Partial<Notice> = {}): Notice => ({ summary: "fix-auth", body: "needs your input", actions: ["Allow once", "Deny", "Open"], open: 2, expireMs: 18000, ...o });
+const notice = (o: Partial<Notice> = {}): Notice => ({ summary: "fix-auth", body: "needs your input", actions: ["Allow Once", "Deny", "Open"], open: 2, expireMs: 18000, ...o });
 const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
@@ -91,9 +91,9 @@ test("the default action is the notice's own Open, never a label's", linuxOnly, 
     fs.appendFileSync(stub.signals, invoked(9, "default"));
     assert.equal(await question, 3);
     // an own Open the actions don't have: none
-    const beyond = notes.show(notice({ actions: ["Allow once"], open: 4 }));
+    const beyond = notes.show(notice({ actions: ["Allow Once"], open: 4 }));
     assert.ok(await until(() => notifyCalls(stub).length === 4, 10000));
-    assert.equal(notifyCalls(stub)[3][13], "['0', 'Allow once']");
+    assert.equal(notifyCalls(stub)[3][13], "['0', 'Allow Once']");
     fs.appendFileSync(stub.signals, invoked(10, "default"));
     assert.equal(await awaited(beyond), null);
   } finally {
@@ -338,7 +338,7 @@ test("expired, with the server heard: its buttons answer after 10 minutes too, t
     mock.timers.tick(60 * 60000);
     assert.equal(await settled(first), pending, "an hour on: still answerable");
     fs.appendFileSync(stub.signals, invoked(7, "0"));
-    assert.equal(await first, 0, "Allow once, from the history after lunch");
+    assert.equal(await first, 0, "Allow Once, from the history after lunch");
     // 51 expired: the oldest answers null, the newest 50 stay
     const shown: Promise<NoticeShown>[] = [];
     for (let n = 1; n <= 51; n++) {
@@ -385,7 +385,7 @@ test("an id given again: the older one answers null, the newer one keeps its own
 
 // The notification server restarting (plasmashell restarted) sends no NotificationClosed
 // for what it showed: Talpy Den's sticky notifications stayed open, the new server gave their ids again, and another
-// program's notification clicked ("0", as notify-send -A gives its first) answered Talpy Den's "Allow once". gdbus
+// program's notification clicked ("0", as notify-send -A gives its first) answered Talpy Den's "Allow Once". gdbus
 // monitor says when the name's owner changes: what's open through gdbus answers null then, and a signal kept for a
 // Notify on its way is the old server's
 test("the server restarting: what it showed answers null, never another program's click on a reused id", linuxOnly, async () => {
@@ -737,7 +737,7 @@ test("a notification goes over the app's own connection, its words on no program
     assert.ok(await until(() => inside(notes).open.has(41), 10000), "shown");
     const [app, replaces, icon, summary, text, actions, hints, expire] = notifies()[0].body;
     assert.deepEqual([app, replaces, icon, summary, text, expire], ["Talpy Den", 0, "talpy-den", "Payroll needs your permission", "Bash: psql -c 'select 1 &lt; 2'", 18000]);
-    assert.deepEqual(actions, ["0", "Allow once", "1", "Deny", "2", "Open", "default", ""]);
+    assert.deepEqual(actions, ["0", "Allow Once", "1", "Deny", "2", "Open", "default", ""]);
     assert.deepEqual([...(hints as Map<string, BusVariant>).keys()], ["desktop-entry", "urgency"], "no reply field asked for");
     // its chat's next one in its place, and its answer
     const next = notes.show(notice({ summary: "Payroll finished", key: "pay" }));

@@ -47,12 +47,12 @@ test("an agent's words: its tag, the line under the box, Stop and the answer hin
   assert.deepEqual(agentStopOf({ state: "working", atWork: true }, "Gemini CLI"),
                    { can: true, title: "Stop what Gemini CLI is doing now: the chat stays and takes your next message.", elsewhere: "" });
   assert.equal(agentStopOf({ state: "waiting", atWork: false }, "Gemini CLI").can, false);
-  assert.equal(agentStopTitle("Gemini CLI", true), "Stop Gemini CLI's turn: what it asks is cancelled, and the chat takes your next message.");
+  assert.equal(agentStopTitle("Gemini CLI", true), "Stop Gemini CLI's turn: what it asks is canceled, and the chat takes your next message.");
   // (your reply while it asks with a No of its own: that No, by its own name, then your words as your next message)
   assert.equal(agentAnswerHint("Gemini CLI", "Reject", ""),
                "Gemini CLI is asking for a permission: your message picks “Reject”, then goes to Gemini CLI as your next message.");
   assert.match(agentAnswerHint("Gemini CLI", "Reject", "lab"), /next message\. \(on lab\)$/);
-  assert.equal(agentAnswerSend("Reject"), "Reject with this note");
+  assert.equal(agentAnswerSend("Reject"), "Reject with This Note");
   assert.match(answerHint("deny", "Gemini CLI"), /goes to Gemini CLI with the No/);
   assert.equal(routeHint("background", true, "bg", "", "deny"), answerHint("deny"), "Claude's as it was");
 });
@@ -82,7 +82,7 @@ test("an agent's pickers: its selects in model, mode, thought_level order, then 
 
 const agentAsk = (o: Partial<PermissionAsk> = {}): PermissionAsk => ({
   tool: "execute", line: "Run npm test", command: "npm test", file: "", diff: [], always: "", request: "ask-1", answer: "acp",
-  options: [{ id: "once", label: "Allow", kind: "allow_once" }, { id: "always", label: "Always allow npm", kind: "allow_always" },
+  options: [{ id: "once", label: "Allow", kind: "allow_once" }, { id: "always", label: "Always Allow npm", kind: "allow_always" },
             { id: "no", label: "Reject", kind: "reject_once" }, { id: "never", label: "Never", kind: "reject_always" }],
   ...o,
 });
@@ -108,7 +108,7 @@ test("an agent's settings picked: each shown picked till the agent answers that 
 
 test("an agent's ask: a button per choice in its order, its Nos as Deny; Enter, Esc and Alt keys pick their kind", () => {
   const choices = askChoices(agentAsk());
-  assert.deepEqual(choices.map((c) => [c.id, c.label, c.no]), [["once", "Allow", false], ["always", "Always allow npm", false], ["no", "Reject", true], ["never", "Never", true]]);
+  assert.deepEqual(choices.map((c) => [c.id, c.label, c.no]), [["once", "Allow", false], ["always", "Always Allow npm", false], ["no", "Reject", true], ["never", "Never", true]]);
   assert.deepEqual([askChoiceFor(choices, "enter")?.id, askChoiceFor(choices, "allow")?.id, askChoiceFor(choices, "always")?.id,
                     askChoiceFor(choices, "escape")?.id, askChoiceFor(choices, "deny")?.id], ["once", "once", "always", "no", "no"]);
   // (no choice of that kind: nothing; a link to open gets a Deny, which cancels it; a permission with no No of its own

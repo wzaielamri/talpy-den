@@ -1,6 +1,6 @@
 """The chat pane (pane.py): a chat's conversation, sending it a message,
 answering its permission prompt (with the hook, permission_hook.py, or keys
-in tmux) and reviewing what it changed (Undo, Commit, Mark reviewed); and
+in tmux) and reviewing what it changed (Undo, Commit, Mark Reviewed); and
 what the status rows carry for it (talpy_den.py)."""
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import base64
@@ -800,17 +800,17 @@ class PermissionViewTests(PaneFixture):
         view = td.permission_view("Write", {"file_path": str(self.home / "other/x"), "content": "hi"}, str(self.folder), outside)
         self.assertEqual(view["always"], "all edits (accept edits mode) and access to ~/other, in this chat")
         self.assertEqual(pane.decision_of("always", "", outside)["updatedPermissions"], outside[:2])  # (what it says: no more)
-        # The button says what it does where that changes the chat's mode: it read "Always allow", and
+        # The button says what it does where that changes the chat's mode: it read "Always Allow", and
         # the chat was in accept edits mode after the click (its commands still asking)
-        self.assertEqual(view["alwaysLabel"], "Allow all edits")
+        self.assertEqual(view["alwaysLabel"], "Allow All Edits")
         rule = [{"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "git push:*"}], "behavior": "allow",
                  "destination": "localSettings"}]
         view = td.permission_view("Bash", {"command": "git push"}, str(self.folder), rule)
         self.assertEqual((view["always"], view["alwaysLabel"]),
-                         ("Bash(git push:*) in this project (.claude/settings.local.json)", ""))   # (a rule: Always allow)
+                         ("Bash(git push:*) in this project (.claude/settings.local.json)", ""))   # (a rule: Always Allow)
         # (answered with keys in its terminal, Claude's second choice: an edit's is "allow all edits during this session")
         self.assertEqual(td.permission_view("Edit", {"file_path": str(self.folder / "a"), "old_string": "a", "new_string": "b"},
-                                            str(self.folder))["alwaysLabel"], "Allow all edits")
+                                            str(self.folder))["alwaysLabel"], "Allow All Edits")
         self.assertEqual(td.permission_view("Bash", {"command": "ls"}, str(self.folder))["alwaysLabel"], "")
 
     def test_a_write_over_a_big_file_or_a_pipe(self):
@@ -937,7 +937,7 @@ class AskNotificationTests(unittest.TestCase):
         self.assertEqual([a.strip() for a in actions.group(2).split(",")],
                          ["allowAction", "alwaysAction", "denyAction", "noteAction"])
         self.assertEqual([a.strip() for a in actions.group(3).split(",")], ["allowAction", "denyAction", "noteAction"])
-        # (a command it can't show whole: Open, to read it all, Allow once and Deny; no Always allow)
+        # (a command it can't show whole: Open, to read it all, Allow Once and Deny; no Always Allow)
         self.assertEqual([a.strip() for a in actions.group(1).split(",")], ["openAction", "allowAction", "denyAction"])
         # Plasma puts a reply button before all the others (its ActionContainer.qml)
         self.assertNotIn("replyAction", block)
@@ -981,7 +981,7 @@ class KeysTests(unittest.TestCase):
 
     def test_keys(self):
         self.assertEqual(self.keys("allow")[2], ["1"])
-        # Always allow with keys only for an edit, whose second choice says what it lets through (all edits, in this
+        # Always Allow with keys only for an edit, whose second choice says what it lets through (all edits, in this
         # chat); a command's "Yes, and don't ask again for: python3 *" names what Claude picked, which no button said
         ok, message, keys, _ = self.keys("always")
         self.assertEqual((ok, keys), (False, []))
@@ -1375,9 +1375,9 @@ class ToolUseTests(PaneFixture):
             self.assertRegex(td.permission_view(tool, inp, "")["key"], r"^[0-9a-f]{32}$")
 
     def test_always_with_keys_only_for_an_edit(self):
-        # A command's Always allow in its dialog ("Yes, and don't ask again for: …") lets through what Claude
+        # A command's Always Allow in its dialog ("Yes, and don't ask again for: …") lets through what Claude
         # names there, which no row, pane or notification said: with keys, Always is offered for an edit alone, as
-        # what it does ("Allow all edits": all edits, in this chat, Claude's accept edits mode)
+        # what it does ("Allow All Edits": all edits, in this chat, Claude's accept edits mode)
         permission = self.rows()["tmuxed"]["permission"]
         self.assertEqual((permission["answer"], permission["always"], permission["alwaysLabel"]), ("keys", "", ""))
         write(self.path, lines(prompt("fix it", self.now - 5),
@@ -1385,7 +1385,7 @@ class ToolUseTests(PaneFixture):
                                         self.now - 4)))
         permission = self.rows()["tmuxed"]["permission"]
         self.assertEqual((permission["answer"], permission["always"], permission["alwaysLabel"]),
-                         ("keys", "all edits (accept edits mode) in this chat", "Allow all edits"))
+                         ("keys", "all edits (accept edits mode) in this chat", "Allow All Edits"))
         # (a front end shows the button where "always" says what it lets through: main.qml, PermissionAsk.qml, the
         # notifications and VS Code's ask box; never for keys alone)
         ui = CODE.parent / "ui"
@@ -1548,7 +1548,7 @@ class HookTests(unittest.TestCase):
         self.assertEqual(hook.wait(5), 0)
         ok, message = pane.answer_request(self.cache / "talpy-den", request["id"], "allow")
         self.assertFalse(ok)
-        self.assertIn("isn't asking any more", message)
+        self.assertIn("isn't asking anymore", message)
         # the front ends hear it may ask something else now (as with --keys --expect)
         out = io.StringIO()
         with mock.patch.dict(os.environ, {"HOME": str(self.home), "XDG_CACHE_HOME": str(self.cache), "XDG_STATE_HOME": str(self.cache / "state")}), \
@@ -1777,8 +1777,8 @@ class HookTests(unittest.TestCase):
             calls = log.read_text()
             self.assertIn("doRegister [\"org.wzaielamri.talpyden.answers.desktop\", \"allow\"", calls)
             self.assertIn("setShortcutKeys [\"org.wzaielamri.talpyden.answers.desktop\", \"allow\", \"Talpy Den\", "
-                          "\"Allow the oldest prompt\"] [([402653273],)] 6", calls)
-            self.assertIn("\"deny\", \"Talpy Den\", \"Deny the oldest prompt\"] @a(ai) [] 6", calls)
+                          "\"Allow the Oldest Prompt\"] [([402653273],)] 6", calls)
+            self.assertIn("\"deny\", \"Talpy Den\", \"Deny the Oldest Prompt\"] @a(ai) [] 6", calls)
             self.assertEqual(pane.shortcuts(self.home, None), (True, "on"))
             self.assertEqual(pane.shortcuts(self.home, False), (True, "Keyboard answers are off"))
             self.assertFalse(path.exists())
@@ -2077,7 +2077,7 @@ class SendTests(SendFixture):
         self.chat(*ended + [prompt("and the docs", self.now - 10)])
         self.live(kind="bg", status="idle", jobId="bgjob1")
         self.assertIs(self.queued().get("turnRuns"), True)
-        # sent at once (Start it now, a plain Send): as before, into Claude's own queue
+        # sent at once (Start It Now, a plain Send): as before, into Claude's own queue
         self.live(kind="bg", status="busy", jobId="bgjob1")
         self.assertEqual(self.send()["how"], "typed")
         self.assertEqual(len(service.ops("reply")), sent + 1)
@@ -2230,8 +2230,8 @@ class SendTests(SendFixture):
         self.assertEqual((answer["ok"], answer["how"], answer.get("chat"), answer["message"], answer.get("tell")),
                          (True, "background", None, "Sent: Claude in its Claude Code panel was stopped, and the chat "
                                                     "goes on here (1a2b3c4d). The panel can continue it once this "
-                                                    "background chat is stopped (its ⋯ menu: Stop this background "
-                                                    "chat…).", True), answer)
+                                                    "background chat is stopped (its ⋯ menu: Stop This Background "
+                                                    "Chat…).", True), answer)
         self.assertEqual(self.calls(), [["--bg", "--resume", SID, "--settings", self.hook(), "and the docs"]])
         # at work there: not stopped (its turn would be cut off); a stop that fails: nothing goes
         self.live(entrypoint="claude-vscode", status="busy")
@@ -2302,7 +2302,7 @@ class SendTests(SendFixture):
         self.assertEqual(self.calls(), [])
 
     def test_vscode_takeover_for_when_the_turn_ends(self):
-        # Send when this turn ends on a chat open in the panel: what would keep it from going is asked before it's
+        # Send When This Turn Ends on a chat open in the panel: what would keep it from going is asked before it's
         # queued (nothing can ask when jump.py sends it); queued, it waits for all of Claude's work there, a
         # background shell too (turnRuns, not refused: the stop would end it), and goes once Claude's idle there
         elsewhere = self.home / "repos/vscode_only"
@@ -2559,7 +2559,7 @@ class SendTests(SendFixture):
     def test_a_message_whose_chat_is_open_in_vscodes_panel_by_then_isnt_lost(self):
         # (only you can send it there) The text is in the clipboard before the panel comes up, and it stays
         # in the queue, waiting for you; one the clipboard can't take opens nothing. The chat's next one
-        # doesn't push it out of the clipboard by itself: Start it now copies it
+        # doesn't push it out of the clipboard by itself: Start It Now copies it
         import jump
         self.live(entrypoint="claude-vscode", status="idle")
         for text in ("Write the handoff note", "and the docs"):
@@ -2604,12 +2604,12 @@ class SendTests(SendFixture):
         td.change_queue(self.cache, take=second)
         with mock.patch.object(jump.td, "cache_dir", return_value=self.cache):
             out = {}
-            self.assertEqual(jump.unqueue(self.home, [], ",".join((first, second, third)), out), (True, "Cancelled your messages"))
+            self.assertEqual(jump.unqueue(self.home, [], ",".join((first, second, third)), out), (True, "Canceled your messages"))
             self.assertEqual(out, {"text": "A long reply\nand the\ndocs"})
             (task,) = td.load_queue(self.cache)
             out = {}
-            self.assertEqual(jump.unqueue(self.home, [], first, out), (True, "It isn't queued any more"))
-            self.assertEqual(jump.unqueue(self.home, [], task["id"], out), (True, "Cancelled the queued task"))
+            self.assertEqual(jump.unqueue(self.home, [], first, out), (True, "It isn't queued anymore"))
+            self.assertEqual(jump.unqueue(self.home, [], task["id"], out), (True, "Canceled the queued task"))
             self.assertEqual((out, td.load_queue(self.cache)), ({}, []))
 
     def test_a_reply_or_a_task_ended_as_it_starts_is_back_in_the_queue(self):
@@ -2654,7 +2654,7 @@ class SendTests(SendFixture):
     def test_a_reply_after_the_turn_waits_on_while_claudes_turn_goes_on(self):
         # Sent only once Claude's own turn is over (pane.send's if_turn_over, on a host --if-turn-over):
         # one whose turn goes on after all (the status it was sent by was a moment old) is back in the
-        # queue as it was, no error, and says nothing; Start it now sends it as it is
+        # queue as it was, no error, and says nothing; Start It Now sends it as it is
         import jump
         runs = {"ok": False, "turnRuns": True, "message": "Its turn isn't over yet: it's sent when it is"}
         for host in ("", "lab"):
@@ -2768,7 +2768,7 @@ class SendTests(SendFixture):
     def test_a_refused_reply_of_a_chat_that_keeps_going_waits_for_you_after_a_stop(self):
         # (a refused reply's next try is a try again, as a go-on's) a stop of yours
         # (td.note_user_stop) is you taking over: it isn't sent by itself any more. It carries your text, so it
-        # isn't dropped: it waits for you, Start it now or Cancel. One never refused goes as its turn ends
+        # isn't dropped: it waits for you, Start It Now or Cancel. One never refused goes as its turn ends
         import jump
         td.keep_chat(self.cache, ".claude-work", SID, "Fix it", str(self.folder))
         self.cli("--send", SID, "--profile", ".claude-work", "--text", "/compact", "--after-turn")
@@ -2845,7 +2845,7 @@ class SendTests(SendFixture):
         self.assertEqual(len(got), len(cases))
         for case, waits in zip(cases, got):
             self.assertIs(waits, case["waits"], case["what"])
-        # (Compact, Continue in a new chat, Recap: queued while it asks you something, never its answer)
+        # (Compact, Continue in a New Chat, Recap: queued while it asks you something, never its answer)
         self.assertIn('send("auto", typedLater)', qml)
         self.assertIn('text: menu.waits ? i18n("Compact when this turn ends")', (ui / "CompactMenu.qml").read_text())
 
@@ -2879,7 +2879,7 @@ class SendTests(SendFixture):
             "out.push(pass());\n"
             "remote.lab.askedAt = Date.now() + 1; out.push(pass());\n"
             "noteHeldBack(other, { ok: true, message: 'Sent' }); out.push(pass());\n"
-            # (one with an error waits for you, Start it now or Cancel: it doesn't hold the chat's others)
+            # (one with an error waits for you, Start It Now or Cancel: it doesn't hold the chat's others)
             "compact.error = 'its terminal is gone'; out.push(pass()); delete compact.error;\n"
             # (one sent, or cancelled: nothing of it kept)
             "remote.lab.askedAt = 0; noteHeldBack(compact, { turnRuns: true }); noteHeldBack(other, { turnRuns: true });\n"
@@ -2899,10 +2899,10 @@ class SendTests(SendFixture):
         self.cli("--send", SID, "--profile", ".claude-work", "--text", "next: the docs", "--after-turn")
         (task,) = td.load_queue(self.cache)
         with mock.patch.object(jump.td, "cache_dir", return_value=self.cache):
-            self.assertEqual(jump.unqueue(self.home, [], task["id"]), (True, "Cancelled your message"))
+            self.assertEqual(jump.unqueue(self.home, [], task["id"]), (True, "Canceled your message"))
             self.assertEqual([k["chat"] for k in td.kept_chats(self.cache)], [SID])
             self.cli("--send", SID, "--profile", ".claude-work", "--text", "next: the docs", "--after-turn")
-            self.assertEqual(jump.keep_off(self.home, [], SID), (True, "It won't go on by itself any more"))
+            self.assertEqual(jump.keep_off(self.home, [], SID), (True, "It won't go on by itself anymore"))
         self.assertEqual(len(td.load_queue(self.cache)), 1)
 
 
@@ -2927,7 +2927,7 @@ class StopTests(SendFixture):
             self.assertEqual(self.cli("--interrupt", SID, "--session", "ab12cd34-0000-4000-8000-000000000000"),
                              {"ok": True, "message": "Interrupted"})
             (self.home / ".claude-work/sessions/30.json").unlink()
-            self.assertEqual(self.cli("--interrupt", SID), {"ok": False, "message": "That chat isn't running any more"})
+            self.assertEqual(self.cli("--interrupt", SID), {"ok": False, "message": "That chat isn't running anymore"})
             self.assertFalse(self.cli("--interrupt", "--x")["ok"])
         self.assertEqual(calls, [("bg", "work", "5c1d7a6e"), ("tmux", "ab12cd34-0000-4000-8000-000000000000")])
 
@@ -2971,7 +2971,7 @@ class RemoteControlTests(SendFixture):
             self.assertTrue(self.cli("--remote-control", SID, "--session", other)["ok"])
             (self.home / ".claude-work/sessions/30.json").unlink()
             self.assertEqual(self.cli("--remote-control", SID),
-                             {"ok": False, "message": "That chat isn't running any more", "link": None})
+                             {"ok": False, "message": "That chat isn't running anymore", "link": None})
             self.assertFalse(self.cli("--remote-control", "--x")["ok"])
         self.assertEqual(calls, [(SID, "work", True, ".claude-work"), (SID, "work", False, None), (other, "work", True, None)])
 
@@ -4709,7 +4709,7 @@ class WholeReplyTests(PaneFixture):
     def test_none_with_that_key(self):
         self.chat(dict(prompt("hello", self.now - 5, cwd=str(self.folder)), uuid="u-1"))
         self.assertEqual(self.cli("--reply-text", SID, "--key", "m-gone"),
-                         {"ok": False, "message": "That message isn't in the chat any more"})
+                         {"ok": False, "message": "That message isn't in the chat anymore"})
         self.assertFalse(self.cli("--reply-text", "not-a-chat!", "--key", "u-1")["ok"])
         self.assertFalse(self.cli("--reply-text", SID)["ok"])   # (no key)
 
@@ -4811,7 +4811,7 @@ class BookmarkTests(PaneFixture):
 
 class ReachTests(PaneFixture):
     """A bookmark further back than what's shown (pane.py --conversation
-    --reach KEY): the answer shows it, its limit grown as Show earlier grows
+    --reach KEY): the answer shows it, its limit grown as Show Earlier grows
     it, or says it's too far back ("far") or not in the chat any more ("gone")."""
 
     def prompts(self, n, start=0):
@@ -4827,7 +4827,7 @@ class ReachTests(PaneFixture):
 
     def test_a_key_300_items_back(self):
         self.chat(*self.prompts(600))
-        # (not in the first read, which has more than the limit's items: further back, as Show earlier)
+        # (not in the first read, which has more than the limit's items: further back, as Show Earlier)
         with mock.patch.object(pane, "PANE_TAIL_BYTES", 20000):
             got = self.reach("u300")
         self.assertEqual((got["limit"], got["reach"], got["reached"], len(got["items"]), got["more"]),
@@ -5146,8 +5146,8 @@ class AwayTests(PaneFixture):
 
     def test_back_to_where_you_left_it(self):
         # More than PANE_ITEMS since a window last showed it (the line that marks where you left it was out of the
-        # list, found only through Show earlier): read back to there, the limit grown
-        # as Show earlier grows it, the first step since with REACH_ABOVE above it
+        # list, found only through Show Earlier): read back to there, the limit grown
+        # as Show Earlier grows it, the first step since with REACH_ABOVE above it
         t = self.now - 10000
         steps = [e for k in range(300) for e in (tool_use(f"t{k}", "Read", {"file_path": f"/x{k}"}, t + k, f"m{k}"),
                                                  tool_result(f"t{k}", t + k + 0.5))]
@@ -5571,9 +5571,9 @@ class PaneMarkdownTests(unittest.TestCase):
         self.assertEqual(markdown(f"Md.codeBlocks({json.dumps(text)})"), ["print(1)"])
 
     def test_bold_ends_at_its_own_closing_marks(self):
-        # (a one-character bold before another bold on the line, as **Edit**, **✕** and **Send now**,
+        # (a one-character bold before another bold on the line, as **Edit**, **✕** and **Send Now**,
         # was bold up to the last one's closing marks; a bold never runs over another's marks)
-        for text, want in [("with **Edit**, **✕** and **Send now**.", ["Edit", "✕", "Send now"]),
+        for text, want in [("with **Edit**, **✕** and **Send Now**.", ["Edit", "✕", "Send Now"]),
                            ("f(*args, **kw) and **bold**", ["bold"]), ("__x__ y __z__", ["x", "z"])]:
             html = markdown(f"Md.inline({json.dumps(text)}, style)")
             self.assertEqual(re.findall(r"<b[^>]*>(.*?)</b>", html), want, html)
@@ -6207,7 +6207,7 @@ class SideQuestionTests(SideFixture):
         self.assertFalse((self.cache / "side-questions").exists())
         gone = self.cli("--side-question", "0" * 8 + SID[8:], "--text", "where?")   # (no such chat)
         self.assertEqual((gone["ok"], gone["message"], gone["side"]["error"]),
-                         (False, "That chat isn't there any more", "That chat isn't there any more"))
+                         (False, "That chat isn't there anymore", "That chat isn't there anymore"))
 
     def test_remove_one_or_all(self):
         a, b = self.ask("one?")["side"], self.ask("two?")["side"]

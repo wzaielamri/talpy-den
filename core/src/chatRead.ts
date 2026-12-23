@@ -5,16 +5,16 @@
 // - While any place shows the chat (its page ready, its surface visible), it's read once for each change, and every
 //   place gets that answer: one that doesn't show it now too (its page keeps it, drawn once it's seen), one that opens
 //   after it at once, with no read of its own. While none shows it, nothing is read: no look, no wait.
-// - How far back it's read is what the place that wants the most wants (each place's own: Show earlier doubles what it
+// - How far back it's read is what the place that wants the most wants (each place's own: Show Earlier doubles what it
 //   sees, Latest takes its own back to the first length, leaving another's history as it is), so every place gets the
 //   same answer; the stamp it has (--if-changed) and how far a window has shown it (--seen) are the chat's.
 // - A bookmark further back than what's shown (--reach) is the place's that asked: its answer's reach (where to go, or
 //   that it's gone) goes to that place alone; the others, and a place that opens later, get the conversation without it
 //   (each keeps its own scroll).
 // - The past view, a place's own: a bookmark further back than the newest LIMIT_MAX items (pane.py's reach says "far"),
-//   or Show earlier past them, shows the items around a message instead (pane.py --slice: read around where it is in
+//   or Show Earlier past them, shows the items around a message instead (pane.py --slice: read around where it is in
 //   the file, once, as quick for a message 100,000 steps back as for one 100 back), PAST_ABOVE above a bookmark and
-//   PAST_PAGE more at each Show earlier or Show later, LIMIT_MAX at most (the far end let go). Everything else in its
+//   PAST_PAGE more at each Show Earlier or Show Later, LIMIT_MAX at most (the far end let go). Everything else in its
 //   answers is the newest part's, read as ever (at LIMIT for it: it shows none of it): the working line, what it asks,
 //   its context. Back at the newest (latest), or a bookmark in the newest part: the newest part again
 // - Seen again after nobody saw it: read at once, asking what it did meanwhile (--away) for the places that show it now
@@ -37,7 +37,7 @@ import { madeOf, shownUpTo, sidesOf, stampFresher, type PaneItem } from "./share
 export const LIMIT = 120;
 export const LIMIT_MAX = 2000;
 export const PAST_ABOVE = 40; // (a bookmark the past view goes to: this many items above it)
-export const PAST_PAGE = 500; // (Show earlier, Show later in the past view: this many more)
+export const PAST_PAGE = 500; // (Show Earlier, Show Later in the past view: this many more)
 
 // A place's past view: the items around key (above it, below it), and whether the chat has more before and after
 interface Past { key: string; items: Record<string, any>[]; earlier: boolean; later: boolean }
@@ -48,7 +48,7 @@ export type { ReadPlace };
 const REACHED = ["reach", "reached"];
 const withoutReach = (answer: Record<string, any>) => Object.fromEntries(Object.entries(answer).filter(([k]) => !REACHED.includes(k)));
 
-/** Show earlier (earlier) or later in the past view, or into it from the newest part, from the items a place shows: the
+/** Show Earlier (earlier) or later in the past view, or into it from the newest part, from the items a place shows: the
  * items to read around the first one it shows (earlier) or its last, PAST_PAGE more that way, what it shows kept on the
  * other side up to LIMIT_MAX; none: no item to go from. ChatRead's and AcpRead's (agents/acp/read.ts) */
 export function pastStep(items: readonly Record<string, any>[], earlier: boolean): { key: string; above: number; below: number } | null {
@@ -182,7 +182,7 @@ export class ChatRead implements ChatReader {
     else this.schedule();
   }
 
-  // Show earlier (a place's): read twice as far back as it sees now; at the most the newest part shows, or in the past
+  // Show Earlier (a place's): read twice as far back as it sees now; at the most the newest part shows, or in the past
   // view, PAST_PAGE more before what it shows (the past view's first item kept in sight by the page)
   more(place: ReadPlace): Promise<void> {
     if (!this.places.has(place)) return Promise.resolve();
@@ -195,7 +195,7 @@ export class ChatRead implements ChatReader {
     return this.load();
   }
 
-  // Show later (the past view's): PAST_PAGE more after what it shows
+  // Show Later (the past view's): PAST_PAGE more after what it shows
   later(place: ReadPlace): Promise<void> {
     const past = this.pasts.get(place);
     return past?.later && this.places.has(place) ? this.pastFrom(place, past.items, false) : Promise.resolve();
@@ -219,7 +219,7 @@ export class ChatRead implements ChatReader {
     return this.load();
   }
 
-  // (Show earlier or later in the past view, or into it from the newest part: from the first item it shows (earlier)
+  // (Show Earlier or later in the past view, or into it from the newest part: from the first item it shows (earlier)
   // or its last, one pane.py finds, PAST_PAGE more that way, what it shows kept on the other side up to LIMIT_MAX)
   private pastFrom(place: ReadPlace, items: Record<string, any>[], earlier: boolean): Promise<void> {
     const step = pastStep(items, earlier);
@@ -470,7 +470,7 @@ export class ChatRead implements ChatReader {
         }
         this.watchFailures = 0;
         const changed = !r.unchanged && typeof r.stamp === "string" && r.stamp !== stamp;
-        // (one read for another length, Show earlier meanwhile: read again)
+        // (one read for another length, Show Earlier meanwhile: read again)
         if (changed && !this.take(r)) void this.load();
         // (an answer at once is paced: a change that came meanwhile, the next ask a moment later; nothing new, a
         // pane.py that doesn't wait, an old one on the way: in 5 s. Never again and again)

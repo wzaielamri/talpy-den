@@ -1,7 +1,7 @@
 // Talpy Chat reading a coding agent's chat: the conversation every place that shows it gets (its window's pane, its
 // tile's), as ChatRead gives Claude's chats from pane.py, but from the ACP host's chat in memory (items.ts's items of
 // its state), so nothing is read from a file or run.
-// - A page of it, as pane.py has Claude's: the newest LIMIT items, Show earlier twice as many (LIMIT_MAX at most), a
+// - A page of it, as pane.py has Claude's: the newest LIMIT items, Show Earlier twice as many (LIMIT_MAX at most), a
 //   bookmark further back read back to it, the past view (chatRead.ts) around a message further back than that. All
 //   of it is in memory: each answers at once.
 // - Each item cut as pane.py cuts Claude's (its words at TEXT_CHARS, a step's title, input and output at DETAIL_CHARS
@@ -49,7 +49,7 @@ export const REVIEW_CAPS = Object.freeze({ DIFF_LINES: 400, DIFF_CHARS: 60000 })
 const { REACH_ABOVE, TEXT_CHARS, DETAIL_CHARS, DETAIL_LINES, EDIT_DIFF_LINES, DIFF_BUDGET, DIFF_GLIMPSE, DIFF_LINE_CHARS } = PANE_CAPS;
 const { DIFF_LINES: REVIEW_LINES, DIFF_CHARS: REVIEW_CHARS } = REVIEW_CAPS;
 const TITLE_CHARS = 72; // (a commit message's first line)
-const NOT_OPEN = "This chat isn't open any more.";
+const NOT_OPEN = "This chat isn't open anymore.";
 const NO_AGENTS = "Coding agents aren't available here.";
 
 export interface AcpReadDeps {
@@ -135,7 +135,7 @@ export class AcpRead implements ChatReader {
     this.see();
   }
 
-  // Show earlier: twice as far back; at LIMIT_MAX, or in the past view, the past view PAST_PAGE further back
+  // Show Earlier: twice as far back; at LIMIT_MAX, or in the past view, the past view PAST_PAGE further back
   more(place: ReadPlace): Promise<void> {
     if (!this.places.has(place)) return done;
     const past = this.pasts.get(place);
@@ -150,7 +150,7 @@ export class AcpRead implements ChatReader {
     return done;
   }
 
-  // Show later (the past view's): PAST_PAGE more after what it shows
+  // Show Later (the past view's): PAST_PAGE more after what it shows
   later(place: ReadPlace): Promise<void> {
     const past = this.pasts.get(place);
     if (past?.later && this.places.has(place)) this.pastFrom(place, past.items, false);
@@ -284,7 +284,7 @@ export class AcpRead implements ChatReader {
   }
 
   // The conversation now, to every place that reads it (a past view's place: its items, the rest the newest part's);
-  // the same as sent last: nothing, unless asked for (force: Show earlier, a reach, Latest). reach: where to go, told
+  // the same as sent last: nothing, unless asked for (force: Show Earlier, a reach, Latest). reach: where to go, told
   // to that place alone
   private send(force = false, reach?: { place: ReadPlace; key: string }): boolean {
     if (this.disposed || (this.opens && !this.host.chat(this.chatKey))) return false;
@@ -357,7 +357,7 @@ export class AcpRead implements ChatReader {
     return { ...rest, items: past.items, more: past.earlier, past: { key: past.key, later: past.later } };
   }
 
-  // (Show earlier or later in the past view, or into it from the newest part: chatRead.ts pastStep)
+  // (Show Earlier or later in the past view, or into it from the newest part: chatRead.ts pastStep)
   private pastFrom(place: ReadPlace, items: PaneItem[], earlier: boolean): void {
     const step = pastStep(items, earlier);
     if (step) this.slice(place, step.key, step.above, step.below);
@@ -465,7 +465,7 @@ function same(a: unknown, b: unknown): boolean {
   return true;
 }
 
-// pane.py's reach_limit: the limit that shows need items, doubled as Show earlier doubles it, LIMIT_MAX at most
+// pane.py's reach_limit: the limit that shows need items, doubled as Show Earlier doubles it, LIMIT_MAX at most
 function reachLimit(limit: number, need: number): number {
   let n = Math.max(limit, LIMIT);
   while (n < need && n < LIMIT_MAX) n = Math.min(LIMIT_MAX, n * 2);

@@ -224,10 +224,10 @@ export interface ChatMark {
   host?: string; // an SSH host's or a container's ("" or missing: this computer's); kept here, as its star
   color?: ChatColor;
   notify?: false;
-  hold?: ChatHold; // you put it aside while it needed you (its menu's Mark as done, Snooze)
+  hold?: ChatHold; // you put it aside while it needed you (its menu's Mark as Done, Snooze)
 }
 
-// A chat that needed you, put aside by you (its menu's Mark as done and Snooze; talpy_den.py change_mark's hold): it
+// A chat that needed you, put aside by you (its menu's Mark as Done and Snooze; talpy_den.py change_mark's hold): it
 // doesn't count as needing you (the badge, the tray, Focus, the status item, notifications) while it waits as it did
 // then, until it changes (it goes on, it asks something else) or, snoozed, until its time comes (model.ts holdNow)
 export interface ChatHold {
@@ -426,8 +426,8 @@ export interface PermissionAsk {
   // A link an agent asks to open: its whole address, as its chat's page shows it under args' "Opens <host>"
   // (shared/pane.ts linkShown); its notification and a row show the host only. Claude's and others leave it out
   link?: string;
-  always: string; // what Always allow lets through, and where, or "" (nothing to remember): "Bash(git push:*) in this project (.claude/settings.local.json)"
-  // the Always allow button's words when it changes the chat's mode ("Allow all edits": accept edits mode), else ""; older backends leave it out
+  always: string; // what Always Allow lets through, and where, or "" (nothing to remember): "Bash(git push:*) in this project (.claude/settings.local.json)"
+  // the Always Allow button's words when it changes the chat's mode ("Allow All Edits": accept edits mode), else ""; older backends leave it out
   alwaysLabel?: string;
   // Claude's multiple-choice questions (its AskUserQuestion tool), answered
   // with "answer"; older backends leave it out
@@ -648,7 +648,7 @@ export interface Group {
   projects: Project[];
   sharedHere: SharedPointer[];
   recent: RecentChat[]; // the first of them (the status lists a page more than show)
-  recentCount?: number; // how many there are in all, for "Show N more". Older backends leave it out.
+  recentCount?: number; // how many there are in all, for "Show N More". Older backends leave it out.
   starred?: RecentChat[]; // the chats you starred that aren't listed, newest first, however old. Older backends leave it out.
   plans?: PlanItem[]; // newest first. Older backends leave it out.
   starredPlans?: PlanItem[]; // the plans you starred, newest first, however old
@@ -702,8 +702,8 @@ export interface Status {
   // The accounts you hid (Claude Accounts → Hide), left out of groups (and of
   // what shows), without their lists, for Make Default. Older backends leave it out.
   hiddenGroups?: Group[];
-  dismissed: number; // chats hidden (Hide this chat)
-  hiddenPlans?: number; // plans, memories and projects hidden (Hide this plan…), left out of their lists
+  dismissed: number; // chats hidden (Hide This Chat)
+  hiddenPlans?: number; // plans, memories and projects hidden (Hide This Plan…), left out of their lists
   hiddenMemories?: number;
   hiddenProjects?: number;
   changed?: Record<string, string[]>; // row key -> the files it changed (--changed-files: the dashboard takes it off, for its agents' overlaps)
@@ -765,7 +765,7 @@ export interface HostState {
   updatedAt: number;
   current: boolean; // the host this VS Code window is connected to
   // It wants a password (or a passphrase, a code, its host key confirmed):
-  // Log in… opens a terminal where ssh asks for it (remote.py --login-here)
+  // Log In… opens a terminal where ssh asks for it (remote.py --login-here)
   login?: boolean;
   loggedIn?: boolean; // the checks go through a connection you logged in with: Disconnect closes it
   unreachable?: boolean; // its last check got no connection to it (or no answer in time): nothing gets there now
@@ -825,7 +825,7 @@ export interface ViewSettings {
   zoom?: number; // talpyDen.zoom (none: 1): VS Code's views' text; the app's windows' zoom is the app's (windows.ts setAppZoom)
   showContainers?: boolean; // containers are in the hosts picker (talpyDen.showContainers)
   // VS Code's window with Talpy Chat's view in the side bar (1.106 or later): where a chat opens by default
-  // (talpyDen.chatPlace): a chat's menu has Open in ▸ Side Bar and Editor Tab, that one marked Default; else not there
+  // (talpyDen.chatPlace): a chat's menu has Open In ▸ Side Bar and Editor Tab, that one marked Default; else not there
   chatPlace?: "sideBar" | "tab";
   // The app's Open chats in (talpyDen.chatOpensIn): where Talpy Chat opens a chat you click; the app's alone, else not there
   chatOpensIn?: ChatsOpenIn;
@@ -1426,7 +1426,7 @@ export type DeleteTarget = { kind: "chat" | "plan" | "memory"; chat?: ChatRef; g
 // the chat's own), or back to its account (back): by its key, as the extension knows it
 export type MoveTarget = { groupId: string; host?: string; id: string; folder?: string; back?: boolean };
 
-// What Move to project… would do (jump.py --move-plan --describe): where the
+// What Move to Project… would do (jump.py --move-plan --describe): where the
 // plan goes, and what the question says
 export interface MoveAnswer {
   title: string;
@@ -1462,13 +1462,13 @@ export type WebviewMessage =
   | { type: "hide"; kind: "plans" | "memories" | "projects"; groupId?: string; host?: string; id: string } // id: the plan's or memory's key, a project's folder
   | ({ type: "delete" } & DeleteTarget) // to the Trash (the line asked first: deleteDescribe)
   | ({ type: "deleteDescribe"; key: string } & DeleteTarget) // what Delete would do, for the question on the line (key: the line's)
-  | ({ type: "moveDescribe"; key: string } & MoveTarget) // what Move to project… would do, for the question (key: the line's or the card's)
+  | ({ type: "moveDescribe"; key: string } & MoveTarget) // what Move to Project… would do, for the question (key: the line's or the card's)
   | ({ type: "movePlan"; keepThere: boolean; ifExists?: "keep" | "replace" } & MoveTarget) // (the question was answered: Move, Keep both, Replace)
   | { type: "share"; chat: ChatRef }
   | { type: "zoom"; step: -1 | 0 | 1 } // the app's dashboard's Ctrl+=, Ctrl+- and Ctrl+0: talpyDen.zoom a step
   | { type: "compareChanges"; chat: ChatRef; turn: boolean }
   | { type: "openAgentRun"; chat: ChatRef; agentId: string }
-  | { type: "openAgentChat"; chat: ChatRef; agentId: string } // a subagent's Open its chat: its chat's Talpy Chat, its agent panel open
+  | { type: "openAgentChat"; chat: ChatRef; agentId: string } // a subagent's Open Its Chat: its chat's Talpy Chat, its agent panel open
   | { type: "dismissDigest" }
   | { type: "newChat"; groupId?: string; host?: string }
   | { type: "addAgent" }
@@ -1515,7 +1515,7 @@ export type WebviewMessage =
   | { type: "recentMore"; groupId: string; host?: string; count: number } // an account's first count recent chats, past the status
   // another agent's own list of its chats, as you look at them: its Recent chats opened, or open as the window shows
   | { type: "agentChats"; groupId: string; host?: string }
-  | { type: "newChatIn"; path: string; short?: string; profileDir: string; host?: string } // + of a project: New chat on its machine, in its folder (short: it from ~, week.py's; profileDir: its newest chat's account; host: an SSH host's project)
+  | { type: "newChatIn"; path: string; short?: string; profileDir: string; host?: string } // + of a project: New Chat on its machine, in its folder (short: it from ~, week.py's; profileDir: its newest chat's account; host: an SSH host's project)
   | { type: "copy"; text: string } // a tip's command, to the clipboard
   | { type: "gameBest"; game: ScoredGame; best: number } // a scored game went further than its best (metres)
   // (the app's settings page, a row the core fills in: load as the page shows it, its choices or its value; run, one of
@@ -1533,7 +1533,7 @@ export type WebviewMessage =
   // agents there as last found, then found again; refresh, found again now; an act on one agent, by its registry id
   // (install: Claude Code's too); command, your own command for it (this computer's; [] none); installOpenCode, Talpy
   // Den's copy of OpenCode installed there for your model servers (asked first). By an agent's settings' key (agents.ts
-  // agentKeyOf: Claude's, a registry agent's, a model server's): default, New chat starts with it; startsWith, what its
+  // agentKeyOf: Claude's, a registry agent's, a model server's): default, New Chat starts with it; startsWith, what its
   // new chats start with; star, one of its models starred or not; newChat, New Chat… on it there (account: the Claude
   // account just added, by its folder's name). VS Code's page never posts it: core/src/agents/agentsPage.ts)
   | { type: "agentsPage"; act: "load" | "refresh"; host: string | null }
@@ -1581,7 +1581,7 @@ export interface AccountInfo {
   hidden?: boolean; // left out of what Talpy Den shows (--hide; never the default). Older backends leave it out.
 }
 
-// What the Accounts section does to one account (accounts.ts act): Make Default, Log in…, Log out…, Remove…, Hide,
+// What the Accounts section does to one account (accounts.ts act): Make Default, Log In…, Log Out…, Remove…, Hide,
 // Show, and its claude-NAME command made or taken away
 export type AccountAct = "default" | "login" | "logout" | "remove" | "hide" | "show" | "command" | "noCommand";
 // An account the Add form adds: its name (~/.claude-NAME), the account its settings are shared with (its key; "":
@@ -1590,20 +1590,20 @@ export interface AccountAdd { name: string; shareFrom: string; command: boolean 
 // A machine the Accounts section's "On:" offers: this computer (host null), or an SSH host or container shown
 export interface AccountsOn { host: string | null; label: string; container: boolean }
 
-// An act on an agent of the Agents section: add or remove it from New chat (talpyDen.agents); sign in to it there;
+// An act on an agent of the Agents section: add or remove it from New Chat (talpyDen.agents); sign in to it there;
 // allow (revoke: take back) its npx or uvx launch; trust its command found there, which may be another program; open
 // its install page; open a terminal there with its maker's install command (run when you press Enter there)
 export type AgentAct = "add" | "remove" | "signIn" | "signOut" | "allow" | "revoke" | "trust" | "installPage" | "install";
 
 // A coding agent as the Agents section and Add Agent… list it on a machine. name, description: the registry's, one line
-// each; added: you added it, so New chat offers it where it can start (talpyDen.agents); found: the path of its own command there ("" none), its
+// each; added: you added it, so New Chat offers it where it can start (talpyDen.agents); found: the path of its own command there ("" none), its
 // hidden characters escaped; ask: found, but its name or folder says it may be another program, and you haven't
 // trusted it (askWhy: which, in a sentence); command: your own command, shown (this computer's alone; "" none), and own its words, to edit (none
 // where a word has a line break: that one is edited in the settings file); runner: its npx or uvx launch, the
 // line it runs as the registry has it (its hidden characters, line breaks and tabs too, written as escapes), whether you
 // allowed it and whether that runner is found there; install: how it's installed, its maker's install command
 // ("command": Install…), else its install page ("page": Install Page), else neither (null); signedIn: as it last said
-// there (null: not known); signOut: it can sign out there (its process there said so); ready: New chat can start it there;
+// there (null: not known); signOut: it can sign out there (its process there said so); ready: New Chat can start it there;
 // installShown: its maker's install command, as the terminal shows it; for one added: what its chats there can start
 // with, as it last said (options), what new ones start with (starts), its starred models
 export interface AgentRow {
@@ -1681,7 +1681,7 @@ export type HostMessage =
   | { type: "accountsPage"; host: string | null; on: AccountsOn[]; accounts: AccountInfo[] | null; linked: boolean; canDefault: boolean;
       canCheck: boolean; version: string; busy: boolean; problem?: string }
   // (the app's settings page's Agents section: the machines it offers, the agents on host (featured first, then the
-  // registry's others by name), the agent New chat starts with (newChatAgent: its settings' key; "": Claude), what
+  // registry's others by name), the agent New Chat starts with (newChatAgent: its settings' key; "": Claude), what
   // Claude's new chats start with and its maker's install command, your model servers' names, still checked there (checking), an act under way (busy:
   // its agent's id; doing: what it does now, where that's said), the registry snapshot's version and date, what
   // the last act came to (said) and the agent it was on (saidOn: its row shows it), why the search failed (problem);

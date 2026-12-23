@@ -37,7 +37,7 @@ test("a project only another agent was in is made, named as its machine says; th
   assert.deepEqual(rows.map((p) => p.path), ["/r/api", "/r/old", ""]);
   assert.deepEqual(rows[0], { name: "api", path: "/r/api", short: "~/r/api", gone: false, lastAt: NOW - 3 * HOUR, accounts: ["Gemini CLI"], chatCount: 1,
                               chats: [agents("g1", "/r/api/server", 3)], plans: [], memories: [], recap: null });
-  assert.equal(rows[1].gone, true, "its folder isn't there any more");
+  assert.equal(rows[1].gone, true, "its folder isn't there anymore");
   assert.deepEqual(withAgentChats([], [], {}, []), []);
 });
 

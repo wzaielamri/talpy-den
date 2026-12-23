@@ -319,7 +319,7 @@ export function opensInTalpyChat(c: { kind?: string; pid?: number | null; attach
                                  prefer: ReopenIn, place: TalpyPlace | null | undefined, host: string | undefined,
                                  codeHere: boolean): boolean {
   // a background chat no terminal shows: its window is Talpy Chat, whatever Open in says (here, on an SSH
-  // host, in a container); Open in a terminal there still shows it in one (claude attach)
+  // host, in a container); Open in a Terminal there still shows it in one (claude attach)
   if (c.kind === "bg" && !!c.pid && !c.attached) return talpyChatHere(place, host, true);
   // a chat that isn't running: as Open in says
   return openChatsIn(prefer, place, host, codeHere, true) === "talpyChat" && c.kind === "chat" && !c.pid;
@@ -402,10 +402,10 @@ export function canShareRecent(status: Status | null | undefined): boolean {
   return shareAccounts(status).length >= 2;
 }
 
-// The chat's menu's one item for its machine's other accounts (Share… and Move to another account… were two):
+// The chat's menu's one item for its machine's other accounts (Share… and Move to Another Account… were two):
 // share: a chat no Claude has open, which can also be shared with all of them, or kept on one only
 export function moveLabel(share: boolean): string {
-  return share ? "Share or move to another account…" : "Move to another account…";
+  return share ? "Share or Move to Another Account…" : "Move to Another Account…";
 }
 
 // remote: its Remote Control is on (the move turns it off first: Actions.handOver)
@@ -489,7 +489,7 @@ export const CLAUDE_INSTALL_PAGE = "https://code.claude.com/docs/en/setup";
 
 // One line where something is greyed out for want of a claude command (a tooltip only): what it brings, how to get it
 export function claudeCommandHint(host?: string): string {
-  return `The claude command runs background chats, new chats in Talpy Chat, Keep going and the usage numbers: install Claude Code${host ? ` ${hostWhere(host)}` : ""} from ${CLAUDE_INSTALL_PAGE}.`;
+  return `The claude command runs background chats, new chats in Talpy Chat, Keep Going and the usage numbers: install Claude Code${host ? ` ${hostWhere(host)}` : ""} from ${CLAUDE_INSTALL_PAGE}.`;
 }
 
 // Where the claude Talpy Den runs came from, when it's the one that comes with VS Code's Claude Code extension (there's
@@ -883,7 +883,7 @@ export function runsHere(s: Session, finished: ReadonlySet<string> = new Set()):
 // The state the dashboard's pages get (DashboardPages): while this computer is hidden, each of its accounts with only
 // its chats that still show (runsHere) and none of its lists (recent and starred chats, plans, memories, its
 // CLAUDE.md, the pointers to chats shared with it), and nothing of it hidden to show again. Every account stays, so a
-// row's menu still has Share or move… and Move to another account…, and a row says its account where there are two;
+// row's menu still has Share or Move… and Move to Another Account…, and a row says its account where there are two;
 // what isn't a chat's row (the queue, the chats that keep going, their colours, …) stays too. The core keeps the
 // whole status: the notifications, the badges, the status bar, Talpy Chat and the actions go by it
 export function dashboardState(state: ViewState): ViewState {
@@ -990,8 +990,8 @@ export function accountMore(a: AccountInfo): string[] {
 
 // What can be done to an account now, as the Plasma widget's Accounts page offers it (Claude Accounts…' quick pick
 // keeps its own): Make Default a logged-in one that isn't the default (or is, while plain claude runs on another:
-// ~/.claude links elsewhere), where something can be pointed at it and there's another account; Log in… one that
-// isn't, Log out… one that is with no chat running on it; Hide one that's neither hidden nor the default nor the last
+// ~/.claude links elsewhere), where something can be pointed at it and there's another account; Log In… one that
+// isn't, Log Out… one that is with no chat running on it; Hide one that's neither hidden nor the default nor the last
 // one shown, Show a hidden one; Remove… one accounts.py lets go; its claude-NAME command made or taken away. The app's
 // settings page draws its buttons from it, and the core does nothing else
 export function accountCan(a: AccountInfo, all: readonly AccountInfo[], at: { linked: boolean; canDefault: boolean }): Record<AccountAct, boolean> {
@@ -1012,7 +1012,7 @@ export function groupLabel(g: Group): string {
   return g.host ? `${hostLabel(g.host)}: ${g.name}` : g.name;
 }
 
-/** An agent or account as New chat and a chat's tag name it: another agent by its name; Claude with its account,
+/** An agent or account as New Chat and a chat's tag name it: another agent by its name; Claude with its account,
  * "Claude (work)", or just "Claude" while every Claude account there is (all) has one name */
 export function agentTag(g: Pick<Group, "agent" | "agentName" | "name">, all: readonly Pick<Group, "agent" | "name">[]): string {
   if (isAcp(g.agent)) return g.agentName ?? g.name;
@@ -1509,7 +1509,7 @@ export function peekTitle(s: Pick<Session, "peek" | "tasks" | "changes">, who: s
 export function stopText(stop: Stop): string {
   if (stop.kind === "login") return "Claude's login expired. Sign in again (/login), then tell it to go on.";
   if (stop.kind === "network")
-    return "Blocked before it reached Anthropic (Cloudflare 403): a VPN or network issue, not your login. Tell it to go on later; Keep going retries it.";
+    return "Blocked before it reached Anthropic (Cloudflare 403): a VPN or network issue, not your login. Tell it to go on later; Keep Going retries it.";
   if (stop.kind === "update") {
     const needs = /(\d+\.\d+\.\d+)\S* or (?:newer|later)/.exec(stop.text)?.[1];
     const what = /organization/i.test(stop.text) ? "older than your organization allows" : "too old for this model";
@@ -1779,7 +1779,7 @@ export function keptTitle(kept: KeptChat): string {
   return [
     "Keeps going after every usage limit, until you switch it off: when a usage limit stops it, it goes on by itself in the background a minute after the limit resets, in the permission mode it had, and again after every later one; a turn of it that ends by itself doesn't end it. When a go-on doesn't take or its turn breaks off (the connection lost), it tries again a few times.",
     kept.error || kept.note,
-    "Click to switch Keep going off (a go-on that's queued already stays).",
+    "Click to switch Keep Going off (a go-on that's queued already stays).",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -1963,7 +1963,7 @@ export function listedChats(groups: Pick<Group, "sessions">[]): Set<string> {
 // ---------------------------------------------------------------- lists a page at a time
 // Recent chats, ★ Starred chats and plans, and an opened project's chats,
 // plans and memories show a page at a time (as many as the Recent chats
-// setting, 5 when it's 0); "Show N more" adds the next page; folded again,
+// setting, 5 when it's 0); "Show N More" adds the next page; folded again,
 // a list shows its first page. The status lists a page more recent chats
 // than show (so the next page is there at once) and counts them all
 // (recentCount); past that a check that lists more is run once for the
@@ -2086,9 +2086,9 @@ export function pagedTitle(title: string, shown: number, count: number): string 
   return shown < count ? `${title} (${shown} of ${count})` : `${title} (${count})`;
 }
 
-// Its "Show N more" (N: the next page's) and that button's tooltip
+// Its "Show N More" (N: the next page's) and that button's tooltip
 export function moreText(shown: number, count: number, size: number): string {
-  return `Show ${Math.min(size, count - shown)} more`;
+  return `Show ${Math.min(size, count - shown)} More`;
 }
 
 export function moreTitle(shown: number, count: number): string {
@@ -2155,7 +2155,7 @@ export function changesTitle(c: ChangeSummary, host?: string, pending = false): 
   const what = host
     ? "\nClick to review them in Talpy Chat: each file's changes against how it was before the chat, to undo or commit."
     : "\nClick to review them in Talpy Chat: each file's changes against how it was before the chat, to undo or commit, or all of them in VS Code's changes view.";
-  const seen = pending ? "\nNot marked reviewed yet (the Review tab's Mark reviewed)." : "";
+  const seen = pending ? "\nNot marked reviewed yet (the Review tab's Mark Reviewed)." : "";
   return `${plural(c.count, "%1 file changed", "%1 files changed")}:\n${c.files.join("\n")}${more}${what}${seen}`;
 }
 
@@ -2485,7 +2485,7 @@ export function workflowLineKey(run: WorkflowRun, now: number): string {
   return [run.id, run.state, run.name, run.phase, run.done, run.failed, run.total, run.tokens ?? "", workflowElapsed(run, now)].join("|");
 }
 
-// The tooltip of "Open the whole run"
+// The tooltip of "Open the Whole Run"
 export function agentRunTitle(host?: string): string {
   return (
     "Its task, every step with the start of each result, and its report, as Markdown. Claude Code itself can't open a subagent from outside." +

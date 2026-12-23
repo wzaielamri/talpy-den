@@ -97,7 +97,7 @@ export class Settings {
     for (const [k, on] of Object.entries(v)) if (AGENT_KEY.test(k) && typeof on === "boolean") out[k] = on;
     return out;
   }
-  // The agent New chat starts with, by its key (agents.ts agentKeyOf); "": Claude, on its default account
+  // The agent New Chat starts with, by its key (agents.ts agentKeyOf); "": Claude, on its default account
   newChatAgent(): string {
     const v = this.values.get<unknown>("newChatAgent", "");
     return typeof v === "string" && AGENT_KEY.test(v) && v !== CLAUDE_CODE.id ? v : "";
@@ -403,7 +403,7 @@ export function cacheDir(env: Readonly<NodeJS.ProcessEnv>): string {
   return path.join(xdgDir(env, "XDG_CACHE_HOME", ".cache"), "talpy-den");
 }
 
-// Your Downloads folder, where a save dialog starts (a picture's Save as): XDG_DOWNLOAD_DIR in user-dirs.dirs (in
+// Your Downloads folder, where a save dialog starts (a picture's Save As): XDG_DOWNLOAD_DIR in user-dirs.dirs (in
 // $XDG_CONFIG_HOME), as the desktop's file dialogs and browsers take it; else ~/Downloads when it's there; else the
 // home folder
 export async function downloadsDir(env: Readonly<NodeJS.ProcessEnv>): Promise<string> {

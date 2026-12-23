@@ -113,13 +113,13 @@ class Late extends Error {} // (an open's: its load or resume not answered in ti
 export const ASKS_MAX = 20;
 const QUEUED = "Queued: it goes when the agent's turn ends.";
 const STOPPED_FIRST = "Stopped before it was sent.";
-const GONE = "This chat isn't open any more.";
+const GONE = "This chat isn't open anymore.";
 const CLOSING = "Talpy Den is closing.";
-// (where each yes is given: a command found that may be another program, in New chat as it starts the agent or with
-// Allow… in the app's Settings → Agents; an npx or uvx launch, with Run with npx (uvx) in New chat or there. A VS Code
+// (where each yes is given: a command found that may be another program, in New Chat as it starts the agent or with
+// Allow… in the app's Settings → Agents; an npx or uvx launch, with Run with npx (uvx) in New Chat or there. A VS Code
 // window has no such page: opencode.ts forClient)
-const ALLOW_FOUND = "Allow this command first, in New chat or in the app's Settings → Agents";
-const allowFirst = (kind: string): string => `Allow this command first, with Run with ${kind} in New chat or in the app's Settings → Agents`;
+const ALLOW_FOUND = "Allow this command first, in New Chat or in the app's Settings → Agents";
+const allowFirst = (kind: string): string => `Allow this command first, with Run with ${kind} in New Chat or in the app's Settings → Agents`;
 const CANT_REOPEN = "This agent can't reopen chats.";
 const FORM_NOTE = "This agent asked for a form Talpy Den can't show.";
 const ANSWERED = "Already answered";

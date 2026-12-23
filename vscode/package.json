@@ -1044,7 +1044,7 @@
               "default": 5,
               "minimum": 0,
               "maximum": 20,
-              "markdownDescription": "How many recent chats each machine lists at a time: **Show N more** under them lists the next ones (0: none). ★ Starred chats and plans, and an opened project's chats, plans and memories, show as many at a time (5 with 0).",
+              "markdownDescription": "How many recent chats each machine lists at a time: **Show N More** under them lists the next ones (0: none). ★ Starred chats and plans, and an opened project's chats, plans and memories, show as many at a time (5 with 0).",
               "order": 1
             },
             "talpyDen.keepDoneHours": {
@@ -1121,7 +1121,7 @@
                 "Open the chat itself: its terminal, or its Claude Code panel; a chat that isn't running reopens in a Claude Code panel, in the VS Code window that has the chat's folder."
               ],
               "default": "talpyChat",
-              "markdownDescription": "What a click on a chat opens: its name, its Talpy, a notification, Find a Chat, the Recap. **Talpy Chat**: its conversation as it goes, a box to reply, what it asks for (Allow / Deny) and what it changed. **Terminal**: the chat itself, where it runs; a chat that isn't running reopens in a terminal (claude --resume). **Claude Code panel**: the same, but a chat that isn't running reopens in a Claude Code panel. A chat's menu (⋯, or a right-click) opens it in any of these with **Open in**.",
+              "markdownDescription": "What a click on a chat opens: its name, its Talpy, a notification, Find a Chat, the Recap. **Talpy Chat**: its conversation as it goes, a box to reply, what it asks for (Allow / Deny) and what it changed. **Terminal**: the chat itself, where it runs; a chat that isn't running reopens in a terminal (claude --resume). **Claude Code panel**: the same, but a chat that isn't running reopens in a Claude Code panel. A chat's menu (⋯, or a right-click) opens it in any of these with **Open In**.",
               "order": 2
             },
             "talpyDen.reopenIn": {
@@ -1154,7 +1154,7 @@
                 "Each chat in an editor tab of its own."
               ],
               "default": "sideBar",
-              "markdownDescription": "Where Talpy Chat shows a chat you open: in its view in the secondary **side bar**, beside Claude Code's and Copilot's chats (one chat at a time), or in an editor **tab** of its own for each chat. A chat's **⋯** menu → **Open in** shows one chat in the other place (VS Code 1.106 or later). You can drag that view to another place, as any view.",
+              "markdownDescription": "Where Talpy Chat shows a chat you open: in its view in the secondary **side bar**, beside Claude Code's and Copilot's chats (one chat at a time), or in an editor **tab** of its own for each chat. A chat's **⋯** menu → **Open In** shows one chat in the other place (VS Code 1.106 or later). You can drag that view to another place, as any view.",
               "order": 3
             },
             "talpyDen.newChatModel": {
@@ -1263,7 +1263,7 @@
                 "The conversation in a column of a comfortable reading width, in the middle"
               ],
               "default": "fill",
-              "markdownDescription": "How wide Talpy Chat's conversation is: the whole width of its window, or a column of a comfortable reading width in its middle. Readable column in a chat's ⋯ menu switches it too.",
+              "markdownDescription": "How wide Talpy Chat's conversation is: the whole width of its window, or a column of a comfortable reading width in its middle. Readable Column in a chat's ⋯ menu switches it too.",
               "order": 8
             },
             "talpyDen.suggestReplies": {
@@ -1488,7 +1488,7 @@
                 "type": "string"
               },
               "default": [],
-              "markdownDescription": "SSH hosts (names from `~/.ssh/config`) whose chats are shown too. Use **Talpy Den: Show SSH Hosts and Containers…** to pick them (and containers: `docker:NAME`, `podman:NAME`, `nerdctl:NAME`, or `ENGINE:NAME@HOST` for one on an SSH host). Needs key-based login, or **Log in…** where the host wants a password (Talpy Den never sees it), and `python3` 3.7+ on the host; nothing is installed there.",
+              "markdownDescription": "SSH hosts (names from `~/.ssh/config`) whose chats are shown too. Use **Talpy Den: Show SSH Hosts and Containers…** to pick them (and containers: `docker:NAME`, `podman:NAME`, `nerdctl:NAME`, or `ENGINE:NAME@HOST` for one on an SSH host). Needs key-based login, or **Log In…** where the host wants a password (Talpy Den never sees it), and `python3` 3.7+ on the host; nothing is installed there.",
               "order": 1
             },
             "talpyDen.hideThisComputer": {
@@ -1554,14 +1554,14 @@
                 "type": "boolean"
               },
               "default": {},
-              "markdownDescription": "Which coding agents New chat offers besides Claude, by registry id (`\"goose\": true`). Each is offered on the machines where it's installed and signed in. **New Chat…** → **Add Agent…** adds one.",
+              "markdownDescription": "Which coding agents New Chat offers besides Claude, by registry id (`\"goose\": true`). Each is offered on the machines where it's installed and signed in. **New Chat…** → **Add Agent…** adds one.",
               "order": 1
             },
             "talpyDen.newChatAgent": {
               "scope": "application",
               "type": "string",
               "default": "",
-              "markdownDescription": "The agent New chat starts with, by its registry id. Empty: Claude, on its default account.",
+              "markdownDescription": "The agent New Chat starts with, by its registry id. Empty: Claude, on its default account.",
               "order": 2
             },
             "talpyDen.agentStartsWith": {
@@ -1667,7 +1667,7 @@
                 "lmstudio": "http://127.0.0.1:1234",
                 "llamacpp": "http://127.0.0.1:8080"
               },
-              "markdownDescription": "Where the model servers on this computer answer: Ollama, LM Studio and llama.cpp. Talpy Den looks for them there when you open the app's Settings → Agents, and New chat asks Ollama there for its models when it finds goose on this computer.",
+              "markdownDescription": "Where the model servers on this computer answer: Ollama, LM Studio and llama.cpp. Talpy Den looks for them there when you open the app's Settings → Agents, and New Chat asks Ollama there for its models when it finds goose on this computer.",
               "order": 7
             }
         }
@@ -1681,7 +1681,7 @@
               "default": 2000,
               "minimum": 1000,
               "maximum": 60000,
-              "markdownDescription": "While a chat works, how often this computer's chats are checked while the view is open, in milliseconds: how often a working chat's line (what it's doing) is brought up to date (every 10 s while the view is hidden, 6 s at most often in a window that isn't focused). **No effect with Live Mode… on:** a working chat's steps show as they happen then, and it's checked every 6 s. A chat that starts, ends, starts working, asks for something or finishes its turn is checked the moment it does, either way.",
+              "markdownDescription": "While a chat works, how often this computer's chats are checked while the view is open, in milliseconds: how often a working chat's line (what it's doing) is brought up to date (every 10 s while the view is hidden, 6 s at most often in a window that isn't focused). **No effect with live mode on:** a working chat's steps show as they happen then, and it's checked every 6 s. A chat that starts, ends, starts working, asks for something or finishes its turn is checked the moment it does, either way.",
               "order": 1
             },
             "talpyDen.idlePollInterval": {
@@ -1689,7 +1689,7 @@
               "default": 20000,
               "minimum": 1000,
               "maximum": 300000,
-              "markdownDescription": "While no chat works, how often this computer's chats are checked, in milliseconds: for what changes while no chat does anything (plan usage and its forecast, a usage limit resetting, a queued task coming due, a Claude that crashed). Without Live Mode, never more often than `#talpyDen.pollInterval#`. A chat that changes is checked at once anyway.",
+              "markdownDescription": "While no chat works, how often this computer's chats are checked, in milliseconds: for what changes while no chat does anything (plan usage and its forecast, a usage limit resetting, a queued task coming due, a Claude that crashed). Without live mode, never more often than `#talpyDen.pollInterval#`. A chat that changes is checked at once anyway.",
               "order": 2
             },
             "talpyDen.extraConfigDirs": {

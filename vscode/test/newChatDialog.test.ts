@@ -1,4 +1,4 @@
-// The app's New chat dialog as its page keeps it (webview/util/newChat.ts, and the layer's state: util/dialogState.ts):
+// The app's New Chat dialog as its page keeps it (webview/util/newChat.ts, and the layer's state: util/dialogState.ts):
 // what's preselected, what Start waits for, another agent or machine picked, its models, and the one answer it gives the
 // core, which takes it (core/src/shared/newChat.ts answerOf). VS Code never gets one.
 
@@ -50,7 +50,7 @@ const copilot: NewChatEntry = {
 };
 const gemini: NewChatEntry = { ...copilot, id: GEMINI, agent: "acp:gemini", name: "Gemini CLI", machine: "lab", account: { ...agentHere, folders: [], home: null, other: "type" }, options: { models: [], efforts: [], modes: [] }, starts: { ...NOTHING_SET } };
 const form = (change: Partial<NewChatForm> = {}): NewChatForm => ({
-  title: "New chat", plan: false, task: "", machines: [{ id: "", label: "This computer", note: "" }, { id: "lab", label: "lab", note: "" }],
+  title: "New Chat", plan: false, task: "", machines: [{ id: "", label: "This computer", note: "" }, { id: "lab", label: "lab", note: "" }],
   entries: [claude("", "Claude (work)", here, true), claude("", "Claude (personal)", here), copilot, claude("lab", "Claude (work)", lab, true), gemini],
   entry: WORK, machine: "", fixed: false, place: "talpy", ...change,
 });
@@ -134,7 +134,7 @@ test("another machine: the same agent there, else the default one; nothing ready
   assert.equal(answerOf({ ...add, go: true }, f), null);
 });
 
-test("another machine where the agent New chat starts with isn't ready: its default Claude account", () => {
+test("another machine where the agent New Chat starts with isn't ready: its default Claude account", () => {
   const two = [claude("lab", "Claude (work)", lab), { ...claude("lab", "Claude (personal)", lab), defaultAccount: true as const }];
   const f = form({ entries: [copilot, ...two], entry: COPILOT });
   const s = withMachine(f, initialState(f), "lab");
@@ -181,7 +181,7 @@ test("a newer form: what you picked stays; its default comes in while you picked
   assert.deepEqual(followForm(shorter, mine, f).folder, { kind: "chosen", path: "/home/me/app" });
 });
 
-test("the agent picked can't start any more: it stays, with why, Start off; it's as it was once it can again", () => {
+test("the agent picked can't start anymore: it stays, with why, Start off; it's as it was once it can again", () => {
   const f = form();
   const c = picked(withEntry(f, initialState(f), COPILOT), { task: "Fix it", mode: "plan" });
   const away = form({ entries: f.entries.map((e) => (e.id === COPILOT ? { ...e, problem: "This computer didn't answer." } : e)) });
@@ -237,7 +237,7 @@ test("a long model list: starred first, the default marked, searched by its word
   ]);
   assert.deepEqual(optionRows("model", server, "", "GEMMA 27").map((r) => r.label), ["gemma-4-27b"]);
   assert.deepEqual(optionRows("model", { ...copilot, starts: NOTHING_SET }, "o9").map((r) => [r.label, r.section]), [["Default model", undefined], ["gpt-5", undefined], ["gpt-5-mini", undefined], ["o9", undefined]],
-    "one set that it doesn't list any more is there still");
+    "one set that it doesn't list anymore is there still");
   const f = form();
   assert.deepEqual(starOf({ entry: COPILOT, model: "gpt-5", on: true }, f), { entry: copilot, model: "gpt-5", on: true });
   assert.deepEqual([starOf({ entry: COPILOT, model: "x", on: true }, f), starOf({ entry: "x", model: "gpt-5", on: true }, f)], [null, null]);
@@ -254,16 +254,16 @@ test("the agent's own default is first in each list, named alike for Claude and 
   assert.deepEqual(optionRows("mode", { ...copilot, starts: { ...NOTHING_SET, mode: "plan" } }, "").map((r) => [r.label, r.detail]), [["Default mode", ""], ["Plan", "Default"]], "one you set is marked");
 });
 
-test("a starred model the agent doesn't offer any more: last under Starred, saying so, its star there to take off, never picked", () => {
+test("a starred model the agent doesn't offer anymore: last under Starred, saying so, its star there to take off, never picked", () => {
   const server = { ...copilot, starred: ["old-one", "gpt-5-mini"] };
   assert.deepEqual(optionRows("model", server, "gpt-5").map((r) => [r.label, r.section, r.starred, r.detail]), [
-    ["gpt-5-mini", "Starred", true, ""], ["old-one", undefined, true, "Not offered any more"], ["Default model", "All models", undefined, ""], ["gpt-5", undefined, false, "Default"],
+    ["gpt-5-mini", "Starred", true, ""], ["old-one", undefined, true, "Not offered anymore"], ["Default model", "All models", undefined, ""], ["gpt-5", undefined, false, "Default"],
   ]);
   assert.deepEqual(optionRows("model", server, "gpt-5", "old").map((r) => [r.label, r.section]), [["old-one", "Starred"]]);
   assert.deepEqual(optionRows("model", { ...gemini, starred: ["old-one"] }, "").map((r) => r.label), ["Default model"], "what it offers isn't known yet");
   const stars: [string, boolean][] = [];
   const rows = choiceRows("model", server, "gpt-5", "", () => undefined, (model, on) => stars.push([model, on]));
-  assert.deepEqual(rows.map((r) => r.problem), [undefined, "Not offered any more", undefined, undefined]);
+  assert.deepEqual(rows.map((r) => r.problem), [undefined, "Not offered anymore", undefined, undefined]);
   // (the keyboard gets to it for its star; a search starts on one that can be picked, where there is one)
   let at = 0;
   const key = (k: string, more = {}) => menuKey({ key: k, code: "", altKey: false, preventDefault() {}, ...more } as unknown as KeyboardEvent, rows, at, true, { move: (to) => (at = to), pick: () => undefined, close: () => undefined });

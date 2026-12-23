@@ -249,7 +249,7 @@ class RevokeTests(CopilotFile):
         for gone in (rid, "0123456789ab"):
             before = self.file.stat()
             r = self.revoke(gone)
-            self.assertEqual((r["ok"], r["message"]), (False, "That rule isn't in ~/.copilot/permissions-config.json any more"))
+            self.assertEqual((r["ok"], r["message"]), (False, "That rule isn't in ~/.copilot/permissions-config.json anymore"))
             self.assertEqual(self.file.stat().st_mtime_ns, before.st_mtime_ns)
         self.file.unlink()
         self.assertFalse(self.revoke(rid)["ok"])

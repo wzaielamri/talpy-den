@@ -1,7 +1,7 @@
 // Answer Permission Prompts from Talpy Den…: the widget's hook
 // (pane.py --relay on|off) in each Claude profile's settings.json, here and
 // on the SSH hosts shown. With it, a chat that asks for a permission shows
-// Allow once, Always allow and Deny in its row, in Talpy Chat and in its notification;
+// Allow Once, Always Allow and Deny in its row, in Talpy Chat and in its notification;
 // Claude still asks in the chat too, and the first answer counts. Chats in
 // tmux can be answered without it (with their dialog's keys).
 
@@ -21,7 +21,7 @@ export async function answerPermissionsHere(host: HostServices, backend: Backend
     {
       label: `${on ? "$(check) " : ""}Answer them from Talpy Den too`,
       description: on ? "on now" : "",
-      detail: `Adds a hook to each Claude profile's settings.json${where}: a chat that asks for a permission shows Allow once, Always allow and Deny in its row, in Talpy Chat and in its notification, and Claude's questions show their options there to answer. Claude still asks in the chat; the first answer counts.`,
+      detail: `Adds a hook to each Claude profile's settings.json${where}: a chat that asks for a permission shows Allow Once, Always Allow and Deny in its row, in Talpy Chat and in its notification, and Claude's questions show their options there to answer. Claude still asks in the chat; the first answer counts.`,
       on: true,
     },
     {
@@ -31,7 +31,7 @@ export async function answerPermissionsHere(host: HostServices, backend: Backend
       on: false,
     },
   ];
-  const pick = await host.pick(items, { title: "Permission prompts", placeHolder: "Where can you answer them?" });
+  const pick = await host.pick(items, { title: "Permission Prompts", placeHolder: "Where can you answer them?" });
   if (!pick) return;
   const flag = pick.on ? "on" : "off";
   // (chats Talpy Chat started answer their prompts here with a hook of their own: asked whether they keep it)
@@ -42,7 +42,7 @@ export async function answerPermissionsHere(host: HostServices, backend: Backend
     const answer = await host.message("warning",
       hooked === 1 ? "1 chat started from Talpy Chat answers its prompts here with it. Turn it off for it too?"
         : `${hooked} chats started from Talpy Chat answer their prompts here with it. Turn it off for them too?`,
-      { modal: true, detail: "Yes: they ask in their own prompt (Talpy Chat shows Answer it in a terminal). No: off for every other chat; they still answer their prompts in Talpy Chat." },
+      { modal: true, detail: "Yes: they ask in their own prompt (Talpy Chat shows Answer It in a Terminal). No: off for every other chat; they still answer their prompts in Talpy Chat." },
       them, mine);
     if (!answer) return;
     if (answer === mine) keep = ["--keep-copy"];
@@ -80,7 +80,7 @@ export async function liveModeHere(host: HostServices, backend: Backend, dash: D
       on: false,
     },
   ];
-  const pick = await host.pick(items, { title: "Live mode", placeHolder: "When do chats' steps show?" });
+  const pick = await host.pick(items, { title: "Live Mode", placeHolder: "When do chats' steps show?" });
   if (!pick) return;
   const result: Record<string, any> = await backend.pane(["--live", pick.on ? "on" : "off", ...settingsOf(host).configDirArgs()], 30000);
   if (!result.ok) void host.message("error", noLinks(`Talpy Den: ${String(result.message ?? "no answer")}`));

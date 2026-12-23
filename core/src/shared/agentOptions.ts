@@ -1,5 +1,5 @@
 // What a new chat with an agent starts with, and what it can: its models, reasoning efforts and permission modes, as
-// New chat and Settings → Agents show them, for Claude and every other agent alike. Pure: the pages bundle it.
+// New Chat and Settings → Agents show them, for Claude and every other agent alike. Pure: the pages bundle it.
 //
 // Claude's are Talpy Den's own lists (pane.ts CHAT_MODELS…). Another agent tells its own once a chat with it runs (its
 // session's config options and modes); Talpy Den keeps the last ones it told on each machine (acp/options.ts), so a
@@ -65,7 +65,7 @@ export function menuChoices(kind: OptionKind, o: AgentOptions, value: string, st
 /** Those of values that an agent's list doesn't have, each once */
 export const goneOf = (values: readonly string[], list: readonly Choice[]): string[] =>
   [...new Set(values)].filter((v) => !!v && !list.some((c) => c.value === v));
-export const NOT_OFFERED = "Not offered any more";
+export const NOT_OFFERED = "Not offered anymore";
 
 // A model list longer than this has a search box
 export const SEARCH_FROM = 8;

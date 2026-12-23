@@ -24,7 +24,7 @@
 // - notice and withdraw (a chat's notification with the desktop's touches) are an app's window's alone, as in-process:
 //   VS Code's window keeps message, its toasts as they are.
 // - No timeouts: a dialog may stay open for hours.
-// - The connection closed: an open message, pick, pickMany, input, choose or New chat dialog resolves undefined (as Escape), an
+// - The connection closed: an open message, pick, pickMany, input, choose or New Chat dialog resolves undefined (as Escape), an
 //   open pick list hides (onDidHide, as Escape), clipboard.read resolves "", and any other request rejects with
 //   the connection's Error("closed: <reason>"); one asked after the close does the same at once. A progress
 //   task runs on in the core.
@@ -163,7 +163,7 @@ export class RemoteHost implements HostServices, Disposable {
   private remoteAuthority: string | undefined;
   // (what's open)
   private readonly validators = new Map<number, NonNullable<InputOptions["validateInput"]>>(); // input boxes', by id
-  private readonly newChatStars = new Map<number, (ask: unknown) => void>(); // (a model starred in an open New chat dialog, by the dialog's id)
+  private readonly newChatStars = new Map<number, (ask: unknown) => void>(); // (a model starred in an open New Chat dialog, by the dialog's id)
   private readonly pickLists = new Map<number, RemotePickList<PickItem>>();
   private nextId = 1; // (of input boxes, progress and pick lists)
   private readonly warned = new Set<string>();

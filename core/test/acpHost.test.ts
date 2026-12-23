@@ -137,7 +137,7 @@ async function started(h: AcpHost, w: Written, more: Partial<Parameters<AcpHost[
 
 const TERMINAL: AuthAction = { kind: "terminal", methodId: "login", label: "Sign in", argv: ["fake", "login"], env: {}, shown: "fake login" };
 const ALLOW = { optionId: "allow", name: "Allow", kind: "allow_once" };
-const ALWAYS = { optionId: "always", name: "Always allow", kind: "allow_always" };
+const ALWAYS = { optionId: "always", name: "Always Allow", kind: "allow_always" };
 const REJECT = { optionId: "reject", name: "Reject", kind: "reject_once" };
 
 test("a chat starts, takes a message and its reply; a second chat of the agent shares its process", async () => {
@@ -208,7 +208,7 @@ test("an ask: the agent's options; the first answer wins, a second is told it's 
   assert.equal(ask.toolCallId, "t1");
   assert.deepEqual(ask.options, [
     { id: "allow", label: "Allow", kind: "allow_once" },
-    { id: "always", label: "Always allow", kind: "allow_always" },
+    { id: "always", label: "Always Allow", kind: "allow_always" },
     { id: "reject", label: "Reject", kind: "reject_once" },
   ]);
   assert.equal(stateOf(h, key), "waiting");
@@ -1320,10 +1320,10 @@ test("a package runner's launch without your yes isn't started; with it, it is",
   const w = scenario({ turns: [[]] });
   const { h, stateDir } = hostOf();
   const r = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w, "npx") });
-  assert.deepEqual(r, { ok: false, message: "Allow this command first, with Run with npx in New chat or in the app's Settings → Agents" });
-  // (a VS Code window has no Agents page: New chat alone)
+  assert.deepEqual(r, { ok: false, message: "Allow this command first, with Run with npx in New Chat or in the app's Settings → Agents" });
+  // (a VS Code window has no Agents page: New Chat alone)
   const vs = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w, "npx"), client: "vscode" });
-  assert.deepEqual(vs, { ok: false, message: "Allow this command first, with Run with npx in New chat" });
+  assert.deepEqual(vs, { ok: false, message: "Allow this command first, with Run with npx in New Chat" });
   assert.equal(existsSync(w.record), false, "nothing ran");
   new Consent(join(stateDir, "agent-consent.json")).allow("gemini", registryAgent("gemini")!.version, "npx", []);
   const r2 = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w, "npx") });
@@ -1342,8 +1342,8 @@ test("a message whose chat can't be opened again isn't kept: sent again, it goes
   process.kill(recordOf(w.record).pids[0], "SIGKILL");
   await until(() => chatOf(h, key).process === "gone");
   rmSync(join(stateDir, CONSENT_FILE));
-  assert.deepEqual(await h.send(key, "hello"), { ok: false, queued: false, message: "Allow this command first, with Run with npx in New chat or in the app's Settings → Agents" });
-  assert.deepEqual(await h.send(key, "hello", [], "hello", { client: "vscode" }), { ok: false, queued: false, message: "Allow this command first, with Run with npx in New chat" });
+  assert.deepEqual(await h.send(key, "hello"), { ok: false, queued: false, message: "Allow this command first, with Run with npx in New Chat or in the app's Settings → Agents" });
+  assert.deepEqual(await h.send(key, "hello", [], "hello", { client: "vscode" }), { ok: false, queued: false, message: "Allow this command first, with Run with npx in New Chat" });
   assert.deepEqual(chatOf(h, key).queued, []);
   assert.equal(h.busy(), false);
   allow();
@@ -1890,7 +1890,7 @@ test("a found command asked about first isn't started without your yes to it at 
   writeFileSync(goose, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE)}\n`, { mode: 0o755 });
   const launch: Launch = { kind: "own", argv: [goose], env: { FAKE_ACP_SCENARIO: w.file }, needsYes: false, shown: goose };
   const r = await h.start({ machine: HERE, agent: "acp:goose", cwd: root, launch });
-  assert.deepEqual(r, { ok: false, message: "Allow this command first, in New chat or in the app's Settings → Agents" });
+  assert.deepEqual(r, { ok: false, message: "Allow this command first, in New Chat or in the app's Settings → Agents" });
   assert.equal(existsSync(w.record), false, "nothing ran");
   new Consent(join(stateDir, CONSENT_FILE)).allowCommand("goose", goose);
   assert.equal((await h.start({ machine: HERE, agent: "acp:goose", cwd: root, launch })).ok, true);
@@ -2037,7 +2037,7 @@ test("a chat closed while it's being opened: its session is closed once it's ope
   const key = chatKeyOf(HERE, GEMINI, "sess-closing");
   await h.close(key);
   assert.equal(h.chat(key), undefined);
-  assert.deepEqual(await opening, { ok: false, message: "This chat isn't open any more.", replayed: false });
+  assert.deepEqual(await opening, { ok: false, message: "This chat isn't open anymore.", replayed: false });
   const closes = recordOf(w.record).got.filter((m) => m.method === "session/close");
   assert.deepEqual(closes.map((m) => m.params.sessionId), ["sess-closing"]);
   assert.deepEqual(h.chats(), []);

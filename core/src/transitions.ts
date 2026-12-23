@@ -80,7 +80,7 @@ export function askText(s: Session): string {
 // What a notification shows of a permission's command (or of an MCP tool's,
 // a page's arguments, a line each): all of it when that's at most 3 lines and
 // 200 characters, else its start and "… N more lines: Open to read it all"
-// (cut: its buttons are then Open, Allow once and Deny, no Always allow: what
+// (cut: its buttons are then Open, Allow Once and Deny, no Always Allow: what
 // it would allow isn't all there; as Plasma's askHead)
 export function askHead(p: PermissionAsk): { text: string; cut: boolean } {
   const lines = p.command ? showUnseen(p.command).split("\n") : asksChange(p) ? [] : askArgs(p).map((a) => showUnseen(a.replace(/\s+/g, " ")));
@@ -180,8 +180,8 @@ export class TransitionTracker {
       next.set(sid, s.state);
       // A turn runs from leaving idle/done until coming back to it.
       if (s.state === "working" || s.state === "waiting") starts.set(sid, startedAt.get(sid) ?? s.since ?? nowMs);
-      // A chat you put aside (Mark as done, Snooze): its permission prompt counts as told while that holds, so taking
-      // the hold back, or the chat saying something new under Mark as done, tells nothing; a snooze that ended by its
+      // A chat you put aside (Mark as Done, Snooze): its permission prompt counts as told while that holds, so taking
+      // the hold back, or the chat saying something new under Mark as Done, tells nothing; a snooze that ended by its
       // time tells it again (quietly: no sound). (Its end by the clock too: a status made just before it can come in
       // just after)
       const snoozedTill = this.snoozedTill.get(sid);

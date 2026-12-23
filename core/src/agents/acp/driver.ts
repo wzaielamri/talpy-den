@@ -12,7 +12,7 @@
 //   unasked.
 // - An answer goes to the ask shown, by its id, only while it's still asked (as Claude's are checked); the first
 //   answer wins there (the host's rule, the notifications' buttons answer through it too). "pick" is one of the
-//   agent's own choices by its id; Allow, Always allow and Deny (older buttons, keys) the first choice of their kind;
+//   agent's own choices by its id; Allow, Always Allow and Deny (older buttons, keys) the first choice of their kind;
 //   a form's answers accept it, Deny declines it; a link's Deny cancels it.
 // - The core loads this only as the first agent's chat is driven (chatPanes.ts driverOf).
 
@@ -27,7 +27,7 @@ import type { AcpAsk, AcpAskOption, AcpChatView, AcpHost, OpenHow } from "./host
 import { MODE_OPTION, shownOptions } from "./chat";
 import { machineKey } from "./machine";
 
-const GONE = "This chat isn't open any more.";
+const GONE = "This chat isn't open anymore.";
 const NO_AGENTS = "Coding agents aren't available here.";
 const ANSWERED = "That prompt was already answered.";
 const NOT_A_CHOICE = "That isn't one of this prompt's choices."; // (the host's words)

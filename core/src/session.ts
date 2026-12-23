@@ -76,7 +76,7 @@ export interface SessionOptions {
 // - nextChat: the chat that needs you next (needsYou: in its Talpy Chat tab); none, the dashboard shown;
 // - switchAccount, accounts, addAccount: the account VS Code's Claude runs on, Claude Accounts…, Add Account…;
 // - agents, addAgent, defaultAgent: Agents… (the app's Settings → Agents; VS Code's pick list), Add Agent…, the agent
-//   New chat starts with;
+//   New Chat starts with;
 // - chatKey: one of Talpy Chat's keys, to the chat tab in front (keys.mjs's id);
 // - answerOldest: the permission prompt that has waited longest, of any agent, allowed or denied (oldest.ts);
 // - refresh, forgetRecapHistory, oldChats, pickHosts, newChat, findChat: as the dashboard's buttons;
@@ -187,7 +187,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   notifier.agents = options.agentsIfMade;
   notifier.ownAgents = !!options.agentsOwn;
   if (options.agentsIfMade) dash.useAgents(options.agentsIfMade, options.onAgentsMade, options.agentsWaiting);
-  // (a chat's menu offers Open in ▸ Side Bar and Editor Tab where the window has Talpy Chat's side bar, the default
+  // (a chat's menu offers Open In ▸ Side Bar and Editor Tab where the window has Talpy Chat's side bar, the default
   // marked: from the first state on, told again as that changes)
   const chatPlace = () => (surfaces.place.sideCan ? (surfaces.place.sideBar ? "sideBar" : "tab") : null);
   let placed = chatPlace();

@@ -3,7 +3,7 @@
 //   the phone picked (jump.py --phone), as the Plasma widget's Notifications page has them;
 // - Keyboard answers: whether pane.py's two global shortcuts are on (pane.py --shortcuts status|on|off: Plasma's,
 //   on KDE only), its value the desktop's, never the settings file's: one switch for it here and in the widget;
-// - SSH hosts: Pick SSH Hosts and Containers…, the session's pickHosts.
+// - SSH hosts: Show SSH Hosts and Containers…, the session's pickHosts.
 // The page asks (settingRow: load as the row comes into view, which for a row with buttons only, SSH hosts, just tells
 // whether one runs; run for a button, set for a system row's switch) and every page is told the row as it is then, all
 // of it (settingRow: its choices, its value, what the last ask came to, whether one runs). Nothing is asked again
@@ -152,7 +152,7 @@ export class SettingRows {
     this.tell(key, { busy: false, said: on === undefined ? said || KEYS_UNKNOWN : said, ...(on === undefined ? {} : { value: on }) });
   }
 
-  // Pick SSH Hosts and Containers…: the session's picker (what it picks is written to sshHosts, which the page is told
+  // Show SSH Hosts and Containers…: the session's picker (what it picks is written to sshHosts, which the page is told
   // as any setting); the row busy while it's open
   private async pickHosts(key: string): Promise<void> {
     this.tell(key, { busy: true });

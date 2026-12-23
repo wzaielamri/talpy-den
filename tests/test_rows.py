@@ -267,7 +267,7 @@ class RowButtonsTests(unittest.TestCase):
                      "row.handover !== null", "row.goOnAt > 0"):
             self.assertIn(part, visible)
         tsx = (repo / "vscode/webview/components/SessionRow.tsx").read_text()
-        # (VS Code's: its Continue on… is its ⋯ menu's Share or move to another account… now, so it shows
+        # (VS Code's: its Continue on… is its ⋯ menu's Share or Move to Another Account… now, so it shows
         # with the rest; a kept chat's go-on is its tag's to say)
         self.assertIn("{goingOn || (goOn && !kept) ? (", tsx)
         self.assertIn("{kept ? <KeptTag kept={kept}", tsx)
@@ -294,7 +294,7 @@ class RowButtonsTests(unittest.TestCase):
         self.assertIn('post({ type: "deleteDescribe", key, ...what })', ask)
         for name, kind in (("SessionRow.tsx", "chat"), ("RecentLine.tsx", "chat"), ("PlanLine.tsx", "plan"), ("MemoryLine.tsx", "memory")):
             text = (comp / name).read_text()
-            # (a chat's: its ⋯ menu's Delete this chat…, ChatMenu.tsx onDelete)
+            # (a chat's: its ⋯ menu's Delete This Chat…, ChatMenu.tsx onDelete)
             self.assertRegex(text, r'on(?:Click=\{|Delete: )\(\) => askDelete\([^,]+, \{ kind: "%s"' % kind, name)
             self.assertIn("<DeleteAsk itemKey=", text, name)
             self.assertNotIn('post({ type: "delete"', text, name)
@@ -384,7 +384,7 @@ class RowButtonsTests(unittest.TestCase):
             self.assertEqual(len(re.findall(r"\n        (Tag|TestsBadge|AccountTag) \{", ui[name])), 0, name)
 
     def test_lists_grow_a_page_at_a_time_and_projects_make_their_lines_when_opened(self):
-        # The main tab's lists show a page at a time ("Show N more": only the
+        # The main tab's lists show a page at a time ("Show N More": only the
         # new page's lines are made), the Plans and Memories folds left it for
         # the Projects tab, where a project's lines are made when it opens
         # (2026-10-31)
@@ -630,7 +630,7 @@ class HoverButtonTests(unittest.TestCase):
             self.assertIn(rule, words[:words.index("}")])
         tsx = (repo / "vscode/webview/components/SessionRow.tsx").read_text()
         # (VS Code's line keeps what shows its state: Goes on at… and Keep going; Continue on… and Go on at… are in
-        # its ⋯ menu, as Move to another account… and Go on at…)
+        # its ⋯ menu, as Move to Another Account… and Go on at…)
         self.assertEqual(tsx.count('class="text-btn"'), 2)
         self.assertEqual(tsx.count('<span class="btn-words">'), 2)
         self.assertIn("x: tag.icon !== \"\" ? mark.x + mark.width + Kirigami.Units.smallSpacing / 2", (UI / "Tag.qml").read_text())

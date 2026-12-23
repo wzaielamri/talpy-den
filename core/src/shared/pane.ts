@@ -1,7 +1,7 @@
 // The chat tab (core/src/chatPanes.ts, webview/chat.tsx): one chat's conversation
 // as the widget's pane.py reads it, a box to reply, what it asks while it
 // waits for a permission, and its review (what it changed, Undo, Commit,
-// Mark reviewed). Shared by the extension and the tab's page.
+// Mark Reviewed). Shared by the extension and the tab's page.
 
 import { afterTurnWaits, agentNameOf, clockText, dateText, duration, formatTokens, hostWhere, shortLine, showControls } from "./model";
 import { type AgentUsage, answersFrom, ownAnswer, type Agent, type Answers, type AskShown, type Decision, type PermissionAsk, type Question, type QueuedTask, type RecentChat,
@@ -62,7 +62,7 @@ export interface PaneItem {
   error?: boolean; // note: an API error (a usage limit…)
   at: number | null;
   sending?: boolean; // you: the tab's own, your message on its way (PendingSent)
-  until?: number; // you: the tab's own, held till then (ms): sent while Claude works, Edit / ✕ / Send now meanwhile
+  until?: number; // you: the tab's own, held till then (ms): sent while Claude works, Edit / ✕ / Send Now meanwhile
   queued?: boolean; // you: waiting in Claude's queue, till it takes it in at its next step (pane.py)
   pictures?: string[]; // you: the pictures in it, their files (pane.py prompt_pictures)
   thumbs?: { path: string; src: string }[]; // you: those the tab can show, with their address in it (the extension's)
@@ -104,7 +104,7 @@ export function madeSize(bytes: number | null | undefined): string {
 export function madeLine(it: Pick<PaneItem, "text" | "made">): string {
   const m = it.made;
   const size = madeSize(m?.size);
-  return [it.text ?? m?.name ?? "", m?.gone ? "not there any more" : size].filter(Boolean).join(" · ");
+  return [it.text ?? m?.name ?? "", m?.gone ? "not there anymore" : size].filter(Boolean).join(" · ");
 }
 
 // What unfolding it asks the extension for (null: nothing to read: another file, not a video, or one gone)
@@ -327,7 +327,7 @@ export interface PaneChat {
   name: string;
   cwd: string;
   state: SessionState;
-  // the state its bar and its tile show: a chat you put aside (Mark as done, Snooze) as done or idle, as its row
+  // the state its bar and its tile show: a chat you put aside (Mark as Done, Snooze) as done or idle, as its row
   // (shared/model.ts shownState); its state stays what it is, so what it asks can still be answered
   shown?: SessionState;
   reason?: string; // its row's reason (stateClass: a failed chat in the failed colour, as its row; a tile's frame)
@@ -394,21 +394,21 @@ export interface NewChat {
 // A new chat's ⚙ line: the model, effort and permission mode it starts with (the same words as
 // Plasma's; "": Claude's own default). CHAT_EFFORTS is /effort's list too, where ultracode is a
 // toggle of its own (pickerItems); a new chat starts with one of NEW_CHAT_EFFORTS
-export const CHAT_MODELS: [string, string][] = [["opus", "Opus"], ["sonnet", "Sonnet"], ["fable", "Fable"], ["haiku", "Haiku"], ["", "Claude's default model"]];
-export const CHAT_EFFORTS: [string, string][] = [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"], ["", "Claude's default effort"]];
+export const CHAT_MODELS: [string, string][] = [["opus", "Opus"], ["sonnet", "Sonnet"], ["fable", "Fable"], ["haiku", "Haiku"], ["", "Default model"]];
+export const CHAT_EFFORTS: [string, string][] = [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"], ["", "Default effort"]];
 // Claude's ultracode (an effort of its own: Extra high, with ultracode on; claude --effort ultracode,
 // and /effort's toggle here)
 export const ULTRACODE = "ultracode";
 export const ULTRACODE_DETAIL = "Extra high effort, with ultracode on";
-// The efforts a new chat can start with (New Chat…, the app's New chat dialog, the ⚙ line, the
+// The efforts a new chat can start with (New Chat…, the app's New Chat dialog, the ⚙ line, the
 // newChatEffort setting): /effort's, and Ultracode right after Max
 export const NEW_CHAT_EFFORTS: [string, string][] = [...CHAT_EFFORTS.slice(0, -1), [ULTRACODE, "Ultracode"], ...CHAT_EFFORTS.slice(-1)];
-// An effort as a line of options says it: "Extra high effort", "Ultracode", "Claude's default effort"
+// An effort as a line of options says it: "Extra high effort", "Ultracode", "Default effort"
 export function effortWords(value: string, label: string): string {
   return value && value !== ULTRACODE ? `${label} effort` : label;
 }
 export const CHAT_MODES: [string, string][] = [["default", "Manual (asks first)"], ["acceptEdits", "Accept edits"], ["plan", "Plan"], ["auto", "Auto"],
-  ["dontAsk", "Don't ask"], ["bypassPermissions", "Bypass permissions"], ["", "Claude's default mode"]];
+  ["dontAsk", "Don't ask"], ["bypassPermissions", "Bypass permissions"], ["", "Default mode"]];
 
 // Where a chat runs (the tag under its name, the same words as the rows'):
 // a background session, closed (no process: a reply goes on in the
@@ -449,8 +449,8 @@ export function remoteSwitchCan(s: { waitingFor?: string | null } | null | undef
 }
 export function remoteSwitchTitle(on: boolean, can: boolean): string {
   return (on
-    ? "Turn off Remote Control\nDisconnects it from claude.ai/code and the Claude app, as Disconnect in Claude's /remote-control. The chat goes on here."
-    : "Turn on Remote Control\nShows this chat on claude.ai/code and in the Claude app, to read and answer it from your phone or a browser; Claude still runs here (Claude's /remote-control). Keep this computer awake.")
+    ? "Turn Off Remote Control\nDisconnects it from claude.ai/code and the Claude app, as Disconnect in Claude's /remote-control. The chat goes on here."
+    : "Turn On Remote Control\nShows this chat on claude.ai/code and in the Claude app, to read and answer it from your phone or a browser; Claude still runs here (Claude's /remote-control). Keep this computer awake.")
     + (can ? "" : "\n\nOnce its prompt is answered: Claude's dialog takes every key till then.");
 }
 
@@ -459,7 +459,7 @@ export function whereTag(where: ChatWhere, terminalApp = "", account = ""): { ta
     case "new":
       return { tag: "New", title: `Not started yet: your first message starts it in the background, on ${account}.` };
     case "background":
-      return { tag: "Background", title: "A background chat: Claude's background service runs it, with no terminal of its own. Open in a terminal shows it in one too (claude attach)." };
+      return { tag: "Background", title: "A background chat: Claude's background service runs it, with no terminal of its own. Open in a Terminal shows it in one too (claude attach)." };
     case "closed":
       return { tag: "Not open", title: "No terminal or panel has it open: a reply goes on with it in the background." };
     case "claude":
@@ -528,7 +528,7 @@ export type PaneHostMessage =
   | { type: "away"; away: Away | null } // since you last looked: the answer of the read that asked (--away)
   // the find bar's matches in what the page doesn't show (findAll's, its id): before its first item, after its last
   | { type: "findAll"; id: number; before: FindHit[]; after: FindHit[]; done: boolean }
-  | { type: "prefill"; text: string } // a new chat's box filled in, not sent (Continue in a new chat's note)
+  | { type: "prefill"; text: string } // a new chat's box filled in, not sent (Continue in a New Chat's note)
   // your words back in the box, before what's typed there, and why (message; "": none): another agent's message
   // taken back (Cancel), handed back (it didn't go: a Stop, a failed turn, the agent's end), a note that didn't go
   | { type: "putBack"; text: string; message: string }
@@ -576,7 +576,7 @@ export type PaneHostMessage =
   | { type: "side"; kind: "part"; id: number; chatId: string; ok: boolean; message: string; part: SidePart | null; missing?: boolean }
   | { type: "key"; key: string } // a key's command (talpyDen.chat.*, package.json): an id of keys.mjs's table
   | { type: "agent"; answer: AgentConversation } // the agent panel's subagent: its conversation, as it changes (pane.py --agent)
-  | { type: "agentShow"; agentId: string } // open the agent panel on that subagent (the dashboard's, a card's Open its chat)
+  | { type: "agentShow"; agentId: string } // open the agent panel on that subagent (the dashboard's, a card's Open Its Chat)
   | { type: "goTo"; key: string } // to this message (openOriginal's, in the chat it opened)
   | ({ type: "findWords" } & ChatFind) // its find bar open on these words, at that match (a chat Find a Chat found)
   | { type: "chatActDone"; id: number; ok: boolean } // (a chatAct's, by its id: whether its action took; a switch that didn't flips back)
@@ -595,21 +595,21 @@ export type PaneMessage =
   | { type: "unhold"; id: number } // a held one taken back (Edit, Cancel)
   | { type: "unqueue" } // the reply waiting for the turn to end
   | { type: "answer"; decision: Decision; note: string; answers?: Answers; shown: AskShown | null } // shown: the prompt you answer
-  | { type: "review"; again?: boolean } // its review (again: Compare again, never the one kept)
+  | { type: "review"; again?: boolean } // its review (again: Compare Again, never the one kept)
   | { type: "diff"; path: string } // a file's change in VS Code's diff editor ("*": every file, in its changes view)
   | { type: "undo"; path: string } // "*": all of them
   | { type: "commit"; message: string }
   | { type: "reviewed"; on: boolean }
   | { type: "openWindow" }
   | { type: "reopen" } // Reopen, on another agent's chat that's closed (Conversation.reopen): opened as Recent chats opens it
-  | { type: "handoff"; text: string } // Continue in a new chat: a new chat in its folder, the handoff note in its box
+  | { type: "handoff"; text: string } // Continue in a New Chat: a new chat in its folder, the handoff note in its box
   | { type: "stop" } // Stop on its working line: what Claude does now (stopOf)
   | { type: "remoteControl"; on: boolean } // Remote Control on or off (a background chat's)
   | { type: "openRemoteControl" } // its page on claude.ai/code
   | { type: "chatOptions"; model: string; effort: string; mode: string } // a new chat's ⚙ line (kept for the next new chat)
   | { type: "openPlan" } // the plan it made
   | { type: "openAgentRun"; agentId: string } // a subagent's whole run, in the Markdown preview (the agent panel's head)
-  // the agent panel (Open its chat): open on that subagent, its conversation read while it shows; closed; your words
+  // the agent panel (Open Its Chat): open on that subagent, its conversation read while it shows; closed; your words
   // for it, which the main chat is asked to pass on (agentRelayText; answered with result "agentRelay" and its id, how
   // "later" when they wait for the turn's end)
   | { type: "agentOpen"; agentId: string }
@@ -627,11 +627,11 @@ export type PaneMessage =
   | { type: "bookmark"; id: number; key: string; on: boolean; kind: "you" | "claude"; at: number; text: string }
   | { type: "openOriginal"; chat: string; key: string } // a bookmark's message only the chat this one is a copy of has: that chat, there
   | { type: "reach"; key: string } // the chat read far enough back to show that message (a bookmark further back than what's shown)
-  | { type: "later" } // Show later (the past view's): newer items too
+  | { type: "later" } // Show Later (the past view's): newer items too
   // the find bar's words searched in the whole chat (chatFind.ts): in what's before first (the first item the page
   // shows, when there's more before it) and after last (the past view's last); no query: the bar closed
   | { type: "findAll"; id: number; query: string; steps?: boolean; first?: string; last?: string }
-  | { type: "latest" } // back at the newest (↓ Latest, the past view's Back to latest): read further back, it's read as at first again
+  | { type: "latest" } // back at the newest (↓ Latest, the past view's Back to Latest): read further back, it's read as at first again
   // a side question about the chat (pane.py --side-question, answered with side, id): several at once,
   // each on its own (from: about the part from that message's turn on, --from); one removed, or all of them
   // ("all"); where a part from a message starts (--part, Ask from here); the panel's pick, whether it's open and its width
@@ -652,7 +652,7 @@ export type PaneMessage =
   | { type: "saveMade"; path: string; step?: string }
   | { type: "textSize"; scale: number } // A− / A+: talpyDen.chatTextScale
   | { type: "diffLayout"; split: boolean } // side by side or one after the other: talpyDen.diffSideBySide
-  | { type: "chatWidth"; column: boolean } // the ⋯'s Readable column: talpyDen.chatWidth
+  | { type: "chatWidth"; column: boolean } // the ⋯'s Readable Column: talpyDen.chatWidth
   | { type: "pickFiles" } // + : files to attach, from VS Code's file dialog (answered with "picked")
   | { type: "picture"; id: string; mime: string; data: string } // pasted in the reply (base64): saved, an SSH host's copied there
   | { type: "attach"; id: string; path: string } // a file dropped from VS Code's Explorer: a picture saved as one, a file named
@@ -784,10 +784,10 @@ export function pickerOf(text: string): { kind: "model" | "effort"; value: strin
   return m ? { kind: m[1] as "model" | "effort", value: m[2] ?? "" } : null;
 }
 
-// What a pick is called ("Sonnet", "Medium effort", "Claude's default model")
+// What a pick is called ("Sonnet", "Medium effort", "Default model")
 export function pickLabel(kind: "model" | "effort", value: string): string {
   const v = value.toLowerCase();
-  if (v === "" || v === "default") return kind === "model" ? "Claude's default model" : "Claude's default effort";
+  if (v === "" || v === "default") return kind === "model" ? "Default model" : "Default effort";
   if (kind === "effort" && v === ULTRACODE) return "Ultracode, with Extra high effort";
   const known = (kind === "model" ? CHAT_MODELS : CHAT_EFFORTS).find(([k]) => k === v);
   if (kind === "effort") return `${known ? known[1] : value} effort`;
@@ -835,7 +835,7 @@ export function pickerItems(kind: "model" | "effort", q: string, now?: ChatOptio
   const rows: { v: string; label: string; insert: string; toggle?: boolean }[] =
     (kind === "model" ? CHAT_MODELS : CHAT_EFFORTS).map(([v, label]) => ({ v, label, insert: `/${kind} ${v || "default"}` }));
   if (kind === "effort")
-    rows.splice(rows.length - 1, 0, { v: ULTRACODE, label: on ? "Turn ultracode off" : "Turn ultracode on", insert: `/effort ${on ? "xhigh" : ULTRACODE}`, toggle: true });
+    rows.splice(rows.length - 1, 0, { v: ULTRACODE, label: on ? "Turn Ultracode Off" : "Turn Ultracode On", insert: `/effort ${on ? "xhigh" : ULTRACODE}`, toggle: true });
   const used = (v: string) => !!now && (kind === "model" ? now.model !== null && modelKey(now.model) === v : now.effort !== null && now.effort === v);
   return rows
     .filter((r) => !query || (r.v || "default").startsWith(query) || r.label.toLowerCase().split(/[\s']+/).some((w) => w.startsWith(query)))
@@ -1235,7 +1235,7 @@ export function promptHistory(items: PaneItem[], pending: PendingSent[], past: s
 }
 
 // Is a conversation's stamp ("<size>:<time>/<length>") one to show, after the
-// one shown (current)? Not one read for another length (Show earlier
+// one shown (current)? Not one read for another length (Show Earlier
 // meanwhile), nor one read before it (a transcript only grows): the watcher's
 // answer and a read's can cross
 export function stampFresher(next: unknown, current: string, limit: number): boolean {
@@ -1280,7 +1280,7 @@ export function routeHint(route: PaneChat["route"], hasProcess: boolean, kind: s
       return "Typed into its terminal in this window.";
     case "vscode":
       if (busy)
-        return `Claude works in its Claude Code panel, which takes no text from outside: Enter copies your message and opens the panel; Send when this turn ends takes the chat over here once Claude's idle there.${where}`;
+        return `Claude works in its Claude Code panel, which takes no text from outside: Enter copies your message and opens the panel; Send When This Turn Ends takes the chat over here once Claude's idle there.${where}`;
       return `Its Claude Code panel takes no text from outside: take it over here (Claude stops there and this chat goes on here), continue it as a copy (the panel keeps the original), or copy your message and open the panel.${where}`;
     case "terminal":
       return `Its terminal takes no text from outside: send it, and Claude there quits and the chat goes on in the background, or copy it and open its terminal.${where}`;
@@ -1356,9 +1356,9 @@ export function compactCommand(keep: string): string {
   return k ? `/compact ${k}` : "/compact";
 }
 export function compactLabel(waits: boolean): string {
-  return waits ? "Compact when this turn ends" : "Compact now";
+  return waits ? "Compact When This Turn Ends" : "Compact Now";
 }
-// Whether a command the chat's menus type for you (Compact, Continue in a new chat, Recap) goes for when its turn ends:
+// Whether a command the chat's menus type for you (Compact, Continue in a New Chat, Recap) goes for when its turn ends:
 // while Claude works or asks you something. pane.py --after-turn then sends it at once if the turn is over (turn_runs),
 // else queues it; never as the answer to what it asks (replyAnswers: a "/compact" denying its permission, as the note)
 export function typedLater(chat: Pick<PaneChat, "state"> | null | undefined): boolean {
@@ -1796,10 +1796,10 @@ export function replyAnswers(chat: Pick<PaneChat, "where" | "permission"> | null
 }
 // Its Send button, and the line under the box
 export const REPLY_ANSWERS: Record<Exclude<ReplyAnswer, "">, { send: string; hint: string }> = {
-  deny: { send: "Deny with this note", hint: "It's asking for a permission: your message denies it and goes to Claude with the No, as if you typed it in its prompt." },
-  plan: { send: "Keep planning with this note", hint: "It's asking about its plan: your message keeps it planning and goes to Claude as what to change." },
-  question: { send: "Send as your answer", hint: "It's asking you a question: your message is your answer, in your own words." },
-  decline: { send: "Decline with this note", hint: "It's asking you questions: your message declines them and goes to Claude with the No." },
+  deny: { send: "Deny with This Note", hint: "It's asking for a permission: your message denies it and goes to Claude with the No, as if you typed it in its prompt." },
+  plan: { send: "Keep Planning with This Note", hint: "It's asking about its plan: your message keeps it planning and goes to Claude as what to change." },
+  question: { send: "Send as Your Answer", hint: "It's asking you a question: your message is your answer, in your own words." },
+  decline: { send: "Decline with This Note", hint: "It's asking you questions: your message declines them and goes to Claude with the No." },
 };
 // The line under the box while your reply answers what it asks (who: the agent whose chat it is)
 export function answerHint(asks: Exclude<ReplyAnswer, "">, who = CLAUDE_CODE.name): string {
@@ -1816,7 +1816,7 @@ export function recentAsRow(c: RecentChat): Pick<Session, "sessionId" | "chatId"
 }
 
 // A subagent's own chat, in Talpy Chat's side panel (the agent panel: its agents' list, a workflow's, the dashboard's and
-// a card's Open its chat): its conversation as pane.py --conversation CHAT --agent ID reads it, live while it shows, and
+// a card's Open Its Chat): its conversation as pane.py --conversation CHAT --agent ID reads it, live while it shows, and
 // while it runs a box that asks the main chat to pass your words on. Claude Code takes no message for an agent from
 // outside (its terminal's agent view hands one over in memory), so the main chat passes them on with SendMessage
 export interface AgentFacts {
@@ -1839,11 +1839,11 @@ export interface AgentConversation {
   message?: string;
   missing?: boolean;
 }
-export const AGENT_OPEN_CHAT = "Open its chat";
+export const AGENT_OPEN_CHAT = "Open Its Chat";
 export const AGENT_OPEN_CHAT_TIP = "Its own conversation in the side panel, live while it runs: what it was asked, each of its steps and its report.";
 export const AGENT_MARKDOWN = "Open as Markdown";
 export const AGENT_MARKDOWN_TIP = "Its whole run as a Markdown page: a copy you can keep, search or share";
-export const AGENT_CLOSE = "Close its chat";
+export const AGENT_CLOSE = "Close Its Chat";
 export const AGENT_TASK = "Its task";
 export const AGENT_TASK_TIP = "What the main chat asked it to do";
 export const AGENT_FROM_MAIN = "From the main chat";
@@ -1855,7 +1855,7 @@ export const AGENT_RELAY_NOTE = "Claude Code can't write to a subagent from outs
   "costs it a turn, and the subagent sees them as the main chat's.";
 export const AGENT_RELAY_WAITS = "The main chat asks you something: your words wait till its turn ends, never as the answer to what it asks, " +
   "and may reach the subagent only once it's done.";
-export const AGENT_NOT_RUNNING = "It isn't running any more: a message would start it again as a new run";
+export const AGENT_NOT_RUNNING = "It isn't running anymore: a message would start it again as a new run";
 
 // What the main chat is asked (sent as your message to it, by its own way: agentRelay): your words word for word, for the
 // agent it names, never to act on itself, nor to start one that finished again
@@ -1991,7 +1991,7 @@ export function agentAnswerHint(name: string, no: string, host: string): string 
   return `${name} is asking for a permission: your message picks “${no}”, then goes to ${name} as your next message.${where}`;
 }
 export function agentAnswerSend(no: string): string {
-  return `${no} with this note`;
+  return `${no} with This Note`;
 }
 
 // Stop on another agent's working line: what it does now stops (its turn cancelled), the chat stays and takes your next
@@ -2003,7 +2003,7 @@ export function agentStopOf(chat: Pick<PaneChat, "state" | "atWork"> | null | un
 }
 // (its chat menu's Stop says the same; waiting: it asks something, which is cancelled with its turn)
 export function agentStopTitle(name: string, waiting = false): string {
-  return waiting ? `Stop ${name}'s turn: what it asks is cancelled, and the chat takes your next message.`
+  return waiting ? `Stop ${name}'s turn: what it asks is canceled, and the chat takes your next message.`
     : `Stop what ${name} is doing now: the chat stays and takes your next message.`;
 }
 

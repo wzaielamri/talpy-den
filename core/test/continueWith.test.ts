@@ -1,4 +1,4 @@
-// Continue with…'s summary (shared/continueWith.ts), put together from a chat's own messages: what was asked, its task
+// Continue With…'s summary (shared/continueWith.ts), put together from a chat's own messages: what was asked, its task
 // list, the files it changed, its last reply and how its last turn ended; long ones cut, a chat with nothing said in it
 // has none.
 

@@ -72,6 +72,6 @@ function agentQuestions(o: AgentAskPorts, text: string, show: Shower, chat: Chat
 // An agent's ask answered through the agents' host (by its id: p.request); none there: the chat isn't open any more
 function answerAgent(o: AgentAskPorts, p: PermissionAsk, option: string, answers?: Answers): { ok: boolean; message: string } {
   const host = o.agents();
-  if (!host || !p.request) return { ok: false, message: "This chat isn't open any more." };
+  if (!host || !p.request) return { ok: false, message: "This chat isn't open anymore." };
   return host.answer(p.request, option, answers);
 }

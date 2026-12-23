@@ -427,7 +427,7 @@ class StatusTests(FakeSSH):
         self.assertEqual((json.loads(path.read_text())["jobs"], json.loads(path.read_text())["accounts"]), ([], []))
 
     def test_its_chat_put_aside_goes_in_the_jobs_file_as_it_shows(self):
-        # (Mark as done or Snooze on a host's chat: kept in this computer's marks, with the host)
+        # (Mark as Done or Snooze on a host's chat: kept in this computer's marks, with the host)
         path = Path(os.environ["XDG_RUNTIME_DIR"]) / "talpy-den/jobs.json"
         own = mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir=str(Path.home())))
         own.start()
@@ -586,7 +586,7 @@ class ActionTests(FakeSSH):
         (self.fake_home / f".claude/sessions/{proc.pid}.json").write_text(json.dumps(
             {"pid": proc.pid, "procStart": td.proc_start_time(proc.pid), "sessionId": "idle-there",
              "cwd": "/srv/x", "kind": "interactive", "status": "idle"}))
-        self.assertEqual(remote.end("lab", "idle-there", ".claude-work"), (False, "That chat isn't running any more"))
+        self.assertEqual(remote.end("lab", "idle-there", ".claude-work"), (False, "That chat isn't running anymore"))
         self.assertIsNone(proc.poll())
         self.assertEqual(remote.end("lab", "idle-there", ".claude"), (True, "Stopped; the chat is kept"))
         self.assertEqual(proc.wait(timeout=5), -15)

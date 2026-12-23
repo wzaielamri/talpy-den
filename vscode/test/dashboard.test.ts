@@ -167,7 +167,7 @@ test("a chat's replies go in their order, and one put back waits for the host's 
     answer = { ok: true, message: "Sent" };
     assert.equal(await pass(), "q1,q3");
     assert.equal(priv.heldBack.size, 0, "sent: nothing of them kept");
-    // one with an error waits for you (Start it now or Cancel): it doesn't hold the chat's others
+    // one with an error waits for you (Start It Now or Cancel): it doesn't hold the chat's others
     (status.queue![0] as { error?: string }).error = "its terminal is gone";
     assert.equal(await pass(), "q2,q3");
     // one put back, then cancelled (gone from the queue): nothing of it kept
@@ -505,7 +505,7 @@ test("a setting checks again only what it changes: the chat tab's text size or a
     assert.equal(redraws, 6, "the view and the status bar take the new settings");
     assert.deepEqual(change("keepDoneHours", 48), ["here 0", "hosts 0"]);
     assert.deepEqual(change("recentChats", 8), ["here 0", "hosts 0"]);
-    assert.deepEqual(change("showTokens", false), [], "no setting any more: every check skips the tokens");
+    assert.deepEqual(change("showTokens", false), [], "no setting anymore: every check skips the tokens");
     assert.deepEqual(change("usageCap", 80), ["here 0"]);
     assert.deepEqual(change("usageRefreshMinutes", 15), ["here 0", "hosts 0"]);
     assert.deepEqual(change("extraConfigDirs", ["/srv/claude-team"]), ["here 0"]);

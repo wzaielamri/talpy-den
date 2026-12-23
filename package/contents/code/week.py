@@ -3169,7 +3169,7 @@ def revoke_rule(home, cache_root, profiles, rid):
     rules = granted_rules(home, rule_folders(home, load_cache(cache_root), profiles), profiles, added)
     g = next((g for g in rules if g["id"] == rid), None)
     if g is None:
-        return False, "That rule isn't in your settings any more"
+        return False, "That rule isn't in your settings anymore"
     if g["shared"]:
         return False, ("%s is your administrator's: it can't be changed here" if g["where"].startswith(str(MANAGED_DIR))
                        else "%s is shared through git: change it there") % g["where"]
@@ -3190,7 +3190,7 @@ def take_rule(g, real):
     if g["folder"] or value == "bypassPermissionsModeAccepted":  # (.claude.json: a folder's entry, or its warning)
         node = data if not g["folder"] else (data.get("projects") or {}).get(g["folder"])
         if not isinstance(node, dict):
-            return False, "That isn't in %s any more" % g["where"]
+            return False, "That isn't in %s anymore" % g["where"]
         if kind == "trust":
             node["hasTrustDialogAccepted"] = False
         elif kind == "flag":
@@ -3358,7 +3358,7 @@ def copilot_found(data):
 
 
 def copilot_permissions(home):
-    """GitHub Copilot's own Always allow list here: {"agent", "where" (its
+    """GitHub Copilot's own Always Allow list here: {"agent", "where" (its
     file, from ~), "problem" (why it couldn't be read), "more" (it also has
     approvals for more than one repository, whose format isn't documented:
     they aren't listed), "rules": [{"id", "kind", "value", "title", "folder",
@@ -3446,7 +3446,7 @@ def revoke_copilot(home, rid, refusal=lambda: None):
 
 
 def gone(where):
-    return {"ok": False, "message": "That rule isn't in %s any more" % where}
+    return {"ok": False, "message": "That rule isn't in %s anymore" % where}
 
 
 def is_copilot(argv, exe=""):
@@ -3615,7 +3615,7 @@ def copilot_action(home, on, agent, rid, own, anyway):
         return {"ok": True, "message": "", "running": running, "copilot": copilot_permissions(home)}
     listed = copilot_permissions(home)
     if listed["problem"] or not any(r["id"] == rid for r in listed["rules"]):
-        return {"ok": False, "message": listed["problem"] or "That rule isn't in %s any more" % listed["where"]}
+        return {"ok": False, "message": listed["problem"] or "That rule isn't in %s anymore" % listed["where"]}
     running = None
 
     def refusal(wait=0):

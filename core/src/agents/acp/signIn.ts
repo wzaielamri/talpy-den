@@ -1,4 +1,4 @@
-// Signing in to a coding agent from a window (actions.ts agentSignIn: New chat's Sign In…, the Agents page's), made as
+// Signing in to a coding agent from a window (actions.ts agentSignIn: New Chat's Sign In…, the Agents page's), made as
 // the first sign-in is asked for (its code is the agents', loaded then)
 
 import type { AcpAgentId } from "../../agents";
@@ -54,7 +54,7 @@ export class AgentSignIns {
     const machine: Machine = host ? { kind: "remote", ident: host } : { kind: "here" };
     const a = acp.signInActions(machine, id).find((x) => x.methodId === methodId);
     if (!a) {
-      const message = `${name} doesn't offer that sign-in any more.`;
+      const message = `${name} doesn't offer that sign-in anymore.`;
       this.p.fail(message);
       return { ok: false, message };
     }

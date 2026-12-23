@@ -85,7 +85,7 @@ export class AgentRows {
   }
 
   // Each machine's agents' groups (one with none left out): an agent's while it has a chat or a record there, and on
-  // this computer each one you added (set true in talpyDen.agents; a featured one New chat offers unasked never shows
+  // this computer each one you added (set true in talpyDen.agents; a featured one New Chat offers unasked never shows
   // for that)
   made(host: AcpHost | undefined, machines: string[], now: number): Map<string, Group[]> {
     const out = new Map<string, Group[]>();
@@ -93,7 +93,7 @@ export class AgentRows {
     const records = this.recordsOf();
     const chats = host?.chats() ?? [];
     // (a model server's agent's groups named as this window's settings name its server now, from the start, before
-    // any New chat: on its own groups alone, so a window sharing the core that names it otherwise keeps its own; the
+    // any New Chat: on its own groups alone, so a window sharing the core that names it otherwise keeps its own; the
     // core's names (a chat's window, a notification) filled from it where they have none yet, and set from it for a
     // server this window has renamed since it last drew)
     const server = (agent: string) => agent.startsWith("acp:server-");
@@ -226,7 +226,7 @@ export class AgentRows {
         if (!groups) return h;
         const live = groups.some((g) => g.sessions.some((s) => this.running.has(s.key)));
         const said = h.stopped && !h.loading ? `${hostLabel(h.name)} is stopped.`
-          : h.gone ? `There's no container ${hostLabel(h.name)} any more.`
+          : h.gone ? `There's no container ${hostLabel(h.name)} anymore.`
           : h.unreachable && h.error && !live ? `${hostLabel(h.name)} isn't answering.` : "";
         const shown = said ? groups.map((g) => quietGroup(g, said, this.running)) : groups;
         return { ...h, result: withHidden(h.name, h.result ? { ...h.result, groups: [...this.withSameFiles(h.name, h.result.groups), ...shown] } : agentsOnly(shown)) };
@@ -302,7 +302,7 @@ export class AgentRows {
     return l ? { sessionId: l.sessionId, cwd: l.cwd, title: l.title, lastAt: l.updatedAt ?? 0 } : null;
   }
 
-  // An agent's group's recent chats past what the dashboard lists ("Show N more"): its first count, from what Talpy Den
+  // An agent's group's recent chats past what the dashboard lists ("Show N More"): its first count, from what Talpy Den
   // has of them (its records, the agent's own list), never a check
   recentMore(groupId: string, machine: string, count: number): RecentMore | null {
     const agents = this.p.peek();

@@ -1,4 +1,4 @@
-// What each agent last said its chats can start with, kept for New chat and Settings → Agents (acp/options.ts): a model
+// What each agent last said its chats can start with, kept for New Chat and Settings → Agents (acp/options.ts): a model
 // server's models whole and once for every machine, the file written only for a change
 
 import assert from "node:assert/strict";

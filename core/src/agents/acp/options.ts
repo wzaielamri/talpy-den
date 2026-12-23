@@ -1,5 +1,5 @@
 // What each agent last said its chats can start with on each machine: its models, reasoning efforts and permission modes
-// (its session's config options, by their kind, and its modes), told by a chat as it starts or opens. New chat's menus
+// (its session's config options, by their kind, and its modes), told by a chat as it starts or opens. New Chat's menus
 // and Settings → Agents have them from here before the next chat runs. A model server's models are also noted as its
 // list is read, once for every machine: they're the server's. One file in Talpy Den's state folder, agent-options.json
 // (0600), an entry per machine and agent (its size: at most some hundred bytes a model; it's read whole each time);
@@ -22,7 +22,7 @@ const TEXT_MAX = 1024;
 const OLLAMA = "ollama:"; // (goose's choice of a model of the local Ollama: this, then its name)
 const KEPT_NEW_MS = 24 * 3600_000; // (an entry said again after that is written again: the oldest go first)
 
-// The config option kinds agents name (the ACP's categories), as New chat's three
+// The config option kinds agents name (the ACP's categories), as New Chat's three
 export const CATEGORY: Record<OptionKind, string> = { model: "model", effort: "thought_level", mode: "mode" };
 
 /** The chat's setting of a kind (the only one of it), when it's a list to pick from */
@@ -42,7 +42,7 @@ function plainModel(agent: AcpAgentId, value: string): string {
   return prefix && value.startsWith(prefix) ? value.slice(prefix.length) : value;
 }
 
-/** Goose's list on this computer with its local Ollama's models, as New chat offers them (newChat.ts optionsOf); models
+/** Goose's list on this computer with its local Ollama's models, as New Chat offers them (newChat.ts optionsOf); models
  * null: Ollama isn't heard from, so those of yours (picked) that run there stay as they are */
 export function withOllama(o: AgentOptions, models: readonly string[] | null, picked: readonly string[]): AgentOptions {
   const names = models ?? [...new Set(picked)].filter((v) => v.startsWith(OLLAMA)).map((v) => v.slice(OLLAMA.length));

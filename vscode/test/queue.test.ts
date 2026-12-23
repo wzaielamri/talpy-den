@@ -132,7 +132,7 @@ test("the queue lists only what no row shows", () => {
   assert.equal(onItsRow(goOn, { host: "lab", sessions: [row] }, status), false);
   // a row that shows no go-on (at work again), a go-on that failed, a reply for when the turn ends
   assert.equal(onItsRow(goOn, { sessions: [{ ...row, stopped: null, state: "working" as const }] }, status), false);
-  assert.equal(onItsRow({ ...goOn, error: "That chat isn't there any more" }, g, { queue: [{ ...goOn, error: "x" }] }), false);
+  assert.equal(onItsRow({ ...goOn, error: "That chat isn't there anymore" }, g, { queue: [{ ...goOn, error: "x" }] }), false);
   const reply = task("r", { chat: "c1", afterTurn: true, prompt: "and the tests" });
   assert.equal(onItsRow(reply, g, { queue: [reply] }), false);
   // (a reply isn't the chat's go-on: the row's tag stays the go-on's)

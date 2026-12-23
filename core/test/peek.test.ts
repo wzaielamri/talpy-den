@@ -80,7 +80,7 @@ test("task and changed-file tooltips list them", () => {
   assert.equal(changesTag(c), "±14");
   // (a host's chat: reviewed in Talpy Chat too, its files compared there; not marked reviewed yet: said)
   assert.doesNotMatch(changesTitle(c, "lab"), /VS Code/);
-  assert.match(changesTitle(c, "lab", true), /\nNot marked reviewed yet \(the Review tab's Mark reviewed\)\.$/);
+  assert.match(changesTitle(c, "lab", true), /\nNot marked reviewed yet \(the Review tab's Mark Reviewed\)\.$/);
 });
 
 function win(partial: Partial<LimitWindow>): LimitWindow {

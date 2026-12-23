@@ -26,7 +26,7 @@ export class ChatSurfaces implements PaneSurfaces {
   // bar, beside Claude Code's and Copilot's chats, where no file opens over it, instead of an editor tab
   // ("tab"): one chat at a time, the next one opened takes its place (chatSurface.ts: the view as the
   // panel a chat's surface has). That's the default place: the view is there either way (VS Code 1.106 or later), and a
-  // chat goes to the other place, and back (a chat's menu: Open in ▸ Side Bar, Editor Tab; the view's title bar: Open
+  // chat goes to the other place, and back (a chat's menu: Open In ▸ Side Bar, Editor Tab; the view's title bar: Open
   // in Editor Tab; a tab's: Move to Side Bar): its surface moves (move), the same one, so the core's pane, its read and
   // its queue stay as they are, or one not open opens there (open's where).
 

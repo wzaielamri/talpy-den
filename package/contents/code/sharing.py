@@ -78,7 +78,7 @@ IN_ACCOUNT = {CHECKPOINTS: "file-history", TASKS: "tasks", UPLOADS: "uploads"}  
 IN_STORE = {TRANSCRIPT: "%s.jsonl", FOLDER: "%s", CHECKPOINTS: "%s.file-history", TASKS: "%s.tasks", UPLOADS: "%s.uploads"}
 STORED = re.compile(r"^([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})(?:\.(?:jsonl|file-history|tasks|uploads))?$")
 SET_ASIDE = ".jsonl.superseded-"  # (<id>.jsonl.superseded-<time>: a transcript Claude Code put another in the place of)
-GONE = "isn't there any more"  # (how a delete says that there's no such thing)
+GONE = "isn't there anymore"  # (how a delete says that there's no such thing)
 TRASH_FAILS = (OSError, ValueError, subprocess.SubprocessError)  # what moving to the Trash can raise
 
 
@@ -1016,7 +1016,7 @@ def share_plan(profiles, slug, into, source=None, home=None):
     None: it stays)."""
     have = plan_copies(profiles, slug)
     if not have:
-        return False, "That plan isn't there any more"
+        return False, "That plan isn't there anymore"
     mine = next(((p, path) for p, path in have if source is not None and p.real == source.real), None)
     if mine is None:
         mine = max(have, key=lambda c: td.mtime(c[1]) or 0)
@@ -1146,7 +1146,7 @@ def bring_plan(profiles, chat_id, into, home=None):
 
 # ---------------------------------------------------------------- moving a plan into its project
 #
-# Move to project (jump.py --move-plan; on an SSH host remote.py runs this
+# Move to Project (jump.py --move-plan; on an SSH host remote.py runs this
 # file there) puts an account's plan into a project's own plans folder: the
 # folder the project's plansDirectory names for the plan's account (as
 # Claude reads it), else <project>/.claude/plans, under the same name, so
@@ -1306,7 +1306,7 @@ def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True,
     if back:
         src, project = td.project_plan_of(ctx, slug)
         if src is None:
-            return dict(out, message="That plan isn't in a project's folder any more")
+            return dict(out, message="That plan isn't in a project's folder anymore")
         if owner is None:
             key = td.project_plan_owner(ctx, slug, project)
             owner = next((p for p in profiles if p.key == key), profiles[0])
@@ -1325,7 +1325,7 @@ def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True,
                 if owner is not None else (have[0][1] if have and all(same(path, have[0][1]) for _, path in have) else None)
         if src is None:
             if not have:
-                return dict(out, message="That plan isn't there any more")
+                return dict(out, message="That plan isn't there anymore")
             return dict(out, message=(f"{owner.label} doesn't have this plan" if owner is not None else
                                       "Several accounts have a different plan of that name: say which account's goes"))
         if owner is None:
@@ -1805,7 +1805,7 @@ def chat_to_delete(profiles, chat_id, name, root):
         return None, f"Not a chat: {chat_id}", None
     groups = copies(profiles, chat_id)
     if not groups:
-        return None, "That chat isn't there any more", None
+        return None, "That chat isn't there anymore", None
     lead = leading(groups)
     one = [g for g in groups if lead is not None and (g is lead or joins(lead, g))]
     if name:
@@ -1893,7 +1893,7 @@ def plan_to_delete(profiles, slug, name, home=None):
         _labels, older = gather((p, c) for p, c in have if td.project_wins(path, c))
         return [], [path] + older, path
     if not have:
-        return None, "That plan isn't there any more", None
+        return None, "That plan isn't there anymore", None
     if name:
         owner = named(profiles, name)
         if owner is None:
@@ -1923,7 +1923,7 @@ def memory_to_delete(profiles, key):
         return None, f"No Claude profile called {m.group(1)}"
     path = p.path / "projects" / m.group(2) / "memory" / (m.group(3) + ".md")
     if not path.is_file():
-        return None, "That memory isn't there any more"
+        return None, "That memory isn't there anymore"
     return p, path
 
 

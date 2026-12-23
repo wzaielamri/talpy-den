@@ -9,7 +9,7 @@ import type { Offers, SendHow, SendResult } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, Decision } from "./shared/types";
 
 // Stop on a chat that isn't working now: Claude's words (talpy_den.py's too), an agent's the same
-export const NOTHING_TO_STOP = "It isn't working any more, so there's nothing to stop";
+export const NOTHING_TO_STOP = "It isn't working anymore, so there's nothing to stop";
 
 // A picture in your message: its type and its bytes, base64
 export interface Picture {

@@ -1091,7 +1091,7 @@ class TaskTests(TaskFixture):
         self.assertIn("CLAUDE_CODE_DISABLE_AGENT_VIEW=1", words)
         self.assertTrue(words[-1].startswith("go on\n\nThe plan (saved as ~/.claude-work/plans/calm-red-owl.md)"))
         gone = td.run_task(self.home, [], False, str(self.folder), ".claude-work", "", "no-such-plan", claude="claude")
-        self.assertEqual(gone, {"ok": False, "message": "That plan isn't there any more"})
+        self.assertEqual(gone, {"ok": False, "message": "That plan isn't there anymore"})
 
     def test_jump_new_chat_with_a_task(self):
         opened = []
@@ -1107,7 +1107,7 @@ class TaskTests(TaskFixture):
             jump.main(["--new-chat", ".claude-work", "--cwd", str(self.folder), "--plan", "gone", "--bg"])
         answers = [json.loads(l) for l in out.getvalue().splitlines()]
         self.assertEqual([a["ok"] for a in answers], [True, True, False])
-        self.assertEqual(answers[2]["message"], "That plan isn't there any more")
+        self.assertEqual(answers[2]["message"], "That plan isn't there anymore")
         (cwd, command), = opened
         self.assertEqual(cwd, str(self.folder))
         self.assertEqual(shlex.split(command)[-1], "write tests")
@@ -1331,7 +1331,7 @@ class QueueTests(TaskFixture):
         self.assertEqual(self.queue("--start-queued", task["id"]), {"ok": False, "message": "Workspace not trusted."})
         (back,) = td.queued_tasks(self.cache_root(), at + 1)
         self.assertEqual((back["id"], back["error"], back["due"]), (task["id"], "Workspace not trusted.", False))
-        self.assertEqual(self.queue("--unqueue", task["id"]), {"ok": True, "message": "Cancelled the queued task"})
+        self.assertEqual(self.queue("--unqueue", task["id"]), {"ok": True, "message": "Canceled the queued task"})
         self.assertEqual(td.load_queue(self.cache_root()), [])
 
     def test_a_queued_task_starts_with_its_model_and_effort(self):
@@ -1609,7 +1609,7 @@ class ContinueAfterResetTests(TaskFixture):
         answer = self.queue("--queue-continue", self.SID, "--profile", ".claude-work", "--at", str(at),
                             "--name", "Fix it", "--account", "work · Team", "--keep")  # (twice: queued once)
         self.assertRegex(answer["message"], r"^Queued: it goes on (tomorrow )?at \d\d:\d\d, when the limit resets, "
-                                            r"and after every later limit too, until you switch Keep going off$")
+                                            r"and after every later limit too, until you switch Keep Going off$")
         (task,) = td.queued_tasks(self.cache_root(), int(time.time() * 1000))
         self.assertEqual((task["chat"], task["name"], task["folder"], task["prompt"], task["account"]),
                          (self.SID, "Fix it", str(self.folder), "", "work · Team"))
@@ -1810,7 +1810,7 @@ class ContinueAfterResetTests(TaskFixture):
         self.assertFalse(answer["ok"])
         self.assertIn("Claude doesn't trust your home folder", answer["message"])
         self.assertEqual(self.queue("--queue-continue", "nope", "--profile", ".claude-work", "--at", at),
-                         {"ok": False, "message": "That chat isn't on this account any more"})
+                         {"ok": False, "message": "That chat isn't on this account anymore"})
         # on an SSH host (or in a container): checked there, when it goes on; it can keep going too
         # (kept here, with its host: KeepGoingOnHostsTests)
         self.assertTrue(self.queue("--queue-continue", self.SID, "--profile", ".claude", "--at", at, "--cwd", "/srv/app",
@@ -2167,7 +2167,7 @@ class GoOnWaitsTests(TaskFixture):
         self.assertTrue(self.log_lines()[1].endswith(answer["message"]))
 
     def test_start_it_now_ends_what_it_waits_for_at_once_and_says_so(self):
-        # Start it now on a go-on
+        # Start It Now on a go-on
         # that waits for its chat's background commands doesn't wait on
         (task,) = td.load_queue(self.cache_root())
         self.assertTrue(self.queue("--start-queued", task["id"])["waits"])
@@ -2194,7 +2194,7 @@ class GoOnWaitsTests(TaskFixture):
         with mock.patch.object(remote, "host_answer", return_value={"ok": True, "message": "Went on"}) as ask:
             self.queue("--start-queued", lab["id"], "--now")
         self.assertEqual(ask.call_args[0][1][-2:], ["--ends-at", "1"])
-        # the queued line's Start it now asks for it, in both front ends (the go-on at its time doesn't)
+        # the queued line's Start It Now asks for it, in both front ends (the go-on at its time doesn't)
         repo = Path(__file__).resolve().parent.parent
         self.assertIn("onClicked: root.startQueued(queuedLine.task, true)",
                       (repo / "package/contents/ui/GroupSection.qml").read_text())
@@ -2594,7 +2594,7 @@ class KeepGoingTests(TaskFixture):
         self.say(self.limit(self.now - 60))
         self.assertEqual(self.queue("--keep-going", self.SID, "--profile", ".claude-work", "--name", "Fix it")["message"],
                          "It keeps going: after every usage limit that stops it, it goes on by itself once the limit "
-                         "resets, until you switch Keep going off")
+                         "resets, until you switch Keep Going off")
         (task,) = self.look(self.now_ms)
         self.assertEqual((task["chat"], task["name"], task["startAt"], task["why"], task["prompt"]),
                          (self.SID, "Fix it", self.reset + 60_000, "", ""))
@@ -2663,7 +2663,7 @@ class KeepGoingTests(TaskFixture):
             answer = self.queue(*args)
             self.assertTrue(answer["ok"])
             self.assertEqual((self.kept(), td.load_queue(self.cache_root())), ([], []), args)
-            self.assertTrue(answer["message"].endswith("It won't go on by itself any more: its queued go-on is cancelled"),
+            self.assertTrue(answer["message"].endswith("It won't go on by itself anymore: its queued go-on is canceled"),
                             answer["message"])
         # (in a session it was resumed in: hidden by the session's id, the front end names the chat that keeps going)
         td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder))
@@ -3039,7 +3039,7 @@ class KeepGoingTests(TaskFixture):
         self.assertEqual((self.kept(), len(td.load_queue(self.cache_root()))), ([], 1), "its queued go-on stays")
         (task,) = td.load_queue(self.cache_root())
         self.queue("--unqueue", task["id"])
-        self.assertEqual(self.queue("--keep-off", self.SID), {"ok": True, "message": "It won't go on by itself any more"})
+        self.assertEqual(self.queue("--keep-off", self.SID), {"ok": True, "message": "It won't go on by itself anymore"})
         # cancelling its go-on stops it keeping going (else it would be queued again at once)
         self.assertTrue(self.queue("--queue-continue", self.SID, "--profile", ".claude-work", "--at", at, "--keep")["ok"])
         (task,) = td.load_queue(self.cache_root())
@@ -3111,7 +3111,7 @@ class KeepGoingOnHostsTests(TaskFixture):
         import remote
         self.assertEqual(self.keep()["message"],
                          "It keeps going: after every usage limit that stops it, it goes on by itself once the limit "
-                         "resets, until you switch Keep going off")
+                         "resets, until you switch Keep Going off")
         self.assertEqual([(k["chat"], k["host"], k["profile"]) for k in self.kept()], [(self.SID, "lab", ".claude")])
         self.answer(self.limit(self.now_ms - 60_000))
         (task,) = self.look(self.now_ms)
@@ -3223,7 +3223,7 @@ class KeepGoingOnHostsTests(TaskFixture):
         self.keep("docker:web@lab")
         td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder))
         self.assertEqual(sorted(k["host"] for k in self.kept()), ["", "docker:web@lab", "lab"])
-        self.assertEqual(self.queue("--keep-off", self.SID, "--host", "lab")["message"], "It won't go on by itself any more")
+        self.assertEqual(self.queue("--keep-off", self.SID, "--host", "lab")["message"], "It won't go on by itself anymore")
         self.assertEqual(sorted(k["host"] for k in self.kept()), ["", "docker:web@lab"])
         # cancelling a host's queued go-on stops that one keeping going, not this computer's
         task = td.queue_entry(".claude", "", "", self.reset, host="docker:web@lab", chat=self.SID)
@@ -3342,7 +3342,7 @@ class KeepGoingOnHostsTests(TaskFixture):
             with contextlib.redirect_stdout(out), mock.patch.object(remote.Path, "home", return_value=self.home), \
                     mock.patch.object(remote, "run_status_script", return_value=(True, "Hid this chat")):
                 remote.main(args)
-            self.assertTrue(json.loads(out.getvalue())["message"].endswith("its queued go-on is cancelled"))
+            self.assertTrue(json.loads(out.getvalue())["message"].endswith("its queued go-on is canceled"))
             self.assertEqual([k["host"] for k in self.kept()], ["docker:web@lab"], args)  # (lab's only)
             self.assertEqual(td.load_queue(self.cache_root()), [])
         # one the host couldn't hide keeps going
@@ -3357,7 +3357,7 @@ class KeepGoingOnHostsTests(TaskFixture):
         self.assertEqual(self.queue("--queue-continue", self.SID, "--profile", ".claude", "--at", at, "--host", "lab",
                                     "--name", "Fix it", "--keep")["message"],
                          f"Queued: it goes on {jump.start_time(int(at))}, when the limit resets, and after every later limit "
-                         "too, until you switch Keep going off")
+                         "too, until you switch Keep Going off")
         self.assertEqual([(k["chat"], k["host"]) for k in self.kept()], [(self.SID, "lab")])
 
     def test_a_go_on_that_couldnt_reach_its_host_starts_once_that_answers_again(self):
@@ -3434,7 +3434,7 @@ class KeepGoingOnHostsTests(TaskFixture):
         for name, text in files.items():
             self.assertFalse("until a turn of it ends by itself" in text, name)
             self.assertFalse("until it's done" in text, name)
-            self.assertTrue("until you switch Keep going off" in text or "until you switch it off" in text or "until you turn this off" in text, name)
+            self.assertTrue("until you switch keep going off" in text.lower() or "until you switch it off" in text or "until you turn this off" in text, name)
         row, tsx = files["package/contents/ui/SessionRow.qml"], files["vscode/webview/components/SessionRow.tsx"]
         for snippet in ("visible: row.kept !== null || root.canKeepGoing(row.session, row.remoteHost)\n"
                         "                        checked: row.kept !== null",
@@ -3445,8 +3445,8 @@ class KeepGoingOnHostsTests(TaskFixture):
             self.assertTrue(snippet in row, snippet[:60])
         # (VS Code's: the row's switch and Go on at… are its ⋯ menu's, shared/chatMenu.ts)
         menu = (top / "core/src/shared/chatMenu.ts").read_text()
-        for snippet in ('id: "keepGoing" as const, label: "Keep going after limits", toggle: true, on: f.keep === "on", act: { act: "keepGoing" as const, on: f.keep !== "on" },',
-                        "`Continue once when the limit resets\\n", "until you turn this off"):
+        for snippet in ('id: "keepGoing" as const, label: "Keep Going After Limits", toggle: true, on: f.keep === "on", act: { act: "keepGoing" as const, on: f.keep !== "on" },',
+                        "`Continue Once When the Limit Resets\\n", "until you turn this off"):
             self.assertTrue(snippet in menu, snippet[:60])
 
     def test_plasma_checks_an_unseen_host_with_only_idle_kept_chats_less_often(self):
@@ -3517,7 +3517,7 @@ class KeepGoingOnHostsTests(TaskFixture):
         self.assertIn(f"--kept-chats {self.SID}/.claude", command)  # (only lab's: the container's is asked of it)
         self.assertEqual(command.count("--kept-chats"), 1)
         self.assertEqual(command.count(self.SID), 1)
-        # Stop and turn Keep going off: off once it's stopped there, not when it isn't
+        # Stop and Turn Keep Going Off: off once it's stopped there, not when it isn't
         for ok, left in ((False, ["docker:web@lab", "lab"]), (True, ["docker:web@lab"])):
             out = io.StringIO()
             with contextlib.redirect_stdout(out), mock.patch.object(remote.Path, "home", return_value=self.home), \
@@ -3525,7 +3525,7 @@ class KeepGoingOnHostsTests(TaskFixture):
                 remote.main(["--end", "lab", self.SID, ".claude", "--busy", "--keep-off", self.SID])
             self.assertEqual(end.call_args[0], ("lab", ["--end", self.SID, "--profile", ".claude", "--busy"]))
             self.assertEqual(sorted(k["host"] for k in self.kept()), left)
-        self.assertIn("It won't go on by itself any more", json.loads(out.getvalue())["message"])
+        self.assertIn("It won't go on by itself anymore", json.loads(out.getvalue())["message"])
 
 
 class GoOnSoonerTests(TaskFixture):
@@ -3809,7 +3809,7 @@ class PlanFeedbackTests(TaskFixture):
         out = io.StringIO()
         with mock.patch.object(jump.Path, "home", return_value=self.home), contextlib.redirect_stdout(out):
             jump.main(["--plan-feedback", "calm-red-owl", "--chat", "a1b2c3d4-0000-4000-8000-000000000009"])
-        self.assertIn("isn't there any more", json.loads(out.getvalue())["message"])
+        self.assertIn("isn't there anymore", json.loads(out.getvalue())["message"])
 
     def test_a_plan_you_changed_keeps_its_chat_and_says_so(self):
         def plan():
@@ -4052,7 +4052,7 @@ class MarkdownTests(Fixture):
             self.assertEqual(jump.edit_plan(self.home, [], "calm-red-owl", ".claude-work"),
                              (True, "Opened the plan's file ~/.claude-work/plans/calm-red-owl.md"))
         edit.assert_called_once_with(self.home / ".claude-work/plans/calm-red-owl.md", self.home)
-        self.assertEqual(jump.edit_plan(self.home, [], "gone-plan-here", None), (False, "That plan isn't there any more"))
+        self.assertEqual(jump.edit_plan(self.home, [], "gone-plan-here", None), (False, "That plan isn't there anymore"))
         started = []
         with mock.patch.object(jump, "start_app", lambda args, cwd=None: started.append(args)), \
                 mock.patch.object(jump.td, "vscode_app", return_value=("/usr/bin/code", "Code")):
@@ -4229,7 +4229,7 @@ class DeleteTests(Fixture):
         self.assertEqual(len(list((self.trash / "info").iterdir())), len(names))
         self.assertEqual((td.load_stars(self.cache)["chats"], td.load_dismissed(self.cache), td.load_keep(self.cache)["chats"],
                           td.load_queue(self.cache)), ([], {}, [], []))
-        self.assertEqual(self.delete("chat", "chat9")["message"], "That chat isn't there any more")
+        self.assertEqual(self.delete("chat", "chat9")["message"], "That chat isn't there anymore")
 
     def test_a_finished_background_chat_goes_with_its_job_folder(self):
         # Delete… of a finished background chat left jobs/<id[:8]>/, so its
@@ -4316,7 +4316,7 @@ class DeleteTests(Fixture):
 
 
 class StopKeepOffTests(Fixture):
-    """Stop and turn Keep going off (jump.py --stop ID --and-keep-off CHAT_ID): both, or neither."""
+    """Stop and Turn Keep Going Off (jump.py --stop ID --and-keep-off CHAT_ID): both, or neither."""
 
     def test_stopped_and_let_go_under_the_lock(self):
         cache = Path(self.tmp.name) / "cache/talpy-den"
@@ -4332,12 +4332,12 @@ class StopKeepOffTests(Fixture):
             return True, "Stopped"
         with mock.patch.object(jump, "stop", side_effect=stopped):
             self.assertEqual(jump.stop_keep_off(self.home, [], "sess1", "kept1"),
-                             (True, "Stopped. It won't go on by itself any more"))
+                             (True, "Stopped. It won't go on by itself anymore"))
         self.assertEqual((looked, td.load_keep(cache)["chats"]), ([False], []))
         # not stopped: Keep going stays on
         td.keep_chat(cache, ".claude-work", "kept1")
-        with mock.patch.object(jump, "stop", return_value=(False, "That chat isn't running any more")):
-            self.assertEqual(jump.stop_keep_off(self.home, [], "sess1", "kept1"), (False, "That chat isn't running any more"))
+        with mock.patch.object(jump, "stop", return_value=(False, "That chat isn't running anymore")):
+            self.assertEqual(jump.stop_keep_off(self.home, [], "sess1", "kept1"), (False, "That chat isn't running anymore"))
         self.assertEqual([k["chat"] for k in td.load_keep(cache)["chats"]], ["kept1"])
         with self.assertRaises(SystemExit):
             jump.main(["--keep-off", "kept1", "--and-keep-off", "kept1"])
