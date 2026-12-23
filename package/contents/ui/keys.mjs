@@ -4,7 +4,7 @@
 // Claude's terminal has a key for the same thing, it's that one. plasma /
 // vscode / app: the key there ("": none; VS Code: the default of its
 // talpyDen.chat.* command, which anyone can change in Keyboard Shortcuts; on a
-// Mac, Cmd for Ctrl; the app: Plasma's, and three of its own, the command
+// Mac, Cmd for Ctrl, but for Ctrl+Alt+Shift+Q; the app: Plasma's, and three of its own, the command
 // menu's, the settings' and the dashboard window's views', on keys neither
 // Plasma nor VS Code's table takes); commands:
 // [command, its default keybinding] (package.json has them, a test checks it;

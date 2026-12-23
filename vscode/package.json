@@ -499,7 +499,7 @@
       {
         "command": "talpyDen.talpyChatNeedsYou",
         "key": "ctrl+alt+shift+q",
-        "mac": "cmd+alt+shift+q"
+        "mac": "ctrl+alt+shift+q"
       },
       {
         "command": "talpyDen.allowOldest",

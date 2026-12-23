@@ -2863,7 +2863,8 @@ test("the keys table: each command's key is its default keybinding, in a chat ta
       const b = bindings.find((x) => x.command === command);
       assert.ok(b, `${command} has a key`);
       assert.equal(b!.key, key);
-      assert.equal(b!.mac, key.replace(/ctrl\+/g, "cmd+"));
+      // (Cmd+Option+Shift+Q is macOS' own: it logs you out at once)
+      assert.equal(b!.mac, command === "talpyDen.talpyChatNeedsYou" ? key : key.replace(/ctrl\+/g, "cmd+"));
       // (a chat's tab with the focus, its own or one dropped on the editor area (chatEditor.ts), or Talpy Chat's view in
       // the side bar with it: talpyDen.chatPlace)
       if (command.startsWith("talpyDen.chat."))

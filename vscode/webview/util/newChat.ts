@@ -59,7 +59,7 @@ export const WORDS = {
   search: (n: number) => `Search ${n} models`,
   noModels: "No model matches",
   rest: (n: number) => `${n} more. Type to search them.`,
-  afterFirst: "Its models and modes show here after its first chat on this machine.",
+  afterFirst: "Any models and modes it offers show here after its first chat on this machine.",
   places: { talpy: "Talpy Chat", terminal: "Terminal", panel: "Claude Code" } as Record<NewChatPlace, string>,
   placeTitles: {
     talpy: "In Talpy Chat: the chat runs in the background",

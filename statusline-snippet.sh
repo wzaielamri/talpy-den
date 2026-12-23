@@ -17,7 +17,7 @@
   cw_cfg="${cw_cfg%/}"
   # A link like ~/.claude can be switched to another profile: file the
   # snapshot under the real folder, so it can't be credited to the wrong one.
-  cw_cfg=$(realpath -e -- "$cw_cfg" 2>/dev/null || printf '%s' "$cw_cfg")
+  cw_cfg=$(cd -- "$cw_cfg" >/dev/null 2>&1 && pwd -P || printf '%s' "$cw_cfg")
   case "$cw_sid" in ''|*[!A-Za-z0-9_-]*) ;; *)
     cw_dir="${XDG_CACHE_HOME:-$HOME/.cache}/talpy-den/statusline/${cw_cfg##*/}"
     cw_out=$(printf '%s' "$input" | jq -c --arg d "$cw_cfg" '. + {talpyDenConfigDir: $d}') || cw_out=$input

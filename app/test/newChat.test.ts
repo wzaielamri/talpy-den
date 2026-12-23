@@ -215,7 +215,7 @@ test("the same rows for every agent, the controls at one place", skip, async () 
   assert.deepEqual([await rows(), await at(), await chips()], [["Folder", "Starts with"], claude, ["Default model", "Default effort", "Default mode"]]);
   await load("entry=5");
   assert.deepEqual([await rows(), await at(), await chips()], [["Folder", "Starts with"], claude, []]);
-  assert.equal(await page.locator(".nc-chips .nc-hint").textContent(), "Its models and modes show here after its first chat on this machine.");
+  assert.equal(await page.locator(".nc-chips .nc-hint").textContent(), "Any models and modes it offers show here after its first chat on this machine.");
 });
 
 // The Agent menu: what's ready on the machine picked, the same icon for each, the default marked, Add Agent… last. The

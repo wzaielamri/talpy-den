@@ -302,6 +302,10 @@
 - Removing an account signed in with a Claude Console key takes the key out before its folder goes to the Trash.
 - Sharing or moving a chat takes no plan along that isn't its own, and the cleanup of old chats deletes nothing where
   it can't read what you starred or keep going.
+- A chat in a folder with an emoji in its name goes on in that folder, not where Claude last went from it, and its
+  memories are listed under the folder's own name.
+- On a Mac, **Talpy Chat with the Chat That Needs You** is on Ctrl+Alt+Shift+Q: with Cmd it's macOS' own key to log out.
+  Plan usage read by the status line counts for the right account there, too, when `~/.claude` is a link.
 - On Windows, **New Chat…** and the agents aren't offered, as they can't run there yet. The view says so; it said it
   was looking for your chats, for good.
 - A question's text in the box Other… opens is plain text: a link the chat put in it could run a VS Code command.

@@ -151,6 +151,8 @@
 - **The app follows a `settings.json` that's a link into your dotfiles,** and a color theme you pick in VS Code, at once.
 - **Open works in the app on a video, a page or a PDF a chat made,** and a notification's reply to a chat whose terminal takes no text is in its reply box, not lost.
 - **On GNOME, no sound plays while Do Not Disturb is on.**
+- **A chat in a folder with an emoji in its name goes on in that folder,** not where Claude last went from it, and its memories are listed under the folder's own name.
+- **On a Mac, Talpy Chat with the Chat That Needs You is on Ctrl+Alt+Shift+Q** in VS Code: with Cmd it's macOS' own key to log out. Plan usage read by the status line counts for the right account there, too, when `~/.claude` is a link.
 - **VS Code on Windows no longer offers New Chat… and the agents,** which can't run there yet. The view says so; it said it was looking for your chats, for good.
 - **Light and high-contrast themes are easier to read:** the green of done and Allow, golden stars, the names under the Talpys, a step's command and the picked row of a list. Plain buttons have the theme's thin frame, and checkboxes the theme's colors.
 - **In a narrow side bar** the counts beside big Talpy and a row's time aren't cut off, and chats, plans and memories keep room for their names.

@@ -3999,6 +3999,18 @@ class PlanFeedbackTests(TaskFixture):
 class MemoryTests(Fixture):
     """Each account's memories: Claude's notes in projects/<folder>/memory."""
 
+    def test_a_folder_with_an_emoji_is_found_again(self):
+        # (Claude writes two dashes for one, JavaScript's two units: its memories stood under a guessed folder, and
+        # its chats went on where Claude had last gone, not where they started)
+        folder = self.home / "repos/\U0001f680 launch é"
+        folder.mkdir(parents=True)
+        key = re.sub(r"[^A-Za-z0-9]", "-", str(self.home / "repos")) + "----launch--"
+        self.assertEqual(td.mangle(str(folder)), key)
+        project = self.home / ".claude-work/projects" / key
+        self.assertEqual(td.project_folder_of(project), str(folder))
+        write(project / "chat.jsonl", json.dumps({"type": "user", "cwd": str(folder)}) + "\n")
+        self.assertEqual(td.start_folder(project / "chat.jsonl"), str(folder))
+
     def test_an_accounts_memories_newest_first_with_their_folder(self):
         w = self.home / ".claude-work"
         folder = self.home / "repos/my_app.v2"

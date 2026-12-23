@@ -437,6 +437,9 @@ class AgentEndTests(AgentTests):
         self.installed(self.fake_home, "bin", "pid").write_text('#!/bin/sh\necho $$\nexec cat\n')
         ssh, _ = self.started("bin/pid")
         agent = int(ssh.stdout.readline())
+        end = time.monotonic() + 10  # (the sh itself may ignore SIGQUIT, as bash does, till its exec)
+        while Path(f"/proc/{agent}/comm").read_text() != "cat\n" and time.monotonic() < end:
+            time.sleep(0.01)
         with open(f"/proc/{agent}/status") as f:
             ignored = int(next(line for line in f if line.startswith("SigIgn:")).split()[1], 16)
         self.assertEqual(ignored & (1 << (signal.SIGINT - 1) | 1 << (signal.SIGQUIT - 1)), 0)

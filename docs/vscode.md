@@ -252,7 +252,7 @@ All in the Command Palette under **Talpy Den:**; the view's title bar and **⋯*
 |---|---|---|
 | Go to the Chat That Needs You | Ctrl+Alt+Shift+C | The chat that has waited longest for you, then the next; with none, the view |
 | Allow the Oldest Prompt / Deny the Oldest Prompt | Ctrl+Alt+Shift+Y / Ctrl+Alt+Shift+N | Answers the permission prompt of the chat that has waited longest, whatever its agent (Claude's need the permission hook) |
-| Talpy Chat with the Chat That Needs You | Ctrl+Alt+Shift+Q | As Go to the Chat That Needs You, in its Talpy Chat tab, wherever it runs |
+| Talpy Chat with the Chat That Needs You | Ctrl+Alt+Shift+Q (on a Mac too: with Cmd, macOS logs you out) | As Go to the Chat That Needs You, in its Talpy Chat tab, wherever it runs |
 | New Chat… | | A new chat with any agent, on any machine: in Talpy Chat, a terminal or a Claude Code tab; with Claude also in the background, later, or once a limit resets |
 | Find a Chat… | | Every chat with the words you type, here and on the SSH hosts shown |
 | Open in Editor Tab | | The view as a wide editor tab |

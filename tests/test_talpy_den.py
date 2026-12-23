@@ -964,6 +964,18 @@ class SnippetTests(unittest.TestCase):
             out, err, files = self.run_snippet(payload, "/x/.claude-work")
             self.assertEqual([f for f, _ in files], ["cache/talpy-den/statusline/.claude-personal/s2.json"])
 
+    def test_a_link_is_followed_without_realpath(self):
+        # (macOS' realpath has no -e, older ones have none: the link's own name was taken, another profile's)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".claude-personal").mkdir()
+            (Path(tmp) / ".claude").symlink_to(".claude-personal")
+            (Path(tmp) / "bin").mkdir()
+            write(Path(tmp) / "bin/realpath", "#!/bin/sh\nexit 1\n")
+            (Path(tmp) / "bin/realpath").chmod(0o755)
+            with mock.patch.dict(os.environ, {"PATH": f"{tmp}/bin:{os.environ['PATH']}"}):
+                files = self.run_snippet({"session_id": "s5"}, f"{tmp}/.claude")[2]
+            self.assertEqual([f for f, _ in files], ["cache/talpy-den/statusline/.claude-personal/s5.json"])
+
     def test_rejects_unsafe_session_id(self):
         out, err, files = self.run_snippet({"session_id": "../../evil"}, "/x/.claude")
         self.assertEqual((out, err, files), ("ok\n", "", []))

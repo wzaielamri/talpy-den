@@ -9186,7 +9186,9 @@ def project_folder_of(project):
 
 
 def mangle(name):
-    return re.sub(r"[^A-Za-z0-9]", "-", name)
+    """The name Claude files a folder's chats under: a "-" for all but letters
+    and digits, two for one past U+FFFF (an emoji), two units in JavaScript."""
+    return re.sub(r"[^A-Za-z0-9]", lambda m: "--" if m.group() > "\uffff" else "-", name)
 
 
 MEMORY_CWD_BYTES = 65536  # read of a transcript's first lines for the folder its chat ran in
