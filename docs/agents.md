@@ -10,7 +10,7 @@ This is about the app and the VS Code extension. The Plasma widget and the GNOME
 
 Each agent is a program of its own: install it as its documentation says, and sign in to it as you would in a terminal. Talpy Den doesn't install agents itself. The one exception is a copy of OpenCode for your model servers, and only when you ask for it (see [Talpy Den's copy of OpenCode](#talpy-dens-copy-of-opencode)).
 
-**Add an agent** before you start chats with it. The app's first start looks for the coding agents installed on this computer and offers to add them. Claude Code needs no adding where it's installed. For any other time, **Add Agent…** is in New Chat's Agent menu and in [Settings → Agents](#settings--agents); in VS Code it's also in the view's **⋯** menu under **Agents**. It lists the agents it finds installed on this computer and the featured ones first, Claude Code among them, then **Model Server…**, then the rest of the registry. A search box finds them by name or by what they're about.
+**Add an agent** before you start chats with it. The app's first start looks for the coding agents installed on this computer and offers to add them. Claude Code needs no adding where it's installed. For any other time, **Add Agent…** is in New Chat's Agent menu and in [Settings → Agents](#settings--agents); in VS Code it's also in the view's **⋯** menu under **Agents**. It lists the agents it finds installed on the machine shown first, then the featured ones, Claude Code among them, then **Model Server…**, then the rest of the registry. A search box finds them by name or by what they're about.
 
 Once you pick one, Talpy Den shows what's left to do on the machine shown (this computer, an SSH host or a container), one step at a time:
 
@@ -24,7 +24,7 @@ An install command that uses npm (Codex, Gemini CLI, pi ACP) puts the agent in `
 
 **The agents Talpy Den knows** come from the [ACP registry](https://github.com/agentclientprotocol/registry), as a snapshot taken when this version was built: registry version 1.0.0 of 2026-12-14, with 45 agents. Talpy Den never fetches the registry itself.
 
-**Featured agents:** Claude Code, Codex, Gemini CLI, GitHub Copilot, goose, Kimi Code, Mistral Vibe, OpenCode, pi ACP and Qwen Code. **Add Agent…** lists these first and the rest of the registry under **More agents**. **Remove** takes an agent off the list and off New Chat on every machine, and forgets what its new chats start with and its starred models; the agent itself stays installed. Both change the `talpyDen.agents` setting, which VS Code has too: `true` adds an agent by its registry id.
+**Featured agents:** Claude Code, Codex, Gemini CLI, GitHub Copilot, goose, Kimi Code, Mistral Vibe, OpenCode, pi ACP and Qwen Code. **Add Agent…** lists these after the ones it finds installed, and the rest of the registry under **More agents**. **Remove** takes an agent off the list and off New Chat on every machine, and forgets what its new chats start with and its starred models; the agent itself stays installed. Both change the `talpyDen.agents` setting, which VS Code has too: `true` adds an agent by its registry id.
 
 ### How an agent starts
 
@@ -49,9 +49,9 @@ What New Chat found on a machine is kept for 10 minutes. **Check Again** in **Ad
 
 ### Settings → Agents
 
-The app's settings have an **Agents** section, before **Chats**. VS Code has the same page as an editor tab: **Agents…** in the Command Palette or in the view's **⋯** menu. Where this documentation says *Settings → Agents*, that tab is meant too. **On** picks the machine it shows (this computer, or an SSH host or container the dashboard shows), and **New Chat starts with** says which agent New Chat opens on: **Last used** (the agent and account your last chat started with, as it is unless you change it), or one you pick. Then comes a card for each agent, the same for all of them:
+The app's settings have an **Agents** section, before **Chats**. VS Code has the same page as an editor tab: **Agents…** in the Command Palette or in the view's **⋯** menu. Where this documentation says *Settings → Agents*, that tab is meant too. **On** picks the machine it shows (this computer, or an SSH host or container the dashboard shows), and **New Chat starts with** says which agent New Chat opens on: **Last used** (the agent and account your last chat started with, as it is unless you change it), or one you pick. Then comes a card for each agent, by name and the same for all of them:
 
-- **Claude**, where Claude Code is installed or has an account, with its accounts: each one's plan and folder, **Sign In…** or **Sign Out…**, and a **⋯** menu to make it the default, give it its `claude-NAME` command, hide it or remove it ([Claude accounts](usage.md#claude-accounts)). **Add Account…** adds one more.
+- **Claude Code**, where a machine shown has it, with its accounts: each one's plan and folder, **Sign In…** or **Sign Out…**, and a **⋯** menu to make it the default, give it its `claude-NAME` command, hide it or remove it ([Claude accounts](usage.md#claude-accounts)). **Add Account…** adds one more (**Sign In…**, the first).
 - **Each agent you added**, with its version, whether it's installed there and whether it's signed in, where the agent says so (its tooltip shows the command it starts with). Its buttons, as they apply: **Set Up…** where something's left to do before it can start there, **Sign In…** or **Sign Out…**, **Don't Run with npx**, **Command…** (this computer only) and **Remove**.
 - **Each of [your model servers](#your-model-servers-as-coding-agents)**, with how many models it has, and **Edit…**, **Refresh Models** and **Remove…**.
 
