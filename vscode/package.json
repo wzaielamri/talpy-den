@@ -1460,7 +1460,7 @@
               "default": true,
               "scope": "application",
               "ignoreSync": true,
-              "markdownDescription": "The Recap tab's **Overall** keeps your numbers for good, in `~/.cache/talpy-den`: when each agent worked, folders and chat names; for Claude also tokens, costs and, for 90 days, the plan windows that ended. Off, it goes back 30 days only (for Claude, as far as Claude Code keeps its chats: 30 days, unless its `cleanupPeriodDays` setting says otherwise). One choice for Talpy Den here and on Plasma or GNOME. **Talpy Den: Delete the Recap's Saved History…** deletes it.",
+              "markdownDescription": "The Recap tab's **Overall** keeps your numbers for good: when each agent worked, folders and chat names; for Claude also tokens, costs and, for 90 days, the plan windows that ended. Off, it goes back 30 days only (for Claude, as far as Claude Code keeps its chats: 30 days, unless its `cleanupPeriodDays` setting says otherwise). One choice for Talpy Den here and on Plasma or GNOME. **Talpy Den: Delete the Recap's Saved History…** deletes it.",
               "order": 3
             }
         }
