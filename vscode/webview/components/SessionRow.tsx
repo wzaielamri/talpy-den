@@ -99,7 +99,7 @@ function TaskProgress({ done, total }: { done: number; total: number }) {
 // One chat: state, name (click to open), tags, folder, model, context fill,
 // what it's doing or needs or said last (click it for more), and its
 // subagents. With `host`, the chat is on that SSH host. Its buttons are its menu's (its ⋯, a right-click on it,
-// Shift+F10: ChatMenu.tsx), but the one its state calls for: Stop while it works, and in its handover line Keep going
+// Shift+F10: ChatMenu.tsx), but the one its state calls for: Stop while it works, and in its handover line Keep Going
 // at a limit. where: a dashboard row, or a card's (the chat area's: its menu the same). In the app a dashboard row
 // drags its chat into the chat area (area/drag.ts). flip: the key its slide goes by in its list (util/chat.ts listKeys);
 // tag: whose chat it is, the first of its tags, where there's more than one agent or account in all (core's rowTag)
@@ -156,18 +156,18 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const resetsAt = s.stopped?.kind === "limit" && !s.stopped.over && s.stopped.resetsAt ? s.stopped.resetsAt : 0;
   // a click on its name opens its tab (else the chat itself)
   const paneFirst = view.settings.clickOpensPane !== false;
-  // it changed files: its ±N highlighted until you mark them reviewed (its Review tab's Mark reviewed), also while it
+  // it changed files: its ±N highlighted until you mark them reviewed (its Review tab's Mark Reviewed), also while it
   // works
   const toReview = !reviewSeen(s, view.status, host);
   const stopped = s.stopped && !s.stopped.over ? " stopped" : s.stopped ? " freed" : "";
-  // you put it aside while it needed you (its menu's Mark as done, Snooze): it says so in words, Marked done or
+  // you put it aside while it needed you (its menu's Mark as Done, Snooze): it says so in words, Marked done or
   // Snoozed till … (muted), till it changes or its time comes (the core's: held)
   const held = s.held ? ` held-${s.held.kind}` : "";
   const heldTitle = !s.held ? ""
     : s.held.kind === "done" ? "\nYou marked it done while it needed you. It needs you again once it changes: it goes on, or asks something new."
     : `\nYou snoozed it while it needed you. It needs you again ${s.held.until !== null ? `at ${startText(s.held.until, now)}, or sooner ` : ""}once it changes: it goes on, or asks something new.`;
 
-  // (an unfolded agent's Open its chat, its own or a workflow's: the chat's Talpy Chat opens with that agent's panel)
+  // (an unfolded agent's Open Its Chat, its own or a workflow's: the chat's Talpy Chat opens with that agent's panel)
   return (
     <AgentChatOpen.Provider value={(agentId) => post({ type: "openAgentChat", chat, agentId })}>
     <RowShell tone={`${agent ? "agent-chat " : ""}${s.notRunning ? "st-not-running" : stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={flip ?? rowKey} menu={menu} petColor={petColor}
@@ -190,7 +190,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
             <button
               type="button"
               class="star-mark"
-              title="Starred: once it isn't listed here any more, it stays under ★ Starred chats. Click to unstar it."
+              title="Starred: once it isn't listed here anymore, it stays under ★ Starred chats. Click to unstar it."
               onClick={() => post({ type: "star", chat, on: false })}
             >
               <Icon name={I.starred} tone={T.starred} />
@@ -208,7 +208,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
             <Tag text={mode} warning={s.peek?.mode === "bypassPermissions"} title={modeTagTitle(s.peek?.mode, modeSwitch(s))}
               onClick={modeSwitch(s) ? () => post({ type: "chatAct", chat, act: { act: "pickMode" } }) : undefined} />
           ) : null}
-          {/* shared: a click opens its menu's Share or move to another account…, where the menu has it */}
+          {/* shared: a click opens its menu's Share or Move to Another Account…, where the menu has it */}
           {s.shared ? (
             <SharedTag shared={s.shared} title={sharedTagTitle(s)} share={menu.facts.share} why={menu.facts.moveWhy}
               onClick={menu.facts.moveAccount || menu.facts.share ? () => post({ type: "chatAct", chat, act: { act: "moveAccount" } }) : undefined} />
@@ -258,7 +258,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
             <Tag
               icon={I.edit}
               text=""
-              title={`Edit the plan: its Markdown file ${words(shell).editHere}. What you change there is the plan.`}
+              title={`Edit the Plan: its Markdown file ${words(shell).editHere}. What you change there is the plan.`}
               onClick={() => post({ type: "openPlan", chat, edit: true })}
             />
           ) : null}
@@ -274,7 +274,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
               onClick={() => post({ type: "sendPlanFeedback", chat })}
             />
           ) : null}
-          {/* (the files it changed: a click opens its Review tab in Talpy Chat, whose Open all in VS Code compares them
+          {/* (the files it changed: a click opens its Review tab in Talpy Chat, whose Open All in VS Code compares them
               side by side; To review and the tests' tag were dropped) */}
           {changes ? (
             <Tag
@@ -343,7 +343,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           )
         ) : null}
 
-        {/* (what can be done at a limit: Goes on at …, or the Keep going it offers; Keeps going is a tag above) */}
+        {/* (what can be done at a limit: Goes on at …, or the Keep Going it offers; Keeps going is a tag above) */}
         {goingOn || (goOn && !kept) ? (
           <div class="handover small">
             {goingOn ? (
@@ -365,11 +365,11 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
               <IconButton
                 icon={I.keepGoing}
                 class="text-btn"
-                label="Keep going"
-                title={`Keep going after limits\nContinues the chat in the background at ${startText(goOn, now)}, a minute after the limit resets, and after every later limit, until you turn this off.${ending}`}
+                label="Keep Going"
+                title={`Keep Going After Limits\nContinues the chat in the background at ${startText(goOn, now)}, a minute after the limit resets, and after every later limit, until you turn this off.${ending}`}
                 onClick={() => post({ type: "queueContinue", chat, keep: true })}
               >
-                <span class="btn-words">Keep going</span>
+                <span class="btn-words">Keep Going</span>
               </IconButton>
             ) : null}
           </div>

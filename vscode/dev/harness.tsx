@@ -73,7 +73,7 @@ function sendState(): void {
   if (params.get("rules") === "0") state.settings.recapRules = false;
   // ?loading=1: each SSH host being checked (its spinner)
   if (params.get("loading") === "1") state.hosts = state.hosts.map((h) => ({ ...h, loading: true }));
-  // ?loggedOut=1: the last account isn't logged in (Log in…)
+  // ?loggedOut=1: the last account isn't logged in (Log In…)
   const groups = state.status?.groups ?? [];
   if (params.get("loggedOut") === "1" && groups.length)
     groups[groups.length - 1] = { ...groups[groups.length - 1], loggedOut: true, loginCommand: "claude auth login", limits: null };
@@ -111,7 +111,7 @@ function sendState(): void {
   if ((params.get("rc") === "1" || params.get("tags") === "1") && bg)
     Object.assign(bg, { pid: 4242, bgStop: true, remoteSwitch: true, remoteControl: "https://claude.ai/code/session_01DemoRemoteControl" });
   // ?tags=1: that chat idle, shared between two accounts that can share (a second one, work, with no chats) and keeping
-  // going: its tags a click acts on side by side (Shared opens Share or move to another account…)
+  // going: its tags a click acts on side by side (Shared opens Share or Move to Another Account…)
   if (params.get("tags") === "1" && bg && state.status && groups[0]) {
     const work = { ...groups[0], id: "demo-work", name: "work", title: "work · Max", profiles: ["work"], profileKeys: [".claude-work"], chatProfile: ".claude-work",
                    shareProfile: "work", sessions: [], recent: [], projects: [], sharedHere: [] };
@@ -186,7 +186,7 @@ function sendState(): void {
   const here = machineKeyOf(undefined);
   if (params.get("open") === "1" && !uiState.get().recent[here]) toggleRecent(here);
   // ?agents=1: the subagents of this computer's chat that has some, its running agent unfolded (Running now); ?agents=many:
-  // 14 more that ended before them (the 5 newest listed, the running one counted: "Show N earlier agents" for the others)
+  // 14 more that ended before them (the 5 newest listed, the running one counted: "Show N Earlier Agents" for the others)
   const withAgents = params.get("agents") === "1" || params.get("agents") === "many" ? first?.sessions.find((s) => s.agents?.tree.length) : undefined;
   if (withAgents) {
     const key = rowKeyOf(withAgents);
@@ -512,7 +512,7 @@ window.addEventListener("harness-post", (event) => {
   // (Delete…: a made-up answer, as jump.py --delete --describe gives one)
   if (m.type === "deleteDescribe")
     send({ type: "deleteAsk", key: (m as unknown as { key: string }).key, ok: true, question: "Move this chat, its side questions and its pictures to the Trash?", message: "" });
-  // (Move to project…: a made-up answer, as jump.py --move-plan --describe gives one)
+  // (Move to Project…: a made-up answer, as jump.py --move-plan --describe gives one)
   if (m.type === "moveDescribe") {
     const d = m as unknown as { key: string; folder?: string; back?: boolean };
     const folder = d.folder || "/home/alice/projects/webapp";

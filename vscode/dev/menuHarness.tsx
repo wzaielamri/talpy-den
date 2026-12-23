@@ -4,7 +4,7 @@
 // keeps what it saw in window.seen: the rows that ran (`ran`), how often the menu asked to close (`closed`), and the
 // keys that reached the page's own listener (`keys`). window.openMenu(at) opens it; "before" is the button whose
 // focus the menu gives back; window.menuChange("more") adds rows to its first group, ("drop") takes its first row out.
-// window.openMenu(at, "snooze") opens one with a submenu instead (the chat menu's Mark as done and Snooze).
+// window.openMenu(at, "snooze") opens one with a submenu instead (the chat menu's Mark as Done and Snooze).
 
 import "../webview/styles.css";
 import { render } from "preact";
@@ -33,12 +33,12 @@ function Harness() {
   const extra = Array.from({ length: more }, (_, i) => ({ id: `more-${i}`, label: `More ${i + 1}`, run: ran(`more-${i}`) }));
   const groups: (MenuEntry | MenuPalette)[][] = snooze ? [
     [
-      { id: "done", label: "Mark as done", run: ran("done") },
+      { id: "done", label: "Mark as Done", run: ran("done") },
       { id: "snooze", label: "Snooze", run: ran("snooze"), submenu: [
-        { id: "1h", label: "For 1 hour", run: ran("1h") },
-        { id: "3h", label: "For 3 hours", run: ran("3h") },
-        { id: "tomorrow", label: "Until tomorrow, 09:00", run: ran("tomorrow") },
-        { id: "change", label: "Until it changes", run: ran("change") },
+        { id: "1h", label: "For 1 Hour", run: ran("1h") },
+        { id: "3h", label: "For 3 Hours", run: ran("3h") },
+        { id: "tomorrow", label: "Until Tomorrow, 09:00", run: ran("tomorrow") },
+        { id: "change", label: "Until It Changes", run: ran("change") },
       ] },
     ],
     [{ id: "star", label: "Star", checked: false, keepOpen: true, run: ran("star") }],

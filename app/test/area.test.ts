@@ -68,7 +68,7 @@ const sizeIs = (width: number, height: number) => until(async () => {
   return now.width === width && now.height === height;
 }, 10000);
 // (the view switch shown: the dashboard's toolbar's while it's alone, else the chat area's bar's: area/ViewSwitch.tsx)
-const viewButton = (name: "Dashboard" | "Dashboard and chats" | "Chats") => page.locator(".view-switch:visible").getByRole("button", { name, exact: true });
+const viewButton = (name: "Dashboard" | "Dashboard and Chats" | "Chats") => page.locator(".view-switch:visible").getByRole("button", { name, exact: true });
 const kept = () => JSON.parse(fs.readFileSync(path.join(world!.env.XDG_STATE_HOME!, "talpy-den", "app-state.json"), "utf8")) as Record<string, unknown>;
 const EMPTY_LINE = "Drag a chat here to open it, or right-click a chat and choose Open in."; // (its chats open in their own window)
 const EMPTY_LINE_CLICK = "Click a chat to open it here, or drag it here."; // (Open chats in: the chat area, the default)
@@ -136,20 +136,20 @@ test("Ctrl+B and the view switch go through dashboard, both and the chat area, a
   const pressed = () => page.locator(".view-switch:visible > button[aria-pressed=true]").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
   assert.deepEqual(await pressed(), ["Dashboard"], "the view shown, pressed");
   const toBoth = await framesOf(async () => {
-    await viewButton("Dashboard and chats").click();
+    await viewButton("Dashboard and Chats").click();
     assert.ok(await until(async () => (await view()) === "both", 10000), await view());
     assert.ok(await sizeIs(1200, 860), JSON.stringify(await windowSize()));
   });
   // the view switch, beside the dashboard: the window's own title bar's, at its top right, before the
   // window's three buttons (138 px); the toolbar's none
   assert.equal(await page.locator(".view-title .view-switch").count(), 0, "the dashboard's toolbar has none beside the area");
-  const atTopRight = async (name: "Dashboard" | "Dashboard and chats" | "Chats", width: number) => {
+  const atTopRight = async (name: "Dashboard" | "Dashboard and Chats" | "Chats", width: number) => {
     const box = (await page.locator("#titlebar .view-switch").boundingBox())!;
     const end = box.x + box.width;
     assert.ok(end <= width - 138 && end > width - 160 && box.y < 35, `at the window's top right, before its buttons: ${JSON.stringify(box)}`);
     assert.deepEqual(await pressed(), [name]);
   };
-  await atTopRight("Dashboard and chats", 1200);
+  await atTopRight("Dashboard and Chats", 1200);
   assert.ok(toBoth.some((f) => f.window === 440) && toBoth.some((f) => f.window === 1200), JSON.stringify(toBoth));
   assert.deepEqual(toBoth.filter((f) => !dashboard440(f)), [], "the dashboard's width, frame by frame");
   const area = page.locator("#area");
@@ -197,7 +197,7 @@ test("Ctrl+B and the view switch go through dashboard, both and the chat area, a
   assert.ok(await sizeIs(1200, 860), "the area's own, as it was left");
   await page.keyboard.press("Control+B");
   assert.ok(await sizeIs(440, 780));
-  await viewButton("Dashboard and chats").click();
+  await viewButton("Dashboard and Chats").click();
   assert.ok(await until(async () => (await view()) === "both", 10000));
   assert.ok(await sizeIs(1300, 900));
   // kept: a restart shows both, at both's size
@@ -231,12 +231,12 @@ test("a right-click on the area's ground, its bar or the dashboard's empty space
   };
   try {
     await rightClick("#area .area-empty");
-    assert.deepEqual(await menuRows(), [["Dashboard", "false"], ["Dashboard and chats", "true"], ["Chats", "false"]]);
+    assert.deepEqual(await menuRows(), [["Dashboard", "false"], ["Dashboard and Chats", "true"], ["Chats", "false"]]);
     await pick("Chats");
     assert.ok(await until(async () => (await view()) === "area", 10000), await view());
     // (the window's own title bar's: the views, then the window's own items)
     await rightClick("#titlebar .window-title");
-    assert.deepEqual(await menuRows(), [["Dashboard", "false"], ["Dashboard and chats", "false"], ["Chats", "true"]]);
+    assert.deepEqual(await menuRows(), [["Dashboard", "false"], ["Dashboard and Chats", "false"], ["Chats", "true"]]);
     assert.deepEqual(await page.locator(".toolbar-menu [role=menuitem]").allTextContents(), ["Minimize", "Maximize", "Close"]);
     await pick("Dashboard");
     assert.ok(await until(async () => (await view()) === "dashboard", 10000), await view());
@@ -249,7 +249,7 @@ test("a right-click on the area's ground, its bar or the dashboard's empty space
     await page.waitForTimeout(300);
     assert.equal(await page.locator(".toolbar-menu").count(), 0, "a button's right-click: no views' menu");
   } finally {
-    if ((await view()) !== "both") await viewButton("Dashboard and chats").click();
+    if ((await view()) !== "both") await viewButton("Dashboard and Chats").click();
     assert.ok(await until(async () => (await view()) === "both", 10000), await view());
   }
 });
@@ -571,7 +571,7 @@ const systemMenu = (which: "dashboard" | "chat") => app.evaluate(({ BrowserWindo
 }, which);
 
 test("the dashboard draws its own title bar: its icon, its title, the view switch and the window's buttons, the page under it", skip, async () => {
-  await viewButton("Dashboard and chats").click().catch(() => undefined);
+  await viewButton("Dashboard and Chats").click().catch(() => undefined);
   assert.ok(await until(async () => (await view()) === "both", 10000), await view());
   const bar = page.locator("#titlebar .titlebar");
   await bar.waitFor({ timeout: 10000 });
@@ -608,7 +608,7 @@ test("the dashboard draws its own title bar: its icon, its title, the view switc
   assert.equal(await systemMenu("dashboard"), true, "the desktop's menu kept from showing");
   await menu.waitFor({ timeout: 5000 });
   const views = () => menu.locator("[role=menuitemcheckbox]").evaluateAll((all) => all.map((b) => [b.textContent, b.getAttribute("aria-checked")]));
-  assert.deepEqual(await views(), [["Dashboard", "false"], ["Dashboard and chats", "true"], ["Chats", "false"]]);
+  assert.deepEqual(await views(), [["Dashboard", "false"], ["Dashboard and Chats", "true"], ["Chats", "false"]]);
   assert.deepEqual(await menu.locator("[role=menuitem]").allTextContents(), ["Minimize", "Maximize", "Close"]);
   await menu.getByRole("menuitemcheckbox", { name: "Chats", exact: true }).click();
   assert.ok(await until(async () => (await view()) === "area", 10000), await view());
@@ -620,7 +620,7 @@ test("the dashboard draws its own title bar: its icon, its title, the view switc
   assert.ok(await until(async () => (await view()) === "dashboard", 10000), await view());
   assert.equal(await bar.locator(".window-title").innerText(), "Talpy Den");
   assert.equal(await page.locator(".view-title .view-switch").count(), 0, "the switch is the bar's, not the toolbar's");
-  await viewButton("Dashboard and chats").click();
+  await viewButton("Dashboard and Chats").click();
   assert.ok(await until(async () => (await view()) === "both", 10000), await view());
 });
 
@@ -782,8 +782,8 @@ describe("tiles", () => {
   const shownView = () => dash.evaluate(() => ["dashboard", "both", "area"].filter((v) => document.documentElement.classList.contains(`area-${v}`)).join(" "));
   const addToArea = async (name: string) => {
     await rowOf(name).locator("button.session-name").click({ button: "right" }); // (its row's menu, at the pointer)
-    await dash.getByRole("menuitem", { name: "Open in", exact: true }).click();
-    await dash.getByRole("menuitem", { name: "Chat area, side by side" }).click();
+    await dash.getByRole("menuitem", { name: "Open In", exact: true }).click();
+    await dash.getByRole("menuitem", { name: "Chat Area, Side by Side" }).click();
   };
   const box = (of: Locator) => of.locator("textarea.pane-reply").first();
   const boxOf = (of: Locator) => of.locator(".area-tile-body").boundingBox();
@@ -804,13 +804,13 @@ describe("tiles", () => {
       const kept = (JSON.parse(fs.readFileSync(path.join(tw!.env.XDG_STATE_HOME!, "talpy-den", "app-state.json"), "utf8")) as Record<string, { root?: { tile?: { key: string; chat: object } } }>)["ui.area"];
       return kept?.root?.tile?.key === `|${SHORT}` && !("pid" in kept.root.tile.chat) && !("state" in kept.root.tile.chat);
     }, 5000), "kept in ui.area, by its id");
-    // its own ⋯ has no Add to the chat area (it's there), but Open in its own window; its Talpy Chat's header has no ⋯ of
+    // its own ⋯ has no Add to the chat area (it's there), but Open in Its Own Window; its Talpy Chat's header has no ⋯ of
     // its own (the frame's is the chat's menu there)
     await tile(SHORT).locator(".area-frame .chat-menu-button").click();
-    await dash.getByRole("menuitem", { name: "Open in its own window" }).waitFor({ timeout: 5000 });
-    assert.equal(await dash.getByRole("menuitem", { name: "Open in", exact: true }).count(), 0);
+    await dash.getByRole("menuitem", { name: "Open in Its Own Window" }).waitFor({ timeout: 5000 });
+    assert.equal(await dash.getByRole("menuitem", { name: "Open In", exact: true }).count(), 0);
     await dash.keyboard.press("Escape");
-    assert.ok(await until(async () => (await dash.getByRole("menuitem", { name: "Open in its own window" }).count()) === 0, 5000));
+    assert.ok(await until(async () => (await dash.getByRole("menuitem", { name: "Open in Its Own Window" }).count()) === 0, 5000));
     assert.equal(await tile(SHORT).locator(".chat-view .chat-menu-button").count(), 0, "one ⋯ in a tile: its frame's");
   });
 
@@ -913,7 +913,7 @@ describe("tiles", () => {
     // its own window, from its frame's ⋯
     const opened = tiles.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
     await tile(LONG).locator(".area-frame .chat-menu-button").click();
-    await dash.getByRole("menuitem", { name: "Open in its own window" }).click();
+    await dash.getByRole("menuitem", { name: "Open in Its Own Window" }).click();
     const chat = await opened;
     // (the headless platform makes a window that's never shown at its minimum: the size AppChats made it, as a window
     // manager would)
@@ -947,8 +947,8 @@ describe("tiles", () => {
     // Add to the chat area from the window's own ⋯: its tile there already, the window closes; the tile stays
     const closed = chat.waitForEvent("close", { timeout: 15000 });
     await chat.locator(".chat-menu-button").first().click();
-    await chat.getByRole("menuitem", { name: "Open in", exact: true }).click();
-    await chat.getByRole("menuitem", { name: "Chat area, side by side" }).click();
+    await chat.getByRole("menuitem", { name: "Open In", exact: true }).click();
+    await chat.getByRole("menuitem", { name: "Chat Area, Side by Side" }).click();
     await closed;
     assert.equal(await tile(LONG).count(), 1, "the tile stays");
   });
@@ -990,8 +990,8 @@ describe("tiles", () => {
     const recent = dash.locator("button.recent-toggle").first();
     if ((await dash.locator("li.recent-item button.recent-name", { hasText: "Bench turn chat" }).count()) === 0) await recent.click();
     await dash.locator("li.recent-item button.recent-name", { hasText: "Bench turn chat" }).click({ button: "right" });
-    await dash.getByRole("menuitem", { name: "Open in", exact: true }).click();
-    await dash.getByRole("menuitem", { name: "Chat area, side by side" }).click();
+    await dash.getByRole("menuitem", { name: "Open In", exact: true }).click();
+    await dash.getByRole("menuitem", { name: "Chat Area, Side by Side" }).click();
     const TURN = "b0000000-0000-4000-8000-000000000003";
     await tile(TURN).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
     const [l, t, r] = [await x(LONG), await x(TURN), await x(SHORT)];
@@ -1046,7 +1046,7 @@ describe("tiles", () => {
 // The chat area as VS Code's editor grid: a chat dragged in from the dashboard (a row, pressed anywhere but its buttons)
 // fills an empty area or splits a tile on the side it's dropped (VS Code's drop overlay, its half-tile places, shows
 // where); a tile dragged by its frame moves; the sash between two tiles resizes them, a layout a frame, and stops at a
-// tile's minimum; Maximize Tile and Open in its own window; a double-click on a frame expands the tile, as VS Code's
+// tile's minimum; Maximize Tile and Open in Its Own Window; a double-click on a frame expands the tile, as VS Code's
 // double-click on a tab; a drop the area has no room for says so and changes nothing; and the layout comes back after
 // a restart, without the tiles of chats that are gone. One made-up chat runs here (a dashboard row, SessionRow); the
 // others are Recent chats' lines (RecentLine)
@@ -1356,9 +1356,9 @@ describe("the tree of splits", () => {
       return ids.map((id) => t.surfaceOf(`|${id}`)?.visible ?? null);
     }, [LONG, SHORT]);
     assert.ok(await until(async () => JSON.stringify(await visible()) === "[true,false]", 10000), JSON.stringify(await visible()));
-    // Open in its own window: its Talpy Chat window, the tile staying (maximized)
+    // Open in Its Own Window: its Talpy Chat window, the tile staying (maximized)
     const opened = app2.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
-    await tile(LONG).locator(".area-frame").getByRole("button", { name: "Open in its own window", exact: true }).click();
+    await tile(LONG).locator(".area-frame").getByRole("button", { name: "Open in Its Own Window", exact: true }).click();
     const chat = await opened;
     await chat.locator(".pane-you").first().waitFor({ timeout: 60000 });
     assert.equal(await tile(LONG).count(), 1, "the tile stays");
@@ -1516,8 +1516,8 @@ describe("the frame and the card", () => {
         const name = id === TURN ? recentLine(NAMES[id]).locator("button.recent-name") : dashRow(NAMES[id]).locator("button.session-name");
         if (id === TURN && (await recentLine(NAMES[id]).count()) === 0) await dash.locator("#root button.recent-toggle").first().click();
         await name.click({ button: "right" }); // (its row's menu, at the pointer)
-        await dash.getByRole("menuitem", { name: "Open in", exact: true }).click();
-        await dash.getByRole("menuitem", { name: "Chat area, side by side" }).click();
+        await dash.getByRole("menuitem", { name: "Open In", exact: true }).click();
+        await dash.getByRole("menuitem", { name: "Chat Area, Side by Side" }).click();
         await tile(id).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
       }
       if ((await shownView()) !== "both") await view("both");
@@ -1569,7 +1569,7 @@ describe("the frame and the card", () => {
       assert.equal(await tile(SHORT).locator(part).count(), 0, part);
     }
     assert.deepEqual((await f.locator(".chat-bar-tools button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")))).slice(0, 2),
-      ["Smaller text", "Larger text"]);
+      ["Smaller Text", "Larger Text"]);
     const middles = await f.locator("button, .chat-bar-name, .chat-bar-state").evaluateAll((all) => all.map((e) => {
       const r = e.getBoundingClientRect();
       return r.top + r.height / 2;
@@ -1588,7 +1588,7 @@ describe("the frame and the card", () => {
       const r = b.getBoundingClientRect();
       return [b.getAttribute("aria-label"), Math.round(r.width), Math.round(r.height), getComputedStyle(b).borderTopLeftRadius];
     }));
-    assert.deepEqual(buttons.map((b) => b[0]), ["Show as a Card", "Maximize Tile", "Open in its own window", "More Actions...", "Close"]);
+    assert.deepEqual(buttons.map((b) => b[0]), ["Show as a Card", "Maximize Tile", "Open in Its Own Window", "More Actions...", "Close"]);
     assert.deepEqual([...new Set(buttons.map((b) => JSON.stringify(b.slice(1))))], [JSON.stringify([22, 22, "4px"])]);
     assert.equal(await f.getByRole("button", { name: "Close", exact: true }).getAttribute("title"), "Close (Ctrl+W)");
     assert.equal(await style(f.getByRole("button", { name: "Show as a Card", exact: true }), "color"), await color("--vscode-icon-foreground"));
@@ -1608,10 +1608,10 @@ describe("the frame and the card", () => {
     await f.getByRole("button", { name: "Maximize Tile", exact: true }).waitFor({ timeout: 5000 });
     const size = () => tile(SHORT).locator(".pane").evaluate((e) => getComputedStyle(e).getPropertyValue("--pane-scale").trim());
     const was = await size();
-    await f.getByRole("button", { name: "Larger text", exact: true }).click();
-    assert.ok(await until(async () => (await size()) !== was, 5000), "Larger text: its view's text");
+    await f.getByRole("button", { name: "Larger Text", exact: true }).click();
+    assert.ok(await until(async () => (await size()) !== was, 5000), "Larger Text: its view's text");
     assert.equal(await dash.evaluate(() => document.activeElement?.tagName), "TEXTAREA", "the keyboard where it was");
-    await f.getByRole("button", { name: "Smaller text", exact: true }).click();
+    await f.getByRole("button", { name: "Smaller Text", exact: true }).click();
     assert.ok(await until(async () => (await size()) === was, 5000));
     // its colour, given in the frame's ⋯: the bar's ground that colour mixed into it, the tile framed in it, 3 px, over
     // it (nothing in it moves); it waits: the whole tile outlined, 2 px in the waiting colour, the colour's frame inside
@@ -1712,8 +1712,8 @@ describe("the frame and the card", () => {
     assert.equal(actions[1], "More Actions...");
     await row.getByRole("button", { name: "More Actions...", exact: true }).click();
     await menu().waitFor({ timeout: 10000 });
-    assert.equal(await menu().getByRole("menuitem", { name: "Open in its own window" }).count(), 1);
-    assert.equal(await menu().getByRole("menuitem", { name: "Open in", exact: true }).count(), 0, "it's there");
+    assert.equal(await menu().getByRole("menuitem", { name: "Open in Its Own Window" }).count(), 1);
+    assert.equal(await menu().getByRole("menuitem", { name: "Open In", exact: true }).count(), 0, "it's there");
     await dash.keyboard.press("Escape");
     await menu().waitFor({ state: "detached", timeout: 5000 });
     // a recent chat's card: its dashboard line, its ⋯; its frame says it's not running and since when, as its row does
@@ -1731,8 +1731,8 @@ describe("the frame and the card", () => {
     await line.hover();
     await line.getByRole("button", { name: "More Actions...", exact: true }).click();
     await menu().waitFor({ timeout: 10000 });
-    assert.equal(await menu().getByRole("menuitem", { name: "Open in its own window" }).count(), 1);
-    assert.equal(await menu().getByRole("menuitem", { name: "Open in", exact: true }).count(), 0);
+    assert.equal(await menu().getByRole("menuitem", { name: "Open in Its Own Window" }).count(), 1);
+    assert.equal(await menu().getByRole("menuitem", { name: "Open In", exact: true }).count(), 0);
     await dash.keyboard.press("Escape");
     await menu().waitFor({ state: "detached", timeout: 5000 });
   });
@@ -2010,8 +2010,8 @@ describe("tiles nobody sees", () => {
       if ((await tile(id).count()) > 0) continue;
       if (id === SHORT && (await rowName(SHORT).count()) === 0) await dash.locator("#root button.recent-toggle").first().click();
       await rowName(id).click({ button: "right" });
-      await dash.getByRole("menuitem", { name: "Open in", exact: true }).click();
-      await dash.getByRole("menuitem", { name: "Chat area, side by side" }).click();
+      await dash.getByRole("menuitem", { name: "Open In", exact: true }).click();
+      await dash.getByRole("menuitem", { name: "Chat Area, Side by Side" }).click();
       await tile(id).locator(".chat-view .pane-you").first().waitFor({ timeout: 60000 });
     }
     await dash.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
@@ -2195,7 +2195,7 @@ describe("tiles nobody sees", () => {
 // By default a click opens a chat in the chat area, in full as VS Code opens an editor, and a right-click offers the
 // other places, the default among them, so it isn't missed (one menu, no word Click). Open chats in's default, in the
 // real app: a click shows the chat in the chat area, in place of the one shown there, no window of its own; its menu's
-// Open in ▸ has the places, Chat area marked Default, opens it side by side, and its Change default… sets the default,
+// Open In ▸ has the places, Chat area marked Default, opens it side by side, and its Change Default… sets the default,
 // in settings.json
 describe("a click opens a chat in the chat area", () => {
   const SHORT = "b0000000-0000-4000-8000-000000000001"; // ("Bench short chat")
@@ -2235,29 +2235,29 @@ describe("a click opens a chat in the chat area", () => {
     assert.deepEqual(await windowTitles(), ["Talpy Den"]);
   });
 
-  test("its right-click menu: Open in, its places with the default marked, where it reopens, and Change default… opens Settings there", skip, async () => {
+  test("its right-click menu: Open In, its places with the default marked, where it reopens, and Change Default… opens Settings there", skip, async () => {
     await nameOf("Bench short chat").click({ button: "right" });
-    const openIn = dash.getByRole("menuitem", { name: "Open in", exact: true });
+    const openIn = dash.getByRole("menuitem", { name: "Open In", exact: true });
     await openIn.waitFor({ timeout: 5000 });
-    for (const gone of ["Open in the chat area", "Open side by side", "Open in its own window", "Click opens in"])
+    for (const gone of ["Open in the Chat Area", "Open Side by Side", "Open in Its Own Window", "Click opens in"])
       assert.equal(await dash.getByRole("menuitem", { name: gone }).count(), 0, gone);
     await openIn.click();
     const sub = dash.locator(".toolbar-submenu");
     await sub.waitFor({ timeout: 5000 });
     const rows = await sub.locator("[data-sub-row]").evaluateAll((all) => all.map((b) => [b.querySelector(".toolbar-menu-label")?.textContent?.trim(),
       b.querySelector(".toolbar-menu-keybinding")?.textContent?.trim() ?? ""]));
-    assert.deepEqual(rows, [["Chat area", "Default"], ["Chat area, side by side", ""], ["Its own window", ""], ["Terminal", ""], ["Change default…", ""]]);
-    assert.equal(await sub.locator("[role=separator]").count(), 2, "a line above Terminal and above Change default…");
+    assert.deepEqual(rows, [["Chat Area", "Default"], ["Chat Area, Side by Side", ""], ["Its Own Window", ""], ["Terminal", ""], ["Change Default…", ""]]);
+    assert.equal(await sub.locator("[role=separator]").count(), 2, "a line above Terminal and above Change Default…");
     // (beside the menu, or, with no room beside it, under Open in: never over it, where a click on it hit Chat area)
     const [e, s] = [(await openIn.boundingBox())!, (await sub.boundingBox())!];
     assert.ok(s.x >= e.x + e.width - 1 || s.x + s.width <= e.x + 1 || s.y >= e.y + e.height - 1 || s.y + s.height <= e.y + 1, JSON.stringify([e, s]));
-    await dash.getByRole("menuitem", { name: "Chat area, side by side" }).click();
+    await dash.getByRole("menuitem", { name: "Chat Area, Side by Side" }).click();
     assert.ok(await tilesAre([`|${LONG}`, `|${SHORT}`]), JSON.stringify(await tileKeys()));
-    // Change default…: Settings, searched to Click opens and Open chats in (their ids), Click opens highlighted; Its own
+    // Change Default…: Settings, searched to Click opens and Open chats in (their ids), Click opens highlighted; Its own
     // window picked there, in settings.json
     await nameOf("Bench short chat").click({ button: "right" });
-    await dash.getByRole("menuitem", { name: "Open in", exact: true }).click();
-    await dash.getByRole("menuitem", { name: "Change default…" }).click();
+    await dash.getByRole("menuitem", { name: "Open In", exact: true }).click();
+    await dash.getByRole("menuitem", { name: "Change Default…" }).click();
     const row = dash.locator('.setting-item[data-key="chatOpensIn"]');
     await row.waitFor({ timeout: 10000 });
     assert.ok(await until(async () => (await dash.locator(".settings-search-input").inputValue()) === "@id:talpyDen.clickOpens,talpyDen.chatOpensIn", 5000));
@@ -2296,7 +2296,7 @@ describe("a click opens a chat in the chat area", () => {
     await zoom(1.1);
     try {
       await nameOf("Bench short chat").click({ button: "right" });
-      const openIn = dash.getByRole("menuitem", { name: "Open in", exact: true });
+      const openIn = dash.getByRole("menuitem", { name: "Open In", exact: true });
       await openIn.waitFor({ timeout: 5000 });
       await openIn.hover();
       await dash.locator(".toolbar-submenu").waitFor({ timeout: 5000 });
@@ -2506,15 +2506,15 @@ describe("the frame and the card, on a page of their own", () => {
     await tileEl().locator(".chat-view .pane-list").waitFor({ timeout: 10000 });
     const on = () => hp.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? "");
     const stops = () => frameEl().locator(".area-frame-actions button").evaluateAll((all) => all.map((b) => [b.getAttribute("aria-label"), (b as HTMLElement).tabIndex]));
-    assert.deepEqual(await stops(), [["Smaller text", 0], ["Larger text", -1], ["Open its window", -1], ["Show as a Card", -1], ["Maximize Tile", -1],
-                                     ["Open in its own window", -1], ["More Actions...", -1], ["Close", -1]], "one Tab stop: the first");
+    assert.deepEqual(await stops(), [["Smaller Text", 0], ["Larger Text", -1], ["Open Its Window", -1], ["Show as a Card", -1], ["Maximize Tile", -1],
+                                     ["Open in Its Own Window", -1], ["More Actions...", -1], ["Close", -1]], "one Tab stop: the first");
     // (the area's bar first: its view switch, one Tab stop)
     await hp.keyboard.press("Tab");
     assert.equal(await on(), "Dashboard", "the first Tab stop of the page: the view switch");
     await hp.keyboard.press("Tab");
-    assert.equal(await on(), "Smaller text", "the next: the frame's");
+    assert.equal(await on(), "Smaller Text", "the next: the frame's");
     // focused from the keys: VS Code's focusBorder, 1 px, inside it
-    const ring = await frameEl().getByRole("button", { name: "Smaller text", exact: true }).evaluate((b) => {
+    const ring = await frameEl().getByRole("button", { name: "Smaller Text", exact: true }).evaluate((b) => {
       const c = getComputedStyle(b);
       return [c.outlineStyle, c.outlineWidth, c.outlineColor, c.outlineOffset];
     });
@@ -2524,7 +2524,7 @@ describe("the frame and the card, on a page of their own", () => {
       await hp.keyboard.press(key);
       path.push(await on());
     }
-    assert.deepEqual(path, ["Larger text", "Open its window", "Show as a Card", "Maximize Tile", "Open in its own window", "Maximize Tile", "Close", "Smaller text", "Close"],
+    assert.deepEqual(path, ["Larger Text", "Open Its Window", "Show as a Card", "Maximize Tile", "Open in Its Own Window", "Maximize Tile", "Close", "Smaller Text", "Close"],
       "→ and ← round, the one that can't act now (Maximize Tile, one tile) still there, as VS Code's disabled items");
     assert.deepEqual((await stops()).map((s) => s[1]), [-1, -1, -1, -1, -1, -1, -1, 0], "the Tab stop moved with it");
     assert.equal(await frameEl().getByRole("button", { name: "Maximize Tile", exact: true }).getAttribute("aria-disabled"), "true");
@@ -2562,8 +2562,8 @@ describe("the frame and the card, on a page of their own", () => {
     await open.waitFor({ timeout: 5000 });
     const wide = await labels();
     assert.ok(wide.includes("Rename…"), "the chat's own items");
-    assert.deepEqual(wide.slice(-4), ["Readable column", "Show as a Card", "Maximize Tile", "Close"], "then the view's, then the tile's");
-    assert.ok(!wide.includes("Smaller text"), "a tool the bar shows isn't there twice");
+    assert.deepEqual(wide.slice(-4), ["Readable Column", "Show as a Card", "Maximize Tile", "Close"], "then the view's, then the tile's");
+    assert.ok(!wide.includes("Smaller Text"), "a tool the bar shows isn't there twice");
     const box = (await open.boundingBox())!;
     assert.ok(Math.abs(box.x - (name.x + 4)) < 4, "at the pointer");
     await hp.keyboard.press("Escape");
@@ -2582,8 +2582,8 @@ describe("the frame and the card, on a page of their own", () => {
     await hp.keyboard.press("Shift+F10");
     await open.waitFor({ timeout: 5000 });
     const narrow = await labels();
-    for (const l of ["Smaller text", "Larger text", "Open its window", "Readable column", "Show as a Card", "Maximize Tile"]) assert.ok(narrow.includes(l), l);
-    await open.getByRole("menuitem", { name: "Larger text" }).click();
+    for (const l of ["Smaller Text", "Larger Text", "Open Its Window", "Readable Column", "Show as a Card", "Maximize Tile"]) assert.ok(narrow.includes(l), l);
+    await open.getByRole("menuitem", { name: "Larger Text" }).click();
     assert.ok(await until(async () => (await viewSaid("textSize")).length === 1, 5000), "a hidden tool runs from the menu");
   });
 
@@ -2625,9 +2625,9 @@ describe("the frame and the card, on a page of their own", () => {
   });
 
   // A card draws no agent panel: a tile with one open turned into its card ends its read (agentClose)
-  // and asks for it again once in full (agentOpen); Open its chat on the dashboard for a chat whose tile is a card (its
+  // and asks for it again once in full (agentOpen); Open Its Chat on the dashboard for a chat whose tile is a card (its
   // pane says agentShow) shows the tile in full with the panel, where it did nothing
-  test("an agent's panel in a tile: its card reads none of it; Open its chat on a card shows the tile in full with it", hskip, async () => {
+  test("an agent's panel in a tile: its card reads none of it; Open Its Chat on a card shows the tile in full with it", hskip, async () => {
     await fresh();
     await hp.evaluate(() => {
       const t = (window as unknown as Win).tiles;
@@ -2672,7 +2672,7 @@ describe("the frame and the card, on a page of their own", () => {
     await card.waitFor({ timeout: 10000 });
     assert.deepEqual(await tileEl().evaluate((t) => [t.clientWidth, t.clientHeight]), [280, 160]);
     assert.deepEqual((await card.locator(".pane-buttons button.btn").allInnerTexts()).map((b) => b.trim()),
-      ["Copy and open its terminal", "Send when this turn ends", "Send, go on in the background"], "a working terminal's three");
+      ["Copy and Open Its Terminal", "Send When This Turn Ends", "Send, Go On in the Background"], "a working terminal's three");
     const at = async () => {
       const [t, f] = [(await tileEl().boundingBox())!, (await frameEl().boundingBox())!];
       return [Math.round(f.y - t.y), Math.round(f.height), await tileEl().evaluate((e) => e.scrollTop)];
@@ -2980,14 +2980,14 @@ describe("the frame and the card, on a page of their own", () => {
     });
     const toggle = tileEl().locator(".pane-asked-toggle");
     await toggle.waitFor({ timeout: 10000 });
-    // (Show the plan's arrow points down, Hide the plan's up: a button that says what it does)
+    // (Show the Plan's arrow points down, Hide the Plan's up: a button that says what it does)
     const arrow = () => toggle.locator(".icon").evaluate((e) => {
       const m = new DOMMatrix(getComputedStyle(e).transform);
       return Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI);
     });
-    assert.deepEqual([await toggle.innerText(), await arrow()], ["Show the plan", 90]);
+    assert.deepEqual([await toggle.innerText(), await arrow()], ["Show the Plan", 90]);
     await toggle.click();
-    assert.ok(await until(async () => (await toggle.innerText()) === "Hide the plan", 5000));
+    assert.ok(await until(async () => (await toggle.innerText()) === "Hide the Plan", 5000));
     assert.equal(await arrow(), -90);
     const table = tileEl().locator(".pane-asked-plan .md-table");
     await table.waitFor({ timeout: 5000 });
@@ -3116,7 +3116,7 @@ describe("the frame and the card, on a page of their own", () => {
     assert.equal(await asks(), 2, "asked again once the session's back");
   });
 
-  // Hide this chat (a finished one's) takes its row off its account's list; the backend lists it then as a recent line
+  // Hide This Chat (a finished one's) takes its row off its account's list; the backend lists it then as a recent line
   // (talpy_den.py: rows hidden are dropped before recent_chats lists the chats no row shows). Its tile stays: its card
   // shows that line, its frame its name and state
   test("a tiled chat hidden on the dashboard: its tile stays, its card and frame keep its name and state", hskip, async () => {

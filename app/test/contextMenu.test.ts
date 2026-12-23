@@ -372,13 +372,13 @@ test("a submenu opens beside its entry, by the pointer and by the keys, and clos
   assert.equal(await entry.getAttribute("aria-expanded"), "true");
   assert.equal(await sub().getAttribute("role"), "menu");
   assert.equal(await sub().getAttribute("aria-label"), "Snooze");
-  assert.deepEqual(await sub().locator("[role=menuitem]").allInnerTexts(), ["For 1 hour", "For 3 hours", "Until tomorrow, 09:00", "Until it changes"]);
+  assert.deepEqual(await sub().locator("[role=menuitem]").allInnerTexts(), ["For 1 Hour", "For 3 Hours", "Until Tomorrow, 09:00", "Until It Changes"]);
   const [m, e, first] = [(await menu().first().boundingBox())!, (await entry.boundingBox())!, (await sub().locator("button").first().boundingBox())!];
   const s = (await sub().boundingBox())!;
   assert.ok(Math.abs(s.x - (m.x + m.width)) <= 1, "to the menu's right");
   assert.ok(Math.abs(first.y - e.y) <= 1, "its first row level with its entry");
   assert.ok(await page.evaluate(() => getComputedStyle(document.querySelector(".toolbar-submenu")!).boxShadow !== "none"), "a menu's shadow");
-  await menu().first().getByRole("menuitem", { name: "Mark as done" }).hover();
+  await menu().first().getByRole("menuitem", { name: "Mark as Done" }).hover();
   await sub().waitFor({ state: "detached", timeout: 5000 });
   // the keys
   const press = async (k: string, expect: string) => {
@@ -386,19 +386,19 @@ test("a submenu opens beside its entry, by the pointer and by the keys, and clos
     assert.equal(await on(), expect, k);
   };
   await press("ArrowDown", "Snooze");
-  await press("ArrowRight", "For 1 hour");
+  await press("ArrowRight", "For 1 Hour");
   assert.equal(await sub().count(), 1);
-  await press("ArrowDown", "For 3 hours");
-  await press("End", "Until it changes");
-  await press("ArrowDown", "For 1 hour"); // (round)
+  await press("ArrowDown", "For 3 Hours");
+  await press("End", "Until It Changes");
+  await press("ArrowDown", "For 1 Hour"); // (round)
   await press("ArrowLeft", "Snooze");
   assert.equal(await sub().count(), 0, "← closed it");
-  await press("Enter", "For 1 hour");
+  await press("Enter", "For 1 Hour");
   await press("Escape", "Snooze");
   assert.equal(await sub().count(), 0, "Escape closed it, the menu stays");
   assert.equal(await menu().count(), 1);
-  await press(" ", "For 1 hour");
-  await press("ArrowUp", "Until it changes");
+  await press(" ", "For 1 Hour");
+  await press("ArrowUp", "Until It Changes");
   assert.deepEqual((await seen()).ran, [], "nothing ran yet");
   await page.keyboard.press("Enter");
   await gone();
@@ -407,7 +407,7 @@ test("a submenu opens beside its entry, by the pointer and by the keys, and clos
   // a click on a row of it runs it and closes the menu
   await openSnooze({ x: 120, y: 120 });
   await menu().first().locator("button[data-sub=snooze]").click();
-  await sub().locator("button", { hasText: "For 3 hours" }).click();
+  await sub().locator("button", { hasText: "For 3 Hours" }).click();
   await gone();
   assert.deepEqual((await seen()).ran, ["change", "3h"]);
   // no room to the right: to the menu's left
@@ -496,7 +496,7 @@ test("a chat listed twice, its menu open: nothing is drawn again and again", ski
   assert.equal(later - first, 0, `the ⋯ drawn ${later - first} more times in a second`);
   // (VS Code's words: this page isn't the app's)
   assert.deepEqual(await menu().locator(".toolbar-menu-label").allInnerTexts(),
-    ["Reset to default", "Star", "Notify me for this chat", "Open in", "Rename…", "Continue with…", "Delete this chat…"]);
+    ["Reset to Default", "Star", "Notify Me for This Chat", "Open In", "Rename…", "Continue With…", "Delete This Chat…"]);
   await page.keyboard.press("Escape");
   await gone();
 });

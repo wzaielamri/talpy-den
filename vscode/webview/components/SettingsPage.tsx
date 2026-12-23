@@ -30,7 +30,7 @@
 //   you leave it), refused under the row with why where it isn't one the setting takes, the file left as it was;
 // - a settings file that can't be read: a banner says why, and every control is disabled (nothing is written to it);
 // - the rows the core fills in (core/src/settingRows.ts: the phones' drop-down and Send a Test, keyboard
-//   answers, Pick SSH Hosts and Containers…): each asked for once each time the page is shown, as it comes into view
+//   answers, Show SSH Hosts and Containers…): each asked for once each time the page is shown, as it comes into view
 //   (settingRow load, to the window's session, not the app's host), drawn from what the session tells (settingRow),
 //   each ask of theirs the session's to decide;
 // - before Chats, the Agents section (AgentsPage.tsx: Claude and its accounts, the agents you added on each machine, the

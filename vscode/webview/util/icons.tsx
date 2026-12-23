@@ -415,7 +415,7 @@ const shapes: Record<IconName, JSX.Element> = {
 };
 
 // Talpy Chat's own icon, in colour (icons.mjs talpyChatLogo: Plasma's talpy-chat.svg), where the
-// Open in ▸ menu names it: an image, so its shading stays its own
+// Open In ▸ menu names it: an image, so its shading stays its own
 export function TalpyChatLogo({ class: cls }: { class?: string }) {
   return <img class={"icon" + (cls ? " " + cls : "")} src={talpyChatSvg} width={16} height={16} alt="" aria-hidden="true" />;
 }
@@ -453,7 +453,7 @@ export const I = vscode as Readonly<Record<Meaning, IconName>>;
 // icons.mjs: the widgets list no other agents
 export const AGENT_ICON: IconName = "code";
 
-// A made picture's Save as… in a narrow chat, where its words have no room (the table has the widgets' icons for save, and
+// A made picture's Save As… in a narrow chat, where its words have no room (the table has the widgets' icons for save, and
 // none for VS Code, whose buttons say it)
 export const SAVE_ICON: IconName = "save";
 

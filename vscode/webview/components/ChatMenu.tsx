@@ -4,8 +4,8 @@
 // Code's lists open theirs). What it offers and in what order is the core's (shared/chatMenu.ts chatMenu, from the
 // facts it was given); the page draws it as VS Code's context menu (ContextMenu.tsx: its look, its keys, the keyboard
 // back where it was) and says which act, for which chat (post: the dashboard's chatAct, Talpy Chat's for its own);
-// Delete this chat… is the row's own question (onDelete: its DeleteAsk). Its colours are a palette row, VS Code's eight
-// with their names, then Reset to default; Snooze's how-longs a submenu. Star, Keep going after limits and Notify me switch in place: the menu
+// Delete This Chat… is the row's own question (onDelete: its DeleteAsk). Its colours are a palette row, VS Code's eight
+// with their names, then Reset to Default; Snooze's how-longs a submenu. Star, Keep Going After Limits and Notify me switch in place: the menu
 // stays open and the ✓ flips at once; the row follows when the status comes. A switch flips back only when its own
 // act failed: each act goes with an id, and the core answers that page with what came of it (chatActDone; the
 // failure itself is said where you are: the dashboard's error line, Talpy Chat's line under its box); never on time
@@ -195,7 +195,7 @@ function OpenChatMenu({ open }: { open: Open }) {
   }, [open.owner]);
   const run = (item: ChatMenuItem) => () => {
     if (item.id === "delete") return p.onDelete?.();
-    if (!item.act) return; // (Reset to default with no colour given: nothing to do)
+    if (!item.act) return; // (Reset to Default with no colour given: nothing to do)
     const id = ++acts;
     p.post(item.act, id);
     if (item.toggle && "on" in item.act && (item.id === "star" || item.id === "keepGoing" || item.id === "notify"))
@@ -203,7 +203,7 @@ function OpenChatMenu({ open }: { open: Open }) {
   };
   // (the tooltips that say where you are: the page's words)
   const title = (item: ChatMenuItem) => item.title ?? (item.id === "stop" ? stopTitle(ref)
-    : item.id === "hide" ? `Hide this chat\n${facts.notRunning ? NOT_RUNNING_HIDE : hideHint("chats", ref.host)}` : item.id === "delete" ? `Delete this chat…\n${deleteHint("chat")}` : undefined);
+    : item.id === "hide" ? `Hide This Chat\n${facts.notRunning ? NOT_RUNNING_HIDE : hideHint("chats", ref.host)}` : item.id === "delete" ? `Delete This Chat…\n${deleteHint("chat")}` : undefined);
   const groups = chatMenu(facts, p.where, shell).map((group): (MenuEntry | MenuPalette)[] => {
     const swatches = group.filter((i) => i.act?.act === "color" && i.act.color);
     // (Snooze's submenu: each how long, an entry of its own)

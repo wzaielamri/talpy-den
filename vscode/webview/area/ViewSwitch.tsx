@@ -25,7 +25,7 @@ import { areaLayout, areaView, changeArea } from "./areaStore";
 const SWITCH = "talpyDen.app.switchView";
 
 // The views in the switch's order, each its name and icon (VS Code's layout icons' frame: util/icons.tsx)
-export const VIEW_NAMES: Readonly<Record<AreaView, string>> = { dashboard: "Dashboard", both: "Dashboard and chats", area: "Chats" };
+export const VIEW_NAMES: Readonly<Record<AreaView, string>> = { dashboard: "Dashboard", both: "Dashboard and Chats", area: "Chats" };
 const VIEW_ICONS: Readonly<Record<AreaView, IconName>> = { dashboard: "viewDashboard", both: "sidebarLeft", area: "viewChats" };
 const ORDER: readonly AreaView[] = ["dashboard", "both", "area"];
 const LABEL = "View";

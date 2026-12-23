@@ -1,7 +1,7 @@
 // The question before a plan moves (as Plasma's MoveAsk.qml): under a plan's
-// line once its Move to project… (or Move back) is clicked, or at the top of
+// line once its Move to Project… (or Move back) is clicked, or at the top of
 // the project card a plan was dropped on. It says where the plan goes (the
-// backend's --describe), lets you pick the project (Move to project…),
+// backend's --describe), lets you pick the project (Move to Project…),
 // offers "Keep this project's new plans there too" when the project names no
 // plans folder (its settings.local.json then does, so Claude's chats there
 // find the plan by its name), says when git would show it there, and asks
@@ -103,7 +103,7 @@ export function MoveAsk({ itemKey, li }: { itemKey: string; li?: boolean }) {
         {r.exists ? (
           <>
             <button type="button" class="btn secondary small" onClick={() => move("keep")}>
-              <Icon name={r.back ? I.moveBack : I.moveToProject} />Keep both
+              <Icon name={r.back ? I.moveBack : I.moveToProject} />Keep Both
             </button>
             <button type="button" class="btn secondary small" onClick={() => move("replace")}>Replace</button>
           </>

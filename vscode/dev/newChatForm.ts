@@ -6,7 +6,7 @@
 // carries out; limit=1: the account at its usage limit; effort=ultracode (or another): the effort Claude starts with
 // (Extra high); entry=N: it opens on that one of them; gone=1: that one can't start any more; checking=1: that one is
 // still looked for; none=1: nothing ready anywhere; more=1: Codex and Gemini CLI on this computer too; title=, task=:
-// its title and its task (Continue with…'s)
+// its title and its task (Continue With…'s)
 
 import { CLAUDE_OPTIONS, NOTHING_SET, type AgentOptions, type Choice } from "../../core/src/shared/agentOptions";
 import { entryId, type NewChatAccount, type NewChatEntry, type NewChatFolder, type NewChatForm, type NewChatPlaceOffer } from "../../core/src/shared/newChat";
@@ -66,7 +66,7 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
   ];
   const opens = entries[Number(params.get("entry") ?? 0)];
   if (opens && params.get("checking") === "1") Object.assign(opens, { problem: `Checking ${opens.machine || "this computer"}…`, pending: true });
-  if (opens && params.get("gone") === "1") opens.problem = `${opens.name} isn't installed ${opens.machine ? `on ${opens.machine}` : "on this computer"} any more.`;
+  if (opens && params.get("gone") === "1") opens.problem = `${opens.name} isn't installed ${opens.machine ? `on ${opens.machine}` : "on this computer"} anymore.`;
   return {
     title: params.get("title") ?? (plan ? "Carry out “Split the parser in two”" : "New chat"), plan, task: params.get("task") ?? "",
     machines: [{ id: "", label: "This computer", note: "" }, ...(one ? [] : [{ id: "gpu-lab", label: "gpu-lab", note: "" }, { id: "build-box", label: "build-box", note: "Checking…" }, { id: "docker:web@gpu-lab", label: "web on gpu-lab", note: "" }])],

@@ -95,13 +95,13 @@ export function Header(props: {
           <div class="header-actions">
             <IconButton
               icon={I.search}
-              label="Find a chat…"
-              title={"Find a chat…\nEvery chat with all the words you type in its name, its folder or your prompts, here and on the SSH hosts shown."}
+              label="Find a Chat…"
+              title={"Find a Chat…\nEvery chat with all the words you type in its name, its folder or your prompts, here and on the SSH hosts shown."}
               onClick={() => post({ type: "findChat" })}
             />
             <IconButton
               icon={I.host}
-              label={containers ? "SSH Hosts and Containers…" : "SSH Hosts…"}
+              label={containers ? "Show SSH Hosts and Containers…" : "Show SSH Hosts…"}
               title={
                 containers
                   ? hosts.length

@@ -15,7 +15,7 @@ export type AgentsAsk = Extract<WebviewMessage, { type: "agentsPage" }>;
 // The section's title, in the sections' list too
 export const AGENTS_SECTION = "Agents";
 export const ON_LABEL = "On";
-export const STARTS_LABEL = "New chat starts with";
+export const STARTS_LABEL = "New Chat starts with";
 export const ADD_AGENT = "Add Agent…";
 export const THIS_COMPUTER: AccountsOn = { host: null, label: "This computer", container: false };
 export const CHECKING = "Checking…";
@@ -43,7 +43,7 @@ export function machines(told: Record<string, AgentsTold>, host: string | null):
   return (told[host ?? ""] ?? Object.values(told).at(-1))?.on ?? [THIS_COMPUTER];
 }
 
-// New chat starts with: Claude (with several accounts on this computer, on its default one), each agent added, each
+// New Chat starts with: Claude (with several accounts on this computer, on its default one), each agent added, each
 // model server, by their settings' keys ("": Claude); picked: the one set, Claude for one that's gone
 export function startChoices(told: Pick<AgentsTold, "agents" | "servers" | "newChatAgent"> | undefined, accounts: readonly AccountInfo[]): { picked: string; list: { value: string; label: string }[] } {
   const own = accounts.length > 1 ? accounts.find((a) => a.default) : undefined;
@@ -98,9 +98,9 @@ export function agentButtons(r: AgentRow, host: string | null, busy: boolean, ch
   if (agentState(r, host, checking).problem) out.push({ id: "setUp", label: "Set Up…", enabled: on, tip: `What's left to do before it can start ${there}.` });
   else if (r.ready && r.signedIn !== true) out.push({ id: "signIn", label: "Sign In…", enabled: on, tip: "Shows the agent's ways to sign in." });
   else if (r.ready && r.signOut) out.push({ id: "signOut", label: "Sign Out…", enabled: on, tip: `Asks first, then the agent deletes its own login ${there}.` });
-  if (missing(r) && r.runner?.allowed) out.push({ id: "noRunner", label: `Don't Run with ${r.runner.kind}`, enabled: on, tip: `New chat stops starting it with ${r.runner.kind}.` });
+  if (missing(r) && r.runner?.allowed) out.push({ id: "noRunner", label: `Don't Run with ${r.runner.kind}`, enabled: on, tip: `New Chat stops starting it with ${r.runner.kind}.` });
   if (host === null) out.push({ id: "command", label: "Command…", enabled: on, tip: "Starts it with a command of your own on this computer." });
-  out.push({ id: "remove", label: "Remove", enabled: on, tip: "Takes it off this list and off New chat, on every machine. The agent itself stays installed." });
+  out.push({ id: "remove", label: "Remove", enabled: on, tip: "Takes it off this list and off New Chat, on every machine. The agent itself stays installed." });
   return out;
 }
 
@@ -173,7 +173,7 @@ export function stepWords(r: AgentRow, host: string | null, step: AddStep): { te
       return r.signedIn === false ? { text: `${r.name} isn't signed in ${there}.`, command: "", note: "" }
         : { text: `${r.name} is installed ${there}.`, command: "", note: "Sign in to it here. If you've signed in to it in a terminal already, continue." };
     case "ready":
-      return { text: `${r.name} is ready ${there}. New chat lists it now.`, command: "", note: "" };
+      return { text: `${r.name} is ready ${there}. New Chat lists it now.`, command: "", note: "" };
   }
 }
 

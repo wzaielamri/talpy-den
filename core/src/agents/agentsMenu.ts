@@ -203,7 +203,7 @@ export class AgentsMenu {
         if (!c.group.defaultHere) await this.p.makeDefaultAccount(c.group);
       } })) : [{ label: CLAUDE_CODE.name, description: chosen ? "" : "Default", go: () => setDefaultAgent(this.p.host, "") }]),
       ...others.map((l) => ({ label: l.name, description: keyOf(l.agent) === chosen ? "Default" : "", go: () => setDefaultAgent(this.p.host, keyOf(l.agent)) })),
-    ], { title: "Default Agent", placeHolder: "New chat starts with…" });
+    ], { title: "Default Agent", placeHolder: "New Chat starts with…" });
     await pick?.go?.();
   }
 

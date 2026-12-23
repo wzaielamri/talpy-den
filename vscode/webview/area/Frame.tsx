@@ -17,7 +17,7 @@
 //   tile, outside the colour's frame (both show), and its state's pill is filled with it. Black on a dark theme and
 //   White on a light one are edged in the text's colour, as the row's stripe and dot.
 // - A right-click on it (but in a text field), or Shift+F10 or the ContextMenu key in it, opens the chat's menu at the
-//   pointer (or at the bar), with the tile's own items after the chat's: its view's (Readable column, the tools its
+//   pointer (or at the bar), with the tile's own items after the chat's: its view's (Readable Column, the tools its
 //   width hides), then Show as a Card, Maximize Tile and Close.
 // - A press on it (but its buttons) takes the keyboard into the tile, clears a selection elsewhere (as a press does), and
 //   can drag it; a double-click expands it. Dragged out of the window, its chat opens in its own window
@@ -41,10 +41,10 @@ import { focusTile } from "./tiles";
 // VS Code's tab close button's tooltip: its action's label (editor.contribution "Close") with its key (keys.mjs "close")
 export const CLOSE_TITLE = "Close (Ctrl+W)";
 // VS Code's Maximize Group and Unmaximize Group (editor.contribution maximizeGroup, unmaximizeGroup; its Toggle Maximize
-// Editor Group's screen-full icon), with Tile; and the chat's own window (the chat menu's Open in its own window)
+// Editor Group's screen-full icon), with Tile; and the chat's own window (the chat menu's Open in Its Own Window)
 export const MAXIMIZE_TITLE = "Maximize Tile";
 export const UNMAXIMIZE_TITLE = "Unmaximize Tile";
-export const OWN_WINDOW_TITLE = "Open in its own window";
+export const OWN_WINDOW_TITLE = "Open in Its Own Window";
 // Full ↔ card (VS Code's editors have no such form)
 export const CARD_TITLE = "Show as a Card";
 export const FULL_TITLE = "Show in Full";

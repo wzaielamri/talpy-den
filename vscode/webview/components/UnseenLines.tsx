@@ -9,13 +9,13 @@ import { IconButton } from "./IconButton";
 // that aren't shown (unseenHostItems): they go on all the same, from here
 // over ssh, so they're said where the hosts go, lest you forget them, as
 // Plasma's UnseenLine.qml: Show (the host joins the list, with all its
-// buttons) and Stop (Keep going off, its queued go-on cancelled) or Cancel.
+// buttons) and Stop (Keep Going off, its queued go-on cancelled) or Cancel.
 // A task you wrote is cancelled where it shows, which asks first: Show only.
 // Your message to a chat, queued for its turn's end, asks first here too, as
 // its queued line does (what you wrote is gone with it).
 export function UnseenLines({ shown }: { shown: string[] }) {
   const view = useView();
-  const [asking, setAsking] = useState(""); // the message whose Cancel it asks first
+  const [asking, setAsking] = useState(""); // the message whose Cancel It asks first
   const items = unseenHostItems(view.status, shown);
   if (!items.length) return null;
   return (
@@ -48,7 +48,7 @@ function UnseenLine({ item, asking, ask }: { item: UnseenItem; asking: boolean; 
         <Icon name={kept ? I.keepGoing : I.goOnAt} class="queued-mark" />
         <span class="queued-what" tabIndex={0}
           title={`${what}${when}\n\nIt goes on all the same: Talpy Den starts it from here, over ssh. Show ${where} to see it with all its buttons.`
-            + (kept ? " Stop: it doesn't keep going any more, and its queued go-on is cancelled." : "")}>
+            + (kept ? " Stop: it doesn't keep going anymore, and its queued go-on is canceled." : "")}>
           {what}{when}
         </span>
         <IconButton icon={containerOf(host) ? I.container : I.host} class="text-btn" label={`Show ${where}`}
@@ -58,9 +58,9 @@ function UnseenLine({ item, asking, ask }: { item: UnseenItem; asking: boolean; 
         </IconButton>
         {!wrote ? (
           <IconButton icon={I.cancel} tone={T.cancel} class="text-btn" label={kept ? "Stop" : "Cancel"}
-            title={kept ? "Stop keeping it going\nIt doesn't go on by itself after usage limits any more; its queued go-on is cancelled."
-              : message ? "Cancel it\nIt isn't sent. It asks first: what you wrote for it is gone with it."
-              : "Cancel it\nIt doesn't go on by itself."}
+            title={kept ? "Stop Keeping It Going\nIt doesn't go on by itself after usage limits anymore; its queued go-on is canceled."
+              : message ? "Cancel It\nIt isn't sent. It asks first: what you wrote for it is gone with it."
+              : "Cancel It\nIt doesn't go on by itself."}
             onClick={() => (message ? ask(!asking) : t ? post({ type: "unqueue", id: t.id }) : kept && post({ type: "keepOff", chatId: kept.chat, host }))}>
             <span class="btn-words">{kept ? "Stop" : "Cancel"}</span>
           </IconButton>
@@ -70,8 +70,8 @@ function UnseenLine({ item, asking, ask }: { item: UnseenItem; asking: boolean; 
       {t && asking ? (
         <div class="confirm queued-ask">
           <span>{`Cancel your message to “${name}”? It isn't sent, and its text is gone.`}</span>
-          <button type="button" class="btn secondary small" onClick={() => { ask(false); post({ type: "unqueue", id: t.id }); }}><Icon name={I.cancel} tone={T.cancel} />Cancel it</button>
-          <button type="button" class="btn secondary small" onClick={() => ask(false)}>Keep it</button>
+          <button type="button" class="btn secondary small" onClick={() => { ask(false); post({ type: "unqueue", id: t.id }); }}><Icon name={I.cancel} tone={T.cancel} />Cancel It</button>
+          <button type="button" class="btn secondary small" onClick={() => ask(false)}>Keep It</button>
         </div>
       ) : null}
     </li>

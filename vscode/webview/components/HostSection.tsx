@@ -56,8 +56,8 @@ export function HostSection({ host: h, groups, agents, filter }: { host: HostSta
         {hidden > 0 ? (
           <IconButton
             icon={I.showHidden}
-            label="Show hidden ones again…"
-            title={`Show hidden ones again…\nThe chats, plans, memories or projects of ${name} you hid (${hidden})`}
+            label="Show Hidden Ones Again…"
+            title={`Show Hidden Ones Again…\nThe chats, plans, memories or projects of ${name} you hid (${hidden})`}
             onClick={() => post({ type: "showHidden", host: h.name })}
           />
         ) : null}
@@ -114,7 +114,7 @@ export function HostSection({ host: h, groups, agents, filter }: { host: HostSta
                 title={`Opens a terminal where ssh asks for ${container?.host || h.name}'s password (or passphrase, one-time code, new host key): Talpy Den never sees it. The checks then go through the connection that login opened, until 30 minutes after their last check, until you log out, or until you disconnect.`}
                 onClick={() => post({ type: "loginHost", host: h.name })}
               >
-                Log in…
+                Log In…
               </button>
             </>
           ) : null}

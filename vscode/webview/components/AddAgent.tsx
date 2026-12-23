@@ -256,7 +256,7 @@ function ServerForm({ edit, machine, ...p }: AddProps & { edit: string | undefin
     return (
       <Modal title={`Add ${added}`} about={machine} onClose={p.onClose} at={`added ${needs}`} buttons={<button type="button" class="btn" data-first="" onClick={p.onClose}>Done</button>}>
         <Steps names={["Address", "OpenCode", "Ready"]} at={needs ? 1 : 2} />
-        <div>{needs ? `${added} is added. Its chats run through OpenCode: install it, and New chat lists ${added}.` : `${added} is ready ${p.host ? hostWhere(p.host) : "on this computer"}. New chat lists it now.`}</div>
+        <div>{needs ? `${added} is added. Its chats run through OpenCode: install it, and New Chat lists ${added}.` : `${added} is ready ${p.host ? hostWhere(p.host) : "on this computer"}. New Chat lists it now.`}</div>
         {needs ? <div class="add-agent-note">{openCodeLine(o, p.host, !!p.told?.checking).text}</div> : null}
         <OpenCodeInstall shown={{ host: p.host, there: o, checking: !!p.told?.checking }} post={p.post} />
       </Modal>
@@ -283,7 +283,7 @@ function ServerForm({ edit, machine, ...p }: AddProps & { edit: string | undefin
           if (!name.trim()) setName(l.name);
         }}>Use It</button></div>
       ))}
-      {field("Name", <input type="text" class="setting-text-input" value={name} placeholder="As New chat lists it" maxLength={120} spellcheck={false} disabled={busy} onInput={(e) => setName(e.currentTarget.value)} />)}
+      {field("Name", <input type="text" class="setting-text-input" value={name} placeholder="As New Chat lists it" maxLength={120} spellcheck={false} disabled={busy} onInput={(e) => setName(e.currentTarget.value)} />)}
       {field("API key", <input type="password" class="setting-text-input" value={key} placeholder={edit ? KEY_KEEP : KEY_PLACEHOLDER} maxLength={8192} autocomplete="off" spellcheck={false} disabled={busy}
         onInput={(e) => setKey(e.currentTarget.value)} />)}
       <div class={"add-agent-said" + (failed && !busy ? " error" : "")} aria-live="polite">{s?.busy && !s.asking ? WORKING : failed}</div>
@@ -342,7 +342,7 @@ function ClaudeAccount({ machine, onTerminal, ...p }: AddProps & { machine: Comp
         </>
       )}>
         {steps(account.loggedIn ? 2 : 1)}
-        <div>{account.loggedIn ? `Claude (${account.label}) is ready ${where}. New chat lists it now.` : `Sign in with ${account.label} in the terminal that opened, then come back here.`}</div>
+        <div>{account.loggedIn ? `Claude (${account.label}) is ready ${where}. New Chat lists it now.` : `Sign in with ${account.label} in the terminal that opened, then come back here.`}</div>
       </Modal>
     );
   }

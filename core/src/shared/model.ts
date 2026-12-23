@@ -2323,7 +2323,7 @@ export function ranFor(ms: number): string {
 }
 
 // How many subagents a list shows on each level (the chat's own; the ones each agent started) before that level's
-// "Show N earlier agents" line, the running ones counted (agentsListed)
+// "Show N Earlier Agents" line, the running ones counted (agentsListed)
 export const AGENTS_SHOWN = 5;
 
 // A subagent with the ones it started, from the status's tree (in order): under the agent its parent names, or at
@@ -2347,7 +2347,7 @@ function agentNodes(tree: Agent[]): AgentNode[] {
 // One level's agents as a list shows them: the newest first, the running ones before the ones that ended (one is
 // running while an agent it started is), by when it started (else its last update; the status's tree is oldest
 // first). The 5 newest are shown (first), the running ones counted; a running one is never hidden (more than 5 at
-// work: all of them, and none that ended); the ones that ended before them come after its "Show N earlier" line (rest).
+// work: all of them, and none that ended); the ones that ended before them come after its "Show N Earlier" line (rest).
 function agentsSplit(nodes: AgentNode[]): { first: AgentNode[]; rest: AgentNode[] } {
   const when = (n: AgentNode) => n.agent.started ?? n.agent.updated ?? 0;
   const busy = (n: AgentNode): boolean => n.agent.status === "running" || n.kids.some(busy);
@@ -2369,7 +2369,7 @@ export function agentsShown(tree: Agent[], all: boolean): { shown: Agent[]; hidd
 }
 
 // A line of a chat's subagents' list: an agent (kids: how many it started, folded: those folded up under it), or a
-// level's "Show N earlier agents" line (parent: whose they are, null for the chat's own; open: shown under it). indent:
+// level's "Show N Earlier Agents" line (parent: whose they are, null for the chat's own; open: shown under it). indent:
 // how far in it is drawn (its depth, one more under an earlier line).
 export type AgentLine =
   | { agent: Agent; indent: number; kids: number; folded: boolean }

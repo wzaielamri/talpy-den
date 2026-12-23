@@ -46,7 +46,7 @@ export function PeekPanel({ session: s, host, chat }: { session: Session; host?:
             title={elsewhere || "Each file as it was before the chat and now, side by side in VS Code's changes view"}
             onClick={() => post({ type: "compareChanges", chat, turn: false })}
           >
-            Compare changes ({plural(changes.count, "%1 file", "%1 files")})
+            Compare Changes ({plural(changes.count, "%1 file", "%1 files")})
           </button>
           <button
             type="button"
@@ -55,7 +55,7 @@ export function PeekPanel({ session: s, host, chat }: { session: Session; host?:
             title={elsewhere || "Only what changed since your last prompt"}
             onClick={() => post({ type: "compareChanges", chat, turn: true })}
           >
-            Last turn
+            Last Turn
           </button>
         </div>
       ) : null}
