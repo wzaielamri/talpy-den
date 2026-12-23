@@ -82,8 +82,10 @@ const NOWHERE: NewChatAccount = {
 // Where its chat can start (none picked: nowhere)
 export const accountOf = (form: NewChatForm, s: NewChatState): NewChatAccount => entryOf(form, s)?.account ?? NOWHERE;
 
-// The folder an account opens on: its newest one; none known: none (Choose a Folder… and Home are offered)
+// The folder an account opens on: Home where that's the one asked for, else its newest one; none known: none (Choose a
+// Folder… and Home are offered)
 export function defaultFolder(a: NewChatAccount): NewChatFolderAnswer {
+  if (a.opensHome && a.home) return { kind: "home" };
   return a.folders.length ? { kind: "listed", path: a.folders[0].path } : { kind: "none" };
 }
 
@@ -162,7 +164,7 @@ export function followForm(form: NewChatForm, s: NewChatState, was: NewChatForm)
     return to ? on(form, s, to, s.machine) : s;
   }
   const f = s.folder;
-  if (f.kind === "none") return now.account.folders.length ? { ...s, folder: defaultFolder(now.account) } : s;
+  if (f.kind === "none") return defaultFolder(now.account).kind === "none" ? s : { ...s, folder: defaultFolder(now.account) };
   if (f.kind !== "listed" || now.account.folders.some((x) => x.path === f.path)) return s;
   if (!s.touched) return { ...s, folder: defaultFolder(now.account) };
   const other = otherFolder(now.account, f.path);

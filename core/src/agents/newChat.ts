@@ -539,12 +539,14 @@ export class AgentChats {
 
   // A machine's folders as an entry offers them, in Talpy Chat alone, now alone
   private accountOf(machine: string, first?: Project): NewChatAccount {
-    const { folders, open, homeDir, canBrowse } = this.folders(machine);
+    const { folders, open, homeDir: known, canBrowse } = this.folders(machine);
+    const atHome = !!first?.path && (first.short === "~" || first.path === known);
+    const homeDir = known || (atHome ? first.path : "");
     const shown = (path: string, short: string, note = ""): NewChatFolder => ({ path, short, talpy: "", background: false, ...(note ? { note } : {}) });
-    const listed = first?.path ? [first, ...folders.filter((f) => f.path !== first.path)] : folders;
+    const listed = first?.path && !atHome ? [first, ...folders.filter((f) => f.path !== first.path)] : folders;
     return {
       folders: listed.map((f) => shown(f.path, f.short, open.includes(f.path) ? "open here" : "")),
-      home: homeDir ? shown(homeDir, "~") : null,
+      home: homeDir ? shown(homeDir, "~") : null, ...(atHome ? { opensHome: true as const } : {}),
       other: canBrowse ? "choose" : "type",
       homeDir, otherTalpy: "", otherBackground: false,
       places: [{ place: "talpy", hint: "It starts now, Talpy Chat open on it", task: "It starts now with the task, Talpy Chat open on it" }],

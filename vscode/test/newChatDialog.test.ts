@@ -69,6 +69,17 @@ test("the newest folder is preselected; with none known yet, none, and Start wai
   assert.equal(folderLabel(here, { ...none, folder: { kind: "chosen", path: "/home/me/new" } })?.text, "~/new");
 });
 
+test("asked for in the home folder, it opens on Home, and stays there for another agent of that machine", () => {
+  const f = form({ entries: form().entries.map((e) => (e.machine ? e : { ...e, account: { ...e.account, opensHome: true as const } })) });
+  const s = initialState(f);
+  assert.deepEqual([s.folder, folderLabel(here, s), startProblem(f, s)], [{ kind: "home" }, { text: WORDS.home, home: true }, ""]);
+  assert.deepEqual(withEntry(f, s, COPILOT).folder, { kind: "home" });
+  const first = form({ entries: [], entry: "" });
+  assert.deepEqual(followForm(f, initialState(first), first).folder, { kind: "home" }, "its machine answered after it opened");
+  const bare = only({ ...here, folders: [], opensHome: true });
+  assert.deepEqual([initialState(bare).folder, followForm(bare, { ...initialState(bare), folder: { kind: "none" } }, bare).folder], [{ kind: "home" }, { kind: "home" }]);
+});
+
 test("a typed folder is a full path or one in the host's home; the answer passes the core's check", () => {
   const f = form();
   const s = withMachine(f, initialState(f), "lab");

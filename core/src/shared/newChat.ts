@@ -31,6 +31,7 @@ export interface NewChatAccount {
   folders: NewChatFolder[];
   // Home (~): this computer's home folder, or the host's (a chat there starts in it)
   home: NewChatFolder | null;
+  opensHome?: true; // the folder it was asked for in is Home (never among folders): preselected
   // A folder not listed: chosen in the folder dialog (this computer's), or typed (a host's or a container's)
   other: "choose" | "type";
   homeDir: string; // that machine's home folder, for ~ ("" when it isn't known: a typed ~/… is refused)

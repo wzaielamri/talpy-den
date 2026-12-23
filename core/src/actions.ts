@@ -110,13 +110,13 @@ export interface ProjectFolder extends Project { from?: string }
 // task (needsTask), its claude command (cli) and Claude Code chat tab (panel), its home folder's chat command (home)
 // and the plain chat command in it (chat), its folders and those of them the window has open (open) or whose trust
 // isn't known (unknown), how a folder is listed (label), whether its trust is checked when it's picked (check) and
-// whether Claude may trust it (canTrust), whether its folders can be browsed here (canBrowse), and whether its chats
-// can open in Talpy Chat (talpy; talpyOff: why not)
+// whether Claude may trust it (canTrust), whether its folders can be browsed here (canBrowse), whether the folder asked
+// for is the home folder (opensHome), and whether its chats can open in Talpy Chat (talpy; talpyOff: why not)
 interface NewChatOffer {
   group: Group; host: string | undefined; cli: boolean; panel: (PickItem & { panel?: true })[]; blocked: string; needsTask: string;
   home: string; chat: string | null; folders: Project[]; open: string[]; unknown: Set<string>;
   label: (f: Project) => string; check: (f: Project) => { choose?: "check" }; canTrust: (f: Project) => boolean; canBrowse: boolean;
-  talpy: boolean; talpyOff: { title: string; why: string } | null;
+  opensHome: boolean; talpy: boolean; talpyOff: { title: string; why: string } | null;
 }
 
 // Where claude was looked for (the status check's cached_find_claude), as New Chat… says it isn't there
@@ -1661,8 +1661,8 @@ export class Actions {
     // the account's: whether Claude trusts it is asked once it's picked, where that's needed)
     const open = windowFolders(this.host.workspaceFolders(), host, this.dash.currentHost).map((f) => f.path);
     const unknown = new Set<string>();
+    const homeDir = host ? folderOf(home) : os.homedir();
     if (open.length) {
-      const homeDir = host ? folderOf(home) : os.homedir();
       folders = [
         ...open.map((p) => folders.find((f) => f.path === p) ?? (unknown.add(p), { path: p, short: tildeFolder(p, homeDir) })),
         ...folders.filter((f) => !open.includes(f.path)),
@@ -1670,10 +1670,10 @@ export class Actions {
     }
     if (plan?.cwd) {
       const own = folders.find((f) => f.path === plan.cwd);
-      folders = [own ?? { path: plan.cwd, short: plan.cwdShort || plan.cwd }, ...folders.filter((f) => f.path !== plan.cwd)];
+      folders = [own ?? { path: plan.cwd, short: tildeFolder(plan.cwd, homeDir) === "~" ? "~" : plan.cwdShort || plan.cwd }, ...folders.filter((f) => f.path !== plan.cwd)];
     } else if (first?.path) {
       const { from, ...known } = first;
-      const own = folders.find((f) => f.path === first.path) ?? (from === group.id ? known : (unknown.add(first.path), { path: first.path, short: first.short }));
+      const own = folders.find((f) => f.path === first.path) ?? (from === group.id ? known : (unknown.add(first.path), { path: first.path, short: tildeFolder(first.path, homeDir) === "~" ? "~" : first.short }));
       folders = [own, ...folders.filter((f) => f.path !== first.path)];
     }
     const label = (f: Project) =>
@@ -1685,7 +1685,7 @@ export class Actions {
     const place = talpyPlace(state, host);
     return {
       group, host, cli, panel, blocked, needsTask, home, chat, folders, open, unknown, label, check, canTrust,
-      canBrowse: !host || host === this.dash.currentHost, talpy: talpyChatHere(place, host, false), talpyOff: talpyChatOff(place, host),
+      canBrowse: !host || host === this.dash.currentHost, opensHome: !!(plan?.cwd || first?.path) && folders[0].short === "~", talpy: talpyChatHere(place, host, false), talpyOff: talpyChatOff(place, host),
     };
   }
 
@@ -1901,6 +1901,7 @@ export class Actions {
     return {
       folders,
       home,
+      ...(o.opensHome ? { opensHome: true as const } : {}),
       other: o.canBrowse ? "choose" : "type",
       homeDir,
       otherTalpy: o.talpy && host ? "Opens in a terminal: Claude may not trust this folder yet" : "",

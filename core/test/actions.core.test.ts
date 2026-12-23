@@ -2006,6 +2006,33 @@ test("Continue with… in VS Code: the machine's agents, then a new chat in the 
   assert.match(draft, SUMMARY);
 });
 
+// A chat that ran in the home folder: that's Home in the dialog (listed once, apart from the folders), picked as it opens,
+// for Claude and any other agent, here and on a host; so for a project's New chat here, and a plan made there. Claude's
+// starts in a terminal, where it asks
+test("Continue with… and New chat here in the home folder: the dialog opens on Home, for every agent", async () => {
+  const opens = (f: NewChatForm) => f.entries.map((e) => [e.name, e.account.opensHome === true, e.account.home?.path, e.account.folders.map((x) => x.short)]);
+  const inHome = (home: string) => ({ ...parser, cwd: home, cwdShort: "~" });
+  const app = setup({ client: "app", groups: [{ ...withFolders(), sessions: [inHome(os.homedir())] } as unknown as Group],
+                      hostGroups: [{ ...work("lab"), sessions: [inHome("/home/me")] } as unknown as Group], answering: ["lab"], which: { lab: { gemini: "/home/me/.local/bin/gemini" } },
+                      answers: [{ path: os.homedir(), short: "~", trusted: false }] });
+  app.fake.values.set("agents", { gemini: true });
+  agentsOf(app.actions);
+  readBy(app.actions);
+  const { forms, answers } = answering(app.fake);
+  answers.push((f) => answer(f, { entry: idOf(f, "claude-code"), folder: { kind: "home" } }));
+  await app.actions.continueWith(inHome(os.homedir()) as unknown as ChatRef);
+  assert.deepEqual(opens(forms[0]), [["Claude", true, os.homedir(), ["~/app", "~/notes"]], ["Gemini CLI", true, os.homedir(), ["~/app", "~/notes"]]]);
+  assert.deepEqual([app.opened, app.helpers.map(([, a]) => a.slice(0, 4))], [[], [["--pick-folder", ".claude-work", "--cwd", os.homedir()], ["--new-chat", ".claude-work", "--cwd", os.homedir()]]]);
+  await app.actions.continueWith({ ...inHome("/home/me"), host: "lab" } as unknown as ChatRef);
+  assert.deepEqual(opens(forms[1]), [["Claude", true, "/home/me", []], ["Gemini CLI", true, "/home/me", []]]);
+  await app.actions.newChat(undefined, undefined, undefined, undefined, { path: os.homedir(), short: "~", from: "w" });
+  assert.deepEqual(opens(forms[2]).map((x) => x.slice(0, 2)), [["Claude", true], ["Gemini CLI", true], ["Claude", false], ["Gemini CLI", false]], "on its machine alone");
+  await app.actions.newChat("w", undefined, { slug: "p", title: "Split it", profileDir: ".claude-work", cwd: os.homedir(), cwdShort: "~" } as never);
+  assert.deepEqual(opens(forms[3]), [["Claude", true, os.homedir(), ["~/app", "~/notes"]]]);
+  await app.actions.newChat();
+  assert.ok(forms[4].entries.every((e) => !e.account.opensHome), "asked for no folder: the newest one");
+});
+
 // Claude's trust in the chat's folder, on the account picked: asked here for this computer's (Open in a Terminal: the
 // summary is its task there); a host's or a container's isn't this computer's to check or keep, so it opens in a terminal
 // there, where Claude asks; the home folder, whose trust Claude never keeps, in a terminal
