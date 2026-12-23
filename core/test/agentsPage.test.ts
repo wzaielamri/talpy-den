@@ -14,7 +14,7 @@ import { machineOf } from "../src/agents/acp/machine";
 import { serverOf } from "../src/agents/acp/movedServers";
 import { ownOpenCode, serverAgentId } from "../src/agents/acp/opencode";
 import type { AcpHost } from "../src/agents/acp/host";
-import { NO_KEY_FOUND, type Keyring } from "../src/agents/acp/keyring";
+import { KEYRING_GONE, NO_KEY_FOUND, type Keyring } from "../src/agents/acp/keyring";
 import { FEATURED, REGISTRY_FETCHED, REGISTRY_VERSION } from "../src/agents/acp/registry";
 import { KeptOptions } from "../src/agents/acp/options";
 import { serverId, type FetchJson } from "../src/agents/acp/servers";
@@ -32,15 +32,19 @@ const KEY = "sk-test-SECRET-1234";
 function spyKeyring(o: { available?: boolean; lookupFails?: boolean; clearFails?: boolean; locked?: boolean; listed?: string[] | null } = {}) {
   const held = new Map<string, string>();
   const asked: string[] = [];
+  // (not there: each of its runs fails, as secret-tool's does)
+  const there = () => { if (o.available === false) throw new Error("The desktop keyring couldn't be read: secret-tool couldn't start."); };
   const keyring: Keyring = {
     available: async () => o.available !== false,
-    store: async (id, _label, key) => void (asked.push(`store ${id.slice(0, 8)}`), held.set(id, key)),
+    store: async (id, _label, key) => void (there(), asked.push(`store ${id.slice(0, 8)}`), held.set(id, key)),
     lookup: async (id) => {
+      there();
       asked.push(`lookup ${id.slice(0, 8)}`);
       if (o.lookupFails) throw new Error("The desktop keyring couldn't be read (secret-tool exit 3).");
       return o.locked ? null : held.get(id) ?? null;
     },
     clear: async (id) => {
+      there();
       asked.push(`clear ${id.slice(0, 8)}`);
       if (o.clearFails) throw new Error("The desktop keyring didn't remove the key (secret-tool exit 3).");
       if (o.locked || !held.has(id)) return false;
@@ -403,6 +407,21 @@ test("model servers: a key the keyring didn't give says so (it may be locked), n
   none.fake.values.set("modelServers", [{ name: "Work", url }]);
   const s = lastServers(await none.hear({ type: "agentServers", act: "load" }));
   assert.deepEqual([s.keyring, s.servers[0].key], [false, "The desktop keyring can't be reached."]);
+});
+
+// No secret-tool or session bus at all (VS Code alone on a desktop without libsecret's tools): a server that needs no
+// key works all the same; one that has a key can't be kept
+test("model servers: without a keyring, one is added, moved and removed, saying a key may be there; a key typed is refused", async () => {
+  const [a, b] = ["http://127.0.0.1:8000/v1", "http://127.0.0.1:9000/v1"];
+  const { hear, fake } = pageOf({ keyring: spyKeyring({ available: false }).keyring, models: { [a]: ["m"], [b]: ["m"] } });
+  await hear({ type: "agentServers", act: "add", name: "Work", url: a, key: "" });
+  let s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(a), name: "Work", url: b, key: null }));
+  assert.deepEqual([s.said, fake.values.get("modelServers")], [undefined, [{ name: "Work", url: b }]]);
+  s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "Work", url: a, key: KEY }));
+  assert.deepEqual([s.ok, fake.values.get("modelServers")], [undefined, [{ name: "Work", url: b }]], "a key that can't be kept: nothing changed");
+  s = lastServers(await hear({ type: "agentServers", act: "remove", id: serverId(b) }));
+  assert.deepEqual([fake.values.get("modelServers"), s.said, s.ok], [undefined, `Work is removed. Any key it has is still in the keyring. ${KEYRING_GONE}`, true]);
+  assert.equal(fake.recorded.messages.at(-1)?.options?.detail, "It's taken off the list. Any key it has stays: the desktop keyring can't be reached.");
 });
 
 test("model servers: entries written by hand that aren't servers are kept as they are through an add, an edit and a remove", async () => {

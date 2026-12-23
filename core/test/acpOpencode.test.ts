@@ -15,7 +15,7 @@ import { after, test } from "node:test";
 import { Backend } from "../src/agents/claudeCode/backend";
 import { agentInfo, nameServerAgents } from "../src/agents/info";
 import { AcpHost } from "../src/agents/acp/host";
-import type { Keyring } from "../src/agents/acp/keyring";
+import { KEYRING_GONE, type Keyring } from "../src/agents/acp/keyring";
 import { HERE, machineOf, runLine, type MachineDeps } from "../src/agents/acp/machine";
 import {
   CONFIG_ENV, configName, configPathOn, configText, consentIdOf, gooseOllamaEnv, KEY_ENV_PREFIX, NO_PROJECT_CONFIG, removeConfig, serverAgentId,
@@ -25,7 +25,7 @@ import { COPY_ID, copyPath, forgetOwn, keepOwn, OPENCODE_BEFORE, OPENCODE_FLOOR,
 import { earlierIds, noteMoved, serverOf } from "../src/agents/acp/movedServers";
 import { AgentSearch, OLLAMA_MODELS_MAX } from "../src/agents/acp/offers";
 import { commandLine, launch, type Launch } from "../src/agents/acp/registry";
-import { addressIsLocal, listModels, serverId, type FetchJson, type ModelServer } from "../src/agents/acp/servers";
+import { addressIsLocal, HttpStatus, listModels, serverId, type FetchJson, type ModelServer } from "../src/agents/acp/servers";
 import type { FakeScenario } from "./support/fakeAcpAgent";
 import { fakeSsh } from "./support/fakeSsh";
 import { repoPath } from "./support/repo";
@@ -350,6 +350,22 @@ test("a server's key stored, cleared or removed: its agent's process retired, a 
   assert.equal(new Set(recordOf(w.record).pids).size, 2);
   h.dispose();
   await until(() => !holding(KEY).environ.length);
+});
+
+// No secret-tool or no session bus at all: a server that needs no key runs without one; one that refuses says so, and why
+// there's no key. A keyring that's there and fails (locked, no answer) still ends the start: the key may be in it
+test("a server without a keyring here: started without a key; refused by the server, said with what the keyring needs; a keyring that fails is an error still", async () => {
+  const state = join(root, "state-keyless");
+  const gone = async () => { throw new Error("The desktop keyring couldn't be read: secret-tool couldn't start."); };
+  const auth: (string | undefined)[] = [];
+  const deps = (available: boolean, fetchJson: FetchJson) => ({ servers: () => [SERVER], fetchJson: () => fetchJson,
+    keyring: () => ({ available: async () => available, lookup: gone, store: gone, clear: gone, list: gone }) as unknown as Keyring });
+  const open: FetchJson = async (_url, init) => (auth.push(init.headers.Authorization), { data: [{ id: "m" }] });
+  const run = await serverRun(HERE, SERVER.id, state, deps(false, open));
+  assert.deepEqual([run.model, Object.keys(run.secretEnv), auth], [`talpy-${SERVER.id}/m`, [], [undefined]]);
+  const wants: FetchJson = async () => { throw new HttpStatus(401); };
+  await assert.rejects(serverRun(HERE, SERVER.id, state, deps(false, wants)), { name: "ServerRunError", message: `Lab models needs a key (401). ${KEYRING_GONE}` });
+  await assert.rejects(serverRun(HERE, SERVER.id, state, deps(true, open)), { name: "ServerRunError", message: "The desktop keyring couldn't be read: secret-tool couldn't start." });
 });
 
 // Its address changed (Edit…): a chat it had goes on under the agent it started with, on the server where it is now. Its

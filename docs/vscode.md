@@ -205,7 +205,7 @@ The ones that pick what Talpy Den runs or reads on this computer (`talpyDen.pyth
 
 ### Agents
 
-These are read only from your own user settings. **Agents…**, **Add Agent…** and **Default Agent…** change them for you, and add a model server's key to the desktop keyring. The app keeps its own copy of them, which its **Settings → Agents** changes.
+These are read only from your own user settings. **Agents…**, **Add Agent…** and **Default Agent…** change them for you, and add a model server's key to the desktop keyring. That takes `secret-tool`, from the package `libsecret-tools` (Ubuntu, Debian) or `libsecret` (Fedora). Without it, model servers that need no key still work. The app keeps its own copy of them, which its **Settings → Agents** changes.
 
 | Setting | Default | |
 |---|---|---|

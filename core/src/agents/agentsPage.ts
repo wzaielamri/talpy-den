@@ -44,7 +44,7 @@ import { Consent, CONSENT_FILE } from "./acp/consent";
 import { askFirst, askWhy, COPY_ID, copyVersion, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
 import type { AcpHost } from "./acp/host";
 import { downloadWith, installOpenCode } from "./acp/install";
-import { NO_KEY_FOUND, secretToolKeyring, type Keyring } from "./acp/keyring";
+import { KEYRING_GONE, NO_KEY_FOUND, secretToolKeyring, type Keyring } from "./acp/keyring";
 import { machineOf, type Machine } from "./acp/machine";
 import { installCommandOf, installPageOf } from "./acp/installs";
 import { earlierIds, noteMoved } from "./acp/movedServers";
@@ -723,13 +723,15 @@ export class AgentsPage {
       if (!s) return "That server isn't listed any more.";
       const name = shortLine(s.name, NAME_MAX) || s.url;
       const other = await this.listedElsewhere(s.id);
+      const reached = await keyring.available().catch(() => true);
       const sure = await this.question("warning", `Remove ${name}?`,
-        other ? `It's taken off the list. Any key it has stays in the desktop keyring: ${other} lists this server too, with the same key.`
+        !reached ? "It's taken off the list. Any key it has stays: the desktop keyring can't be reached."
+          : other ? `It's taken off the list. Any key it has stays in the desktop keyring: ${other} lists this server too, with the same key.`
           : "It's taken off the list, and any key it has is deleted from the desktop keyring. This can't be undone.", "Remove");
       if (sure !== "Remove") return "";
       let removed = !!other;
       try {
-        if (!other) removed = await keyring.clear(s.id);
+        if (!other && reached) removed = await keyring.clear(s.id);
       } catch (e) {
         return `${e instanceof Error ? e.message : String(e)} ${name} is kept.`;
       }
@@ -738,7 +740,7 @@ export class AgentsPage {
       // (its agent's processes hold its key: they end once nothing at work uses them)
       this.retire(s.id);
       await removeConfig(this.p.stateDir(), s.id).catch(() => undefined);
-      return removed ? "" : { note: `${name} is removed. ${NO_KEY_FOUND}` };
+      return removed ? "" : { note: `${name} is removed. ${reached ? NO_KEY_FOUND : `Any key it has is still in the keyring. ${KEYRING_GONE}`}` };
     }
     if (ask.act === "edit" && ask.key === "") return this.removeKey(keyring, mine, ask.id);
     const name = ask.name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
@@ -763,7 +765,8 @@ export class AgentsPage {
     if (moved && mine.some((x) => x.id === id)) return "That address is listed already.";
     // (the key it has, read before anything changes: it moves with a new address; shownKey: as the page last read it)
     const shownKey = this.servers.find((x) => x.id === was.id)?.key;
-    const had = moved && ask.key === null ? await keyring.lookup(was.id) : null;
+    const reached = await keyring.available().catch(() => true); // (not there at all: a server without a key moves all the same)
+    const had = moved && ask.key === null && reached ? await keyring.lookup(was.id) : null;
     // The setting first, then the key: a write that fails leaves the key where the server listed finds it; a key that
     // isn't kept at the new address puts the server back where its key is
     await this.writeServers((items) => items.map((item) => (itemId(item) === was.id ? { name: label, url: checked.url } : item)));
@@ -802,7 +805,7 @@ export class AgentsPage {
     }
     if (left) return { note: left };
     // (none found, though it had one as last read, or that isn't known: it may be locked, and stay behind)
-    return moved && ask.key === null && !had && shownKey !== NO_KEY_FOUND
+    return moved && ask.key === null && !had && reached && shownKey !== NO_KEY_FOUND
       ? { note: `Its key wasn't moved: ${NO_KEY_FOUND[0].toLowerCase()}${NO_KEY_FOUND.slice(1)}` } : "";
   }
 

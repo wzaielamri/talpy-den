@@ -29,7 +29,7 @@ import { acpId, type AcpAgentId } from "../../agents";
 import { OPENCODE_BEFORE, OPENCODE_FLOOR, type OwnOpenCode } from "../../shared/types";
 import type { ClientKind } from "../../protocol/hello";
 import { tempOf } from "../../app/stateFile";
-import type { Keyring } from "./keyring";
+import { KEYRING_GONE, type Keyring } from "./keyring";
 import { HERE, type Machine } from "./machine";
 import { serverOf } from "./movedServers";
 import { launch, type Launch } from "./registry";
@@ -192,22 +192,25 @@ export interface ServerRunDeps {
  * them now; else deps.servers(); at a new address since: there, OpenCode's provider still named by serverId, as the
  * agent's chats' sessions name it), its key from the keyring (none: it starts without one), its models (asked of the
  * server now: OpenCode lists only those its config names), its config (here written in stateDir), under a name and
- * with a key variable of this start's own. A server that isn't in those settings, a keyring that can't be read, a
- * model list that didn't come: rejects, saying so */
+ * with a key variable of this start's own. A server that isn't in those settings, a keyring that's there but can't be
+ * read, a model list that didn't come: rejects, saying so */
 export async function serverRun(m: Machine, serverId: string, stateDir: string, deps: ServerRunDeps, servers?: readonly ModelServer[]): Promise<ServerRun> {
   const s = serverOf(stateDir, serverId, servers ?? deps.servers());
   if (!s) throw new ServerRunError("This model server isn't in your settings any more. Add it again in the app's Settings → Agents.");
   // (its address there would be that machine's own: its key and the chat would go to whatever answers there)
   if (m.kind !== "here" && addressIsLocal(s.url)) throw new ServerRunError(LOCAL_ADDRESS);
-  let key: string | null;
+  // (no secret-tool or session bus at all: no key, which many servers don't need; a keyring that's there and fails may
+  // have one)
+  let key: string | null = null;
+  const reached = await deps.keyring().available().catch(() => true);
   try {
-    key = await deps.keyring().lookup(s.id);
+    if (reached) key = await deps.keyring().lookup(s.id);
   } catch (error) {
     throw new ServerRunError(error instanceof Error ? error.message : "The desktop keyring couldn't be read.");
   }
   if (key !== null && /[\0\r\n]/.test(key)) throw new ServerRunError(`The key kept for ${s.name} isn't one line of text. Enter it again in the app's Settings → Agents.`);
   const list = await listModels(s, key, deps.fetchJson());
-  if (!list.ok) throw new ServerRunError(list.message);
+  if (!list.ok) throw new ServerRunError(list.needsKey && !reached ? `${list.message} ${KEYRING_GONE}` : list.message);
   if (!list.models.length) {
     throw new ServerRunError(list.left ? `${s.name} lists only models with { or } in their names, which Talpy Den doesn't offer.` : `${s.name} lists no models.`);
   }

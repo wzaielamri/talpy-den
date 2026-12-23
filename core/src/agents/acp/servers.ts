@@ -33,7 +33,8 @@ export interface ModelServer {
   local?: LocalKind;
 }
 
-export type ModelList = { ok: true; models: string[]; left?: number } | { ok: false; message: string };
+// (needsKey: it refused a request without one)
+export type ModelList = { ok: true; models: string[]; left?: number } | { ok: false; message: string; needsKey?: true };
 
 /** A fetch that gives an answer's JSON: a 2xx's, parsed; another status throws HttpStatus; a timeout throws an error
  * named TimeoutError */
@@ -221,7 +222,8 @@ async function modelList(s: ModelServer, key: string | null, fetchJson: FetchJso
       // (the /v1/models failure is the one said)
     }
   }
-  return { ok: false, message: failureMessage(s.name, failure, !!key) };
+  const wants = !key && failure instanceof HttpStatus && (failure.status === 401 || failure.status === 403);
+  return { ok: false, message: failureMessage(s.name, failure, !!key), ...(wants ? { needsKey: true as const } : {}) };
 }
 
 // The ids in answer[list][].field (each text, once, in the server's order), or null: no such list. The server's own

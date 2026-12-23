@@ -259,7 +259,8 @@ export function canInstallOpenCode(o: OpenCodeThere | undefined): boolean {
 export function canUpdateOpenCode(o: OpenCodeThere | undefined): boolean {
   return !!o?.copy && !!o.update && (!o.own || o.checked?.usable === false);
 }
-export const NO_KEYRING = "The desktop keyring can't be reached, so a key can't be kept.";
+export const NO_KEYRING = "The desktop keyring can't be reached, so a key can't be kept. It takes a session bus and secret-tool (the package libsecret-tools on " +
+  "Ubuntu and Debian, libsecret on Fedora). Servers that need no key work without it.";
 export const KEY_PLACEHOLDER = "API key (optional)";
 export const KEY_KEEP = "Leave empty to keep the current key";
 
