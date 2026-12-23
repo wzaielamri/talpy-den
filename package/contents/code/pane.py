@@ -2152,7 +2152,7 @@ def trust_ask(home, folder):
         import jump
     except ImportError:   # (on an SSH host or in a container: only what the action needs goes there, and a
         return None       # folder there isn't asked about from here: trusted in a terminal there)
-    return {"folder": folder, "short": td.short_folder(str(place["key"]), home),
+    return {"folder": folder, "short": jump.shown_name(str(place["key"]), home),
             "question": jump.trust_question(place, folder, home)}
 
 

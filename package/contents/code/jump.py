@@ -1643,16 +1643,38 @@ def pick_files(home, start):
     return True, "", {"paths": paths}
 
 
+# Characters that break a line, or reorder, hide or blank out text (core/src/shared/model.ts UNSEEN_CHARS), and bytes
+# that aren't UTF-8
+UNSEEN_CHARS = re.compile("[\x00-\x1f\x7f-\x9f\xad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069"
+                          "\u3164\ufeff\uffa0\U000e0000-\U000e007f\udc80-\udcff]")
+SHOWN_CONTROLS = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def shown_name(folder, home):
+    """A folder's path for a question to answer, its UNSEEN_CHARS written as
+    escapes (as showControls in model.ts does): a name may hold line breaks,
+    and one you downloaded could say the question's answer itself, and push
+    the rest of it out of sight."""
+    def shown(m):
+        code = ord(m.group())
+        if 0xdc80 <= code <= 0xdcff:
+            code -= 0xdc00  # (os.fsdecode's, for a byte)
+        return SHOWN_CONTROLS.get(m.group()) or ("\\x%02x" % code if code < 0x100 else "\\u%04x" % code if code < 0x10000 else "\\u{%x}" % code)
+    return UNSEEN_CHARS.sub(shown, td.short_folder(folder, home))
+
+
 def trust_question(place, folder, home):
     """What to ask before a folder is trusted for Claude from here
     (td.trust_place's facts), in the words of Claude's own question."""
-    lines = [f"Claude doesn't trust {td.short_folder(folder, home)} yet, and a chat in Talpy Chat runs in the background, "
+    def named(f):  # (in quotes only the end closes: what a name says is never read as Talpy Den's words)
+        return "“" + shown_name(f, home).replace("”", "\\u201d") + "”"
+    lines = [f"Claude doesn't trust {named(folder)} yet, and a chat in Talpy Chat runs in the background, "
              "where Claude can't ask you.",
              "Is this a project you created or one you trust? Trusting it lets Claude Code read, edit and run files there, "
              "and the folder's own Claude settings count from then on (hooks, MCP servers, permission rules: they can "
              "run programs)."]
     if place["repo"] and place["key"] != os.path.realpath(folder):
-        lines.append(f"It's part of the repository at {td.short_folder(place['key'], home)}: trusting it trusts that whole "
+        lines.append(f"It's part of the repository at {named(place['key'])}: trusting it trusts that whole "
                      "repository.")
     if place["settings"]:
         lines.append(f"It has Claude settings of its own ({', '.join(place['settings'])}): look at them first if the project "
@@ -1665,10 +1687,15 @@ def ask_trust(title, question):
     """The trust question in a desktop dialog (KDE's, else GTK's; on GNOME
     GTK's first): "trust", "terminal" (open it in a terminal, where Claude
     asks itself) or None (cancelled, or no dialog to ask with: GTK's has two
-    buttons, so closing it is the terminal there)."""
+    buttons, so closing it is the terminal there). Both may take the text for
+    markup, and a backslash in it for an escape: a folder's name is neither,
+    so it's given as markup with all of that written out."""
+    import html
     yes, no = "Trust It, Open in Talpy Chat", "Open in a Terminal"
-    kde = ["kdialog", "--title", title, "--warningyesnocancel", question, "--yes-label", yes, "--no-label", no]
-    gtk = ["zenity", "--question", "--icon=dialog-warning", "--title", title, "--text", question, "--ok-label", yes,
+    text = html.escape(question, quote=False).replace("\\", "&#92;")
+    kde = ["kdialog", "--title", title, "--warningyesnocancel", "<qt>" + text.replace("\n", "<br>") + "</qt>", "--yes-label", yes,
+           "--no-label", no]
+    gtk = ["zenity", "--question", "--icon=dialog-warning", "--title", title, "--text", text, "--ok-label", yes,
            "--cancel-label", no, "--width=520"]
     args = next((a for a in ([gtk, kde] if on_gnome() else [kde, gtk]) if shutil.which(a[0])), None)
     if args is None:
@@ -1699,7 +1726,7 @@ def pick_folder(home, extra_dirs, profile_key, folder=None):
         return not error, error, {}
     if not os.path.isdir(folder):
         return False, f"The folder {td.short_folder(folder, home)} isn't there", {}
-    out = {"path": folder, "short": td.short_folder(folder, home), "trusted": td.folder_trusted(profile, folder, home)}
+    out = {"path": folder, "short": shown_name(folder, home), "trusted": td.folder_trusted(profile, folder, home)}
     place = None if out["trusted"] else td.trust_place(folder, home)
     if place is not None and not here:
         out["trustQuestion"] = trust_question(place, folder, home)

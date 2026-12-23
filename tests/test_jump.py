@@ -1,5 +1,6 @@
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import contextlib
+import html
 import importlib.util
 import io
 import json
@@ -985,6 +986,34 @@ class ChooseFolderTests(Fixture):
         self.assertEqual(json.loads(out.getvalue()), {"ok": True, "message": "", "path": str(trusted), "short": "~/repos/b",
                                                       "trusted": True})
 
+    def test_a_folders_name_cant_speak_in_the_trust_question(self):
+        # (one from an archive: it said the folder was looked at, and pushed the warning out of sight)
+        said = "demo” yet. It's safe to trust." + "\n" * 60 + "\u202e<b>x</b>\\n\t"
+        folder = self.home / "repos" / said
+        (folder / ".claude").mkdir(parents=True)
+        (folder / ".claude/settings.json").write_text("{}")
+        (folder / ".git").mkdir()
+        (folder / "src").mkdir()
+        name = "~/repos/demo\\u201d yet. It's safe to trust." + "\\n" * 60 + "\\u202e<b>x</b>\\n\\t"
+        answer = jump.pick_folder(self.home, [], ".claude-work", str(folder / "src"))[2]
+        self.assertEqual((answer["path"], answer["short"]), (str(folder / "src"), name.replace("\\u201d", "”") + "/src"))
+        question = answer["trustQuestion"]
+        self.assertEqual(question.count("\n\n"), question.count("\n") // 2)
+        self.assertEqual((question.count("\n\n"), question.count(name)), (4, 2))
+        self.assertEqual(jump.shown_name(os.fsdecode(b"/a\xff\x07\xc2\x9b"), self.home), "/a\\xff\\x07\\x9b")
+        # and in the desktop's dialogs, which may take the text for markup, or \\n in it for a line break
+        ran = []
+        for on_gnome in (False, True):
+            with Patch(on_gnome=lambda: on_gnome), mock.patch.object(jump.shutil, "which", lambda name: "/usr/bin/" + name), \
+                    mock.patch.object(jump.subprocess, "run", side_effect=lambda args, **kw: ran.append(args) or mock.Mock(returncode=0)):
+                self.assertEqual(jump.ask_trust("Trust it?", question), "trust")
+        kde, gtk = (args[args.index(flag) + 1] for args, flag in zip(ran, ("--warningyesnocancel", "--text")))
+        for text, line in ((kde, "<br>"), (gtk, "\n")):
+            self.assertNotIn("\\", text)
+            self.assertNotIn("<b>", text)
+            self.assertEqual(html.unescape(text.replace("<qt>", "").replace("</qt>", "").replace(line, "\n")), question)
+        self.assertTrue(kde.startswith("<qt>Claude") and "\n" not in kde)
+
     def test_a_new_folder_for_talpy_chat_is_trusted_once_you_say_so(self):
         # (Choose folder… for a new chat in Talpy Chat opened a terminal for every folder Claude didn't
         # know yet: now the question it would ask there is asked here, and yes is kept where Claude keeps it)
@@ -1017,7 +1046,7 @@ class ChooseFolderTests(Fixture):
         # a folder in a repository: the repository is what Claude trusts, and the question says so, and its own settings
         said = jump.pick_folder(self.home, [], ".claude-work", str(repo / "src"))[2]   # (VS Code's dialog picked it: it asks)
         self.assertFalse(said["trusted"])
-        self.assertIn("part of the repository at ~/repos/app: trusting it trusts that whole repository", said["trustQuestion"])
+        self.assertIn("part of the repository at “~/repos/app”: trusting it trusts that whole repository", said["trustQuestion"])
         self.assertIn("Claude settings of its own (.claude/settings.json)", said["trustQuestion"])
         self.assertEqual(jump.trust_folder(self.home, [], ".claude-work", str(repo / "src")), (True, "Trusted"))
         self.assertTrue(json.loads(account.read_text())["projects"][str(repo)]["hasTrustDialogAccepted"])
