@@ -202,7 +202,7 @@ test("a point in a tile is its root's", () => {
 // variable or by a function of the same file followed to its strings, and the families a template names (`st-${…}`).
 // The menus drawn over the page (the chat menu's layer: VS Code's context menu, over the window) and the page's
 // dialogs and command menu aren't in a view
-const PAGE_LAYERS = /^(toolbar-menu|chat-menu-layer|dialog-|quick-input|command-menu)/;
+const PAGE_LAYERS = /^(toolbar-menu|chat-menu-layer|dialog-|new-chat-block|quick-input|command-menu)/;
 function viewClasses(): { named(c: string): boolean; families: string[] } {
   const req = createRequire(__filename);
   const { buildSync } = req("esbuild") as typeof import("esbuild"); // (not bundled into this test)
