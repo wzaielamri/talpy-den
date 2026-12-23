@@ -998,23 +998,50 @@ def project_copy(profiles, slug, home, have, owner=None):
     return None, None
 
 
-def share_plan(profiles, slug, into, source=None):
+def one_plan(profiles, slug, a, b, home):
+    """Whether two accounts' files of one name are the same plan, written
+    anew on one of them (a, b: (profile, path)): they have one title, or both
+    accounts have the chat noted as its own."""
+    title = td.plan_title(a[1])
+    if title and title == td.plan_title(b[1]):
+        return True
+    chat = (td.load_plan_projects(td.cache_dir(home)).get(slug) or {}).get("chat") if home is not None else ""
+    return bool(chat) and all(transcripts(p, chat) for p, _ in (a, b))
+
+
+def share_plan(profiles, slug, into, source=None, home=None):
     """Link the plan called slug into the profiles `into`, from source's copy
-    (else the newest one): (ok, message)."""
+    (else the newest one): (ok, message). One that has an older version of it
+    (one_plan) gets this one, and the older goes to the Trash (home: whose;
+    None: it stays)."""
     have = plan_copies(profiles, slug)
     if not have:
         return False, "That plan isn't there any more"
-    src = next((path for p, path in have if source is not None and p.real == source.real), None)
-    if src is None:
-        src = max(have, key=lambda c: td.mtime(c[1]) or 0)[1]
-    added, skipped, apart = [], [], []
+    mine = next(((p, path) for p, path in have if source is not None and p.real == source.real), None)
+    if mine is None:
+        mine = max(have, key=lambda c: td.mtime(c[1]) or 0)
+    src, added, older, newer, skipped, apart = mine[1], [], [], [], [], []
     old_umask = os.umask(0o077)
     try:
         for q in into:
             dest = td.plan_path(q, slug)
+            if same(dest, src):
+                continue
             if present(dest):
-                if not same(dest, src):
+                if dest.is_symlink() or not dest.is_file() or device(dest) != device(src):
+                    skipped.append(q.label)
+                elif begins_with(src, dest) and os.stat(str(src)).st_size == os.stat(str(dest)).st_size:
+                    replace_link(dest, src)
+                    added.append(q.label)
+                elif home is None or not one_plan(profiles, slug, mine, (q, dest), home):
                     skipped.append(q.label)  # a plan of its own with that name
+                elif (td.mtime(dest) or 0) > (td.mtime(src) or 0):
+                    newer.append(q.label)
+                else:
+                    set_aside(dest, home)
+                    replace_link(dest, src)
+                    added.append(q.label)
+                    older.append(q.label)
                 continue
             if device(dest) != device(src):
                 apart.append(q.label)
@@ -1022,16 +1049,21 @@ def share_plan(profiles, slug, into, source=None):
             dest.parent.mkdir(parents=True, exist_ok=True)
             os.link(str(src), str(dest))
             added.append(q.label)
-    except OSError as exc:
-        return False, f"Couldn't share the plan: {exc}"
+    except TRASH_FAILS as exc:
+        return False, f"Couldn't share the plan: {why_failed(exc)}"
     finally:
         os.umask(old_umask)
     on = [p.label for p in profiles if same(td.plan_path(p, slug), src)]
-    if not added and (skipped or apart):
+    if not added and (skipped or apart or newer):
         why = (f"{', '.join(skipped)} already {'has' if len(skipped) == 1 else 'have'} another plan of that name"
-               if skipped else f"{', '.join(apart)} {'is' if len(apart) == 1 else 'are'} on another disk or partition")
+               if skipped else f"{', '.join(newer)} {'has' if len(newer) == 1 else 'have'} a newer version of this plan"
+               if newer else f"{', '.join(apart)} {'is' if len(apart) == 1 else 'are'} on another disk or partition")
         return False, f"Not shared: {why}"
     message = f"Plan shared: it's on {', '.join(on)} now." if added else f"This plan is on {', '.join(on)} already."
+    if older:
+        message += f" The older one on {and_list(older)} is in the Trash."
+    if newer:
+        message += f" Not on {', '.join(newer)}: there's a newer version of it there."
     if skipped:
         message += f" Not on {', '.join(skipped)}: there's another plan of that name there."
     if apart:
@@ -1133,12 +1165,14 @@ IF_EXISTS = ("keep", "replace")
 MOVE_CHOICES = 40  # the projects offered, newest first
 
 
-def free_slug(folder, slug):
-    """A name for a plan in folder that no file there has: slug-2, slug-3, …"""
+def free_slug(folder, slug, src):
+    """A name for the plan src in folder that no file there has: slug-2,
+    slug-3, … (or that this plan has there already: a move that was cut off)."""
     n = 2
     while True:
         name = f"{slug[:120]}-{n}"
-        if not os.path.lexists(os.path.join(folder, name + ".md")):
+        path = os.path.join(folder, name + ".md")
+        if not os.path.lexists(path) or same(path, src):
             return name
         n += 1
 
@@ -1155,11 +1189,9 @@ def git_shows(folder, path):
     return {0: False, 1: True}.get(r.returncode)
 
 
-def add_plans_setting(path):
-    """Put "plansDirectory": ".claude/plans" into a project's
-    settings.local.json (made if it isn't there), its other keys as they
-    were; ValueError when it isn't a JSON object (then it's left as it is).
-    The file itself: never what a link there points to (move_plan refuses one)."""
+def local_settings(path):
+    """What a project's settings.local.json says ({}: it isn't there);
+    ValueError when it isn't a JSON object (then it's left as it is)."""
     data, there = {}, os.path.isfile(path)
     if there:
         raw = td.read_plain(path, td.SETTINGS_MAX)  # (the repository's file: read as one, at most that much)
@@ -1170,6 +1202,15 @@ def add_plans_setting(path):
             data = None
         if not isinstance(data, dict):
             raise ValueError(f"{os.path.basename(path)} isn't a JSON object: left it as it is")
+    return data
+
+
+def add_plans_setting(path):
+    """Put "plansDirectory": ".claude/plans" into a project's
+    settings.local.json (made if it isn't there), its other keys as they
+    were (local_settings). The file itself: never what a link there points
+    to (move_plan refuses one)."""
+    data = local_settings(path)
     data[td.PLANS_SETTING] = td.PROJECT_PLANS_DIR
     os.makedirs(os.path.dirname(path), exist_ok=True)
     td.write_atomic(path, (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
@@ -1211,7 +1252,19 @@ def plan_origin(profiles, ctx, slug):
     return {"project": start, "cwd": start, "chat": transcript.stem, "profile": p.key}
 
 
-def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True, if_exists=None, describe=False):
+def moved_there(home, slug, folder, back):
+    """A move of the plan slug (into folder, None: any; or back) that was
+    done already, as note_move noted it: (its name there, its file), or None."""
+    done = [(td.number(e.get("at")) or 0, new_slug, e["moved"]["to"]) for new_slug, e in td.load_plan_projects(td.cache_dir(home)).items()
+            if isinstance(e.get("moved"), dict) and (e["moved"].get("slug"), e["moved"].get("back")) == (slug, back)
+            and (back or not folder or e.get("project") == os.path.normpath(folder))
+            and isinstance(e["moved"].get("to"), str) and os.path.isfile(e["moved"]["to"])
+            and isinstance(e["moved"].get("from"), str) and not os.path.lexists(e["moved"]["from"])]
+    return max(done)[1:] if done else None
+
+
+def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True, if_exists=None, describe=False,
+              again=False):
     """Move a plan of the profile name (else the only one) into the project
     folder's plans folder (folder None: the chat's own), or (back) a plan of
     a project's folder into the account name's plans/; or (describe) say
@@ -1224,7 +1277,8 @@ def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True,
     there: if_exists says keep both or replace), "free" (keep both's name),
     "account", "lost" (back: the project's chats look for it in the
     project's folder), "choices" [{"path", "short"}] and "default" (the
-    projects to pick from)}."""
+    projects to pick from)}. again: asked before, with the answer lost on
+    the way (main): one that's done says so."""
     out = {"ok": False, "message": "", "question": "", "title": "", "slug": slug, "back": back, "project": "",
            "projectShort": "", "target": "", "targetShort": "", "setting": "", "settingsFile": "", "git": None,
            "exists": False, "free": "", "account": "", "lost": False, "choices": [], "default": ""}
@@ -1237,6 +1291,10 @@ def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True,
         return dict(out, message=f"Keep both or replace, not {if_exists}")
     ctx = move_ctx(profiles, home)
     short = lambda p: td.short_folder(str(p), home)  # noqa: E731
+    done = moved_there(home, slug, folder, back) if again else None
+    if done:
+        to = f"back to {owner.label}" if back and owner is not None else f"to {short(os.path.dirname(done[1]))}"
+        return dict(out, ok=True, slug=done[0], target=done[1], targetShort=short(done[1]), message=f"Moved the plan {to}")
     accounts = set()
     for p in profiles:
         try:
@@ -1308,20 +1366,24 @@ def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True,
             return dict(out, message=f"{short(dest_dir)} is an account's own plans folder")
     except OSError:
         pass
+    adds = False
     if not back:  # (a repo can ship them as links: to ~/.claude/rules, to an account's settings.json)
         if td.stat_inside(os.path.normpath(dest_dir), folder) is False:
             return dict(out, message=f"{short(dest_dir)} is a link to another folder: Talpy Den doesn't move a plan through a link")
-        settings = td.local_settings_file(ctx, folder)
+        adds, settings = not out["setting"] and setting, td.local_settings_file(ctx, folder)
         linked = td.linked_settings(settings, os.path.dirname(os.path.dirname(settings)), home, "change a setting") \
-            if not out["setting"] and setting else None
+            if adds else None
         if linked:
             return dict(out, message=linked)
+    if os.path.lexists(dest_dir) and not os.path.isdir(dest_dir):
+        return dict(out, message=f"{short(dest_dir)} is a file, not a folder: a plan can't go there")
     out.update(title=td.plan_title(src) or slug, account=owner.label, project=folder, projectShort=short(folder),
                target=dest, targetShort=short(dest))
-    if same(dest, src):
-        return dict(out, message="It's there already")
-    out["exists"] = os.path.lexists(dest)
-    out["free"] = free_slug(dest_dir, slug) if out["exists"] else ""
+    there = same(dest, src)  # (one file under both names: a move that was cut off, to finish)
+    if there and entry(dest) == entry(src):
+        return dict(out, ok=again, message="It's there already")
+    out["exists"] = os.path.lexists(dest) and not there
+    out["free"] = free_slug(dest_dir, slug, src) if out["exists"] else ""
     if not back:
         out["git"] = git_shows(folder, dest)
     if back:
@@ -1346,40 +1408,47 @@ def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True,
     dest = os.path.join(dest_dir, new_slug + ".md")
     # (every account's link to it goes once it's there: it's in one place then)
     links = [src] if back or in_project else [path for _p, path in plan_copies(profiles, slug) if same(path, src)]
-    added = False
+    unset = ""
     try:
-        if not back and not out["setting"] and setting:
-            add_plans_setting(td.local_settings_file(ctx, folder))
-            added = True
+        if adds:
+            local_settings(settings)  # (one that can't be changed is said before anything moves)
         os.makedirs(dest_dir, exist_ok=True)
         if out["exists"] and if_exists == "replace":
             ok, why = to_trash([Path(dest)], home)
             if not ok:
                 return dict(out, message=why)
-        place(src, dest)
-    except FileExistsError:
-        return dict(out, message=f"Another plan called {new_slug} came there meanwhile: nothing moved")
+        try:
+            if not same(dest, src):
+                place(src, dest)
+        except FileExistsError:
+            return dict(out, message=f"Another plan called {new_slug} came there meanwhile: nothing moved")
     except (OSError, ValueError) as exc:
-        return dict(out, message=f"Couldn't move it: {getattr(exc, 'strerror', None) or exc}")
+        return dict(out, message=f"Couldn't move it: {why_failed(exc)}")
+    if adds:  # (once the plan is there: a move that fails changes no setting)
+        try:
+            add_plans_setting(settings)
+        except (OSError, ValueError) as exc:
+            unset = why_failed(exc)
+    note_move(ctx, home, slug, new_slug, folder, owner, {"slug": slug, "back": back, "from": str(src), "to": dest})
     try:
         for path in links:
             os.unlink(str(path))
     except OSError as exc:
-        return dict(out, ok=True, slug=new_slug, message=f"Moved it, but a copy stayed: {exc.strerror or exc}")
-    note_move(ctx, home, slug, new_slug, folder, owner)
+        return dict(out, ok=True, slug=new_slug, message=f"Moved it, but a copy stayed: {why_failed(exc)}")
     message = (f"Moved the plan back to {owner.label}" if back else
-               f"Moved the plan to {short(dest_dir)}" + (f"; {out['settingsFile']} keeps the project's new plans there"
-                                                         if added else ""))
+               f"Moved the plan to {short(dest_dir)}" + (
+                   "" if not adds else f"; {out['settingsFile']} keeps the project's new plans there" if not unset else
+                   f", but {out['settingsFile']} couldn't be changed ({unset}): Claude's chats there won't find it by its name"))
     return dict(out, ok=True, slug=new_slug, target=dest, targetShort=short(dest), message=message)
 
 
-def note_move(ctx, home, slug, new_slug, folder, owner):
+def note_move(ctx, home, slug, new_slug, folder, owner, moved):
     """The moved plan keeps its project and its chat; a hidden one stays
-    hidden under its new name."""
+    hidden under its new name. moved: the move itself (moved_there)."""
     root = td.cache_dir(home)
     noted = plan_origin(ctx.profiles, ctx, slug)
     entry = {"cwd": noted.get("cwd") or folder, "project": folder, "chat": noted.get("chat") or "",
-             "profile": noted.get("profile") or owner.key, "at": int(time.time() * 1000)}
+             "profile": noted.get("profile") or owner.key, "at": int(time.time() * 1000), "moved": moved}
     try:
         td.change_plan_projects(root, put={new_slug: entry})
         if new_slug != slug and slug in td.load_hidden(root)["plans"]:
@@ -1660,7 +1729,7 @@ def plan_sharing(profiles, slug, name, share_it, to=None, home=None):
         if target is None:
             return False, f"No Claude profile called {to}"
         into = [target]
-    return share_plan(profiles, slug, into, source)
+    return share_plan(profiles, slug, into, source, home)
 
 
 # ---------------------------------------------------------------- deleting
@@ -2059,9 +2128,10 @@ def main(argv=None):
     """On an SSH host (remote.py): prints {"ok", "message"} and, for
     --continue, "command"; for it and --unshare "profile" and "account", the
     account the chat is on now. --again: asked before, with the answer lost
-    on the way (remote.sharing_answer): --unshare of a chat only that account
-    has is done then, a --join that finds one copy on several accounts, and
-    a --delete of what's gone. --continue with --describe: only whether it
+    on the way (remote.sharing_answer): --unshare of a chat (or a plan) only
+    that account has is done then, a --join that finds one copy on several
+    accounts, a --delete of what's gone, and a --move-plan of one that's
+    there. --continue with --describe: only whether it
     could be."""
     args = sys.argv[1:] if argv is None else list(argv)
     action, chat_id, name, extra, remote, end_first, to = None, None, None, [], False, False, None
@@ -2118,14 +2188,19 @@ def main(argv=None):
             if not ok and again and keep is not None and [w["profile"] for w in who_has(profiles, chat_id, home)] == [keep.key]:
                 ok, message = True, f"This chat is only on {keep.label} now."
         elif action in ("--share-plan", "--unshare-plan"):
-            ok, message = plan_sharing(profiles, chat_id, name, action == "--share-plan", to, home)
+            with one_at_a_time(root):  # (asked again: once the first is over)
+                ok, message = plan_sharing(profiles, chat_id, name, action == "--share-plan", to, home)
+            keep = named(profiles, name) if name else None
+            if not ok and again and action == "--unshare-plan" and [p for p, _ in plan_copies(profiles, chat_id)] == [keep]:
+                ok, message = True, f"The plan is only on {keep.label} now."
         elif deleting:
             more = delete(profiles, action[len("--delete-"):], chat_id, name, root, home, describe)
             ok, message = more.pop("ok"), more.pop("message")
             if again and not ok and message.endswith(GONE):
                 ok, message = True, "Moved to the Trash"
         elif moving:
-            more = move_plan(profiles, home, chat_id, name, into, back, setting, if_exists, describe)
+            with contextlib.nullcontext() if describe else one_at_a_time(root):
+                more = move_plan(profiles, home, chat_id, name, into, back, setting, if_exists, describe, again)
             ok, message = more.pop("ok"), more.pop("message")
         elif describe:
             ok, message = could_give(profiles, chat_id, name, root)

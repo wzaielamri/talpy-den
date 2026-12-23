@@ -376,6 +376,30 @@ class PlanComesAlongTests(SharedFixture):
         self.assertTrue(os.path.samefile(self.plan(WORK), self.plan(PERSONAL)))
         self.assertEqual(self.trash(), [])
 
+    def share(self, source, into=PERSONAL):
+        return sharing.plan_sharing(self.profiles(), self.SLUG, source, True, into, self.home)
+
+    def test_shared_again_on_its_own_the_older_one_goes_to_the_trash(self):
+        self.plan(WORK).write_text("# Calm plan\n\n1. Do it\n")
+        self.rewrite(WORK, "# Calm plan\n\n1. Do it\n2. More\n", self.now + 20)
+        self.assertEqual(self.share(PERSONAL, WORK), (False, "Not shared: work has a newer version of this plan"))
+        self.assertEqual(self.share(WORK), (True, "Plan shared: it's on personal, work now. The older one on personal is in the Trash."))
+        self.assertTrue(os.path.samefile(self.plan(WORK), self.plan(PERSONAL)))
+        self.assertIn("2. More", self.plan(WORK).read_text())
+        self.assertEqual(self.trash(), [f"{self.SLUG} (older copy).md"])
+        self.assertEqual(self.share(WORK), (True, "This plan is on personal, work already."))
+        # under another title it's the same plan while both accounts have the chat that made it, and only then
+        self.rewrite(WORK, "# Calmer\n", self.now + 30)
+        td.change_plan_projects(self.cache_root(), put={self.SLUG: {"cwd": "/p", "project": "/p", "chat": self.CHAT, "profile": WORK, "at": 1}})
+        other = self.home / "other-plan"
+        os.link(self.plan(PERSONAL), other)
+        self.assertTrue(self.share(WORK)[0])
+        self.assertEqual(self.plan(PERSONAL).read_text(), "# Calmer\n")
+        os.replace(other, self.plan(PERSONAL))
+        self.chat(PERSONAL).unlink()
+        self.assertEqual(self.share(WORK), (False, "Not shared: personal already has another plan of that name"))
+        self.assertIn("2. More", self.plan(PERSONAL).read_text())
+
     def test_it_says_when_it_didnt_come_along(self):
         self.rewrite(PERSONAL, "# Calm plan, changed\n", self.now + 20)
         real = sharing.device

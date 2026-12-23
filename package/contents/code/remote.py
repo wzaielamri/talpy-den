@@ -2269,9 +2269,10 @@ def agent_run(host, chat_id, agent_id, profile=None, open_it=True):
 
 
 def sharing_answer(host, args, then="the chat shows the accounts it's on"):
-    """sharing.py's answer on host to args, which change the accounts a chat is
-    on, or delete something (then: how you see later whether it was done). A connection that goes meanwhile takes the answer along, with the
-    chat shared or moved all the same: it's asked once more then (--again:
+    """sharing.py's answer on host to args, which change the accounts a chat or
+    a plan is on, move a plan, or delete something (then: how you see later
+    whether it was done). A connection that goes meanwhile takes the answer
+    along, with the chat shared or moved all the same: it's asked once more then (--again:
     the same asked twice does it once, and waits till the first is over:
     sharing.one_at_a_time). No answer to that either, or none in time: it
     says that it may be done."""
@@ -2398,7 +2399,7 @@ def plan_sharing(host, slug, profile, share_it, to=None):
     """Share a plan of host with its other accounts (or keep it on profile only), there."""
     args = (["--share-plan", slug] if share_it else ["--unshare-plan", slug]) + ["--profile", profile] \
         + (["--to", to] if to else [])
-    answer = host_answer(host, args, "sharing.py")
+    answer = sharing_answer(host, args, "its plans show the accounts it's on")
     return answer["ok"], answer["message"]
 
 
@@ -2411,8 +2412,10 @@ def move_plan(host, slug, profile, into=None, back=False, setting=True, if_exist
     args = ["--move-plan", slug, "--profile", profile] + (["--into", into] if into else []) \
         + (["--back"] if back else []) + ([] if setting else ["--no-setting"]) \
         + (["--if-exists", if_exists] if if_exists else []) + (["--describe"] if describe else [])
-    answer = host_answer(host, args, "sharing.py", also=("accounts.py",))
-    if answer["ok"] and not describe and isinstance(answer.get("slug"), str) and td.PLAN_SLUG.match(answer["slug"]):
+    if describe:
+        return host_answer(host, args, "sharing.py", also=("accounts.py",))
+    answer = sharing_answer(host, args, "its plans show where it is")
+    if answer["ok"] and isinstance(answer.get("slug"), str) and td.PLAN_SLUG.match(answer["slug"]):
         import jump
         jump.follow_plan(td.cache_dir(Path.home()), slug, answer["slug"], host)
     return answer
