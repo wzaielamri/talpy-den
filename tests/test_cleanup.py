@@ -350,6 +350,11 @@ class ChatTests(Home):
         cleanup.set_mode(self.home, self.cache, (), "claude", start=False)
         self.assertIsNone(cleanup.status(self.home, self.cache, now=self.now)["claudeRisk"])
 
+    def test_a_host_without_a_name_isnt_this_computer(self):
+        with mock.patch.object(cleanup, "delete_once") as deleted, self.assertRaises(SystemExit):
+            cleanup.main(["--delete", "30", "--host", ""])
+        self.assertFalse(deleted.called)
+
     def test_the_setting_alone_reads_nothing_else(self):
         import contextlib
         import io

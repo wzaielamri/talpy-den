@@ -3577,7 +3577,7 @@ def main(argv=None):
                 sys.exit(USAGE)
             if not isinstance(comments, list):
                 sys.exit(USAGE)
-        elif arg == "--host" and args:
+        elif arg == "--host" and args and args[0]:
             queue_host = args.pop(0)
         elif arg == "--account" and args and action in (queue_task, queue_continue):
             account_title = args.pop(0)

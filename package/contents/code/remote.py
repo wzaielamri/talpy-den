@@ -1915,17 +1915,35 @@ def readable(result):
         and rows(result.get("hiddenGroups")) and figures(result, ("generatedAt", "dismissed")) and words(result, ("home",))
 
 
+ROW_IDS = ("sessionId", "chatId")
+ROW_FOLDERS = ("profileDir", "chatProfileDir", "slug")
+ROW_PATHS = ("cwd", "path", "folder", "projectFolder")
+
+
+def plain_row(s):
+    """Is a host's chat, plan, memory or project named by words that go on as words of command lines here: its ids are ids
+    (td.valid_id), its account's folder a folder's name, its paths no flags? (None yet: a chat just starting.)"""
+    return isinstance(s, dict) and all(s.get(k) in (None, "") or td.valid_id(s[k]) for k in ROW_IDS) \
+        and all(s.get(k) in (None, "") or td.valid_folder(s[k]) for k in ROW_FOLDERS) \
+        and all(s.get(k) in (None, "") or not (isinstance(s[k], str) and (s[k].startswith("-") or "\0" in s[k])) for k in ROW_PATHS)
+
+
 def chats_with_ids(result):
-    """A host's answer without its chats whose id isn't a chat's (td.valid_id;
-    none yet, a chat just starting, stays): the front ends pass a chat's
-    sessionId and chatId on as words of command lines here, and a host's
-    "--screenshot" was taken for that flag."""
-    def plain(s):
-        return isinstance(s, dict) and all(s.get(k) in (None, "") or td.valid_id(s[k]) for k in ("sessionId", "chatId"))
-    for g in result.get("groups") if isinstance(result.get("groups"), list) else []:
-        for key in ("sessions", "recent", "starred"):
-            if isinstance(g, dict) and isinstance(g.get(key), list):
-                g[key] = [s for s in g[key] if plain(s)]
+    """A host's answer without its chats whose id isn't a chat's, or what else
+    of its lists isn't named as such a thing is (plain_row): the front ends
+    pass these words on as words of command lines here, and a host's
+    "--screenshot" was taken for that flag, a chat "*" for any chat."""
+    for g in [g for k in ("groups", "hiddenGroups") if isinstance(result.get(k), list) for g in result[k]]:
+        if not isinstance(g, dict):
+            continue
+        for key in GROUP_LISTS:
+            if isinstance(g.get(key), list):
+                g[key] = [s for s in g[key] if plain_row(s)]
+        for key in ("chatProfile", "shareProfile"):
+            if g.get(key) is not None and not td.valid_folder(g[key]):
+                g[key] = ""
+        if isinstance(g.get("profileKeys"), list):
+            g["profileKeys"] = [k for k in g["profileKeys"] if td.valid_folder(k)]
     return result
 
 
@@ -2445,11 +2463,17 @@ def could_continue_on(host, chat_id, profile):
     return answer["ok"], answer["message"]
 
 
+def found_there(answer):
+    """What a host found, its rows checked as its lists are (plain_row)."""
+    rows = {k: [r for r in answer[k] if plain_row(r)] for k in ("results", "projects", "plans", "memories") if isinstance(answer.get(k), list)}
+    return {"results": [], **{k: v for k, v in answer.items() if k != "results"}, **rows, "more": bool(answer.get("more"))}
+
+
 def find(host, query):
     """The chats on host with every word of query (talpy_den.find_chats
     there), each with the command that reopens it there."""
     answer = host_answer(host, ["--find", query])
-    return {**answer, "results": answer.get("results") or [], "more": bool(answer.get("more"))}
+    return found_there(answer)
 
 
 def find_replies(host, query):
@@ -2460,7 +2484,7 @@ def find_replies(host, query):
     stop_on_term ends the ssh), the host's python3 stops too, at its next
     transcript, as nobody reads its answer any more (reader_gone)."""
     answer = host_answer(host, ["--find-replies", query], timeout=FIND_REPLIES_TIMEOUT)
-    return {**answer, "results": answer.get("results") or [], "more": bool(answer.get("more"))}
+    return found_there(answer)
 
 
 def plan_text(host, slug, profile=None):

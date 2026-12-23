@@ -5141,6 +5141,9 @@ def host_chats(host, back, span="week", since=None, until=None):
                 "chats": {}, "accounts": []}
     shift = int(time.time() * 1000) - int(td.number(answer.get("now")) or 0)
     chats = answer.get("chats") if isinstance(answer.get("chats"), dict) else {}
+    # (named as chats and accounts are, as in remote.plain_row: these words go on in command lines here)
+    chats = {cid: c for cid, c in chats.items() if td.valid_id(cid) and isinstance(c, dict)
+             and isinstance(c.get("profiles") or [], list) and all(map(td.valid_folder, c.get("profiles") or []))}
     shift = shift if abs(shift) > 5000 else 0  # (its clock differs from this one's)
     if shift:
         chats = {cid: later_by(c, shift) for cid, c in chats.items()}
@@ -5336,7 +5339,9 @@ def host_projects(host, also=()):
     if not answer.get("ok") or not isinstance(answer.get("projects"), list):
         return {"host": host, "ok": False, "error": answer.get("message") or answer.get("error") or "no answer",
                 "projects": [], "hidden": 0, "hiddenPaths": []}
-    rows = [p for p in answer["projects"] if isinstance(p, dict)]
+    rows = [p for p in answer["projects"] if remote.plain_row(p)]
+    for p in rows:
+        p.update((kind, [i for i in p[kind] if remote.plain_row(i)]) for kind in ("chats", "plans", "memories") if isinstance(p.get(kind), list))
     starred = td.starred_of(td.load_stars(td.cache_dir(Path.home())), host)
     for p in rows:
         for kind, field in (("chats", "sessionId"), ("plans", "slug")):
@@ -5452,7 +5457,7 @@ def main(argv=None):
             accounts_asked.append(args.pop(0))
         elif arg == "--agents":
             agents = True
-        elif arg == "--host" and args:
+        elif arg == "--host" and args and args[0]:
             hosts.append(args.pop(0))
         elif arg == "--machine" and args:   # (the Recap of one machine: "here", this computer, or a --host given; or of several)
             machine = args.pop(0)

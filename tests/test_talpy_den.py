@@ -859,6 +859,27 @@ class TokenTests(Fixture):
 SHELLS = [s for s in ("sh", "dash", "bash", "zsh") if shutil.which(s)]
 
 
+class NameTests(unittest.TestCase):
+    """What a chat, or an account's folder, is called goes on as a word of a command line, into a path and into a pattern."""
+
+    def test_ids_and_folders(self):
+        for sid in ("abc12345", "b0000000-0000-4000-8000-000000000001", "agent-a1.b"):
+            self.assertTrue(td.valid_id(sid), sid)
+        for sid in ("*", "b*", "a?c", "[a-f]", "a/b", "..", "--text", "a\0b", "", None, 5):
+            self.assertFalse(td.valid_id(sid), sid)
+        for folder in (".claude", ".claude-work [old]", "claude*"):
+            self.assertTrue(td.valid_folder(folder), folder)
+        for folder in ("--text", "-x", "..", ".", "a/b", "/home/you/.claude", "a\0b", "", None, 5):
+            self.assertFalse(td.valid_folder(folder), folder)
+
+    def test_texts_on_stdin_are_said_last_alone(self):
+        given = io.StringIO(json.dumps({"--text": "hi"}))
+        self.assertEqual(td.stdin_texts(["--profile", "--stdin-texts", "--host", "box"], ("--text",), given),
+                         ["--profile", "--stdin-texts", "--host", "box"])
+        self.assertEqual(td.stdin_texts(["--profile", "--stdin-texts", "--stdin-texts"], ("--text",), given),
+                         ["--profile", "--stdin-texts", "--text", "hi"])
+
+
 class LegacyDirTests(unittest.TestCase):
     """The folders of the first name (claude-widget) move to talpy-den."""
 

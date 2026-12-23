@@ -456,6 +456,22 @@ class StatusTests(FakeSSH):
         self.assertEqual(group["sessions"], rows[3:])
         self.assertEqual((group["recent"], group["starred"]), (rows[3:], []))
 
+    def test_what_a_host_calls_its_chats_and_accounts_is_a_name_or_dropped(self):
+        # (they go on as words of command lines and into paths and patterns here: a chat "*" was this computer's newest)
+        good = {"sessionId": "abc12345", "profileDir": ".claude", "chatProfileDir": None, "cwd": "/srv/x [old]"}
+        bad = [dict(good, **odd) for odd in ({"sessionId": "*"}, {"sessionId": "a?c"}, {"chatId": "[a-f]"}, {"profileDir": "--text"},
+                                             {"profileDir": "/home/you/.claude"}, {"profileDir": ".."}, {"profileDir": 5},
+                                             {"chatProfileDir": "--host"}, {"cwd": "--add-dir=/"}, {"slug": "../x"})]
+        group = lambda: {**{k: [dict(good), *map(dict, bad)] for k in remote.GROUP_LISTS}, "chatProfile": "--text",
+                         "shareProfile": ".claude", "profileKeys": [".claude", "--text", "a/b"]}
+        result = remote.chats_with_ids({"groups": [group()], "hiddenGroups": [group()]})
+        for g in (*result["groups"], *result["hiddenGroups"]):
+            self.assertEqual([g[k] for k in remote.GROUP_LISTS], [[good]] * len(remote.GROUP_LISTS))
+            self.assertEqual((g["chatProfile"], g["shareProfile"], g["profileKeys"]), ("", ".claude", [".claude"]))
+        for find in (remote.find, remote.find_replies):
+            with mock.patch.object(remote, "host_answer", return_value={"ok": True, "message": "", "results": [good, *bad], "plans": bad}):
+                self.assertEqual(find("lab", "x"), {"ok": True, "message": "", "results": [good], "plans": [], "more": False})
+
     def test_an_answer_of_another_shape_is_that_hosts_error_alone(self):
         # (its accounts and chats are worked with together with this computer's: one odd answer took them all down, and
         # it was kept for the next start)

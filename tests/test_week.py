@@ -2552,6 +2552,17 @@ class HostTests(FakeSSH):
         self.assertEqual((c["recaps"][0][0], c["review"]["editedAt"], c["review"]["tests"]["at"]),
                          (h + 1300_000 + shift, h + 900_000 + shift, h + 1000_000 + shift))
 
+    def test_what_a_host_calls_its_chats_and_projects_is_a_name_or_dropped(self):
+        # (they go on as words of command lines here, where "--text" is a flag and a chat "*" any chat)
+        good, odd = {"sessionId": "abc", "profileDir": ".claude"}, {"sessionId": "abc", "profileDir": "--text"}
+        with mock.patch("remote.host_answer", return_value={"ok": True, "projects": [
+                {"path": "/srv/x", "chats": [good, odd, {"sessionId": "*"}], "plans": [{"slug": "a-plan"}, {"slug": "--host"}]}, {"path": "--x"}]}):
+            (row,) = week.host_projects("lab")["projects"]
+        self.assertEqual(([c["sessionId"] for c in row["chats"]], [p["slug"] for p in row["plans"]]), (["abc"], ["a-plan"]))
+        chats = {"abc": {"profiles": [".claude"]}, "*": {}, "b": {"profiles": ["--text"]}, "c": {"profiles": 5}, "d": 5}
+        with mock.patch("remote.host_answer", return_value={"ok": True, "chats": chats, "first": None}):
+            self.assertEqual(list(week.host_chats("lab", 0)["chats"]), ["abc"])
+
     def test_a_host_that_turns_you_away(self):
         self.mode("denied")
         source = week.host_chats("lab", 0)

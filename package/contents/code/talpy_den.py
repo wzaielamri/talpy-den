@@ -1048,10 +1048,21 @@ def mtime(path):
         return None
 
 
+NOT_IN_ID = re.compile(r"[/*?\[\0]")
+
+
 def valid_id(value):
-    # (nor a word that is a flag, "--screenshot": ids go on as words of jump.py's and remote.py's command lines)
-    return isinstance(value, str) and value != "" and "/" not in value and value not in (".", "..") \
-        and not value.startswith("-")
+    # (nor a word that is a flag, "--screenshot": ids go on as words of jump.py's and remote.py's command lines; nor a
+    # pattern: they go into globs too, where a host's "*" was any chat of this computer)
+    return isinstance(value, str) and value != "" and value not in (".", "..") and not value.startswith("-") \
+        and not NOT_IN_ID.search(value)
+
+
+def valid_folder(value):
+    """Is it an account's folder as a list names it (Profile.key: a folder's name, no path)? One that is a flag isn't taken,
+    as with ids."""
+    return isinstance(value, str) and value not in ("", ".", "..") and not value.startswith("-") \
+        and "/" not in value and "\0" not in value
 
 
 # The Claude folder a status-line snapshot is of (statusline-snippet.sh
@@ -2505,7 +2516,7 @@ class AgentCache:
     def session_agents(self, profile, session_id, alive, since=None):
         """Subagents of one session as counts plus a display-ordered tree, or
         None. since: when the session's process started (ms), if it runs."""
-        if not session_id or "/" in session_id:
+        if not valid_id(session_id):
             return None
         agents = []
         for agent_dir in (profile.path / "projects").glob(f"*/{session_id}/subagents"):
@@ -17473,8 +17484,9 @@ def stdin_texts(args, flags, stream=None):
     stdin so, a JSON object of these flags and their texts, never in the
     command line, which every user of the computer can read
     (/proc/<pid>/cmdline); as remote.py sends them to a host (TEXT_ARGS).
+    The flag comes last; elsewhere the word is another's value.
     None when stdin isn't such an object."""
-    if "--stdin-texts" not in args:
+    if args[-1:] != ["--stdin-texts"]:
         return args
     try:
         data = (stream or sys.stdin).read(STDIN_TEXTS_MAX + 1)
@@ -17484,7 +17496,7 @@ def stdin_texts(args, flags, stream=None):
     if not isinstance(given, dict) or not given or any(k not in flags or not isinstance(v, str) for k, v in given.items()):
         return None
     # (half an emoji, where a text was cut, becomes a "?": no program could be given it)
-    return [a for a in args if a != "--stdin-texts"] + [
+    return args[:-1] + [
         part for k, v in given.items() for part in (k, v.encode("utf-8", "replace").decode())]
 
 

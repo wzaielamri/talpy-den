@@ -5,6 +5,7 @@ what the status rows carry for it (talpy_den.py)."""
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import base64
 import contextlib
+import inspect
 import io
 import json
 import os
@@ -4227,6 +4228,31 @@ class QuickChatTests(PaneFixture):
         pane.conversation(self.transcript, 120, folder)   # (read again: not written again)
         self.assertEqual(saved.stat().st_mtime_ns, made)
         self.assertEqual([i.get("pictures") for i in pane.conversation(self.transcript)[0]][1], None)   # (no folder: an SSH host's)
+
+    def test_a_hosts_chat_is_asked_there_whatever_its_words_say(self):
+        # (its account's folder, an id or a path there can be called like a flag of pane.py's: a value is one whatever it
+        # says. "--profile --text --host box" asked this computer, of a chat "*")
+        flags = re.findall(r'(?:el)?if arg == "(--[a-z-]+)" and args', inspect.getsource(pane.main))
+        self.assertGreater(len(flags), 35)
+        kept_here = ("--wait", "--seen", "--host")
+        for flag in flags:
+            for word in ("--text", "--host", "--remote", "--wait", "--seen", "--if-changed", "--text-file", "--stdin-texts", "x"):
+                if flag in ("--hook-source", "--text-file"):   # (this computer's own words: the hook's code, a file of the window's)
+                    continue
+                with self.subTest(flag=flag, word=word), \
+                        mock.patch("remote.host_answer", return_value={"ok": True}) as asked, \
+                        mock.patch.object(pane, "conversation", side_effect=AssertionError("asked here")):
+                    try:
+                        self.cli("--conversation", SID, flag, word, "--host", "box")
+                    except SystemExit:   # (a number's flag, with a word: refused)
+                        self.assertFalse(asked.called)
+                        continue
+                    said = [] if flag in kept_here else [flag, word]
+                    self.assertEqual((asked.call_args[0][0], asked.call_args[0][1][:4]), ("box", ["--conversation", SID, *said]))
+        # (a host without a name is no host: never this computer in its place)
+        for args in (("--conversation", SID, "--host", ""), ("--undo", SID, "--host", ""), ("--conversation", SID, "--host")):
+            with self.assertRaises(SystemExit):
+                self.cli(*args)
 
     def test_wait_isnt_sent_to_a_host(self):
         with mock.patch("remote.host_answer", return_value={"ok": True, "unchanged": True}) as asked:

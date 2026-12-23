@@ -1537,7 +1537,7 @@ def main(argv=None):
             days = limits[0]
         elif arg == "--delete" and args and args[0].isdigit() and 1 <= int(args[0]) < FOREVER:
             action, days = arg, int(args.pop(0))
-        elif arg == "--host" and args:
+        elif arg == "--host" and args and args[0]:
             host = args.pop(0)
         elif arg in ("--set", "--place") and args:
             action, value = arg, args.pop(0)

@@ -3104,7 +3104,8 @@ class MarkTests(unittest.TestCase):
         self.assertEqual(self.mark("-x", "--color", "red"), {"ok": False, "message": "Not a chat: -x"})
         self.assertFalse(self.mark(self.ID, "--color", "red", "--host", "-oProxyCommand=x")["ok"])
         self.assertEqual(td.load_marks(self.root)["chats"], [])
-        for bad in (["--mark", self.ID, "--notify", "maybe"], ["--star", self.ID, "--color", "red"], ["--keep-off", self.ID, "--notify", "off"]):
+        for bad in (["--mark", self.ID, "--notify", "maybe"], ["--star", self.ID, "--color", "red"], ["--keep-off", self.ID, "--notify", "off"],
+                    ["--mark", self.ID, "--color", "red", "--host", ""]):   # (a host without a name: never this computer in its place)
             with self.subTest(argv=bad), self.assertRaises(SystemExit):
                 jump.main(bad)
 

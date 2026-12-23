@@ -3620,7 +3620,7 @@ def forward(host, args, action=None):
     """Run this file on an SSH host (or in a container) with args: its answer. A chat started or woken there gets the
     permission hook's code along, on stdin, for its copy there (a copy there that's newer stays)."""
     import remote
-    if action in ("--start", "--send") and "--hook-source" not in args:
+    if action in ("--start", "--send"):
         args = [*args, *hook_code("relay")]
     also = ACTION_MODULES.get(action, ("reply_words.py", "replies.py", "commands.py", "turns.py", "chatpick.py", "made.py", "shells.py"))
     long = action in ("--start", "--send")
@@ -3647,23 +3647,10 @@ def main(argv=None):
     args = sys.argv[1:] if argv is None else list(argv)
     given = td.stdin_texts(args, STDIN_TEXTS)
     unread = given is None
-    args = [a for a in args if a != "--stdin-texts"] if unread else given
-    rest, host, i = [], "", 0  # rest: the arguments as a host gets them (no --host, --remote, --pretty)
-    while i < len(args):
-        if args[i] in STDIN_TEXTS and i + 1 < len(args):   # (your words, whatever they say: never a flag here)
-            rest += args[i:i + 2]
-            i += 2
-            continue
-        if args[i] == "--host" and i + 1 < len(args):
-            host, i = args[i + 1], i + 2
-            continue
-        # (--wait: not over ssh, its host's watcher says when a host's chat was written; --seen: kept here)
-        if args[i] in ("--wait", "--seen") and i + 1 < len(args):
-            i += 2
-            continue
-        if args[i] not in ("--remote", "--pretty"):
-            rest.append(args[i])
-        i += 1
+    args = args[:-1] if unread else given
+    # rest: the arguments as a host gets them, each flag with its value as they're read below, once: a value is one whatever
+    # it says ("--text", an account's folder there), and never takes --host from what follows it, which would be asked here
+    rest, host, rest_at = [], "", {}   # (rest_at: where the two whose value changes stand in it)
     action, target = None, None
     profile, how, note, decision, message, name = None, "auto", "", None, "", ""
     session, text, stamp, limit, files, config_dirs, answers = None, None, None, PANE_ITEMS, [], [], None
@@ -3683,11 +3670,11 @@ def main(argv=None):
     agent_id = None   # (--conversation's --agent ID: a subagent's own conversation)
     slice_key, above, below = None, 0, 0   # (--conversation's --slice KEY --above N --below N: the past view's)
     while args:
-        arg = args.pop(0)
+        words, arg = list(args), args.pop(0)
         if arg in actions and args and action is None:
             action, target = arg, args.pop(0)
-        elif arg == "--host" and args:
-            args.pop(0)
+        elif arg == "--host" and args and args[0]:   # (a host without a name: never this computer in its place)
+            host = args.pop(0)
         elif arg == "--profile" and args:
             profile = args.pop(0)
         elif arg == "--session" and args:
@@ -3814,6 +3801,11 @@ def main(argv=None):
             pretty = True
         else:
             sys.exit(__doc__)
+        # (--wait: not over ssh, its host's watcher says when a host's chat was written; --seen: kept here)
+        if arg not in ("--host", "--remote", "--pretty", "--wait", "--seen"):
+            if arg in ("--text-file", "--if-changed"):
+                rest_at[arg] = len(rest)
+            rest += words[:len(words) - len(args)]
     if action is None:
         sys.exit(__doc__)
     td.private_umask()
@@ -3831,7 +3823,7 @@ def main(argv=None):
         text = take_text(cache_root, text_file)
         if text is None:
             return emit({"ok": False, "message": "Couldn't read your message"})
-        i = rest.index("--text-file")
+        i = rest_at["--text-file"]
         rest[i:i + 2] = ["--text", text]  # (a host gets the text: remote.host_answer takes it there)
     try:
         if action == "--bookmark":  # (kept here, a host's chat's too, as stars are: never forwarded)
@@ -3882,10 +3874,10 @@ def main(argv=None):
             if action == "--conversation" and seen:   # (the host's times, kept here)
                 td.mark_seen(cache_root, target, host, seen)
             mine = td.marks_stamp(cache_root, target, host) if action == "--conversation" else ""
-            if action == "--conversation" and "--if-changed" in rest:
+            if action == "--conversation" and "--if-changed" in rest_at:
                 # (the host's stamp, and what the chat's side questions and bookmarks are here, kept here: one
                 # changed here since, the whole answer, the host's chat as it was)
-                at = rest.index("--if-changed")
+                at = rest_at["--if-changed"]
                 there, _, here = rest[at + 1].partition("/")[0].rpartition("~h")
                 if there and here != mine:
                     del rest[at:at + 2]
