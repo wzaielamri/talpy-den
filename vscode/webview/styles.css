@@ -3174,7 +3174,7 @@ body.vscode-high-contrast .top.scrolled {
   text-align: right;
 }
 
-.week-tip > .chip {
+.week-tip > :is(.chip, .btn) {
   grid-column: 4;
   white-space: nowrap;
 }
@@ -3199,19 +3199,6 @@ body.vscode-high-contrast .top.scrolled {
 /* (a tip's share, and how it moved under it) */
 .week-tip-pct > span {
   display: block;
-}
-
-/* (an icon and its word on one line: Permissions, Stop, Keep going) */
-.week-tip .chip:has(.icon) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-
-.week-tip .chip .icon {
-  width: 14px;
-  height: 14px;
 }
 
 /* A chat a tip names: name | what the tip says of it | Stop or Keep going,
@@ -3241,17 +3228,22 @@ body.vscode-high-contrast .top.scrolled {
   font-size: calc(0.85em / 0.92);
 }
 
-.week-tip-chat > .chip,
+.week-tip-chat > .btn,
 .week-tip-chat > span {
   grid-column: 3;
 }
 
-.week-tip-chat > .chip {
+.week-tip-chat > .btn {
   box-sizing: border-box;
   height: 18px;
   padding-block: 0;
-  font-size: 0.92em;
   line-height: 16px;
+}
+
+.week-tip-chat > .btn .icon {
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
 }
 
 .week-tip-chat > span {
@@ -3273,13 +3265,13 @@ body.vscode-high-contrast .top.scrolled {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
-  .week-tip > .chip {
+  .week-tip > :is(.chip, .btn) {
     grid-column: 2 / -1;
     justify-self: start;
     margin-top: 3px;
   }
 
-  .week-tip-chat > .chip,
+  .week-tip-chat > .btn,
   .week-tip-chat > span {
     grid-column: 1 / -1;
     justify-self: end;
