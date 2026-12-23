@@ -8,7 +8,7 @@ import { CLAUDE_OPTIONS, NOTHING_SET } from "../../core/src/shared/agentOptions"
 import type { DialogPageMessage } from "../../core/src/shared/dialogs";
 import { answerOf, entryId, starOf, type NewChatAccount, type NewChatEntry, type NewChatForm } from "../../core/src/shared/newChat";
 import { newChatForm } from "../dev/newChatForm";
-import { choiceRows, rowAt } from "../webview/components/ChoiceMenu";
+import { choiceRows, firstActive, menuKey, rowAt } from "../webview/components/ChoiceMenu";
 import { Shown } from "../webview/util/dialogState";
 import {
   accountOf, agentRows, answerFor, chipsOf, entryOf, folderLabel, followForm, initialState, laterChoices, menuStep, noneReady, optionRows, picked, placeHint, placeShown, searchHint, startProblem,
@@ -252,6 +252,28 @@ test("the agent's own default is first in each list, named alike for Claude and 
   const modes = (detail: string) => ({ ...copilot, options: { ...copilot.options, modes: [{ value: "", label: "Default mode", detail }, { value: "default", label: "Default" }, { value: "plan", label: "Plan" }] } });
   assert.deepEqual([first("mode", copilot), first("mode", modes("Default")), first("mode", modes("Plan"))], [["", "Default mode", ""], ["", "Default mode", ""], ["", "Default mode", "Plan"]]);
   assert.deepEqual(optionRows("mode", { ...copilot, starts: { ...NOTHING_SET, mode: "plan" } }, "").map((r) => [r.label, r.detail]), [["Default mode", ""], ["Plan", "Default"]], "one you set is marked");
+});
+
+test("a starred model the agent doesn't offer any more: last under Starred, saying so, its star there to take off, never picked", () => {
+  const server = { ...copilot, starred: ["old-one", "gpt-5-mini"] };
+  assert.deepEqual(optionRows("model", server, "gpt-5").map((r) => [r.label, r.section, r.starred, r.detail]), [
+    ["gpt-5-mini", "Starred", true, ""], ["old-one", undefined, true, "Not offered any more"], ["Default model", "All models", undefined, ""], ["gpt-5", undefined, false, "Default"],
+  ]);
+  assert.deepEqual(optionRows("model", server, "gpt-5", "old").map((r) => [r.label, r.section]), [["old-one", "Starred"]]);
+  assert.deepEqual(optionRows("model", { ...gemini, starred: ["old-one"] }, "").map((r) => r.label), ["Default model"], "what it offers isn't known yet");
+  const stars: [string, boolean][] = [];
+  const rows = choiceRows("model", server, "gpt-5", "", () => undefined, (model, on) => stars.push([model, on]));
+  assert.deepEqual(rows.map((r) => r.problem), [undefined, "Not offered any more", undefined, undefined]);
+  // (the keyboard gets to it for its star; a search starts on one that can be picked, where there is one)
+  let at = 0;
+  const key = (k: string, more = {}) => menuKey({ key: k, code: "", altKey: false, preventDefault() {}, ...more } as unknown as KeyboardEvent, rows, at, true, { move: (to) => (at = to), pick: () => undefined, close: () => undefined });
+  key("ArrowDown");
+  key("s", { altKey: true, code: "KeyS" });
+  assert.deepEqual([at, stars, firstActive(rows.slice(1), "first"), firstActive(rows.slice(1, 2), "first")], [1, [["old-one", false]], 1, 0]);
+  // (one set, picked now: as before)
+  assert.deepEqual(choiceRows("model", { ...server, starts: { ...NOTHING_SET, model: "old-one" } }, "old-one", "", () => undefined, () => undefined).map((r) => [r.label, r.checked, r.problem]).slice(0, 2),
+    [["gpt-5-mini", false, undefined], ["old-one", true, undefined]]);
+  assert.deepEqual(starOf({ entry: COPILOT, model: "old-one", on: false }, form({ entries: [server] })), { entry: server, model: "old-one", on: false });
 });
 
 test("a menu's ↑ ↓ skip the rows that can't be picked, round", () => {

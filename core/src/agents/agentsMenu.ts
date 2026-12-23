@@ -78,7 +78,7 @@ export class AgentsMenu {
       ...(isDefault ? [] : [{ label: "$(star-full) Make Default", description: "New chat starts with it", go: () => setDefaultAgent(host, key) }]),
       ...(known || l.server || !other ? [{ label: "$(settings-gear) New Chats Start With…", description: startsText(l.options, settings.startsWith(key)),
         go: async () => (other ? chats.pickStartsWith(other, l.name, await this.optionsNow(l)) : this.p.claudeStarts()) }] : []),
-      ...(l.options.models.length || l.server ? [{ label: "$(star-empty) Starred Models…", ...(starred ? { description: `${starred} starred` } : {}),
+      ...(l.options.models.length || l.server || starred ? [{ label: "$(star-empty) Starred Models…", ...(starred ? { description: `${starred} starred` } : {}),
         go: async () => chats.pickStarred(other ?? CLAUDE_CODE.id, l.name, (await this.optionsNow(l)).models) }] : []),
     ];
     if (!other) items.push({ label: "$(account) Claude Accounts…", description: "sign in or out, add or remove one", go: () => this.p.accounts() });

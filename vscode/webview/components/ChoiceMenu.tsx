@@ -13,7 +13,7 @@ import { I, Icon, type IconName } from "../util/icons";
 import { menuStep, optionRows, searchHint, WORDS } from "../util/newChat";
 
 // A row: heading, the line over it ("": a plain line); checked: the one picked; problem: why it can't be picked now
-// (shown in its place); star: whether it's starred, and what a press on its star does
+// (shown in its place); star: whether it's starred, and what a press on its star does (on one that can't be picked too)
 export interface MenuRow {
   key: string; label: string; detail?: string; icon?: IconName; checked?: boolean; problem?: string; heading?: string;
   star?: { on: boolean; toggle(): void };
@@ -21,12 +21,15 @@ export interface MenuRow {
 }
 
 const TICK = CODICONS.check;
-const off = (rows: readonly MenuRow[]) => rows.map((r) => r.problem !== undefined);
+const off = (rows: readonly MenuRow[]) => rows.map((r) => r.problem !== undefined && !r.star); // (the rows ↑ ↓ pass over)
 
-// Where the cursor starts: on the row picked, else on the first (from: or the last)
+// Where the cursor starts: on the row picked, else on the first that can be (from: or the last)
 export function firstActive(rows: readonly MenuRow[], from: "picked" | "first" | "last" = "picked"): number {
   const picked = rows.findIndex((r) => r.checked && r.problem === undefined);
-  return from === "picked" && picked >= 0 ? picked : menuStep(off(rows), -1, from === "last" ? -1 : 1);
+  if (from === "picked" && picked >= 0) return picked;
+  const step = from === "last" ? -1 : 1;
+  const first = menuStep(rows.map((r) => r.problem !== undefined), -1, step);
+  return first >= 0 ? first : menuStep(off(rows), -1, step);
 }
 
 // Where the row is that the cursor is on, by its key: it stays on it as the rows change (a model starred moves up, a
@@ -92,7 +95,7 @@ export function ChoiceMenu({ id, label, rows, active, onPick, onHover, up, searc
     lines.push(
       <div key={r.key} id={`${id}-${i}`} data-row={i} role="option" aria-selected={!!r.checked} aria-disabled={cannot}
         class={"nc-menu-row" + (i === active ? " active" : "") + (cannot ? " disabled" : "")}
-        onMouseMove={() => i !== active && !cannot && onHover(i)} onClick={() => onPick(r)}>
+        onMouseMove={() => i !== active && (!cannot || !!r.star) && onHover(i)} onClick={() => onPick(r)}>
         <span class="nc-menu-tick">{r.checked ? <Icon name={TICK} /> : null}</span>
         {r.star ? (
           <button type="button" class={"nc-menu-star" + (r.star.on ? " on" : "")} tabIndex={-1} aria-pressed={r.star.on} aria-keyshortcuts="Alt+S"
@@ -128,7 +131,7 @@ export function ChoiceMenu({ id, label, rows, active, onPick, onHover, up, searc
 export function choiceRows(kind: OptionKind, e: Pick<NewChatEntry, "options" | "starts" | "starred">, value: string, query: string,
                            pick: (value: string) => void, star: (model: string, on: boolean) => void): MenuRow[] {
   return optionRows(kind, e, value, query).map((r) => ({
-    key: r.value || "-", label: r.label, ...(r.detail ? { detail: r.detail } : {}), checked: r.checked, ...(r.section !== undefined ? { heading: r.section } : {}),
+    key: r.value || "-", label: r.label, ...(r.detail ? { detail: r.detail } : {}), checked: r.checked, ...(r.section !== undefined ? { heading: r.section } : {}), ...(r.gone ? { problem: r.detail } : {}),
     ...(r.starred !== undefined ? { star: { on: r.starred, toggle: () => star(r.value, !r.starred) } } : {}),
     pick: () => pick(r.value),
   }));
@@ -151,7 +154,7 @@ export function OptionChips({ id, name, entry, onPick, onStar }: {
     if (kind) root.current?.querySelector<HTMLElement>(`[data-kind="${kind}"]`)?.focus();
   };
   const pick = (row: MenuRow | undefined) => {
-    if (!row || !menu) return;
+    if (!row || row.problem !== undefined || !menu) return;
     close(menu.kind);
     row.pick();
   };

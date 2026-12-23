@@ -7,8 +7,9 @@
 
 import { CHAT_MODELS, NEW_CHAT_EFFORTS, ULTRACODE, ULTRACODE_DETAIL } from "./pane";
 
-// A choice: its value (as the agent takes it; "": the agent's own default), its words, and what it means
-export interface Choice { value: string; label: string; detail?: string }
+// A choice: its value (as the agent takes it; "": the agent's own default), its words, and what it means; gone: the
+// agent's list doesn't have it any more
+export interface Choice { value: string; label: string; detail?: string; gone?: true }
 
 export type OptionKind = "model" | "effort" | "mode";
 export const OPTION_KINDS: readonly OptionKind[] = ["model", "effort", "mode"];
@@ -51,13 +52,20 @@ export function choiceText(kind: OptionKind, o: AgentOptions, value: string): st
 }
 
 /** An agent's list for a menu: its own default first, with which one that is where it's known (one the agent calls
- * "Default" says nothing there), and what's set where its list doesn't have that (any more) */
-export function menuChoices(kind: OptionKind, o: AgentOptions, value: string): Choice[] {
-  const list = listOf(o, kind);
-  const own = list.find((c) => !c.value)?.detail ?? "";
-  const out = [{ value: "", label: DEFAULTS[kind], ...(own && !/^default( (model|effort|mode))?$/i.test(own) ? { detail: own } : {}) }, ...list.filter((c) => c.value)];
-  return value && !out.some((c) => c.value === value) ? [...out, { value, label: value, detail: "Not offered any more" }] : out;
+ * "Default" says nothing there), then, last, the starred models (to take their star off) and what's set where its list
+ * doesn't have them (any more) */
+export function menuChoices(kind: OptionKind, o: AgentOptions, value: string, starred: readonly string[] = []): Choice[] {
+  const own = listOf(o, kind).find((c) => !c.value)?.detail ?? "";
+  const list = listOf(o, kind).filter((c) => c.value);
+  const gone = goneOf([...(list.length ? starred : []), value], list); // (none listed: what it offers isn't known yet)
+  return [{ value: "", label: DEFAULTS[kind], ...(own && !/^default( (model|effort|mode))?$/i.test(own) ? { detail: own } : {}) }, ...list,
+    ...gone.map((v) => ({ value: v, label: v, detail: NOT_OFFERED, gone: true as const }))];
 }
+
+/** Those of values that an agent's list doesn't have, each once */
+export const goneOf = (values: readonly string[], list: readonly Choice[]): string[] =>
+  [...new Set(values)].filter((v) => !!v && !list.some((c) => c.value === v));
+export const NOT_OFFERED = "Not offered any more";
 
 // A model list longer than this has a search box
 export const SEARCH_FROM = 8;

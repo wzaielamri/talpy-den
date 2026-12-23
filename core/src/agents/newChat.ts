@@ -15,7 +15,7 @@ import { folderOf, tildeFolder, typedFolder, windowFolders } from "../folders";
 import type { HostServices, PickItem } from "../host";
 import { noLinks } from "../notify";
 import { settingsOf } from "../settings";
-import { choiceText, listOf, menuChoices, modelRows, type AgentOptions, type OptionKind, type StartsWith } from "../shared/agentOptions";
+import { choiceText, goneOf, listOf, menuChoices, modelRows, NOT_OFFERED, type AgentOptions, type OptionKind, type StartsWith } from "../shared/agentOptions";
 import { allGroups, chatRefOf, claudeGroups, hostLabel, hostWhere, shortLine, showControls, wordList } from "../shared/model";
 import {
   AGENTS_GONE, commandQuestion, entryId, folderPath, opensOnOf, runNote, TALPY_CHAT_ONLY, taskWho, type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder,
@@ -376,12 +376,13 @@ export class AgentChats {
     return (await this.p.host.pick<Item>(items, { title: `New chats with ${name} start with ${words}…`, matchOnDescription: true }))?.value;
   }
 
-  // An agent's models starred, or not any more: those ticked
+  // An agent's models starred, or not any more: those ticked; last, those starred that it doesn't offer any more
   async pickStarred(agent: AcpAgentId | typeof CLAUDE_CODE.id, name: string, models: AgentOptions["models"]): Promise<void> {
     const key = agentKeyOf(agent);
     const starred = settingsOf(this.p.host).starredModels(key);
-    const all = models.filter((m) => m.value);
-    const picked = await this.p.host.pickMany(all.map((m) => ({ label: m.label, picked: starred.includes(m.value), value: m.value })),
+    const offered = models.filter((m) => m.value);
+    const all = [...offered.map(({ value, label }) => ({ value, label })), ...goneOf(starred, offered).map((value) => ({ value, label: value, ...(offered.length ? { description: NOT_OFFERED } : {}) }))];
+    const picked = await this.p.host.pickMany(all.map((m) => ({ ...m, picked: starred.includes(m.value) })),
       { title: `Starred models of ${name}`, placeHolder: "Starred models are listed first" });
     if (!picked) return;
     const now = new Set(picked.map((x) => x.value));

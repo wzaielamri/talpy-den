@@ -293,17 +293,18 @@ export function chipsOf(form: NewChatForm, s: NewChatState): { chips: { kind: Op
   return { chips, hint: chips.length ? "" : WORDS.afterFirst };
 }
 
-// A choice of a menu of what it starts with; section: the heading over it ("": a line); star: it can be starred
-export interface OptionRow { value: string; label: string; detail: string; checked: boolean; section?: string; starred?: boolean }
+// A choice of a menu of what it starts with; section: the heading over it ("": a line); star: it can be starred; gone: a
+// starred model the agent doesn't offer any more, there for its star alone
+export interface OptionRow { value: string; label: string; detail: string; checked: boolean; section?: string; starred?: boolean; gone?: true }
 
 /** The rows of the model, effort or mode menu of an agent's options: the models with the starred ones first (section
  * headings where there are), what new chats start with marked (the agent's own default says so by its name); query: what's typed in its search box */
 export function optionRows(kind: OptionKind, e: Pick<NewChatEntry, "options" | "starts" | "starred">, value: string, query = ""): OptionRow[] {
-  const all = menuChoices(kind, e.options, value);
-  const rows = modelRows(all, kind === "model" ? e.starred : [], e.starts[kind], query);
+  const starred = kind === "model" ? e.starred : [];
+  const rows = modelRows(menuChoices(kind, e.options, value, starred), starred, e.starts[kind], query);
   const row = (r: (typeof rows.others)[number], section?: string): OptionRow => ({
     value: r.value, label: r.label, detail: [r.detail ?? "", r.isDefault && r.value ? WORDS.isDefault : ""].filter(Boolean).join(" · "), checked: r.value === value,
-    ...(section !== undefined ? { section } : {}), ...(kind === "model" && r.value ? { starred: r.starred } : {}),
+    ...(section !== undefined ? { section } : {}), ...(kind === "model" && r.value ? { starred: r.starred } : {}), ...(r.gone && r.value !== value ? { gone: true as const } : {}),
   });
   return [...rows.starred.map((r, i) => row(r, i ? undefined : WORDS.starred)), ...rows.others.map((r, i) => row(r, !i && rows.starred.length ? WORDS.allModels : undefined))];
 }

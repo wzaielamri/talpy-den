@@ -1691,6 +1691,25 @@ test("VS Code: what an agent's new chats start with, once it said what it offers
   assert.deepEqual(acp.started.map((s) => s.with), [{ model: "flash", effort: "", mode: "" }]);
 });
 
+test("VS Code: a starred model the agent doesn't offer any more is in Starred Models…, last, to take off; not in the lists you pick from", async () => {
+  const vscode = setup({ groups: [withFolders()] });
+  vscode.fake.values.set("starredModels", { gemini: ["old-one", "flash"] });
+  const chats = vscode.actions.withAgents!;
+  const models = [{ value: "", label: "Default model" }, { value: "pro", label: "Pro" }, { value: "flash", label: "Flash" }];
+  const last = () => vscode.fake.recorded.picks.at(-1)!.items.map((i) => [i.label, i.description, i.picked]);
+  await chats.pickStarred("acp:gemini", "Gemini CLI", models);
+  assert.deepEqual(last(), [["Pro", undefined, false], ["Flash", undefined, true], ["old-one", "Not offered any more", true]]);
+  vscode.fake.answer.pickMany = (items) => items.filter((i) => i.label === "Flash");
+  await chats.pickStarred("acp:gemini", "Gemini CLI", models);
+  assert.deepEqual(vscode.fake.values.get("starredModels"), { gemini: ["flash"] });
+  vscode.fake.values.set("starredModels", { gemini: ["old-one"] });
+  await chats.pickStartsWith("acp:gemini", "Gemini CLI", { models, efforts: [], modes: [] });
+  assert.deepEqual(last().map(([l]) => l), ["Default model", "Pro", "Flash"]);
+  // (nothing it offers known: it can't be told)
+  await chats.pickStarred("acp:gemini", "Gemini CLI", []);
+  assert.deepEqual(last(), [["old-one", undefined, true]]);
+});
+
 // An agent's group as the dashboard lists it on a machine (its id: the agent and the machine)
 const geminiOn = (host: string) => ({ ...work(host || undefined), id: `acp:gemini@${host}`, agent: "acp:gemini", name: "Gemini CLI" }) as unknown as Group;
 
