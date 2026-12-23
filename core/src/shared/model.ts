@@ -1543,11 +1543,12 @@ export function moveTargets(s: { model?: string | null } | undefined, accounts: 
 
 // When a chat a usage limit stopped can go on by itself (a minute after the
 // limit resets: jump.py --queue-continue), in ms, or 0. Not one open in
-// VS Code's Claude (its tab can't be ended), nor one at work again.
-export function goOnAt(s: { stopped?: Stop | null; chatId?: string; sessionId: string; pid?: number | null; entrypoint?: string; state?: string }): number {
+// VS Code's Claude (its tab can't be ended), nor in a session it was resumed
+// in, nor one at work again (talpy_den.py held_elsewhere).
+export function goOnAt(s: { stopped?: Stop | null; chatId?: string; sessionId: string; cleared?: boolean; pid?: number | null; entrypoint?: string; state?: string }): number {
   const stop = s.stopped;
   if (!stop || stop.kind !== "limit" || stop.over || !stop.resetsAt || !(s.chatId || s.sessionId)) return 0;
-  if (s.pid != null && (s.entrypoint === "claude-vscode" || s.state !== "idle" || s.sessionId !== s.chatId)) return 0;
+  if (s.pid != null && (s.entrypoint === "claude-vscode" || s.state !== "idle" || (s.sessionId !== s.chatId && !s.cleared))) return 0;
   return stop.resetsAt + 60_000;
 }
 

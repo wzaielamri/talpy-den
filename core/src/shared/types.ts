@@ -318,6 +318,7 @@ export interface Session {
   profileDir: string;
   sessionId: string;
   chatId: string;
+  cleared?: boolean; // a background chat on the conversation it went on in after a /clear: its sessionId is still its first
   starred?: boolean; // you starred it: once it isn't listed, it stays under Starred
   agent?: AgentId; // which coding agent; absent means "claude-code"
   agentName?: string; // its name, as the core has it (absent: agentNameOf's)

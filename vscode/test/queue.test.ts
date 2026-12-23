@@ -38,6 +38,8 @@ test("a chat a usage limit stopped can go on by itself after the reset", () => {
   assert.equal(goOnAt(row), NOW + 3660000); // a minute after the reset
   assert.equal(goOnAt({ sessionId: "c1", stopped }), NOW + 3660000); // a recent chat
   assert.equal(goOnAt({ ...row, entrypoint: "claude-vscode" }), 0); // its tab can't be ended
+  assert.equal(goOnAt({ ...row, sessionId: "c0" }), 0); // (nor what it was resumed in)
+  assert.equal(goOnAt({ ...row, sessionId: "c0", cleared: true }), NOW + 3660000); // a background chat after a /clear: itself
   assert.equal(goOnAt({ ...row, state: "working" }), 0); // at work again
   assert.equal(goOnAt({ ...row, stopped: { ...stopped, over: true } }), 0); // it can go on now
   assert.equal(goOnAt({ ...row, stopped: { ...stopped, resetsAt: null } }), 0); // when isn't known
