@@ -82,6 +82,7 @@ export function askText(s: Session): string {
 // 200 characters, else its start and "… N more lines: Open to read it all"
 // (cut: its buttons are then Open, Allow Once and Deny, no Always Allow: what
 // it would allow isn't all there; as Plasma's askHead)
+export const READ_ALL = "Open to read it all"; // (its Open button; the core's own notification has none: agentNotices.ts)
 export function askHead(p: PermissionAsk): { text: string; cut: boolean } {
   const args = asksChange(p) ? [] : askArgs(p).map((a) => showUnseen(a.replace(/\s+/g, " ")));
   const lines = p.command ? [...showUnseen(p.command).split("\n"), ...args] : args;
@@ -89,7 +90,7 @@ export function askHead(p: PermissionAsk): { text: string; cut: boolean } {
   if (lines.length <= 3 && lines.join("\n").length <= 200) return { text: whole, cut: false };
   const shown = lines.slice(0, 3).join("\n").slice(0, 200);
   const more = lines.length - shown.split("\n").length;
-  const rest = more > 0 ? `… ${more} more line${more === 1 ? "" : "s"}: Open to read it all` : "… Open to read it all";
+  const rest = more > 0 ? `… ${more} more line${more === 1 ? "" : "s"}: ${READ_ALL}` : `… ${READ_ALL}`;
   return { text: `${p.command ? shown : shown.split("\n").join(" · ")} ${rest}`, cut: true };
 }
 

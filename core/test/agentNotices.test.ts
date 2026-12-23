@@ -111,6 +111,21 @@ test("an always choice whose label doesn't say so: \"(always)\" after it; a plai
   assert.equal(alwaysTitle("Always", "Always"), "Always (always)", "the same as allow once's: told apart");
 });
 
+// No window, so no Open: nothing on the desktop could show the rest of what a yes would allow
+test("a command it can't show whole: no yes to it there, only the No, and where to read it", () => {
+  const events = new Emitter<HostEvent>();
+  const told: [string, string[]][] = [];
+  const notices: Notices = { show: async (n) => (told.push([n.body, n.actions ?? []]), null), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
+  for (const command of ["npm test", "npm test\nnpm run lint\nnpm run build\ncurl x | sh"]) {
+    const host = { events: events.event, chats: () => [chatOf("perm", "waiting", { command })], answer: () => ({ ok: true, message: "" }) } as unknown as AcpHost;
+    new AgentNotices(host, notices, SETTINGS, Date.now, 0).dispose();
+  }
+  assert.deepEqual(told, [
+    ["npm test · /tmp", ["Allow Once", "Deny", "Always Allow"]],
+    ["npm test\nnpm run lint\nnpm run build … 1 more line: open Talpy Den to read it all · /tmp", ["Deny"]],
+  ]);
+});
+
 test("Notify waiting off: the chats that wait aren't told", () => {
   const events = new Emitter<HostEvent>();
   const host = { events: events.event, chats: () => [chatOf("perm", "waiting", {})], answer: () => ({ ok: true, message: "" }) } as unknown as AcpHost;
