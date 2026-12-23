@@ -2,8 +2,10 @@
 // (its session's config options, by their kind, and its modes), told by a chat as it starts or opens. New chat's menus
 // and Settings → Agents have them from here before the next chat runs. A model server's models are also noted as its
 // list is read, once for every machine: they're the server's. One file in Talpy Den's state folder, agent-options.json
-// (0600), an entry per machine and agent (its size: at most some hundred bytes a model; it's read whole each time).
+// (0600), an entry per machine and agent (its size: at most some hundred bytes a model; it's read whole each time);
+// an agent's or a server's go as you remove it, a host's as it's taken off the list.
 
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import type { AcpAgentId } from "../../agents";
 import { agentKeyOf } from "../../agents";
@@ -11,8 +13,9 @@ import { readObjectFile, updateObjectFile } from "../../app/stateFile";
 import type { AgentOptions, Choice, OptionKind } from "../../shared/agentOptions";
 import { MODELS_MAX, type ChatConfigOption } from "./chat";
 import { providerOf, serverIdOf } from "./opencode";
+import { OPTIONS_FILE } from "./recordsPath";
 
-export const OPTIONS_FILE = "agent-options.json";
+export { OPTIONS_FILE } from "./recordsPath";
 const ENTRIES_MAX = 200; // (machines × agents: the oldest go)
 const maxOf = (kind: OptionKind) => (kind === "model" ? MODELS_MAX : 200); // (its choices)
 const TEXT_MAX = 1024;
@@ -51,7 +54,7 @@ type Kept = { at: number } & Partial<Record<OptionKind, Choice[]>>;
 
 export class KeptOptions {
   private readonly file: string;
-  private readonly said = new Map<string, string>(); // (what this process last wrote of each: written again only once it changes)
+  private readonly said = new Map<string, string>(); // (what this process last wrote of each, and the file it's in then: written again only once either changes)
 
   constructor(stateDir: string, private readonly log: (m: string) => void = () => undefined, private readonly now: () => number = Date.now) {
     this.file = join(stateDir, OPTIONS_FILE);
@@ -89,10 +92,40 @@ export class KeptOptions {
     this.write(entryKey("", agent), { model: [{ value: "", label: defaultWords.model, detail: models[0] }, ...models.slice(0, MODELS_MAX).map((m) => ({ value: m, label: m }))] });
   }
 
+  /** An agent's entries dropped, every machine's: it's removed */
+  forget(agents: readonly AcpAgentId[]): void {
+    const keys = agents.map(agentKeyOf);
+    this.drop((agent) => keys.includes(agent));
+  }
+
+  /** A host's or a container's: it's taken off the list */
+  forgetMachine(machine: string): void {
+    this.drop((_agent, on) => on === machine);
+  }
+
+  private drop(gone: (agent: string, machine: string) => boolean): void {
+    const left = (all: Record<string, unknown>) => Object.entries(all).filter(([key]) => {
+      const at = key.indexOf("\t");
+      return !gone(key.slice(0, at), key.slice(at + 1));
+    });
+    try {
+      const all = this.all();
+      if (left(all).length < Object.keys(all).length) updateObjectFile(this.file, (current) => Object.fromEntries(left(current)), () => undefined);
+    } catch (error) {
+      this.log(`agents: what an agent offered wasn't dropped (${(error as NodeJS.ErrnoException)?.code ?? "it can't be written"})`);
+    }
+  }
+
+  // (which file it is now: another each time it's written, by whichever program)
+  private fileNow(): string {
+    const at = statSync(this.file, { throwIfNoEntry: false });
+    return at ? `${at.ino} ${at.mtimeMs}` : "";
+  }
+
   // (only what changed is written: a chat's start says the same nearly every time)
   private write(key: string, next: Partial<Record<OptionKind, Choice[]>>): void {
     const text = JSON.stringify(next);
-    if (this.said.get(key) === text) return;
+    if (this.said.get(key) === `${this.fileNow()} ${text}`) return;
     try {
       const merge = (was: Kept | undefined): Kept => {
         const merged: Kept = { ...(was && typeof was === "object" ? was : {}), at: this.now() };
@@ -106,7 +139,7 @@ export class KeptOptions {
       };
       const was = this.all()[key];
       if (was && was.at > this.now() - KEPT_NEW_MS && JSON.stringify({ ...merge(was), at: was.at }) === JSON.stringify({ ...was, at: was.at })) {
-        this.said.set(key, text);
+        this.said.set(key, `${this.fileNow()} ${text}`);
         return;
       }
       updateObjectFile(this.file, (current) => {
@@ -115,7 +148,7 @@ export class KeptOptions {
         entries.sort(([, a], [, b]) => ((b as Kept).at || 0) - ((a as Kept).at || 0));
         return Object.fromEntries(entries.slice(0, ENTRIES_MAX));
       }, () => undefined);
-      this.said.set(key, text);
+      this.said.set(key, `${this.fileNow()} ${text}`);
     } catch (error) {
       this.log(`agents: what an agent offers wasn't kept (${(error as NodeJS.ErrnoException)?.code ?? "it can't be written"})`);
     }

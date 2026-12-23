@@ -424,7 +424,10 @@ export class AgentsPage {
       case "add":
       case "remove":
         await setAdded(this.p.host, a.id, ask.act === "add");
-        if (ask.act === "remove") await moveChoices(this.p.host, a.id);
+        if (ask.act === "remove") {
+          await moveChoices(this.p.host, a.id);
+          this.options().forget([acpId(a.id)]);
+        }
         return "";
       case "allow": {
         const pkg = packageLaunches(a)[0];
@@ -719,7 +722,8 @@ export class AgentsPage {
       // (listed anew meanwhile: what was asked of those listed still)
       const got = new Map(servers.map((s) => [s.id, s]));
       this.servers = this.servers.map((s) => ({ ...s, ...got.get(s.id), name: s.name }));
-      for (const s of servers) if (s.agent && s.models?.length) this.options().noteModels(agentOf(s.agent) as AcpAgentId, s.models);
+      const listed = settingsOf(this.p.host).modelServers(); // (one removed meanwhile: nothing of it kept)
+      for (const s of servers) if (s.agent && s.models?.length && listed.some((x) => x.id === s.id)) this.options().noteModels(agentOf(s.agent) as AcpAgentId, s.models);
       this.local = local.map((s) => this.shown(s, "none", s.models, "", s.left));
     })().then(() => {
       this.reading = undefined;
@@ -784,6 +788,7 @@ export class AgentsPage {
       // (its agent's processes hold its key: they end once nothing at work uses them)
       this.retire(s.id);
       await removeConfig(this.p.stateDir(), s.id).catch(() => undefined);
+      if (!other) this.options().forget([s.id, ...earlierIds(this.p.stateDir(), s.id)].map(serverAgentId));
       return removed ? "" : { note: `${name} is removed. ${reached ? NO_KEY_FOUND : `Any key it has is still in the keyring. ${KEYRING_GONE}`}` };
     }
     if (ask.act === "edit" && ask.key === "") return this.removeKey(keyring, mine, ask.id);

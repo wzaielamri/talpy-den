@@ -14,7 +14,9 @@ import { newChatState } from "../src/agents/acp/chat";
 import type { AcpAsk, AcpChatView, AcpHost, HostEvent } from "../src/agents/acp/host";
 import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
 import { HERE, machineKey, machineOf, type Machine } from "../src/agents/acp/machine";
+import { KeptOptions } from "../src/agents/acp/options";
 import { recordsPath } from "../src/agents/acp/records";
+import { stateDirOf } from "../src/agents/acp/recordsPath";
 import { agentInfo } from "../src/agents/info";
 import type { Launch } from "../src/agents/acp/registry";
 import { Backend } from "../src/agents/claudeCode/backend";
@@ -1995,9 +1997,14 @@ test("an agent's own list: a failed ask is asked again, a host taken off forgets
     await dash.listAgentChats("", GEMINI, { launch });
     assert.equal(agents.listed.length, asks + 2, "asked again next time");
     fails = false;
+    const offered = new KeptOptions(stateDirOf(process.env));
+    for (const m of ["", "lab"]) offered.note(m, GEMINI, [{ id: "mode", name: "Mode", category: "mode", type: "select", value: "ask", options: [{ value: "ask", name: "Ask" }] }] as never, true);
+    priv.syncHosts();
+    assert.equal(Object.keys(offered.all()).length, 2);
     fake.values.set("sshHosts", []);
     priv.syncHosts();
     assert.deepEqual([...priv.agentRows.listed.keys()], ["|acp:gemini"]);
+    assert.deepEqual(Object.keys(offered.all()), ["gemini\t"], "what its agents offer there goes too");
   } finally {
     dash.dispose();
   }

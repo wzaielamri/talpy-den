@@ -475,6 +475,30 @@ test("goose on this computer has its local Ollama's models in its list, once Oll
   assert.deepEqual(row(page.now().agents, "goose").options?.models.map((c) => c.label), ["gemma3"]);
 });
 
+test("an agent or a model server removed: what it last offered goes with it, on every machine; a server VS Code lists too keeps its models", async () => {
+  const [a, b] = ["https://a.example/v1", "https://b.example/v1"];
+  const { hear, fake, stateDir, config } = pageOf({ models: { [a]: ["m"], [b]: ["m"] } });
+  fake.values.set("agents", { gemini: true, goose: true });
+  const kept = new KeptOptions(stateDir);
+  const MODE = [{ id: "mode", name: "Mode", category: "mode", type: "select", value: "ask", options: [{ value: "ask", name: "Ask" }] }] as never;
+  for (const agent of ["acp:gemini", "acp:goose"] as const) for (const m of ["", "lab"]) kept.note(m, agent, MODE, true);
+  await hear({ type: "agentsPage", act: "remove", host: null, agent: "goose" });
+  assert.deepEqual(Object.keys(kept.all()).sort(), ["gemini\t", "gemini\tlab"]);
+  await hear({ type: "agentServers", act: "add", name: "Work", url: a, key: "" });
+  kept.note("lab", serverAgentId(serverId(a)), MODE, true);
+  await hear({ type: "agentServers", act: "edit", id: serverId(a), name: "Work", url: b, key: null });
+  const servers = () => Object.keys(kept.all()).filter((k) => k.startsWith("server-")).length;
+  assert.equal(servers(), 3, "the old address's, for its earlier chats, and the new one's");
+  fs.mkdirSync(path.join(config, "Code", "User"), { recursive: true });
+  fs.writeFileSync(path.join(config, "Code", "User", "settings.json"), JSON.stringify({ "talpyDen.modelServers": [{ name: "Work", url: b }] }));
+  await hear({ type: "agentServers", act: "remove", id: serverId(b) });
+  assert.deepEqual([fake.values.get("modelServers"), servers()], [undefined, 3], "listed in VS Code still");
+  fs.rmSync(path.join(config, "Code"), { recursive: true });
+  fake.values.set("modelServers", [{ name: "Work", url: b }]);
+  await hear({ type: "agentServers", act: "remove", id: serverId(b) });
+  assert.equal(servers(), 0);
+});
+
 // No secret-tool or session bus at all (VS Code alone on a desktop without libsecret's tools): a server that needs no
 // key works all the same; one that has a key can't be kept
 test("model servers: without a keyring, one is added, moved and removed, saying a key may be there; a key typed is refused", async () => {

@@ -56,3 +56,24 @@ test("the file is written only when what an agent offers changed, whichever proc
   assert.notEqual(stamp(), was);
   assert.deepEqual(later.of("lab", SERVER).models.map((c) => c.value), ["", "a", "c"]);
 });
+
+test("an agent removed, or a host taken off the list: its entries go; said again after that, kept again", () => {
+  const dir = path.join(root, "forget");
+  const [kept, other] = [new KeptOptions(dir), new KeptOptions(dir)]; // (the app's, and VS Code's)
+  const GOOSE = "acp:goose" as AcpAgentId;
+  const goose = configOptionsOf([EFFORT]);
+  const entries = () => Object.keys(JSON.parse(fs.readFileSync(path.join(dir, OPTIONS_FILE), "utf8"))).sort();
+  for (const m of ["", "lab", "docker:web@lab"]) kept.note(m, GOOSE, goose, true);
+  kept.note("lab", SERVER, said(["m"], EFFORT), true);
+  const server = SERVER.slice("acp:".length);
+  assert.deepEqual(entries(), ["goose\t", "goose\tdocker:web@lab", "goose\tlab", `${server}\t`, `${server}\tlab`]);
+  other.forgetMachine("lab");
+  assert.deepEqual(entries(), ["goose\t", "goose\tdocker:web@lab", `${server}\t`]);
+  other.forget([SERVER]);
+  assert.deepEqual(entries(), ["goose\t", "goose\tdocker:web@lab"]);
+  kept.note("lab", GOOSE, goose, true);
+  assert.deepEqual(kept.of("lab", GOOSE).efforts.map((c) => c.value), ["", "high"], "the host is back: its next chat says it anew");
+  const none = new KeptOptions(path.join(root, "nothing"));
+  none.forget([GOOSE]);
+  assert.equal(fs.existsSync(path.join(root, "nothing")), false, "nothing kept: nothing written");
+});
