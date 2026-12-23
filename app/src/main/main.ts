@@ -65,7 +65,7 @@ import { colorModeOf, desktopOf, ThemeFollower } from "../../../core/src/app/fol
 import { appActions, runAppCommand } from "../../../core/src/app/commands";
 import { APP_ID, APP_UNITS, appSetUp, firstStart, followStartAtLogin, installedApp, claudeHereIn, planAccountIn, usageBarsWantedIn } from "../../../core/src/app/firstStart";
 import { importCounts, importOnce } from "../../../core/src/app/importSettings";
-import { dashboardCloses, lastWindowCloses, quitWithAgents, startsHidden } from "../../../core/src/app/trayHost";
+import { dashboardCloses, lastWindowCloses, quitWithAgents, restartArgs, startsHidden } from "../../../core/src/app/trayHost";
 import type { AppDesktop } from "../../../core/src/app/schema";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
@@ -284,12 +284,15 @@ if (!app.requestSingleInstanceLock()) {
     });
     shellPort.followView(tray);
     // (an upgrade while the installed app ran: the package restarted the core, which refuses the old app; it runs the core
-    // itself meanwhile, and offers to restart, as VS Code's Restart to Update)
+    // itself meanwhile, and offers to restart, as VS Code's Restart to Update; its agents' chats end with it, so it asks
+    // first while they're at work, as Quit does)
     const RESTART = "Restart Talpy Den";
     const updated = async () => {
       if ((await host.message("info", "Talpy Den was updated. Restart it to use the new version.", undefined, RESTART)) !== RESTART) return;
-      app.relaunch();
-      quit();
+      await quitAsking(() => {
+        app.relaunch({ args: restartArgs(process.argv) });
+        quit();
+      });
     };
     session = startAppSession({
       env, host, ports: { terminals, editor, chats, pages: dashboard, window: tray }, codeDir, lock, log: say("info"),

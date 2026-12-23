@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { mock, test } from "node:test";
 import * as zlib from "node:zlib";
 import type { AccountShown } from "../../core/src/accountSwitch";
-import { type DashboardClose, KEEP_RUNNING, type LastWindowClose, quitWithAgents, STOP_AND_QUIT } from "../../core/src/app/trayHost";
+import { type DashboardClose, KEEP_RUNNING, type LastWindowClose, quitWithAgents, restartArgs, STOP_AND_QUIT, STOP_AND_RESTART } from "../../core/src/app/trayHost";
 import type { AcpHost } from "../../core/src/agents/acp/host";
 import type { MessageLevel, MessageOptions } from "../../core/src/host";
 import { Emitter } from "../../core/src/events";
@@ -482,7 +482,27 @@ test("Quit with agents' chats at work asks first: Keep Running, Stop and Quit, C
   views.splice(0, views.length, { key: "w1", state: { state: "working" }, asks: [] });
   await ask(undefined);
   assert.equal(shown.at(-1)!.text, "1 agent chat is working. Stop it and quit?");
+  // a restart (after an update) there stops them as well: asked the same, in its own words, begun only once you say so
+  let restarts = 0;
+  const restart = async (choice: string | undefined) => {
+    const asked = shown.length;
+    const done = quit(() => void restarts++);
+    assert.ok(await until(() => shown.length === asked + 1, 2000), "asked");
+    answer = choice;
+    answered!();
+    await done;
+  };
+  const [quitsNow, cancelledNow] = [quits, cancelled.length];
+  await restart(undefined);
+  assert.deepEqual(shown.at(-1), { level: "warning", text: "1 agent chat is working. Stop it and restart?", options: { modal: true }, actions: [STOP_AND_RESTART] });
+  assert.deepEqual([restarts, quits, cancelled.length], [0, quitsNow, cancelledNow], "Cancel: nothing");
+  await restart(STOP_AND_RESTART);
+  assert.deepEqual([restarts, quits, cancelled.slice(cancelledNow)], [1, quitsNow, ["w1"]], "stopped, then restarted, in place of the quit");
+  // (where they outlive the app, the one that starts again finds them at work: nothing asked)
   kept = true;
+  const told = shown.length;
+  await quit(() => void restarts++);
+  assert.deepEqual([restarts, quits, shown.length], [2, quitsNow, told]);
   // the core says none at work now, or doesn't answer in time: Quit as before, no question
   const before = [quits, shown.length];
   views.splice(0, views.length);
@@ -490,6 +510,11 @@ test("Quit with agents' chats at work asks first: Keep Running, Stop and Quit, C
   busy = () => new Promise(() => undefined);
   await quit();
   assert.deepEqual([quits, shown.length], [before[0] + 2, before[1]]);
+});
+
+test("a restart comes back with its window, also when the app was started hidden at login", () => {
+  assert.deepEqual(restartArgs(["/opt/Talpy Den/talpy-den", "--hidden"]), []);
+  assert.deepEqual(restartArgs(["/opt/Talpy Den/talpy-den", "--ozone-platform=x11", "--hidden"]), ["--ozone-platform=x11"]);
 });
 
 // GNOME with Wayland: the tray's Quit Talpy Den came with an activation token (the AppIndicator extension gives one with
