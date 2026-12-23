@@ -30,14 +30,15 @@ const FIRST_DETAIL =
   "Setup enables the Talpy Den background service (talpy-den-core.socket), then asks you about each of these:\n" +
   "• Plan usage bars in Claude Code's status line\n" +
   "• Answering Claude's permission prompts from Talpy Den\n" +
-  "• Live mode, which shows each step of your chats as it happens\n" +
+  "• Live mode, which shows each step of Claude's chats as it happens\n" +
   "• Starting Talpy Den when you log in\n" +
   "• Checking for new versions\n\n" +
   "You can change any of these later. The summary at the end shows how.";
+const ADD_AGENTS = "Add the coding agents found on this computer?";
 const REPLACE = "Replace the background service installed by install.sh?";
 const SET_UP_BARS = "Add plan usage bars to Claude Code's status line?";
 const RELAY = "Answer Claude's permission prompts from Talpy Den?";
-const LIVE = "Turn on live mode?";
+const LIVE = "Turn on live mode for Claude's chats?";
 const LOGIN = "Start Talpy Den when you log in?";
 const UPDATES = "Check for new versions of Talpy Den?";
 const LAST = "Setup complete";
@@ -306,7 +307,7 @@ test("the status line's change is shown before it's made, and nothing changes on
     "• ~/.claude-work: snippet added to its status-line script\n   ~/.claude-work/statusline.sh\n\n" +
     "A backup of each changed file is saved next to it (.bak.<time>).");
   assert.deepEqual(snapshot(w.home), before, "nothing changed");
-  assert.ok(w.last()?.detail?.split("\n").includes("• Plan usage bars were not added. To add them later, choose Set Up Plan Usage Bars…"));
+  assert.ok(w.last()?.detail?.split("\n").includes("• Plan usage bars were not added. To add them later, choose Set Up Claude's Plan Usage Bars…"));
 
   // Yes: changed, each file backed up; and set up already the next time
   w.answer(setUpAnd({ [SET_UP_BARS]: "Yes" }));
@@ -314,9 +315,9 @@ test("the status line's change is shown before it's made, and nothing changes on
   assert.ok(fs.readFileSync(script, "utf8").includes(MARK_START));
   assert.ok(fs.readdirSync(path.dirname(script)).some((f) => f.startsWith("statusline.sh.bak.")));
   assert.ok(w.last()?.detail?.split("\n").includes(
-    "• Plan usage bars were added to Claude Code's status line, with a backup of each changed file. To remove them, choose Remove the Plan Usage Status-Line Snippet…"));
+    "• Plan usage bars were added to Claude Code's status line, with a backup of each changed file. To remove them, choose Remove Claude's Plan Usage Status-Line Snippet…"));
   assert.equal((await firstStart(w.deps, true))?.statusLine, "already");
-  assert.ok(w.last()?.detail?.split("\n").includes("• Plan usage bars are already in Claude Code's status line. To remove them, choose Remove the Plan Usage Status-Line Snippet…"));
+  assert.ok(w.last()?.detail?.split("\n").includes("• Plan usage bars are already in Claude Code's status line. To remove them, choose Remove Claude's Plan Usage Status-Line Snippet…"));
 });
 
 // Only while the usage bars are wanted (the window's context: an account with no plan usage or old numbers): with every
@@ -332,8 +333,8 @@ test("the status line's step is skipped unasked while every account's plan usage
   assert.ok(!w.texts().includes(SET_UP_BARS), "not asked");
   assert.equal(w.host.recorded.messages[0].options?.detail, FIRST_DETAIL.replace("• Plan usage bars in Claude Code's status line\n", ""));
   assert.deepEqual(snapshot(w.home), before, "nothing changed");
-  assert.equal(w.last()?.detail?.split("\n")[1], "• Plan usage is already available, so the status line was not changed. If an account's bars " +
-    "stay empty, choose Set Up Plan Usage Bars…");
+  assert.equal(w.last()?.detail?.split("\n")[2], "• Plan usage is already available, so the status line was not changed. If an account's bars " +
+    "stay empty, choose Set Up Claude's Plan Usage Bars…");
   for (const wanted of [true, undefined]) {
     said = wanted;
     w.host.recorded.messages.length = 0;
@@ -357,8 +358,8 @@ test("with no Claude plan account yet, the skipped status line's step says so", 
   w.answer(setUpAnd());
   assert.equal((await firstStart(w.deps))?.statusLine, "skipped");
   assert.ok(!w.texts().includes(SET_UP_BARS), "not asked");
-  assert.equal(w.last()?.detail?.split("\n")[1], "• No Claude plan account is signed in yet, so the status line was not changed. If an " +
-    "account's bars stay empty after you sign in, choose Set Up Plan Usage Bars…");
+  assert.equal(w.last()?.detail?.split("\n")[2], "• No Claude plan account is signed in yet, so the status line was not changed. If an " +
+    "account's bars stay empty after you sign in, choose Set Up Claude's Plan Usage Bars…");
 });
 
 // Another agent alone: nothing of Claude's asked, and no Claude folder made
@@ -371,10 +372,57 @@ test("with no Claude account on this computer, the steps for Claude are skipped 
   assert.deepEqual([report?.statusLine, report?.relay, report?.live], ["skipped", "skipped", "skipped"]);
   assert.ok(!w.texts().some((t) => [SET_UP_BARS, RELAY, LIVE].includes(t)), "not asked");
   assert.ok(!/Claude|Live mode/.test(w.host.recorded.messages[0].options?.detail ?? ""), "the first message lists none of them");
-  assert.equal(w.last()?.detail?.split("\n")[2], "• There's no Claude account on this computer, so the hook that answers its permission prompts was " +
-    "not added. If you add one, choose Answer Permission Prompts from Talpy Den…");
+  assert.deepEqual(w.last()?.detail?.split("\n").filter((l) => /Claude|ermission|ive mode|status line/.test(l)),
+    ["• Claude Code isn't set up on this computer. If you add it later, choose Set Up Talpy Den Again… for its settings."], "one line for all three");
   assert.deepEqual(snapshot(w.home), before, "nothing changed");
   assert.deepEqual([undefined, { context: {} }, { context: { "talpyDen.claudeHere": false } }].map(claudeHereIn), [undefined, undefined, false]);
+});
+
+// The agents installed here are looked for as the Agents page looks (their commands on PATH and in the folders agents are
+// installed in; none started: each stub would leave a file) and added on one yes, before Claude's questions
+test("the coding agents found here are offered in one question, only those not added yet", async () => {
+  const w = world();
+  const ran = path.join(w.root, "ran");
+  const install = (file: string) => write(file, `#!/bin/sh\necho "$0" >> '${ran}'\n`, 0o755);
+  install(path.join(w.home, ".local", "bin", "codex-acp"));
+  install(path.join(w.root, "bin", "goose")); // (a name other programs use too: its path is said)
+  w.deps.claudeHere = () => false;
+  const goose = `goose (${path.join(w.root, "bin", "goose")})`;
+
+  // No: nothing added
+  w.answer(setUpAnd({ [ADD_AGENTS]: "No" }));
+  assert.equal((await firstStart(w.deps))?.agents, "skipped");
+  assert.match(w.host.recorded.messages[0].options?.detail ?? "", /each of these:\n• Adding the coding agents found on this computer\n/);
+  assert.equal(w.texts()[1], ADD_AGENTS);
+  assert.equal(w.host.recorded.messages[1].options?.detail,
+    `Found: Codex, ${goose}. New Chat offers the agents you add. You can add or remove them later in Settings → Agents.`);
+  assert.deepEqual(w.deps.settings.agents(), {});
+  assert.equal(w.last()?.detail?.split("\n")[1], `• Not added: Codex, ${goose}. To add an agent later, open Settings → Agents and choose Add Agent…`);
+
+  // one added since: the other alone is asked about, and Yes adds it
+  await w.host.settings.update("agents", { "codex-acp": true });
+  w.answer(setUpAnd({ [ADD_AGENTS]: "Yes" }));
+  assert.equal((await firstStart(w.deps, true))?.agents, "done");
+  assert.ok(w.host.recorded.messages.filter((m) => m.text === ADD_AGENTS).at(-1)?.options?.detail?.startsWith(`Found: ${goose}. `));
+  assert.deepEqual(w.deps.settings.agents(), { "codex-acp": true, goose: true });
+
+  // all added: not asked, nor listed first; another installed since is found
+  w.host.recorded.messages.length = 0;
+  assert.equal((await firstStart(w.deps, true))?.agents, "already");
+  assert.ok(!w.texts().includes(ADD_AGENTS) && !w.host.recorded.messages[0].options?.detail?.includes("coding agents"));
+  assert.equal(w.last()?.detail?.split("\n")[1], `• The coding agents found on this computer were already added: Codex, ${goose}. To change this, open Settings → Agents.`);
+  install(path.join(w.home, ".local", "bin", "gemini"));
+  assert.equal((await firstStart(w.deps, true))?.agents, "done");
+  assert.deepEqual(w.deps.settings.agents(), { "codex-acp": true, goose: true, gemini: true });
+  assert.equal(fs.existsSync(ran), false, "none started");
+
+  // none here: not asked, one line
+  const none = world();
+  none.deps.claudeHere = () => false;
+  none.answer(setUpAnd());
+  assert.equal((await firstStart(none.deps))?.agents, "unavailable");
+  assert.ok(!none.texts().includes(ADD_AGENTS));
+  assert.equal(none.last()?.detail?.split("\n")[1], "• No coding agent was found on this computer. To add one, open Settings → Agents and choose Add Agent…");
 });
 
 // The app asks as its dashboard first shows, before the first check of this computer has answered: the first message
@@ -419,7 +467,7 @@ test("a status-line snippet that can't be read fails the status line's step alon
   const report = await firstStart(w.deps);
   assert.deepEqual([report?.statusLine, report?.relay], ["failed", "done"], "the rest went on");
   assert.ok(w.texts().includes(LOGIN));
-  assert.equal(w.last()?.detail?.split("\n")[1],
+  assert.equal(w.last()?.detail?.split("\n")[2],
     "• The status line was not changed: the status-line snippet couldn't be read " +
     "(ENOENT: no such file or directory, open '/opt/talpy-den/resources/core/statusline-snippet.sh').");
 });
@@ -430,16 +478,16 @@ test("the hooks are asked as install.sh asks, skipped when already on", async ()
   const report = await firstStart(w.deps);
   assert.deepEqual([report?.relay, report?.live], ["done", "skipped"]);
   for (const [text, detail] of [
-    [RELAY, "You can still answer them in Claude as well. This adds a hook to settings.json in each Claude profile. To turn it off later, choose Answer Permission Prompts from Talpy Den…"],
-    [LIVE, "Live mode shows each step of your chats as it happens. This adds a hook to settings.json in each Claude profile; Claude doesn't wait for it. To turn it off later, choose Live Mode…"],
+    [RELAY, "You can still answer them in Claude as well. This adds a hook to settings.json in each Claude profile. To turn it off later, choose Answer Claude's Permission Prompts from Talpy Den…"],
+    [LIVE, "Live mode shows each step of Claude's chats as it happens (any other agent's chats always do). This adds a hook to settings.json in each Claude profile; Claude doesn't wait for it. To turn it off later, choose Live Mode for Claude's Chats…"],
   ]) {
     const asked = w.host.recorded.messages.find((m) => m.text === text);
     assert.deepEqual([asked?.level, asked?.options?.modal, asked?.options?.detail, asked?.actions], ["info", true, detail, ["Yes", "No"]]);
   }
   assert.deepEqual(w.pane(), ["--relay status", "--relay on", "--live status"]);
   const lines = w.last()?.detail?.split("\n") ?? [];
-  assert.ok(lines.includes("• Permission prompts can be answered from Talpy Den. To turn this off, choose Answer Permission Prompts from Talpy Den…"), lines.join("\n"));
-  assert.ok(lines.includes("• Live mode is off. To turn it on, choose Live Mode…"), lines.join("\n"));
+  assert.ok(lines.includes("• Claude's permission prompts can be answered from Talpy Den. To turn this off, choose Answer Claude's Permission Prompts from Talpy Den…"), lines.join("\n"));
+  assert.ok(lines.includes("• Live mode is off for Claude's chats. To turn it on, choose Live Mode for Claude's Chats…"), lines.join("\n"));
 
   // both on: not asked; each one's copy brought up to date (on again), as install.sh does
   w.hook("live", true);
@@ -450,8 +498,8 @@ test("the hooks are asked as install.sh asks, skipped when already on", async ()
   assert.ok(!w.texts().slice(asked).includes(RELAY) && !w.texts().slice(asked).includes(LIVE), "not asked");
   assert.deepEqual(w.pane().slice(3), ["--relay status", "--relay on", "--live status", "--live on"]);
   const now = w.last()?.detail?.split("\n") ?? [];
-  assert.ok(now.includes("• Permission prompts can be answered from Talpy Den; its hook is up to date. To turn this off, choose Answer Permission Prompts from Talpy Den…"), now.join("\n"));
-  assert.ok(now.includes("• Live mode is on; its hook is up to date. To turn it off, choose Live Mode…"), now.join("\n"));
+  assert.ok(now.includes("• Claude's permission prompts can be answered from Talpy Den; its hook is up to date. To turn this off, choose Answer Claude's Permission Prompts from Talpy Den…"), now.join("\n"));
+  assert.ok(now.includes("• Live mode is on for Claude's chats; its hook is up to date. To turn it off, choose Live Mode for Claude's Chats…"), now.join("\n"));
 
   // pane.py refusing: failed, said with its message
   w.hook("live", false);
@@ -470,8 +518,8 @@ test("a step that throws is failed, and the rest goes on", async () => {
   const report = await firstStart(w.deps);
   assert.deepEqual([report?.relay, report?.live, report?.login], ["failed", "failed", "done"]);
   const lines = w.last()?.detail?.split("\n") ?? [];
-  assert.match(lines[2], /^• Permission prompts: .*map is not a function\.$/);
-  assert.match(lines[3], /^• Live mode: .*map is not a function\.$/);
+  assert.match(lines[3], /^• Permission prompts: .*map is not a function\.$/);
+  assert.match(lines[4], /^• Live mode: .*map is not a function\.$/);
   assert.ok(w.host.recorded.logs.some((l) => /^warn First start: Permission prompts: .*map is not a function$/.test(l)), w.host.recorded.logs.join("\n"));
 });
 
@@ -605,7 +653,7 @@ test("it runs once; again runs it again", async () => {
   w.show(path.join(w.appUnits, "talpy-den-core.socket"), "disabled", "inactive");
   w.answer(setUpAnd({ [SET_UP_BARS]: "Yes", [RELAY]: "Yes", [LIVE]: "Yes", [LOGIN]: "Yes", [UPDATES]: "Yes" }));
   const report = await firstStart(w.deps);
-  assert.deepEqual(report, { core: "done", statusLine: "done", relay: "done", live: "done", login: "done", updates: "done" });
+  assert.deepEqual(report, { core: "done", agents: "unavailable", statusLine: "done", relay: "done", live: "done", login: "done", updates: "done" });
   assert.equal(w.deps.state.get("app.setUp", undefined), "test", "the version that ran it");
   // the steps in install.sh's order (then the app's own), then the last message: what was done, and how to undo each
   assert.deepEqual(w.texts().filter((t) => !t.startsWith("Plan usage bars are set up.")), [FIRST, SET_UP_BARS, RELAY, LIVE, LOGIN, UPDATES, LAST]);
@@ -613,9 +661,10 @@ test("it runs once; again runs it again", async () => {
   assert.deepEqual([last.level, last.options?.modal, last.actions], ["info", true, []]);
   assert.equal(last.options?.detail, [
     `• ${CORE_ON}`,
-    "• Plan usage bars were added to Claude Code's status line, with a backup of each changed file. To remove them, choose Remove the Plan Usage Status-Line Snippet…",
-    "• Permission prompts can be answered from Talpy Den. To turn this off, choose Answer Permission Prompts from Talpy Den…",
-    "• Live mode is on. To turn it off, choose Live Mode…",
+    "• No coding agent besides Claude Code was found on this computer. To add one, open Settings → Agents and choose Add Agent…",
+    "• Plan usage bars were added to Claude Code's status line, with a backup of each changed file. To remove them, choose Remove Claude's Plan Usage Status-Line Snippet…",
+    "• Claude's permission prompts can be answered from Talpy Den. To turn this off, choose Answer Claude's Permission Prompts from Talpy Den…",
+    "• Live mode is on for Claude's chats. To turn it off, choose Live Mode for Claude's Chats…",
     "• Talpy Den will start when you log in. You can change this with the Start at login setting.",
     "• Talpy Den will check for new versions once a day. You can change this with the Check for new versions setting.",
   ].join("\n"));

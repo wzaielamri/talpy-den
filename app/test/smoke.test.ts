@@ -2747,12 +2747,12 @@ describe("first start", skip, () => {
         assert.ok(await until(async () => (await box.count()) === 0 || (await box.locator(".dialog-message").innerText()) !== text, 10000), `${text}: answered`);
       }
       assert.ok(asked.includes("Answer Claude's permission prompts from Talpy Den?"), asked.join(" | "));
-      assert.ok(asked.includes("Turn on live mode?"), asked.join(" | "));
+      assert.ok(asked.includes("Turn on live mode for Claude's chats?"), asked.join(" | "));
       assert.ok(!asked.includes("Start Talpy Den when you log in?"), "not asked from a checkout");
       assert.ok(!asked.includes("Check for new versions of Talpy Den?"), "not asked from a checkout");
       const lines = last.split("\n");
       assert.equal(lines[0], "• No background service is installed (this app runs from a source checkout), so Talpy Den runs it inside the app.");
-      assert.ok(lines.includes("• Permission prompts are answered in Claude only. To change this, choose Answer Permission Prompts from Talpy Den…"), last);
+      assert.ok(lines.includes("• Claude's permission prompts are answered in Claude only. To change this, choose Answer Claude's Permission Prompts from Talpy Den…"), last);
       assert.deepEqual(lines.slice(-2), [
         "• Start at login is available only in the installed app (this one runs from a source checkout).",
         "• Checking for new versions is available only in the installed app (this one runs from a source checkout).",
