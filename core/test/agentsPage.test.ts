@@ -55,9 +55,9 @@ function spyKeyring(o: { available?: boolean; lookupFails?: boolean; clearFails?
 // The section's core over a FakeHost: this computer found as found says (a stand-in search; lab answers with labFound),
 // the hosts shown (lab), its own state folder, a keyring and a fetch of its own (models: each address's model list)
 function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; models?: Record<string, string[]>; acp?: Partial<AcpHost>; runners?: string[];
-                     install?: AgentsPagePorts["install"]; slow?: Record<string, Promise<void>> } = {}) {
+                     install?: AgentsPagePorts["install"]; slow?: Record<string, Promise<void>>; client?: "app" | "vscode" } = {}) {
   forgetFound();
-  const fake = new FakeHost({ client: "app" });
+  const fake = new FakeHost({ client: o.client ?? "app" });
   fake.answer.message = (_text, actions) => (actions.includes("Remove") ? "Remove" : undefined); // (a server's Remove…: yes)
   const stateDir = path.join(root, `state-${dirs}`);
   const config = path.join(root, `config-${dirs++}`); // (its XDG_CONFIG_HOME: VS Code's user settings there)
@@ -539,6 +539,52 @@ test("model servers: keys of servers no longer listed, counted as the section lo
   } finally {
     fs.rmSync(path.join(root, ".var"), { recursive: true, force: true });
   }
+});
+
+// The app and VS Code list their servers each in its own settings, and share a key by the server's address: one still
+// listed in the other keeps it
+test("model servers: a key stays while VS Code (from there: the app, or another edition) lists the server too, and that's said", async () => {
+  const [a, b, c] = ["a", "b", "c"].map((n) => `https://${n}.example.org/v1`);
+  const listIn = (config: string, folder: string, key: string, ...urls: string[]) => {
+    fs.mkdirSync(path.join(config, folder), { recursive: true });
+    fs.writeFileSync(path.join(config, folder, "settings.json"), JSON.stringify({ [key]: urls.map((url) => ({ name: "A", url })) }));
+  };
+  const open = (client: "app" | "vscode") => {
+    const k = spyKeyring();
+    const p = pageOf({ keyring: k.keyring, client });
+    for (const url of [a, b]) k.held.set(serverId(url), KEY);
+    p.fake.values.set("modelServers", [{ name: "A", url: a }, { name: "B", url: b }]);
+    return { ...p, held: () => [...k.held.keys()], asked: () => p.fake.recorded.messages.at(-1)?.options?.detail };
+  };
+  let p = open("app");
+  listIn(p.config, "Code/User", "talpyDen.modelServers", a);
+  fs.mkdirSync(path.join(p.config, "VSCodium", "User"), { recursive: true });
+  fs.writeFileSync(path.join(p.config, "VSCodium", "User", "settings.json"), "{ not json"); // (one that can't be read hides none of the others)
+  let s = lastServers(await p.hear({ type: "agentServers", act: "edit", id: serverId(a), name: "A", url: a, key: "" }));
+  assert.deepEqual([s.said, s.ok, p.fake.recorded.messages.length, p.held()],
+    ["The key is kept: VS Code lists this server too, with the same key. Remove the server there first.", undefined, 0, [serverId(a), serverId(b)]]);
+  s = lastServers(await p.hear({ type: "agentServers", act: "edit", id: serverId(a), name: "A", url: c, key: null }));
+  assert.deepEqual([s.said, s.ok, p.held()], ["Its key is kept for the old address too: VS Code still lists the server there.", true, [serverId(a), serverId(b), serverId(c)]]);
+  p = open("app");
+  listIn(p.config, "Code/User", "talpyDen.modelServers", a);
+  s = lastServers(await p.hear({ type: "agentServers", act: "remove", id: serverId(a) }));
+  assert.deepEqual([s.said, p.held(), p.fake.values.get("modelServers"), p.asked()], [undefined, [serverId(a), serverId(b)], [{ name: "B", url: b }],
+    "It's taken off the list. Any key it has stays in the desktop keyring: VS Code lists this server too, with the same key."]);
+  await p.hear({ type: "agentServers", act: "remove", id: serverId(b) });
+  assert.deepEqual(p.held(), [serverId(a)], "B's: listed nowhere else");
+  // (from VS Code: its own settings are among those looked at)
+  p = open("vscode");
+  listIn(p.config, "Code/User", "talpyDen.modelServers", a, b);
+  listIn(p.config, "talpy-den", "modelServers", a);
+  await p.hear({ type: "agentServers", act: "remove", id: serverId(a) });
+  assert.match(p.asked() ?? "", /: the Talpy Den app lists this server too, with the same key\.$/);
+  await p.hear({ type: "agentServers", act: "remove", id: serverId(b) });
+  assert.deepEqual(p.held(), [serverId(a)]);
+  p = open("vscode");
+  for (const folder of ["Code/User", "VSCodium/User"]) listIn(p.config, folder, "talpyDen.modelServers", b);
+  await p.hear({ type: "agentServers", act: "remove", id: serverId(b) });
+  assert.match(p.asked() ?? "", /: another VS Code edition lists this server too, with the same key\.$/);
+  assert.equal(lastServers(await p.hear({ type: "agentServers", act: "load" })).orphans, 0);
 });
 
 test("model servers: no key counted when whose keys they are can't be told; a server removed takes its OpenCode settings file with it", async () => {

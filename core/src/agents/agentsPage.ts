@@ -34,6 +34,7 @@ import { join } from "node:path";
 import { acpId, agentKeyOf, CLAUDE_CODE, type AcpAgentId, type AgentId } from "../agents";
 import { stripJsonc } from "../app/importSettings";
 import { problemWith, specOf } from "../app/schema";
+import { settingsPath } from "../app/settingsFile";
 import type { HostServices } from "../host";
 import { AGENT_KEY, settingsOf } from "../settings";
 import { type AgentOptions, CLAUDE_OPTIONS, listOf, OPTION_KINDS, type OptionKind } from "../shared/agentOptions";
@@ -721,12 +722,14 @@ export class AgentsPage {
       const s = mine.find((x) => x.id === ask.id);
       if (!s) return "That server isn't listed any more.";
       const name = shortLine(s.name, NAME_MAX) || s.url;
+      const other = await this.listedElsewhere(s.id);
       const sure = await this.question("warning", `Remove ${name}?`,
-        "It's taken off the list, and any key it has is deleted from the desktop keyring. This can't be undone.", "Remove");
+        other ? `It's taken off the list. Any key it has stays in the desktop keyring: ${other} lists this server too, with the same key.`
+          : "It's taken off the list, and any key it has is deleted from the desktop keyring. This can't be undone.", "Remove");
       if (sure !== "Remove") return "";
-      let removed: boolean;
+      let removed = !!other;
       try {
-        removed = await keyring.clear(s.id);
+        if (!other) removed = await keyring.clear(s.id);
       } catch (e) {
         return `${e instanceof Error ? e.message : String(e)} ${name} is kept.`;
       }
@@ -788,6 +791,8 @@ export class AgentsPage {
     if (ask.key !== null || moved) this.retire(was.id);
     if (moved) this.retire(id);
     if (moved && key) {
+      const other = await this.listedElsewhere(was.id);
+      if (other) return { note: `${left && `${left} `}Its key is kept for the old address too: ${other} still lists the server there.` };
       // (its old key: taken out once it's kept at the new address)
       try {
         await keyring.clear(was.id);
@@ -813,6 +818,8 @@ export class AgentsPage {
   private async removeKey(keyring: Keyring, mine: ModelServer[], id: string): Promise<string> {
     const was = mine.find((x) => x.id === id);
     if (!was) return "That server isn't listed any more.";
+    const other = await this.listedElsewhere(id);
+    if (other) return `The key is kept: ${other} lists this server too, with the same key. Remove the server there first.`;
     const sure = await this.question("warning", `Remove the key for ${shortLine(was.name, NAME_MAX) || was.url}?`, "It's deleted from the keyring.", "Remove Key");
     if (sure !== "Remove Key") return "";
     this.retire(was.id);
@@ -823,6 +830,15 @@ export class AgentsPage {
     }
   }
 
+  // Who else lists a server, by its address, so uses the same key: from the app, VS Code; from VS Code, the app, or
+  // another edition (this one's own settings are among those read). "": nobody whose settings can be read
+  private async listedElsewhere(id: string): Promise<string> {
+    const vscode = (await vscodeServers(this.p.env())).filter((ids) => ids?.includes(id)).length;
+    if (this.p.host.environment.client !== "vscode") return vscode ? "VS Code" : "";
+    if ((await serversIn(settingsPath(this.p.env()), "modelServers"))?.includes(id)) return "the Talpy Den app";
+    return vscode > 1 ? "another VS Code edition" : "";
+  }
+
   // Keys the keyring holds for servers listed neither in Talpy Den's settings nor in VS Code's; none when whose they are
   // can't be told: an entry of the setting that isn't a server (written by hand: it may be one whose key is there),
   // VS Code's settings that can't be read, the keyring's list
@@ -830,10 +846,11 @@ export class AgentsPage {
     const mine = settingsOf(this.p.host).modelServers();
     const raw = this.p.host.settings.inspect("modelServers")?.global;
     if (raw !== undefined && (!Array.isArray(raw) || raw.length !== mine.length)) return [];
-    const vscode = await vscodeServers(this.p.env());
-    const held = vscode && (await keyring.list());
-    if (!vscode || !held) return [];
-    const listed = new Set([...mine.map((s) => s.id), ...vscode]);
+    const others = await vscodeServers(this.p.env());
+    if (this.p.host.environment.client === "vscode") others.push(await serversIn(settingsPath(this.p.env()), "modelServers"));
+    const held = others.includes(null) ? null : await keyring.list();
+    if (!held) return [];
+    const listed = new Set([...mine.map((s) => s.id), ...others.flatMap((ids) => ids ?? [])]);
     return held.filter((id) => SERVER_ID.test(id) && !listed.has(id));
   }
 
@@ -884,25 +901,25 @@ export class AgentsPage {
   }
 }
 
-// The servers' ids VS Code's user settings list (talpyDen.modelServers, in each edition's settings.json, its Flatpak's
-// too: vscodeCopilot.ts vsCodeDataFolders), or null when one of those is there and can't be read
-async function vscodeServers(env: Readonly<NodeJS.ProcessEnv>): Promise<string[] | null> {
-  const ids: string[] = [];
-  for (const file of vsCodeDataFolders(env).map((d) => join(d, "User", "settings.json"))) {
-    const text = await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? "" : null));
-    if (text === null) return null;
-    if (!text) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(stripJsonc(text.replace(/^\uFEFF/, "")));
-    } catch {
-      return null;
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    const list = (parsed as Record<string, unknown>)["talpyDen.modelServers"];
-    ids.push(...serversOf(Array.isArray(list) ? list : []).map((s) => s.id));
+// The servers' ids VS Code's user settings list, edition by edition (each one's settings.json, its Flatpak's too:
+// vscodeCopilot.ts vsCodeDataFolders), as serversIn reads each
+function vscodeServers(env: Readonly<NodeJS.ProcessEnv>): Promise<(string[] | null)[]> {
+  return Promise.all(vsCodeDataFolders(env).map((d) => serversIn(join(d, "User", "settings.json"), "talpyDen.modelServers")));
+}
+
+// The servers' ids a settings file lists under key (none: there's no such file), or null when it can't be read
+async function serversIn(file: string, key: string): Promise<string[] | null> {
+  const text = await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? "" : null));
+  if (!text) return text === null ? null : [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stripJsonc(text.replace(/^\uFEFF/, "")));
+  } catch {
+    return null;
   }
-  return ids;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const list = (parsed as Record<string, unknown>)[key];
+  return serversOf(Array.isArray(list) ? list : []).map((s) => s.id);
 }
 
 // A setting's entry's server id (its address as checkUrl keeps it), or "" for one that isn't a server

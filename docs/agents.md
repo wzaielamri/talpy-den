@@ -55,7 +55,7 @@ The app's settings have an **Agents** section, before **Chats**. **On** picks th
 
 **What new chats start with** is on each card too: the model, the reasoning effort and the permission mode, as far as the agent has them. An agent's own models and modes show after its first chat on a machine. In a model list, the star next to a model (or Alt+S on it) puts it first from then on, here and in New chat; a long list has a search box. If an agent doesn't take the model or the permission mode picked for a new chat, your first message isn't sent: it's in Talpy Chat's reply box, with a line that says what wasn't taken.
 
-In VS Code, **Agents…** (the Command Palette, or the view's **⋯** menu) lists the same agents and changes the same things, and **Default Agent…** picks the one New Chat… starts with. VS Code keeps its own settings ([In VS Code](vscode.md#agents)), apart from the app's. A model server's key is the same in both: it's in your desktop keyring.
+In VS Code, **Agents…** (the Command Palette, or the view's **⋯** menu) lists the same agents and changes the same things, and **Default Agent…** picks the one New Chat… starts with. VS Code keeps its own settings ([In VS Code](vscode.md#agents)), apart from the app's. A model server's key is the same in both: it's in your desktop keyring. While both list a server, removing it (or its key) in one keeps the key for the other, and says so.
 
 ## Signing in
 
