@@ -134,12 +134,12 @@ body.vscode-high-contrast-light :is(.pane-chip.asked, .td-hero-headline) {
 }
 
 /* (High Contrast's own colours where they don't read: High Contrast Light's on a row's shade under the pointer, High
-   Contrast Dark's red on a row's tag under the pointer) */
+   Contrast Dark's red and blue on what a click works on in a row, under the pointer) */
 body.vscode-high-contrast-light .session:hover {
   --td-cap: 0.127;
 }
 
-body.vscode-high-contrast:not(.vscode-high-contrast-light) .session .tag.clickable:hover {
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .session :is(.tag.clickable:hover, button.wf-phase-line:hover, .agent-headrow:hover > .agent-head) {
   --td-floor: 0.395;
 }
 
@@ -4332,6 +4332,54 @@ span.cv-unmarked {
   pointer-events: auto;
 }
 
+.pane-made-acts .icon {
+  display: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* In a narrow chat the name has the whole line, and the two, their icons, lie over its end while they show, on the
+   hovered line's ground, as a row's buttons */
+@container (max-width: 440px) {
+  .pane-made-head {
+    position: relative;
+  }
+
+  .pane-made-head > .pane-made-line {
+    flex-grow: 1;
+  }
+
+  .pane-made-acts {
+    position: absolute;
+    inset: 1px 2px 1px auto;
+    align-items: center;
+    margin: 0;
+    padding-left: 4px;
+    background: var(--pane-ground);
+  }
+
+  .pane-made-acts .md-copy {
+    height: 20px;
+    padding: 0 3px;
+  }
+
+  .pane-made-acts .icon {
+    display: block;
+  }
+
+  .pane-made-acts .md-copy > span {
+    display: none;
+  }
+
+  .pane-made:hover .pane-made-line {
+    background: var(--td-hover);
+  }
+
+  .pane-made:hover .pane-made-acts {
+    background: linear-gradient(var(--td-hover), var(--td-hover)), var(--pane-ground);
+  }
+}
+
 .pane-made-acts .md-copy[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
@@ -6774,7 +6822,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 
 .md ul,
 .md ol {
-  padding-left: 1.5em;
+  padding-inline-start: 1.5em;
 }
 
 /* (a list item after another: :is(ul, ol) > li weighs as "li + li" did, (0,1,2)) */
@@ -6837,6 +6885,32 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   unicode-bidi: isolate;
 }
 
+/* A block of a language written right to left (dir: util/textDirection.ts): code in it stays left to right, an address
+   too; a line or a cell that starts with another language reads its own way, at the same side */
+.md [dir="rtl"] code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.md [dir="rtl"] a,
+.md [dir="rtl"] :is(li, th, td) {
+  unicode-bidi: plaintext;
+}
+
+.md [dir="rtl"] :is(li, th:not([class]), td:not([class])) {
+  text-align: right;
+}
+
+/* (your messages and what's asked, each line by its first letter) */
+.pane-you-text,
+.ask-question-text,
+.ask-question-desc,
+.ask-option > span,
+.ask-option-desc {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+
 .md-codeblock {
   overflow: hidden;
   border: 1px solid var(--td-border);
@@ -6886,8 +6960,8 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 }
 
 .md blockquote {
-  padding-left: 10px;
-  border-left: 3px solid var(--pane-claude, var(--td-border));
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--pane-claude, var(--td-border));
   color: var(--td-muted);
 }
 
@@ -6915,7 +6989,8 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   justify-content: center;
   width: 1em;
   height: 1em;
-  margin: 0 0.45em 0 -1.45em;
+  margin-block: 0;
+  margin-inline: -1.45em 0.45em;
   border: 1px solid var(--td-muted);
   border-radius: 3px;
   vertical-align: middle; /* (empty or not, at one height) */
@@ -6948,7 +7023,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 .md-table td {
   padding: 4px 10px;
   border: 1px solid var(--td-border);
-  text-align: left;
+  text-align: start;
   word-break: normal;
   overflow-wrap: break-word;
 }
@@ -10578,8 +10653,9 @@ body.vscode-high-contrast-light [data-chat-color="white"] {
   --chat-color-edge: var(--vscode-foreground);
 }
 
-/* (High Contrast Dark's Blue, #0000ee, is 2.2:1 on its black: its bright one, 4.4:1, for a dot and a stripe) */
-body.vscode-high-contrast:not(.vscode-high-contrast-light) :is([data-chat-color="blue"], [data-chat-stripe="blue"]) {
+/* (High Contrast Dark's Blue, #0000ee, is 2.2:1 on its black: its bright one, 4.4:1, for a dot and a row's stripe, below;
+   the row's tint is Blue itself) */
+body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-color="blue"] {
   --vscode-terminal-ansiBlue: var(--vscode-terminal-ansiBrightBlue, #5c5cff);
 }
 
@@ -10649,6 +10725,10 @@ body.vscode-high-contrast-light [data-chat-stripe] {
 body.vscode-light [data-chat-stripe="black"],
 body.vscode-high-contrast-light [data-chat-stripe="black"] {
   --row-tint: 4%;
+}
+
+body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-stripe="blue"] {
+  box-shadow: inset 3px 0 0 var(--vscode-terminal-ansiBrightBlue, #5c5cff);
 }
 
 body.vscode-dark [data-chat-stripe="black"],

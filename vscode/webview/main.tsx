@@ -51,6 +51,7 @@ import { commandsTold, openCommandMenu } from "./util/appCommands";
 import { HeldView } from "./util/heldView";
 import { pageScrollbarWidth, pageScrollTo, pageScrollTop } from "./util/pageScroll";
 import { shell, titleBar } from "./util/shell";
+import { boxesFollowText } from "./util/textDirection";
 import { FieldHold } from "./util/unseen";
 import { hostVisible, limitsAnswer, liveViews, pageVisible, permsAnswer, projectsAnswer, petColorsVersion, readAgain, recapAgain, ruleWaits, viewState, weekAnswer, weekRevokeAnswer, weekRuleAnswer } from "./util/stores";
 
@@ -378,6 +379,7 @@ function start(): void {
 
   // (the app's window's own title bar: the page laid out under it from the start, the area too)
   if (shell === "app" && titleBar) html.classList.add("app-titled");
+  boxesFollowText();
   const root = document.createElement("div");
   root.id = "root";
   document.body.appendChild(root);

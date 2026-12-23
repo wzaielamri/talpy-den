@@ -16,6 +16,7 @@ import { followWindow } from "./components/WindowControls";
 import { commandsTold } from "./util/appCommands";
 import { keeping } from "./util/keptPlace";
 import { shell, titleBar } from "./util/shell";
+import { boxesFollowText } from "./util/textDirection";
 
 const api = acquireVsCodeApi();
 // (VS Code's page starts where it was: its webview's state, or the place it was moved from)
@@ -35,6 +36,7 @@ function start(): void {
       if (m && typeof m === "object" && m.type === "appCommands") commandsTold.set(m);
     });
   }
+  boxesFollowText();
   const root = document.createElement("div");
   root.id = "root";
   document.body.appendChild(root);

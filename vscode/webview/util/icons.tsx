@@ -9,7 +9,7 @@ import { TONES, memoryMeaning, vscode, type Meaning, type Tone } from "../../ven
 import talpyChatSvg from "../../media/talpy-chat.svg";   // (a data: URL: esbuild's dataurl loader)
 import talpyDenSvg from "../../media/icon.svg";
 
-export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "desktop" | "box" | "eye" | "external" | "play" | "film" | "back" | "search" | "login" | "logout" | "home" | "cloudDownload" | "sparkle" | "edit" | "send" | "repeat" | "star" | "add" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled" | "target" | "listFlat" | "sidebarLeft" | "sidebarLeftOff" | "viewDashboard" | "viewChats" | "screenFull" | "fold" | "unfold";
+export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "desktop" | "box" | "eye" | "external" | "play" | "film" | "back" | "search" | "login" | "logout" | "home" | "cloudDownload" | "sparkle" | "edit" | "send" | "repeat" | "star" | "add" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "save" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled" | "target" | "listFlat" | "sidebarLeft" | "sidebarLeftOff" | "viewDashboard" | "viewChats" | "screenFull" | "fold" | "unfold";
 
 const shapes: Record<IconName, JSX.Element> = {
   repeat: (
@@ -185,6 +185,13 @@ const shapes: Record<IconName, JSX.Element> = {
     <>
       <path d="M8.5 13.75H4a1 1 0 0 1-1-1v-9.5a1 1 0 0 1 1-1h4.25l3 3V8" />
       <path d="M8 2.25v3.25h3.25M9.5 11.75h5M12.75 10l1.75 1.75-1.75 1.75" />
+    </>
+  ),
+  // a floppy disk, VS Code's save
+  save: (
+    <>
+      <path d="M2.75 3.75a1 1 0 0 1 1-1h7.25l2.25 2.25v7.25a1 1 0 0 1-1 1h-8.5a1 1 0 0 1-1-1z" />
+      <path d="M5.25 2.75v3h4.5v-3M4.75 13.25v-4.5h6.5v4.5" />
     </>
   ),
   import: (
@@ -445,6 +452,10 @@ export const I = vscode as Readonly<Record<Meaning, IconName>>;
 // agent, a model server's): one plain line icon, VS Code's code, wherever an agent's icon is drawn. Not a meaning of
 // icons.mjs: the widgets list no other agents
 export const AGENT_ICON: IconName = "code";
+
+// A made picture's Save as… in a narrow chat, where its words have no room (the table has the widgets' icons for save, and
+// none for VS Code, whose buttons say it)
+export const SAVE_ICON: IconName = "save";
 
 // The icons colored where the color says something (icons.mjs TONES: cancel
 // and delete red, done and allow green, a star yellow…); undefined: plain
