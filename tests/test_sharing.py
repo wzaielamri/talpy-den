@@ -411,7 +411,7 @@ class PlanComesAlongTests(SharedFixture):
 
 
 class WhoHasItTests(SharedFixture):
-    """Which accounts have a chat, and Share with all accounts, which leaves out those you hid."""
+    """Which accounts have a chat, and Share with All Accounts, which leaves out those you hid."""
 
     def on(self):
         return {a["name"]: (a["hidden"], a["copy"], a["plan"]) for a in sharing.who_has(self.profiles(), self.CHAT, self.home)}
@@ -1013,7 +1013,7 @@ class SentWhereItsAskedTests(SharedFixture):
 
 
 class StillInUseTests(SharedFixture):
-    """What Delete, Keep only on and the clean-up leave: a chat, or what's kept of one, that an account still uses."""
+    """What Delete, Keep Only on and the clean-up leave: a chat, or what's kept of one, that an account still uses."""
 
     COPY = "1b2c3d4e-0000-4000-8000-0000000000bb"
 

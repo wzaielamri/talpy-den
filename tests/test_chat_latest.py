@@ -3,7 +3,7 @@ Bookmarks.qml, PaneKeys.qml, FindBar.qml, NewBelow.qml) and VS Code's page
 (chat/ChatView.tsx), read as text where nothing runs them.
 
 A bookmark further back than what's shown is read for (pane.py --reach: up to
-2000 items), and so is Show earlier. Plasma's list made every row of what came
+2000 items), and so is Show Earlier. Plasma's list made every row of what came
 in, in one go (1,900 rows held the window up 12 s): now it makes those near
 what you read first and the rest a few at a time (fill.mjs: its arithmetic and
 its duty cap have node tests, vscode/test/fill.test.ts); a jump, a search's

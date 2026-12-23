@@ -2287,7 +2287,7 @@ class GrantedTests(Projects):
                          (False, "~/repos/app/.claude/settings.json is shared through git: change it there"))
         self.assertEqual(shared.read_text(), before)
         self.assertEqual(week.revoke_rule(self.home, self.cache_root, self.profiles(), "0123456789ab"),
-                         (False, "That rule isn't in your settings any more"))
+                         (False, "That rule isn't in your settings anymore"))
 
     def test_a_folders_settings_outside_a_repository_arent_shared(self):
         (self.app / ".git").rmdir()

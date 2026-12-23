@@ -137,7 +137,7 @@ class AgentLineTests(AgentTests):
         self.put({"web": self.container("web", state="paused")})
         self.assertEqual(self.run_main("--agent-line", "docker:web", "gemini --acp")["error"], "web is paused (docker unpause web).")
         self.put({})
-        self.assertEqual(self.run_main("--agent-line", "docker:web", "gemini --acp")["error"], "There's no container web any more.")
+        self.assertEqual(self.run_main("--agent-line", "docker:web", "gemini --acp")["error"], "There's no container web anymore.")
         self.assertEqual([c[:2] for c in self.engine_calls()], [["docker", "container"]] * 3)  # (an inspect each: no exec)
         self.assertEqual(self.run_main("--agent-line", "podman:web", "gemini --acp")["error"], "Podman isn't installed here.")
 

@@ -348,7 +348,7 @@ def opened(path):
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOCTTY", 0))
     except (OSError, ValueError):
-        return None, {"ok": False, "gone": True, "message": "It isn't there any more"}
+        return None, {"ok": False, "gone": True, "message": "It isn't there anymore"}
     st = os.fstat(fd)
     if stat.S_ISREG(st.st_mode):
         return fd, st
@@ -552,7 +552,7 @@ def show(transcript, path, step=None, as_file=False, offset=None):
     if step is not None:
         found = seen_in(transcript, step) if isinstance(step, str) and STEP_ID.match(step) else None
         if found is None:
-            return {"ok": False, "gone": True, "message": "It isn't in the chat's transcript any more"}
+            return {"ok": False, "gone": True, "message": "It isn't in the chat's transcript anymore"}
         if len(found[1]) > PICTURE_SHOW_MAX * 4 // 3 + 4:
             return {"ok": False, "big": True, "message": "It's too big to show here"}
         try:
@@ -586,7 +586,7 @@ def show(transcript, path, step=None, as_file=False, offset=None):
             return {"ok": False, "message": "It isn't a plain file"}
         if other:
             return {"ok": False, "big": True, "message": f"It's too big to show here ({other})"}
-        return {"ok": False, "gone": True, "message": "It isn't there any more"}
+        return {"ok": False, "gone": True, "message": "It isn't there anymore"}
     if what == "picture":
         return {"ok": True, "type": what, "mime": PICTURES[ext], "data": base64.b64encode(data).decode("ascii"),
                 "size": len(data)}

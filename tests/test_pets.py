@@ -22,6 +22,11 @@ def quoted(text):
     return set(re.findall(r'"([a-zA-Z][\w-]*)"', text))
 
 
+def plain(text):
+    """Words to compare across front ends: the held widget keeps its own case and spelling."""
+    return text.lower().replace("any more", "anymore")
+
+
 def talpy_names():
     text = (TALPY / "actions.mjs").read_text()
     actions = text[text.index("export const ACTIONS = {"):text.index("export const MOODS")]
@@ -2128,7 +2133,7 @@ class NewChatTests(unittest.TestCase):
     def test_talpy_chat_on_ssh_hosts_and_in_containers(self):
         # (2026-11-06) a host or container whose last check answered: its new chats start there (pane.py
         # --start --host, never this computer's extra Claude folders), their windows keyed by host, only its
-        # own folders; its background chats no terminal shows open there; Answer it in a terminal attaches
+        # own folders; its background chats no terminal shows open there; Answer It in a Terminal attaches
         # over ssh (its row's openCommand); a container sharing this computer's home isn't offered yet
         main = (ROOT / "ui/main.qml").read_text()
         off = main[main.index("function talpyChatOff(host, resuming) {"):]
@@ -2383,7 +2388,7 @@ class NewChatTests(unittest.TestCase):
             self.assertTrue(any(key in t for t in table), key)
         self.assertIn("keyed: true", pane)
         ask = (ROOT / "ui/PermissionAsk.qml").read_text()
-        # (Always allow's names what it does: "Allow all edits (Alt+A)" where it changes the chat's mode)
+        # (Always allow's names what it does: "Allow All Edits (Alt+A)" where it changes the chat's mode)
         for words in ('"Allow once (Alt+Y)"', '"Deny, with a note (Alt+N)"', '"%1 (Alt+A)", ask.alwaysText'):
             self.assertIn(words, ask)
         self.assertIn("function pressKey(key)", ask)
@@ -2401,11 +2406,11 @@ class NewChatTests(unittest.TestCase):
         vs = chat + (webview / "components/BookmarkList.tsx").read_text()
         for words in ("Bookmark this reply", "Bookmark your message", "Remove the bookmark", "Bookmark message",
                       "Remove bookmark", "Bookmarks in this chat", "the one before / after what you read", "Go to it",
-                      "Going there…", "Not in the chat any more", "Not in this chat any more: × removes the bookmark",
-                      "Remove this bookmark", "Couldn't keep the bookmark: ", "That message isn't in the chat any more",
+                      "Going there…", "Not in the chat anymore", "Not in this chat anymore: × removes the bookmark",
+                      "Remove this bookmark", "Couldn't keep the bookmark: ", "That message isn't in the chat anymore",
                       "No bookmarks in this chat yet. Hover a message and click its bookmark, or press "):
-            self.assertIn(words, plasma)
-            self.assertIn(words, vs)
+            self.assertIn(plain(words), plain(plasma))
+            self.assertIn(plain(words), plain(vs))
         # (one further back: the app and VS Code read that part of the chat, at any distance, since 1.24.2; the held
         # widget still reads more of it, and copies one past its last 2000 steps)
         self.assertIn("Further back than what's shown: a click reads that part of the chat and goes there", vs)
@@ -2457,7 +2462,7 @@ class NewChatTests(unittest.TestCase):
             self.assertIn(ts, shared)
 
     def test_the_context_menu_says_the_same_in_plasma_and_vs_code(self):
-        # Compact now and Continue in a new chat (the context tag's menu): made the first time it opens, the
+        # Compact Now and Continue in a New Chat (the context tag's menu): made the first time it opens, the
         # same words and the same handoff prompt in both front ends; a new chat's draft is put in its box,
         # never sent (main.qml openNewChat's draft, VS Code's "prefill")
         pane = (ROOT / "ui/ChatPane.qml").read_text()
@@ -2467,12 +2472,12 @@ class NewChatTests(unittest.TestCase):
         chat = (ROOT.parent.parent / "vscode/webview/chat/ChatView.tsx").read_text()
         self.assertIn('source: active ? "CompactMenu.qml" : ""', pane)
         self.assertIn("onClicked: pane.toggleCompactMenu()", pane)
-        for words in ("What it must keep (optional)", "Compact when this turn ends", "Compact now", "Continue in a new chat…",
+        for words in ("What it must keep (optional)", "Compact When This Turn Ends", "Compact Now", "Continue in a New Chat…",
                       "Waiting for Claude's handoff note…",
                       "Claude writes a handoff note here, then a new chat in this folder opens with it in its box, for you to send.",
                       "Your reply box has text: send it or clear it first.", "tokens used · Claude compacts on its own at about"):
-            self.assertIn(words, menu + pane)
-            self.assertIn(words, shared + chat)
+            self.assertIn(plain(words), plain(menu + pane))
+            self.assertIn(plain(words), plain(shared + chat))
         prompt = re.search(r'readonly property string handoffPrompt: "(.*?)"\n\s*\+ "(.*?)"', pane)
         self.assertIsNotNone(prompt)
         self.assertIn('"' + prompt.group(1) + '" +\n  "' + prompt.group(2) + '"', shared)   # (HANDOFF_PROMPT: one text)
@@ -2480,7 +2485,7 @@ class NewChatTests(unittest.TestCase):
         self.assertIn("Continuing from the chat “${name}”. Its handoff note:", shared)
         self.assertIn("else if (draft)\n            win.prefill(draft)", main)
         self.assertIn("Compact now…", pane)
-        self.assertIn("Compact now…", chat)
+        self.assertIn(plain("Compact Now…"), plain(chat))
 
     def test_since_you_last_looked_recap_says_the_same_in_both(self):
         # Its Recap (Claude's /recap, only on a click) and Claude's recap under the line, in both front ends

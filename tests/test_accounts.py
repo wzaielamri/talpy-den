@@ -801,7 +801,7 @@ class HideTests(LinkedHome):
         td.change_queue(cache_root, add=td.queue_entry(".claude-work", "/w", "Your own task", 1))
         ok, message = accounts.hide_account(self.home, [], ".claude-work", True)
         self.assertTrue(ok, message)
-        self.assertIn(". Its 2 chats that keep going won't go on by themselves any more: the queued go-on is cancelled", message)
+        self.assertIn(". Its 2 chats that keep going won't go on by themselves anymore: the queued go-on is canceled", message)
         self.assertEqual([k["chat"] for k in td.load_keep(cache_root)["chats"]], [mine % 3, other])
         self.assertEqual([(t.get("chat") or "", t["prompt"]) for t in td.load_queue(cache_root)], [(other, ""), ("", "Your own task")])
         # a host's account, hidden from here: its chats' Keep going is kept here
@@ -810,7 +810,7 @@ class HideTests(LinkedHome):
                 mock.patch.object(remote.td, "cache_dir", return_value=cache_root):
             self.assertEqual(remote.accounts("lab", ["--show", ".claude-work"])["message"], "work is hidden")
             self.assertEqual(remote.accounts("lab", ["--hide", ".claude-work"])["message"],
-                             "work is hidden. Its chat that keeps going won't go on by itself any more")
+                             "work is hidden. Its chat that keeps going won't go on by itself anymore")
         self.assertEqual([k["chat"] for k in td.load_keep(cache_root)["chats"]], [other])
 
     def test_a_new_account_of_a_hidden_ones_name_shows(self):

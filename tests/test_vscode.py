@@ -521,7 +521,7 @@ class ResumeTests(VscodeHome):
         self.assertEqual(self.resume(".claude-work", "0ther000-0000-4000-8000-000000000001"),
                          (False, "That chat isn't on work"))
         self.folder.rmdir()
-        self.assertIn("isn't there any more", self.resume(".claude-work")[1])
+        self.assertIn("isn't there anymore", self.resume(".claude-work")[1])
         self.assertEqual((self.started, self.opened), ([], []))
 
     def test_ssh_host(self):

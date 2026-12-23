@@ -830,7 +830,7 @@ def container_problem(p, code, stderr):
     if "is paused" in low:
         return f"{p.label} is paused ({p.engine} unpause {p.name}).", "paused"
     if "no such container" in low or "no container with name or id" in low:
-        return f"There's no container {p.label} any more.", "gone"
+        return f"There's no container {p.label} anymore.", "gone"
     if "permission denied" in low and ("socket" in low or "daemon" in low):
         return f"You can't use {title}'s socket{where}: add yourself to its group (docker), then log in again.", "engine"
     if "cannot connect to the docker daemon" in low or "is the docker daemon running" in low \
