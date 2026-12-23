@@ -3,6 +3,9 @@
 // Read the conversation shows as made, a picture coming back as a data: URL.
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { mock, test } from "node:test";
 import * as vscode from "vscode";
 import { host } from "./useHost";
@@ -51,16 +54,19 @@ test("a made file shows on both tabs, is found by its name, and counts as new be
 });
 
 test("the tab gets a made file only if the conversation shows it: a picture as a data: URL, a plan's text, else why not", async () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-made-"));
+  const icon = path.join(at, "icon.svg"), plan = path.join(at, "x.md"); // (here: only a file that is there opens)
+  for (const file of [icon, plan]) fs.writeFileSync(file, "x");
   const asked: string[][] = [];
   const answers: Record<string, Record<string, unknown>> = {
-    "/a/icon.svg": { ok: true, type: "picture", mime: "image/svg+xml", data: "PHN2Zy8+", size: 6 },
+    [icon]: { ok: true, type: "picture", mime: "image/svg+xml", data: "PHN2Zy8+", size: 6 },
     "/tmp/shot.png": { ok: true, type: "picture", mime: "image/png", data: "iVBORw0K", size: 6, seen: true },
-    "/p/plans/x.md": { ok: true, type: "plan", text: "# Ship it", cut: false, size: 9 },
+    [plan]: { ok: true, type: "plan", text: "# Ship it", cut: false, size: 9 },
     "/a/evil.png": { ok: true, type: "picture", mime: "text/html", data: "PGI+", size: 3 },
     "/a/gone.png": { ok: false, gone: true, message: "It isn't there any more" },
   };
-  const items: PaneItem[] = [made("w1/made/0", { path: "/a/icon.svg" }), made("r1/made/0", { path: "/tmp/shot.png", step: "r1" }),
-                             made("p1/made/0", { path: "/p/plans/x.md", type: "plan" }, "Plan: Ship it"),
+  const items: PaneItem[] = [made("w1/made/0", { path: icon }), made("r1/made/0", { path: "/tmp/shot.png", step: "r1" }),
+                             made("p1/made/0", { path: plan, type: "plan" }, "Plan: Ship it"),
                              made("w2/made/0", { path: "/a/evil.png" }), made("w3/made/0", { path: "/a/gone.png" })];
   const backend = {
     pane: async (args: string[]) => {
@@ -85,9 +91,9 @@ test("the tab gets a made file only if the conversation shows it: a picture as a
     await tick();
     return panel.sent.filter((x) => (x as { type: string }).type === "made").at(-1);
   };
-  assert.deepEqual(await ask({ id: 1, path: "/a/icon.svg" }), { type: "made", id: 1, ok: true, src: "data:image/svg+xml;base64,PHN2Zy8+" });
+  assert.deepEqual(await ask({ id: 1, path: icon }), { type: "made", id: 1, ok: true, src: "data:image/svg+xml;base64,PHN2Zy8+" });
   assert.deepEqual(await ask({ id: 2, path: "/tmp/shot.png", step: "r1" }), { type: "made", id: 2, ok: true, src: "data:image/png;base64,iVBORw0K" });
-  assert.deepEqual(await ask({ id: 3, path: "/p/plans/x.md" }), { type: "made", id: 3, ok: true, text: "# Ship it", cut: false });
+  assert.deepEqual(await ask({ id: 3, path: plan }), { type: "made", id: 3, ok: true, text: "# Ship it", cut: false });
   assert.deepEqual(await ask({ id: 4, path: "/a/evil.png" }), { type: "made", id: 4, ok: true });   // (only a picture's type makes a data: URL)
   assert.deepEqual(await ask({ id: 5, path: "/a/gone.png" }), { type: "made", id: 5, ok: false, message: "It isn't there any more", gone: true });
   const before = asked.length;
@@ -100,14 +106,15 @@ test("the tab gets a made file only if the conversation shows it: a picture as a
   const cmd = mock.method(vscode.commands, "executeCommand", async (id: string, uri?: { fsPath?: string }) => void opened.push(`${id} ${uri?.fsPath}`));
   const ext = mock.method(vscode.env, "openExternal", async (uri: { fsPath?: string }) => (opened.push(`external ${uri.fsPath}`), true));
   try {
-    panel.receive({ type: "openMade", path: "/a/icon.svg" });
-    panel.receive({ type: "openMade", path: "/p/plans/x.md" });
+    panel.receive({ type: "openMade", path: icon });
+    panel.receive({ type: "openMade", path: plan });
     panel.receive({ type: "openMade", path: "/etc/passwd" });
-    await tick();
+    for (let i = 0; i < 200 && opened.length < 2; i++) await tick();
   } finally {
     cmd.mock.restore();
     ext.mock.restore();
+    fs.rmSync(at, { recursive: true, force: true });
   }
-  assert.deepEqual(opened, ["vscode.open /a/icon.svg", "vscode.open /p/plans/x.md"]);
+  assert.deepEqual(opened, [`vscode.open ${icon}`, `vscode.open ${plan}`]);
   panel.dispose();
 });
