@@ -835,6 +835,111 @@ describe("an agent's chat with files", () => {
   });
 });
 
+// A click on a file's path in a reply, the last thing in the chat: its line unfolds and its start is in view, there still
+// as the file is read, as replies come in and as the list gets shorter, till you scroll or go elsewhere yourself
+describe("a click on a file's path in a reply", () => {
+  const design = "/home/alice/notes/design.md", weeks = "/home/alice/projects/webapp/report/weeks.html";
+  // (a long document, read a moment after it's asked for: before the page's own listener, which has no such file)
+  before(() => page?.addInitScript((doc) => addEventListener("harness-post", (e) => {
+    const m = (e as CustomEvent<{ type: string; id: number; path: string }>).detail;
+    if (m.type !== "made" || m.path !== doc) return;
+    e.stopImmediatePropagation();
+    setTimeout(() => window.postMessage({ type: "made", id: m.id, ok: true, text: `# The design\n\n${"One more line.\n\n".repeat(60)}` }, "*"), 300);
+  }), design));
+  const add = (items: object[], anew = false) => page.evaluate(([more, fresh]) => {
+    const c = (window as unknown as { told: { conversation: { answer: { items: object[] } } } }).told.conversation;
+    window.postMessage({ ...c, answer: { ...c.answer, items: [...(fresh ? [] : c.answer.items), ...more], stamp: String(Math.random()) } }, "*");
+  }, [items, anew] as const);
+  const reply = (key: string, text: string) => ({ kind: "claude", key, text, at: Date.now() });
+  const come = async (key: string, text: string) => {
+    await add([reply(key, text)]);
+    await page.locator(`.pane-list > [data-key="${key}"]`).waitFor({ timeout: 3000 });
+    await awhile(100);
+  };
+  // (a chat that ends with a reply naming file, its list at its end)
+  const open = async (chat: string, file: string, type: string, w: number, h: number) => {
+    const [agent, idle] = [chat.startsWith("another"), chat.endsWith("idle")];
+    await show(`theme=dark${agent ? "&agent=acp:gemini&ask=none" : idle ? "&idle=1" : ""}`, w, h);
+    if (agent && idle) await page.evaluate(() => {
+      const said = (window as unknown as { told: { chat: { chat: object } } }).told.chat;
+      window.postMessage({ ...said, chat: { ...said.chat, state: "idle", stateText: "Idle", stateShort: "Idle", busy: false, atWork: false } }, "*");
+    });
+    await add([...Array.from({ length: 20 }, (_, i) => (i % 2 ? reply(`L${i}`, `Reply ${i}.\n\n- one\n- two`) : { kind: "you", key: `L${i}`, text: `Message ${i}`, at: Date.now() })),
+               reply("R", `It's all in \`${file}\`.`), { kind: "made", key: "R/made/0", of: "R", at: Date.now(), text: path.basename(file), made: { path: file, type, name: path.basename(file), size: 1872 } }], true);
+    await page.locator('.pane-list > [data-key="R/made/0"]').waitFor({ timeout: 3000 });
+    assert.equal(await page.locator(".pane-working").count(), idle ? 0 : 1);
+    await page.evaluate(() => { const l = document.querySelector(".pane-list")!; l.scrollTop = l.scrollHeight; });
+    await awhile(100);
+    await page.locator('.pane-list > [data-key="R"] code').click();
+  };
+  // (its row's top from the list's, how far its buttons' end is under the list's, and how far the list is from its end)
+  const at = () => page.evaluate(() => {
+    const l = document.querySelector<HTMLElement>(".pane-list")!, list = l.getBoundingClientRect(), row = l.querySelector('[data-key="R/made/0"]')!;
+    return { top: Math.round(row.getBoundingClientRect().top - list.top), under: Math.round(row.querySelector(".pane-made-tools")!.getBoundingClientRect().bottom - list.top - l.clientHeight),
+             below: Math.round(l.scrollHeight - l.scrollTop - l.clientHeight), latest: document.querySelector(".pane-below")?.textContent ?? "" };
+  });
+  const text = () => page.locator('.pane-list > [data-key="R/made/0"] .pane-made-text');
+
+  for (const [chat, w, h] of [["Claude's at work", 380, 760], ["Claude's, idle", 1000, 900], ["another agent's at work", 1000, 860], ["another agent's, idle", 380, 760]] as const)
+    test(`${chat}, ${w} px: a document's start is in view and stays there till you scroll`, skip, async () => {
+      for (const meanwhile of [0, 1]) {
+        await open(chat, design, "plan", w, h);
+        for (let i = 0; i < meanwhile; i++) await add([reply(`M${i}`, "Next, the parser's tests.\n\nThat takes a moment.")]);
+        await text().waitFor({ timeout: 3000 });
+        await awhile(200);
+        assert.equal((await at()).top, 8, `${meanwhile} replies as it's read`);
+        for (let i = 0; i < 3; i++) await come(`N${i}`, "The tests pass.");
+        const now = await at();
+        assert.equal(now.top, 8, "three replies later");
+        assert.match(now.latest, /^↓ [34] new$/);   // (the one that came as it was read showed, or was below by then)
+      }
+      // (you read on in the document, the list where it is: it stays as a reply comes and as the reply box grows)
+      const [x, y] = await text().evaluate((e) => { const r = e.getBoundingClientRect(); return [r.left + 60, r.top + 30]; });
+      await page.mouse.move(x, y);
+      await page.mouse.wheel(0, 200);
+      assert.ok(await until(() => text().evaluate((e) => e.scrollTop > 150), 3000), "the document scrolled");
+      await come("O0", "And the last ones.");
+      await page.locator("textarea.pane-reply").first().fill("one\ntwo\nthree\nfour\nfive\nsix");
+      await awhile(200);
+      await come("O1", "All of them.");
+      assert.equal((await at()).top, 8, "read on");
+      // (you scroll the list: what comes after moves nothing)
+      await page.locator('.pane-list > [data-key="R/made/0"] .pane-made-head').hover();
+      await page.mouse.wheel(0, 60);
+      assert.ok(await until(async () => (await at()).top === 8 - 60, 3000), `${(await at()).top}`);
+      await come("P0", "One more.");
+      assert.equal((await at()).top, 8 - 60, "scrolled");
+      // (↓ Latest: at the end, and following it)
+      await page.locator(".pane-below").click();
+      await come("P1", "Done.");
+      assert.ok((await at()).below <= 1, `${(await at()).below} px from the end`);
+    });
+
+  test("a page's buttons, all there is to see of it, are in view, and it stays as replies come; folded, or with a message of yours, the list is at its end again", skip, async () => {
+    const nine = async () => {
+      for (let i = 0; i < 9; i++) await add([reply(`N${i}`, "The tests pass.\n\nAll of them.\n\nThe page too.")]);
+      await come("N9", "Done.");
+    };
+    for (const [chat, w, h] of [["Claude's at work", 1000, 680], ["Claude's, idle", 380, 760]] as const) {
+      await open(chat, weeks, "page", w, h);
+      await awhile(200);
+      assert.ok((await at()).under <= 0, `${chat}, ${w} px: ${(await at()).under} px under the list's end`);
+      await nine();
+      assert.equal((await at()).top, 8, `${chat}, ${w} px: ten replies later`);
+      assert.match((await at()).latest, /^↓ \d+ new$/);
+    }
+    await page.locator("textarea.pane-reply").first().fill("Thanks");
+    await page.keyboard.press("Enter");
+    const atEnd = () => page.evaluate(() => { const l = document.querySelector(".pane-list")!; return l.scrollHeight - l.scrollTop - l.clientHeight <= 1; });
+    assert.ok(await until(atEnd, 3000), "at your message");
+    await open("Claude's at work", weeks, "page", 380, 760);
+    await page.locator('.pane-list > [data-key="R/made/0"] .pane-made-line').click();
+    await page.locator('.pane-list > [data-key="R/made/0"] .pane-made-shown').waitFor({ state: "detached", timeout: 3000 });
+    await nine();
+    assert.ok(await atEnd(), "folded: following the end");
+  });
+});
+
 describe("a message's hover tools", () => {
   // (the row's first line of text: the first text node's first box, as Chromium lays it out)
   const firstLine = (key: string) => page.evaluate((k) => {

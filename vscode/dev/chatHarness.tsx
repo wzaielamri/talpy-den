@@ -411,7 +411,7 @@ const madeFiles: Record<string, { src?: string; sound?: boolean; text?: string; 
 if (params.get("made")) {
   const made = (key: string, path: string, type: "picture" | "plan" | "page" | "file", size: number | null, more: object = {}, text?: string): PaneItem =>
     ({ kind: "made", key, of: key.split("/made/")[0], at: now - 100_000, text: text ?? path.split("/").pop(),
-       made: { path, type, name: path.split("/").pop()!, size, ...more } });
+       made: { path, type, name: path.split("/").pop()!, size, short: [chat.cwd + "/", "/home/alice/"].flatMap((at, n) => (path.startsWith(at) ? [(n ? "~/" : "") + path.slice(at.length)] : [])), ...more } });
   items.splice(0, items.length,
     { kind: "you", key: "u1", text: "Draw a badge for week 53, check how the report looks, and write down the plan.", at: now - 400_000 },
     { kind: "tool", key: "w1", name: "Write", line: "Write: badge.svg", status: "ok", summary: "1 line", at: now - 390_000, diff: [] },

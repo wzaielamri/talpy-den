@@ -47,20 +47,29 @@ test("unfolding asks for the file as it is now, or what Claude saw; nothing for 
   assert.deepEqual([...madeOf(undefined).paths], []);
 });
 
-test("a path in a reply shows its file: the reply's own line first, else the nearest above; nothing for one without a line", () => {
+test("a path in a reply shows its file: the reply's own line first, else the nearest above, else below; never another whose path ends so", () => {
+  const plan = (key: string, path: string, ...short: string[]) => made(key, { path, type: "plan", ...(short.length ? { short } : {}) });
   const items: PaneItem[] = [
-    { kind: "tool", key: "w1", at: NOW, name: "Write" }, made("w1/made/0", { path: "/w/app/docs/a.md", type: "plan" }),
-    { kind: "tool", key: "w2", at: NOW, name: "Write" }, made("w2/made/0", { path: "/w/other/docs/a.md", type: "plan" }),
-    { kind: "claude", key: "c1", at: NOW, text: "…" }, made("c1/made/0", { path: "/home/alice/notes/design.md", type: "plan" }),
-    { kind: "you", key: "u1", at: NOW, text: "`/w/app/docs/a.md`" }];
+    { kind: "tool", key: "w1", at: NOW, name: "Write" }, plan("w1/made/0", "/w/app/docs/a.md", "docs/a.md"),
+    { kind: "tool", key: "w2", at: NOW, name: "Write" }, plan("w2/made/0", "/w/other/docs/a.md"),
+    { kind: "claude", key: "c1", at: NOW, text: "…" },
+    plan("c1/made/0", "/home/alice/app/notes.md", "notes.md", "~/app/notes.md"), plan("c1/made/1", "/home/alice/notes.md", "~/notes.md"),
+    { kind: "you", key: "u1", at: NOW, text: "`/w/app/docs/a.md`" },
+    { kind: "claude", key: "c2", at: NOW, text: "…" }, plan("c2/made/0", "/home/alice/notes.md", "~/notes.md"),
+    { kind: "claude", key: "c3", at: NOW, text: "…" }, plan("c3/made/0", "/srv/later.md")];
   const at = (word: string, key = "c1") => madeNamed(items, key, word)?.key;
-  assert.equal(at("~/notes/design.md"), "c1/made/0");
-  assert.equal(at("/home/alice/notes/design.md"), "c1/made/0");
-  assert.equal(at("/w/app/docs/a.md"), "w1/made/0"); // (a whole path: that file, not the nearest of its name)
-  assert.equal(at("docs/a.md"), "w2/made/0");
-  assert.equal(at("./docs/a.md"), "w2/made/0");
+  assert.equal(at("~/notes.md"), "c1/made/1"); // (not the project's, whose path ends so too)
+  assert.equal(at("/home/alice/notes.md"), "c1/made/1");
+  assert.equal(at("notes.md"), "c1/made/0");
+  assert.equal(at("./notes.md"), "c1/made/0");
+  assert.equal(at("~/notes.md", "c2"), "c2/made/0");
+  assert.equal(at("~/app/notes.md", "c2"), "c1/made/0");
+  assert.equal(at("/w/app/docs/a.md"), "w1/made/0");
+  assert.equal(at("docs/a.md"), "w1/made/0"); // (the chat's folder's, not the nearest that ends so)
+  assert.equal(at("/srv/later.md"), "c3/made/0");
+  for (const line of [":12", ":12:3", ":12-20"]) assert.equal(at(`/w/other/docs/a.md${line}`), "w2/made/0", line);
   // (a file that has no line, part of a name, a command, a word; a message of yours shows none)
-  for (const word of ["/notes/design.md", "/etc/passwd", "sign.md", "cat docs/a.md", "design", "", "https://example.com/docs/a.md"])
+  for (const word of ["/docs/a.md", "/notes.md", "a.md", "~/docs/a.md", "/etc/passwd", "tes.md", "cat docs/a.md", "design", "", ":12", "https://example.com/docs/a.md"])
     assert.equal(at(word), undefined, word);
   assert.equal(at("/w/app/docs/a.md", "u1"), undefined);
 });

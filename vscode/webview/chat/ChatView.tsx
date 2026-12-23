@@ -1637,6 +1637,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         const now = itemsNow.current;
         if (said) setAnswersOut((was) => [...was, { id: m.id, text: said, answered: answerKind(m.ask), at: Date.now(), for: answerFor(now, m.ask),
                                                     known: now.filter((it) => it.answered).map((it) => String(it.key)), state: "sending", sentAt: 0 }]);
+        madeAt.current = null;
         follow.current = true;
       }
       else if (m.type === "answered") {
@@ -1970,17 +1971,21 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
 
   useLayoutEffect(() => {
     const el = list.current;
-    if (el && follow.current) el.scrollTop = el.scrollHeight;
+    if (el && toMade()) measure(el);
+    else if (el && follow.current) el.scrollTop = el.scrollHeight;
   }, [items, outgoing, chat?.activity]);
   // Whether the list is at its end (follow), as it stands: as you scroll, and as something you unfolded makes it longer
   // under what you read (no scroll says so: it would be gone to the end with the next step). Left the end: what's there
   // now is what you saw; back at it, nothing is new
   const measure = (el: HTMLElement) => {
     follow.current = atEnd(el);
+    const m = madeAt.current;
+    if (m && follow.current) m.seen = keysNow();   // (a file kept in view: the list leaves its end with the reply that comes, which isn't seen yet)
     if (follow.current !== !!seenNow.current) return;
-    seenNow.current = follow.current ? null : new Set(shownNow.current.map((it) => String(it.key)));
+    seenNow.current = follow.current ? null : m?.seen ?? keysNow();
     setSeen(seenNow.current);
   };
+  const keysNow = (): ReadonlySet<string> => new Set(shownNow.current.map((it) => String(it.key)));
   // The list made shorter (a prompt to answer under it, the queued reply,
   // what the reply box offers) or taller: still at its end if it was
   useEffect(() => {
@@ -1989,7 +1994,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     listTall.current = el.clientHeight;
     const watch = new ResizeObserver(() => {
       listTall.current = el.clientHeight;
-      if (follow.current) el.scrollTop = el.scrollHeight;
+      if (!toMade() && follow.current) el.scrollTop = el.scrollHeight;
     });
     watch.observe(el);
     return () => watch.disconnect();
@@ -2016,6 +2021,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       }
       leftAt.current = { tab, row, message };
     }
+    madeAt.current = null;
     setTab(t);
     if (scope.width() < SIDE_WIDE) {   // (side questions or an agent's chat over the chat: the tab you went to shows)
       setSideOpen(false);
@@ -2185,6 +2191,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       historyAt.current = -1;
     }
     setAskHow(false);
+    madeAt.current = null;
     follow.current = true;
     if (holds) {
       setNow(Date.now());
@@ -2347,12 +2354,16 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // can't cut it short); one not drawn yet is gone to once it is
   const flashing = useRef<Animation | null>(null);
   const focusColor = useRef("");
-  const goToRow = (el: HTMLElement, row: HTMLElement, key: string) => {
-    follow.current = false;
+  const toRow = (el: HTMLElement, row: HTMLElement) => {
     // (New since …'s line just above it: in view too, Since you last looked's click)
     const above = row.previousElementSibling;
     const top = above instanceof HTMLElement && above.classList.contains("pane-new-since") ? above : row;
     el.scrollTop = Math.max(0, top.offsetTop - 8);
+  };
+  const goToRow = (el: HTMLElement, row: HTMLElement, key: string) => {
+    follow.current = false;
+    madeAt.current = null;
+    toRow(el, row);
     setCurrent(key);
     if (typeof row.animate !== "function") return;
     if (!focusColor.current)
@@ -2369,14 +2380,21 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     goToRow(el, row, key);
     if (close) closeMarks();
   };
-  // A file's path in a reply, clicked (NamedFiles): its line unfolded and at the list's top, there again as what it
-  // shows comes (the list was too short to go that far), unless you've scrolled since; a PDF opened
-  const madeAt = useRef({ key: "", top: 0 });
-  const toMade = (key: string): boolean => {
-    const el = list.current, row = key && key === madeAt.current.key ? el?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`) : null;
-    if (!el || !row || Math.abs(el.scrollTop - madeAt.current.top) > 2) return false;
-    el.scrollTop = Math.max(0, row.offsetTop - 8);
-    madeAt.current.top = el.scrollTop;
+  // A file's path in a reply, clicked (NamedFiles): its line unfolded and at the list's top, as far up as the list goes
+  // yet, and kept there as what it shows comes, as replies do and as the list gets shorter (toMade), till you scroll the
+  // list (touched: a wheel, a key or a press in it since; it's somewhere else with none of these where the browser moved
+  // it, keeping in place what's under a line that grew), fold the line or go elsewhere; a PDF opened
+  const madeAt = useRef<{ key: string; top: number; touched: boolean; seen: ReadonlySet<string> } | null>(null);
+  const toMade = (): boolean => {
+    const el = list.current, m = madeAt.current;
+    const row = el && m && !(m.touched && Math.abs(el.scrollTop - m.top) > 2) ? el.querySelector<HTMLElement>(`[data-key="${CSS.escape(m.key)}"]`) : null;
+    if (!el || !m || !row) {
+      madeAt.current = null;
+      return false;
+    }
+    toRow(el, row);
+    m.top = el.scrollTop;
+    m.touched = false;
     return true;
   };
   const showMade = (it: PaneItem) => {
@@ -2384,7 +2402,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const key = String(it.key);
     setOpen((was) => (was[key] ? was : { ...was, [key]: true }));
     goToMark(key);
-    madeAt.current = { key, top: list.current?.scrollTop ?? 0 };
+    madeAt.current = { key, top: list.current?.scrollTop ?? 0, touched: false, seen: keysNow() };
   };
   // A chat Find a Chat found (findWords): the words for the find bar, and the message to go to (key; reached: read back
   // to it, or that failed; mores: Show Earlier read for a prompt of yours further back), till it's gone to, or the bar
@@ -2630,6 +2648,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // each read after is as quick as before; a read further back on its way is given up
   const toEnd = () => {
     const el = list.current;
+    madeAt.current = null;
     follow.current = true;
     seenNow.current = null;
     earlierFrom.current = null;
@@ -2680,6 +2699,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     keepFold.current = null;
     const b = k && el ? el.querySelector<HTMLElement>(`[data-fold="${CSS.escape(k.key)}"]`) : null;
     if (k && el && b) el.scrollTop += b.getBoundingClientRect().top - k.top;
+    if (madeAt.current && !open[madeAt.current.key]) madeAt.current = null;
+    toMade();
     if (el) measure(el);
   }, [open]);
   // (Ctrl+O: every long text and answered question or plan unfolded, not a step's details; again,
@@ -2920,10 +2941,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     fold: (key, now, e) => toggleFold(key, now)(e),
     toggle: (key) => setOpen((was) => ({ ...was, [key]: !was[key] })),
     toggleAsked: (key) => setOpen((was) => ({ ...was, [key]: !(was[key] ?? allOpen) })),
-    grew: (kept, key) => {
+    grew: (kept) => {
       const el = list.current;
-      if (el && kept && follow.current) el.scrollTop = el.scrollHeight;
-      else if (el && !toMade(key)) measure(el);
+      if (el && !toMade() && kept && follow.current) el.scrollTop = el.scrollHeight;
+      else if (el) measure(el);
     },
     big: setBig,
     release,
@@ -3036,6 +3057,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const box = r?.getBoundingClientRect() ?? rowsOf(el, h.key)[0]?.getBoundingClientRect();
     if (!box) return;
     const view = el.getBoundingClientRect();
+    madeAt.current = null;
     if (box.top < view.top + 8 || box.bottom > view.bottom - 8) el.scrollTop += box.top - view.top - el.clientHeight / 3;
   }, [findGo]);
   useLayoutEffect(() => {   // (a bookmark to go to once it's drawn: read further back, or the list made again)
@@ -3057,6 +3079,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const jumpPrompt = (down: boolean) => {   // (Ctrl+↑ / Ctrl+↓: your previous / next message, at the list's top)
     const el = list.current;
     if (!el) return;
+    madeAt.current = null;
     const top = el.scrollTop;
     const yours = [...el.querySelectorAll<HTMLElement>(".pane-you[data-key]")].filter((m) => m.parentElement === el);
     const at = (m: HTMLElement) => m.offsetTop - 8;
@@ -3465,6 +3488,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         if (!el || (t && t !== reply.current && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.isContentEditable))) return;
         e.preventDefault();
         e.stopPropagation();
+        madeAt.current = null;
         el.scrollTop += (e.key === "PageUp" ? -1 : 1) * Math.max(40, el.clientHeight - 40);
         return;
       }
@@ -4146,7 +4170,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               </div>
             ) : null}
             {!past && chat?.state === "working" && soFar.shells.length ? <ShellLines shells={soFar.shells} steps={tab === "steps"} /> : null}
-            <NamedFiles list={list} items={() => shownNow.current} host={chat?.host ?? ""} show={showMade} />
+            <NamedFiles list={list} items={() => shownNow.current} host={chat?.host ?? ""} show={showMade}
+              touched={() => { if (madeAt.current) madeAt.current.touched = true; }} />
             <HoverBar list={list} itemOf={(key) => shownNow.current.find((it) => it.key === key)} copied={copiedKey} onCopy={(it) => copyItem(it, true)}
               marked={(key) => !!markedKeys[key]} onMark={toggleMark} hovered={hoverKey} marks={!acp} />
             {/* (↓ Latest whenever it isn't at its newest, ↓ 3 new once something came in below: at the list's
