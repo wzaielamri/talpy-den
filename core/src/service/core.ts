@@ -8,10 +8,10 @@
 // only then: agents/agentHost.ts); they stop idleGraceMs (30 s) after the last one closed, so a window that reloads (a
 // VS Code reload, the one after an account switch) finds them running, and a core with no window for longer runs no
 // Python and no gdbus. An agent at work then (AcpHost.busy: a chat starting, working, waiting for an answer, or with a
-// queued message about to go; not one handed back to Talpy Chat's box) keeps its host till it's done, unless a window
-// comes first; meanwhile the core tells of its chats on the desktop itself (agentNotices.ts: one that asks, finishes,
-// fails or was stopped; those that wait as the window leaves a moment later, so a window that reloads is back first),
-// with the last window's notification settings, till a window comes.
+// queued message about to go, not one handed back to Talpy Chat's box; or an agent that works on after its turn) keeps
+// its host till it's done, unless a window comes first; meanwhile the core tells of its chats on the desktop itself
+// (agentNotices.ts: one that asks, finishes, fails or was stopped; those that wait as the window leaves a moment later,
+// so a window that reloads is back first), with the last window's notification settings, till a window comes.
 //
 // A connection:
 // - says hello within helloTimeoutMs, else it's closed; a hello of another build, protocol or client is refused,

@@ -1051,6 +1051,7 @@ class StubAgents {
   answered: [string, string | null, Answers | undefined][] = [];
   listed: string[] = [];
   running = new Set<string>(); // ("<machine>|<agent>": its process there runs)
+  hid: [string, readonly string[]][] = []; // (the chats you hid, as the dashboard tells them)
   chats(): AcpChatView[] {
     return this.list;
   }
@@ -1059,6 +1060,9 @@ class StubAgents {
   }
   lastLaunch(): undefined {
     return undefined;
+  }
+  hide(machine: string, keys: readonly string[]): void {
+    this.hid.push([machine, keys]);
   }
   chat(key: string): AcpChatView | undefined {
     return this.list.find((c) => c.key === key);
@@ -1134,6 +1138,7 @@ test("an agent's chat you hid on a host counts among that host's hidden chats", 
       const st = dash.state();
       assert.deepEqual([hiddenCount(st.status, "chats"), hiddenCount(st.hosts[0].result, "chats")], [2, answered ? 2 : 1]);
     }
+    assert.deepEqual(agents.hid.at(-1), ["lab", [agents.list[0].key]], "its agents' host is told");
   } finally {
     dash.dispose();
   }

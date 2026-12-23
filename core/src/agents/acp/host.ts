@@ -1,8 +1,9 @@
 // The ACP host: the coding agents' processes and chats of one core (the core service's, shared by its windows; a VS
 // Code window's own while it runs the core itself), what the dashboard, Talpy Chat and notifications read and drive.
-// - One process per machine, agent and environment (processKeyOf: the environment only as a hash), started on a chat's
-//   first use (process.ts; in the home folder), shared by that agent's chats there; it ends AGENT_IDLE_MS after its
-//   last chat went idle or closed, unless a window shows one of its chats (showing).
+// - One process per machine, agent, command and environment (processKeyOf: the last two only as a hash), started on a
+//   chat's first use (process.ts; in the home folder), shared by that agent's chats there; it ends AGENT_IDLE_MS after its
+//   last chat went idle or closed, or its agent worked on between turns (workedAt), unless a window shows one of its chats
+//   (showing), or a chat's life is in it: its agent can neither load nor resume one (livesThere).
 // - A chat: its state (chat.ts) from the agent's updates, your messages, its open asks and its queue. A message sent
 //   while the agent works or waits goes into the queue, and the oldest goes when the turn ends (an ask of no turn
 //   answered, or the chat's open done, when it was sent meanwhile); you can take one back till then (unqueue; not one
@@ -335,6 +336,7 @@ interface Chat {
   turns: number; // the session/prompts sent (a Stop is for the turn it was asked in)
   stopping: boolean; // its turn was asked to stop (session/cancel): it ends stopped, whatever the agent answers
   stopTimer?: ReturnType<typeof setTimeout>; // (a Stop's deadline: the turn ends here, stopped, after STOP_TIMEOUT_MS)
+  workedAt?: number; // (performance.now()) when its agent last worked between turns (a step, a reply, a thought)
   unanswered?: true; // (a Stop it didn't answer in time: busy() leaves it out till its next turn starts)
   askedTooMuch?: true; // (more than ASKS_MAX asks open at once: logged)
   // its last ask of no turn answered: what's queued goes in a moment, once the answer is written (goOnSoon's)
@@ -382,6 +384,9 @@ export function processKeyOf(machine: Machine, agent: AcpAgentId, argv: readonly
   return `${machineKey(machine)}|${agent}|${createHash("sha256").update(JSON.stringify([argv, sorted]), "utf8").digest("hex")}`;
 }
 
+// What an agent sends as it works: between turns too (a build it goes on with), not a title, its usage or its settings
+const WORK: ReadonlySet<string> = new Set<acp.SessionUpdate["sessionUpdate"]>(["agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update"]);
+
 export class AcpHost implements Disposable {
   private readonly emitter = new Emitter<HostEvent>();
   readonly events: Event<HostEvent> = this.emitter.event;
@@ -390,6 +395,7 @@ export class AcpHost implements Disposable {
   private readonly chatList = new Map<string, Chat>();
   private readonly asks = new Map<string, OpenAsk>();
   private readonly shown = new Map<string, number>(); // chat key -> the windows that show it
+  private readonly hidden = new Map<string, ReadonlySet<string>>(); // machine -> the keys of the chats there you hid
   private readonly there = new Map<string, AgentThere>(); // by thereKey
   private readonly retired = new Set<Proc>(); // (out of procs, till they end)
   private readonly ending = new Set<Proc>(); // (ended here: out of both, till they exited)
@@ -854,10 +860,10 @@ export class AcpHost implements Disposable {
    * process there (started as it last was, if it isn't running), a link it asks to open meanwhile shown through link
    * (none: declined; one still shown as the sign-in ends: declined then); done once the agent answered, or after
    * SIGN_IN_TIMEOUT_MS: that process ended (a sign-in left waiting ends with it), unless a chat on it works, waits,
-   * starts or has a queued message on its way (toGo; then it's kept, and a retry authenticates again there). terminal
-   * (once its command ran in a terminal, or as it opens where its end can't be seen),
-   * and env on a host: its processes there are retired (each holds the sign-in and the environment it started with),
-   * so its next start reads the new ones. env's message says what to set: here, in Talpy Den's environment, which its
+   * starts, has a queued message on its way (toGo) or can't be without it (livesThere; then it's kept, and a retry
+   * authenticates again there). terminal (once its command ran in a terminal, or as it opens where its end can't be
+   * seen), and env on a host: its processes there are retired (each holds the sign-in and the environment it started
+   * with), so its next start reads the new ones. env's message says what to set: here, in Talpy Den's environment, which its
    * agents' get as it starts (so restart it); on a host or in a container, in ~/.profile there, which a start there
    * reads them from (by name: keyNamesOf) */
   async signIn(machine: Machine, agent: AcpAgentId, a: AuthAction, link?: (l: SignInLink) => Promise<boolean>): Promise<{ ok: boolean; message: string }> {
@@ -901,7 +907,7 @@ export class AcpHost implements Disposable {
         if (!(await Promise.race([p.agent.request(acp.methods.agent.authenticate, params).then(() => true), late]))) {
           // (a chat at work on it, or a start or list under way on it, keeps it: its lock goes, so a retry
           // authenticates again there; else it ends)
-          if (!this.atWorkOn(proc) && proc.users <= 1) this.endNow(proc);
+          if (!this.atWorkOn(proc) && this.workLeft(proc) <= 0 && !this.livesThere(proc) && proc.users <= 1) this.endNow(proc);
           return { ok: false, message: `Signing in to ${name} timed out.` };
         }
       } catch (error) {
@@ -1028,11 +1034,22 @@ export class AcpHost implements Disposable {
     };
   }
 
-  /** A chat working, waiting or starting, or with a queued message on its way (toGo: not one handed back); a start
-   * under way. Not a chat whose agent didn't answer a Stop (till its next turn starts) */
+  /** The chats on a machine (its key: "" this computer) you hid, as the dashboard last made its rows: one its agent can't
+   * bring back keeps its process no longer (livesThere) */
+  hide(machine: string, keys: readonly string[]): void {
+    const was = this.hidden.get(machine);
+    if ((was?.size ?? 0) === keys.length && keys.every((k) => was?.has(k))) return;
+    this.hidden.set(machine, new Set(keys));
+    for (const c of this.chatList.values()) if (machineKey(c.machine) === machine) this.idleCheck(c.proc);
+  }
+
+  /** A chat working, waiting or starting, or with a queued message on its way (toGo: not one handed back), or whose agent
+   * worked on between turns within the idle time; a start under way. Not a chat whose agent didn't answer a Stop (till its
+   * next turn starts) */
   busy(): boolean {
     if (this.pending > 0) return true;
-    for (const c of this.chatList.values()) if (!c.unanswered && (c.prompting || toGo(c) || AT_WORK.has(c.state.state))) return true;
+    for (const c of this.chatList.values())
+      if (!c.unanswered && (c.prompting || toGo(c) || AT_WORK.has(c.state.state) || (c.proc?.status === "running" && this.leftOf(c) > 0))) return true;
     return false;
   }
 
@@ -1343,17 +1360,47 @@ export class AcpHost implements Disposable {
       proc.idleTimer = undefined;
       return;
     }
-    if (proc.idleTimer) return;
+    if (!proc.idleTimer) this.idleIn(proc, proc.retired ? 0 : this.idleMs());
+  }
+
+  private idleIn(proc: Proc, ms: number): void {
     proc.idleTimer = setTimeout(() => {
       proc.idleTimer = undefined;
       this.endIdle(proc);
-    }, proc.retired ? 0 : this.deps.idleMs ?? AGENT_IDLE_MS);
+    }, ms);
     proc.idleTimer.unref?.();
   }
 
-  // A running process nothing uses ended
+  private idleMs(): number {
+    return this.deps.idleMs ?? AGENT_IDLE_MS;
+  }
+
+  // A running process nothing uses ended, once its agent hasn't worked for the idle time either (between turns: workedAt);
+  // not one a chat's life is in
   private endIdle(proc: Proc): void {
-    if (proc.status === "running" && !this.inUse(proc)) this.endNow(proc);
+    if (proc.status !== "running" || this.inUse(proc)) return;
+    const left = this.workLeft(proc);
+    if (left > 0) this.idleIn(proc, left);
+    else if (this.livesThere(proc)) this.emitter.fire({ type: "agents" }); // (it stays; busy() may be false now: said)
+    else this.endNow(proc);
+  }
+
+  // How long till a chat's agent (one of a process's) hasn't worked between turns for the idle time; none left: 0 or less
+  private leftOf(chat: Chat): number {
+    return chat.workedAt === undefined ? 0 : chat.workedAt + this.idleMs() - performance.now();
+  }
+  private workLeft(proc: Proc): number {
+    let left = 0;
+    for (const c of this.chatList.values()) if (c.proc === proc) left = Math.max(left, this.leftOf(c));
+    return left;
+  }
+
+  // Whether a chat with a turn lives only in the process: its agent can neither load nor resume one, so the chat would be
+  // over with it. Not one you hid
+  private livesThere(proc: Proc): boolean {
+    if (!proc.offers || proc.offers.load || proc.offers.resume) return false;
+    for (const c of this.chatList.values()) if (c.proc === proc && c.turns > 0 && !this.hidden.get(machineKey(c.machine))?.has(c.key)) return true;
+    return false;
   }
 
   // A process ended now, whatever uses it (its chats stop as its end comes). (gone at once, not at its exit: a message
@@ -1513,6 +1560,7 @@ export class AcpHost implements Disposable {
     chat.prompting = true;
     chat.turns++;
     chat.stopping = false;
+    delete chat.workedAt;
     delete chat.unanswered; // (a turn of its own: at work, whatever the stopped one's late end)
     const now = this.now();
     chat.turn = { start: now, waits: [], asking: null, pauses: [], heard: now };
@@ -1923,6 +1971,12 @@ export class AcpHost implements Disposable {
     const now = this.now();
     if (chat.turn) this.heard(chat, chat.turn, now);
     applyUpdate(chat.state, n.update, now);
+    // (its agent works on after its turn: only the time is kept, the idle end looks at it as it comes)
+    if (!chat.prompting && !chat.opening && !chat.unanswered && WORK.has(n.update.sessionUpdate)) {
+      const first = this.leftOf(chat) <= 0;
+      chat.workedAt = performance.now();
+      if (first) this.idleCheck(proc); // (its idle time over before, where the process stayed)
+    }
     if (n.update.sessionUpdate === "session_info_update") chat.unrecorded = true;
     if (n.update.sessionUpdate === "config_option_update") this.options().note(machineKey(chat.machine), chat.agent, shownOptions(chat.state), false);
     this.changed(chat);

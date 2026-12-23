@@ -109,9 +109,15 @@ export class AgentRows {
     for (const m of machines) {
       const groups = this.groupsOn(m, chats, records.all(), now, { enabled: m ? [] : enabled, recentMax });
       if (servers) nameServerGroups(groups, servers);
-      // (your Hide, by each chat's profile and id: this computer's status lists them, a host's chats' too)
+      // (your Hide, by each chat's profile and id: this computer's status lists them, a host's chats' too; the agents' host
+      // is told which: a chat only its agent's process has isn't kept for one you hid)
+      const rows = groups.flatMap((g) => g.sessions.map((s) => s.key));
       const gone = agentMarksOn(groups, m, status);
       if (gone) hidden.set(m, gone);
+      if (gone || this.hidden.has(m)) {
+        const shown = new Set(groups.flatMap((g) => g.sessions.map((s) => s.key)));
+        host?.hide(m, rows.filter((k) => !shown.has(k)));
+      }
       for (const g of groups) if (g.agent === COPILOT) this.copilot.put(g, m, now);
       if (groups.length) out.set(m, groups);
     }

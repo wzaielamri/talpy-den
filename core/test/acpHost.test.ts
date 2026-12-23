@@ -1386,6 +1386,44 @@ test("an idle process ends a while after its last chat went idle; not while a wi
   assert.equal(recordOf(w.record).pids.length, 2);
 });
 
+// An agent may go on after its turn (a build, a subagent in the background), its updates coming: it's no idle one, and the
+// core keeps it with no window (busy), till an idle time after the last of them
+test("an agent that works on after its turn isn't ended as idle: its idle time starts at its last step, and it's busy till then", async () => {
+  const done = join(root, `done-${made + 1}`);
+  const w = scenario({ loadSession: true, turns: [[{ works: { id: "build", every: 20, until: done } }, { say: "It runs." }]] });
+  const { h, events } = hostOf({ idleMs: 300 });
+  const key = await started(h, w);
+  await h.send(key, "build it");
+  await until(() => stateOf(h, key) === "idle" && chatOf(h, key).state.ended !== null);
+  await sleep(900);
+  const [pid] = recordOf(w.record).pids;
+  assert.deepEqual([alive(pid), chatOf(h, key).process, stateOf(h, key), h.busy()], [true, "running", "idle", true]);
+  const at = events.length;
+  writeFileSync(done, "");
+  await until(() => !alive(pid));
+  assert.equal(h.busy(), false);
+  assert.ok(events.slice(at).some((e) => e.type === "agents"), "told, so a core with no window looks again");
+});
+
+// An agent that can neither load a chat nor resume one: a chat with a turn is over with its process, so that stays,
+// whatever else is retired with it (a sign-in), till you hide the chat
+test("a chat its agent can't bring back keeps its process past the idle time, till you hide it", async () => {
+  const w = scenario({ turns: [[{ say: "one" }], [{ say: "two" }]] });
+  const { h } = hostOf({ idleMs: 100 });
+  const key = await started(h, w, { text: "go" });
+  await until(() => stateOf(h, key) === "idle" && replies(h, key).length === 1);
+  await sleep(400);
+  assert.deepEqual([chatOf(h, key).process, h.busy()], ["running", false]);
+  await h.signIn(HERE, GEMINI, TERMINAL);
+  await sleep(200);
+  assert.deepEqual(await h.send(key, "again"), { ok: true, queued: false, message: "" });
+  await until(() => replies(h, key).includes("two") && stateOf(h, key) === "idle");
+  const { pids: [pid, ...more] } = recordOf(w.record);
+  assert.deepEqual([alive(pid), more], [true, []]);
+  h.hide("", [key]);
+  await until(() => !alive(pid));
+});
+
 // An idle end is told as it's made (the chat's process gone), not when the process exits: one that ignores SIGTERM
 // takes KILL_AFTER_MS more
 test("an idle end is told at once, before its process exits", async () => {
