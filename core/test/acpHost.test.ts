@@ -228,6 +228,35 @@ test("an ask about a step: its title, kind, change and command from the step", a
 // An ask goes to every window with every push, and through the page's diff: its change is cut as Claude's ask is, at
 // ASK_DIFF_LINES lines of ASK_LINE_CHARS, saying how many more of each (what's past a line's cut is part of what you
 // allow: never cut unsaid; the step's own item keeps the chat's caps)
+// An agent takes a request back ($/cancel_request: answered elsewhere, or timed out): the ask goes, answered as
+// cancelled, and the chat works on; one of no turn lets go what was queued behind it
+test("an ask the agent takes back goes: the chat works on, or takes what was queued", async () => {
+  const [ask, taken, end, ask2, taken2] = ["ask", "taken", "end", "ask2", "taken2"].map((n) => join(root, `back-${n}`));
+  writeFileSync(ask, "");
+  const w = scenario({ turns: [[{ askWhen: { file: ask, toolCallId: "t1", options: [ALLOW, REJECT], until: taken } }, { untilFile: end }],
+                               [{ askWhen: { file: ask2, toolCallId: "t2", options: [ALLOW, REJECT], until: taken2 } }], [{ say: "three" }]] });
+  const { h, events } = hostOf();
+  const key = await started(h, w, { text: "one" });
+  const gone = () => events.flatMap((e) => (e.type === "askGone" ? [e.why] : []));
+  await until(() => stateOf(h, key) === "waiting");
+  writeFileSync(taken, "");
+  await until(() => stateOf(h, key) === "working");
+  assert.deepEqual([chatOf(h, key).asks, gone()], [[], ["cancelled"]]);
+  assert.deepEqual(h.answer(asksOf(events)[0].id, "allow"), { ok: false, message: "Already answered" });
+  await until(() => recordOf(w.record).answered.length === 1);
+  assert.deepEqual(recordOf(w.record).answered, [{ outcome: "cancelled" }]);
+  writeFileSync(end, "");
+  await until(() => stateOf(h, key) === "idle");
+  await h.send(key, "two");
+  await until(() => prompts(w).length === 2 && stateOf(h, key) === "idle");
+  writeFileSync(ask2, "");
+  await until(() => stateOf(h, key) === "waiting");
+  assert.deepEqual([(await h.send(key, "three")).ok, chatOf(h, key).queued.length], [true, 1]);
+  writeFileSync(taken2, "");
+  await until(() => stateOf(h, key) === "idle" && replies(h, key).includes("three"));
+  assert.deepEqual([prompts(w), gone(), h.busy()], [["one", "two", "three"], ["cancelled", "cancelled"], false]);
+});
+
 test("an ask's change is cut at ASK_DIFF_LINES lines of ASK_LINE_CHARS, saying how many more lines, and characters of a line", async () => {
   // (the second line's 😀 straddles the cut: never half of it, its two units counted past the cut)
   const lines = (i: number) => (i === 0 ? "x".repeat(2000) : i === 1 ? `${"y".repeat(ASK_LINE_CHARS - 2)}😀tail` : `line ${i}`);

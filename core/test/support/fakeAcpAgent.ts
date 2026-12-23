@@ -75,7 +75,7 @@ export type FakeStep =
   | { waitCancel: true }
   | { untilCancel: true } // waits for session/cancel, then goes on with the turn's steps
   | { untilFile: string } // waits till the test writes this file (a reply held back while the test does something first)
-  | { askWhen: { file: string; toolCallId: string; options: { optionId: string; name: string; kind: string }[] } } // doesn't wait: once the test writes file, a permission ask (the turn over by then: none in flight), its answer recorded as {answered}
+  | { askWhen: { file: string; toolCallId: string; options: { optionId: string; name: string; kind: string }[]; until?: string } } // doesn't wait: once the test writes file, a permission ask (the turn over by then: none in flight), its answer recorded as {answered}; taken back ($/cancel_request) once it writes until
   | { crash: true }
   | { fail: string } // the prompt answered with an error (a turn that failed)
   | { stop: string }; // (one of ACP's stop reasons, or anything else an agent may answer with)
@@ -253,12 +253,17 @@ function main(): void {
         s.wake = undefined;
         if ("waitCancel" in step) return { stopReason: "cancelled" };
       } else if ("askWhen" in step) {
-        const { file, toolCallId, options } = step.askWhen;
-        void (async () => {
-          while (!existsSync(file)) await new Promise((done) => setTimeout(done, 20));
-          const r = await client.request(acp.methods.client.session.requestPermission, { sessionId, toolCall: { toolCallId }, options: options as acp.PermissionOption[] });
-          record({ answered: r.outcome });
-        })();
+        const { file, toolCallId, options, until } = step.askWhen;
+        const taken = new AbortController();
+        const written = async (name: string) => {
+          while (!existsSync(name)) await new Promise((done) => setTimeout(done, 20));
+        };
+        void written(file)
+          .then(() => {
+            if (until) void written(until).then(() => taken.abort());
+            return client.request(acp.methods.client.session.requestPermission, { sessionId, toolCall: { toolCallId }, options: options as acp.PermissionOption[] }, { cancellationSignal: taken.signal });
+          })
+          .then((r) => record({ answered: r.outcome }));
       } else if ("untilFile" in step) {
         while (!existsSync(step.untilFile)) await new Promise((done) => setTimeout(done, 20));
       } else if ("crash" in step) {

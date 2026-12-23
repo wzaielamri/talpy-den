@@ -17,7 +17,7 @@
 // - Asks: the agent's permission requests, with its own options, and its elicitations (a link to open: one Open
 //   choice, declined when it can't be opened; a form: its questions, as Claude's are asked, forms.ts; one that can't
 //   be shown so is declined). The first answer wins; any later one is told it was answered. A turn's end answers
-//   what's still asked as cancelled (one the agent asked after a Stop).
+//   what's still asked as cancelled (one the agent asked after a Stop). One the agent takes back ($/cancel_request) goes.
 // - Your yes (consent.ts) to a package runner's launch, to an environment override that changes how programs start
 //   (RISKY_ENV), whatever the launch, and to a found command that may not be the agent (find.ts askFirst), at its
 //   path: asked for before the agent runs.
@@ -70,7 +70,7 @@ import { machineKey, machineOf, type Machine, type MachineDeps } from "./machine
 import { consentIdOf, forClient, removeRunConfig, serverAgentId, serverIdOf, serverRun, ServerRunError, type ServerRun, type ServerRunDeps } from "./opencode";
 import { KeptOptions, modelValue, optionOfKind } from "./options";
 import { openCodeFor } from "./ownOpenCode";
-import { AcpProcess, AcpStartError, FIRST_RUN_TIMEOUT_MS, type ClientHandlers, type ExitWhy } from "./process";
+import { AcpProcess, AcpStartError, FIRST_RUN_TIMEOUT_MS, takenBack, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, cutTitle, RECORDS_FILE } from "./records";
 import { COPILOT_CLI, registryAgent, type Launch } from "./registry";
 import type { ModelServer } from "./servers";
@@ -1119,8 +1119,8 @@ export class AcpHost implements Disposable {
       this.procs.set(key, made);
       const handlers: ClientHandlers = {
         update: (n) => this.updated(made, n),
-        permission: (r) => this.permission(made, r),
-        elicitation: (r) => this.elicitation(made, r),
+        permission: (r, signal) => this.permission(made, r, signal),
+        elicitation: (r, signal) => this.elicitation(made, r, signal),
         authStatus: (n) => this.authSaid(made, n),
       };
       const spec = { machine, agentId: agent, argv: launch.argv, env: all, firstRun: launch.needsYes, ...(profileVars.length ? { profileVars } : {}) };
@@ -1433,10 +1433,7 @@ export class AcpHost implements Disposable {
     for (const chat of [...this.chatList.values()]) {
       if (chat.proc !== proc) continue;
       chat.proc = null;
-      for (const open of [...chat.asks.values()]) {
-        open.drop();
-        this.closeAsk(open, "ended");
-      }
+      this.dropAsks(chat, "ended");
       this.logTurn(chat, "ended");
       if (chat.prompting || AT_WORK.has(chat.state.state)) {
         chat.state.state = "stopped";
@@ -1489,10 +1486,7 @@ export class AcpHost implements Disposable {
     chat.stopping = false;
     clearTimeout(chat.stopTimer);
     chat.stopTimer = undefined;
-    for (const open of [...chat.asks.values()]) {
-      open.drop();
-      this.closeAsk(open, "cancelled");
-    }
+    this.dropAsks(chat, "cancelled");
     this.logTurn(chat, "error");
     if (AT_WORK.has(chat.state.state)) chat.state.state = "idle";
     chat.state.ended = "error";
@@ -1841,7 +1835,7 @@ export class AcpHost implements Disposable {
     this.changed(chat);
   }
 
-  private permission(proc: Proc, r: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
+  private permission(proc: Proc, r: acp.RequestPermissionRequest, signal: AbortSignal): Promise<acp.RequestPermissionResponse> {
     const cancelled: acp.RequestPermissionResponse = { outcome: { outcome: "cancelled" } };
     const chat = this.chatOn(proc, r?.sessionId);
     if (!chat || this.tooMany(chat)) return Promise.resolve(cancelled);
@@ -1871,13 +1865,13 @@ export class AcpHost implements Disposable {
           return null;
         },
         drop: () => resolve(cancelled),
-      }),
+      }, signal),
     );
   }
 
-  private elicitation(proc: Proc, r: acp.CreateElicitationRequest): Promise<acp.CreateElicitationResponse> {
+  private elicitation(proc: Proc, r: acp.CreateElicitationRequest, signal: AbortSignal): Promise<acp.CreateElicitationResponse> {
     const request = r as unknown as Record<string, unknown>;
-    if (request.sessionId === undefined || request.sessionId === null) return this.requestAsk(proc, request);
+    if (request.sessionId === undefined || request.sessionId === null) return this.requestAsk(proc, request, signal);
     const chat = this.chatOn(proc, request.sessionId);
     if (!chat || this.tooMany(chat)) return Promise.resolve({ action: "decline" });
     const now = this.now();
@@ -1919,7 +1913,7 @@ export class AcpHost implements Disposable {
             return null;
           },
           drop: () => resolve({ action: "cancel" }),
-        }),
+        }, signal),
       );
     }
     if (request.mode === "form") {
@@ -1947,7 +1941,7 @@ export class AcpHost implements Disposable {
             return null;
           },
           drop: () => resolve({ action: "cancel" }),
-        }),
+        }, signal),
       );
     }
     return Promise.resolve({ action: "decline" });
@@ -1956,8 +1950,8 @@ export class AcpHost implements Disposable {
   // An elicitation of no chat (scoped to a request: requestId, the id of a request of the host's it's for; a sign-in's
   // authenticate, a start's session/new): a link to open as a sign-in runs, shown by that sign-in (signIn's link:
   // accepted once opened, else declined); anything else declined, the request it's for marked (its failure then says
-  // the agent asked for something it couldn't show)
-  private requestAsk(proc: Proc, request: Record<string, unknown>): Promise<acp.CreateElicitationResponse> {
+  // the agent asked for something it couldn't show). signal: the agent's request, over once it took it back
+  private requestAsk(proc: Proc, request: Record<string, unknown>, signal: AbortSignal): Promise<acp.CreateElicitationResponse> {
     const watches = watchesFor(proc, request.requestId);
     const watch = watches.length === 1 ? watches[0] : undefined;
     const url = request.mode === "url" ? webAddress(request.url) : null;
@@ -1967,8 +1961,9 @@ export class AcpHost implements Disposable {
     }
     const message = cut(typeof request.message === "string" ? request.message : "", LINE_CHARS);
     const link = watch.link;
+    const over = Promise.race([watch.over ?? false, new Promise<false>((done) => signal.addEventListener("abort", () => done(false), { once: true }))]);
     return Promise.resolve()
-      .then(() => Promise.race([link({ message, url, ...(watch.over ? { over: watch.over } : {}) }), watch.over ?? false]))
+      .then(() => Promise.race([link({ message, url, over }), over]))
       .then(
         (opened): acp.CreateElicitationResponse => ({ action: opened ? "accept" : "decline" }),
         (): acp.CreateElicitationResponse => ({ action: "decline" }),
@@ -1983,9 +1978,10 @@ export class AcpHost implements Disposable {
     return true;
   }
 
-  // An ask of the chat's agent, open
-  private opened(chat: Chat, ask: AcpAsk, how: Pick<OpenAsk, "settle" | "drop">): void {
+  // An ask of the chat's agent, open (signal: its request's)
+  private opened(chat: Chat, ask: AcpAsk, how: Pick<OpenAsk, "settle" | "drop">, signal: AbortSignal): void {
     const open: OpenAsk = { ask, chat, ...how };
+    signal.addEventListener("abort", () => takenBack(signal) && this.takenBack(open), { once: true });
     this.asks.set(ask.id, open);
     chat.asks.set(ask.id, open);
     if (chat.turn && chat.turn.asking === null) {
@@ -1999,6 +1995,24 @@ export class AcpHost implements Disposable {
     this.emitter.fire({ type: "ask", ask });
     this.changed(chat);
     this.idleCheck(chat.proc);
+  }
+
+  // An open ask the agent took back ($/cancel_request: answered elsewhere, timed out, its step dropped): it goes, answered
+  // as cancelled (ACP wants each answered). The last one of no turn: what was queued goes on, as once it's answered
+  private takenBack(open: OpenAsk): void {
+    const { ask, chat } = open;
+    if (this.asks.get(ask.id) !== open) return; // (answered, or gone)
+    open.drop();
+    if (!chat.prompting && chat.asks.size === 1 && chat.queue.length) this.goOnSoon(chat);
+    this.closeAsk(open, "cancelled");
+  }
+
+  // The chat's open asks gone, with their agent or the open they came in: answered as cancelled, for the SDK's sake
+  private dropAsks(chat: Chat, why: "cancelled" | "ended"): void {
+    for (const open of [...chat.asks.values()]) {
+      open.drop();
+      this.closeAsk(open, why);
+    }
   }
 
   // An ask answered, cancelled or gone with its agent

@@ -52,11 +52,17 @@ import { shellQuote, UNSEEN_CHARS } from "../../shared/model";
 import type { LeftThere } from "./left";
 import { AGENT_MARK, AGENT_NOTE, END_WAIT_MS, homeOf, runLine, type Machine, type MachineDeps } from "./machine";
 
+// (signal: aborted once the agent takes its request back, takenBack, or as the connection closes)
 export interface ClientHandlers {
   update(n: acp.SessionNotification): void;
-  permission(r: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse>;
-  elicitation(r: acp.CreateElicitationRequest): Promise<acp.CreateElicitationResponse>;
+  permission(r: acp.RequestPermissionRequest, signal: AbortSignal): Promise<acp.RequestPermissionResponse>;
+  elicitation(r: acp.CreateElicitationRequest, signal: AbortSignal): Promise<acp.CreateElicitationResponse>;
   authStatus?(n: acp.AuthStatusUpdateNotification): void; // (what it says of its sign-in changed: display only)
+}
+
+/** Whether an agent's request (its signal) ended as the agent took it back ($/cancel_request), not as the connection closed */
+export function takenBack(signal: AbortSignal): boolean {
+  return signal.reason instanceof acp.RequestError && signal.reason.code === -32800;
 }
 
 export type ExitWhy = "ended" | "crashed" | "not-acp" | "timeout" | "lost" | "broken";
@@ -255,8 +261,8 @@ export class AcpProcess implements Disposable {
     void noted.readable.pipeTo(stream.writable).catch(() => undefined);
     this.connection = acp
       .client({ name: "talpy-den" })
-      .onRequest(acp.methods.client.session.requestPermission, ({ params }) => handlers.permission(params))
-      .onRequest(acp.methods.client.elicitation.create, ({ params }) => handlers.elicitation(params))
+      .onRequest(acp.methods.client.session.requestPermission, ({ params, signal }) => handlers.permission(params, signal))
+      .onRequest(acp.methods.client.elicitation.create, ({ params, signal }) => handlers.elicitation(params, signal))
       .onNotification(acp.methods.client.session.update, ({ params }) => handlers.update(params))
       .onNotification(acp.methods.client.auth.statusUpdate, ({ params }) => handlers.authStatus?.(params))
       .connect({ readable: stream.readable, writable: noted.writable });
