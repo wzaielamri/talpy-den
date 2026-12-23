@@ -2776,6 +2776,44 @@ def write_settings(path, data):
     td.write_atomic(path, (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
 
+class WrittenMeanwhile(Exception):
+    """The settings file changed between its read and its write: read it again."""
+
+
+def stamp_of(path):
+    """Which version of the file (a link's: what it leads to) is there, or None."""
+    try:
+        st = os.stat(str(path))
+    except OSError:
+        return None
+    return st.st_ino, st.st_size, st.st_mtime_ns
+
+
+def write_over(path, data, was):
+    """write_settings, or the file removed (data None), if it's still as was
+    (stamp_of before it was read) says."""
+    if stamp_of(path) != was:
+        raise WrittenMeanwhile
+    if data is None:
+        Path(path).unlink()
+    else:
+        write_settings(path, data)
+
+
+def settled(home, change, *more):
+    """What change() answers: it reads a settings file, changes it and
+    writes it (write_over) while no other part of Talpy Den writes one, and
+    again when Claude Code, which knows nothing of that lock, wrote it
+    meanwhile. more: what the answer has after its message."""
+    with td.claude_settings_lock(home):
+        for _ in range(3):
+            try:
+                return change()
+            except WrittenMeanwhile:
+                pass
+    return (False, "Nothing changed: Claude Code kept writing its settings, try again") + more
+
+
 def take_out(perms, key, value):
     """value out of the list perms[key]; the key goes once that's empty."""
     if isinstance(perms.get(key), list):
@@ -2806,6 +2844,12 @@ def allow_rule(home, cache_root, kind, value, project):
     linked = td.linked_settings(path, project, home)
     if linked:
         return False, linked, None
+    return settled(home, lambda: put_rule(home, cache_root, kind, value, project, path), None)
+
+
+def put_rule(home, cache_root, kind, value, project, path):
+    """allow_rule's change of path, project's settings.local.json."""
+    was = stamp_of(path)
     data = td.read_json(path, td.SETTINGS_MAX) if path.exists() else {}
     if not isinstance(data, dict):
         return False, "%s isn't JSON Talpy Den can change: leave it as it is" % tilde(path, home), None
@@ -2825,7 +2869,7 @@ def allow_rule(home, cache_root, kind, value, project):
         perms["defaultMode"] = "acceptEdits"
     else:
         perms.setdefault("allow", []).append(value)
-    write_settings(path, data)
+    write_over(path, data, was)
     added = [a for a in load_added(cache_root) if a.get("id") != note["id"]] + [note]
     td.write_json_atomic(td.state_dir(cache_root) / RULES_FILE, {"added": added})
     return True, "%s: done (%s)" % (rule_title(kind, value, project, home), rule_change(kind, value, project, home)), note["id"]
@@ -2833,6 +2877,11 @@ def allow_rule(home, cache_root, kind, value, project):
 
 def undo_rule(home, cache_root, rid):
     """(ok, message): takes back a rule this tab added, as it added it."""
+    return settled(home, lambda: take_back(home, cache_root, rid))
+
+
+def take_back(home, cache_root, rid):
+    """undo_rule's change."""
     added = load_added(cache_root)
     note = next((a for a in added if a.get("id") == rid), None)
     if note is None:
@@ -2841,7 +2890,10 @@ def undo_rule(home, cache_root, rid):
     linked = td.linked_settings(path, note.get("project") or "/", home)
     if linked:
         return False, linked
+    was = stamp_of(path)
     data = td.read_json(path)
+    if not isinstance(data, dict) and os.path.lexists(str(path)):  # (the rule may still be in it)
+        return False, "%s isn't JSON Talpy Den can change: leave it as it is" % tilde(path, home)
     perms = data.get("permissions") if isinstance(data, dict) and isinstance(data.get("permissions"), dict) else None
     if perms is not None:
         if note["kind"] == "dir":
@@ -2855,10 +2907,8 @@ def undo_rule(home, cache_root, rid):
             take_out(perms, "allow", note["value"])
         if not perms:
             del data["permissions"]
-        if not data and note.get("created"):
-            path.unlink()  # (the file this tab made, empty again)
-        else:
-            write_settings(path, data)
+        # (the file this tab made, empty again: it goes)
+        write_over(path, None if not data and note.get("created") else data, was)
     td.write_json_atomic(td.state_dir(cache_root) / RULES_FILE, {"added": [a for a in added if a.get("id") != rid]})
     return True, "Taken back: %s" % rule_title(note["kind"], note["value"], note["project"], home)
 
@@ -3120,6 +3170,12 @@ def revoke_rule(home, cache_root, profiles, rid):
     note = added_note(added, real, g["kind"], g["value"])
     if note is not None and not g["folder"]:
         return undo_rule(home, cache_root, note["id"])
+    return settled(home, lambda: take_rule(g, real))
+
+
+def take_rule(g, real):
+    """revoke_rule's change: the rule g (granted_rules) goes out of its file, real."""
+    was = stamp_of(real)
     data = td.read_json(real)
     if not isinstance(data, dict):
         return False, "%s isn't JSON Talpy Den can change: leave it as it is" % g["where"]
@@ -3155,7 +3211,7 @@ def revoke_rule(home, cache_root, profiles, rid):
             take_out(perms, "additionalDirectories" if kind == "dir" else "allow", value)
         if not perms:
             del data["permissions"]
-    write_settings(real, data)
+    write_over(real, data, was)
     return True, "Revoked: %s (%s)" % (g["title"], g["where"])
 
 

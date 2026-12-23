@@ -2327,6 +2327,66 @@ class GrantedTests(Projects):
                                                               "sandbox": {"autoAllowBashIfSandboxed": False},
                                                               "skipAutoPermissionPrompt": False})  # (an emptied list goes)
 
+    def test_what_claude_writes_meanwhile_is_kept(self):
+        # (Claude Code writes .claude.json all the time, and knows nothing of Talpy Den's lock)
+        self.asked()
+        week.updated_cache(self.cache_root, self.profiles(), self.now)
+        account = self.home / ".claude-work/.claude.json"
+        data = json.loads(account.read_text())
+        data["projects"][str(self.app)] = {"hasTrustDialogAccepted": True}
+        account.write_text(json.dumps(data))
+        trust = next(g["id"] for g in self.granted() if g["kind"] == "trust")
+        changes = [(account, lambda: week.revoke_rule(self.home, self.cache_root, self.profiles(), trust)),
+                   (self.settings, lambda: self.revoke("allow", "Bash(git status *)")),
+                   (self.settings, lambda: week.allow_rule(self.home, self.cache_root, "allow", "WebFetch(domain:example.com)", str(self.app))[:2]),
+                   (self.settings, lambda: week.undo_rule(self.home, self.cache_root, week.load_added(self.cache_root)[0]["id"]))]
+        read, write = td.read_json, week.write_settings
+        for file, change in changes:
+            asked, times = [], [99]
+
+            def read_json(path, *a):
+                got = read(path, *a)
+                if os.path.realpath(str(path)) == os.path.realpath(str(file)) and self.locked() and times[0] > len(asked):
+                    asked.append(path)
+                    write(file, dict(read(file), meanwhile=len(asked)))
+                return got
+            with mock.patch.object(td, "read_json", read_json):
+                before = {k: v for k, v in read(file).items() if k != "meanwhile"}
+                ok, message = change()
+                self.assertEqual((ok, message), (False, "Nothing changed: Claude Code kept writing its settings, try again"))
+                self.assertEqual(read(file), dict(before, meanwhile=3))
+                asked, times[0] = [], 1
+                ok, message = change()
+            self.assertTrue(ok, message)
+            now = read(file)
+            self.assertEqual(now.pop("meanwhile"), 1)
+            self.assertNotEqual(now, before)
+
+    def locked(self):
+        """Whether a helper holds the lock of Claude's settings now."""
+        import fcntl
+        td.private_dir(td.cache_dir(self.home))
+        with open(str(td.cache_dir(self.home) / "claude-settings.lock"), "a") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            return False
+
+    def test_undo_of_a_rule_in_a_file_it_cant_read_keeps_its_undo(self):
+        self.asked()
+        week.updated_cache(self.cache_root, self.profiles(), self.now)
+        ok, _, rid = week.allow_rule(self.home, self.cache_root, "allow", "WebFetch(domain:example.com)", str(self.app))
+        self.assertTrue(ok)
+        good = self.settings.read_text()
+        self.settings.write_text(good.replace("}", ",}", 1))   # (a comma left behind, by hand)
+        self.assertEqual(week.undo_rule(self.home, self.cache_root, rid),
+                         (False, "~/repos/app/.claude/settings.local.json isn't JSON Talpy Den can change: leave it as it is"))
+        self.assertEqual([a["id"] for a in week.load_added(self.cache_root)], [rid])
+        self.settings.write_text(good)
+        self.assertTrue(week.undo_rule(self.home, self.cache_root, rid)[0])
+        self.assertNotIn("example.com", self.settings.read_text())
+
     def test_revoking_a_rule_the_recap_allowed_puts_back_what_was_before(self):
         self.asked()
         week.updated_cache(self.cache_root, self.profiles(), self.now)
