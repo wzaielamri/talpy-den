@@ -10,6 +10,7 @@ import { registryIdOf, type AcpAgentId } from "../../agents";
 import { helperEnv, type Backend } from "../claudeCode/backend";
 import type { Settings } from "../../settings";
 import { countStates, hostLabel, overallState, type RecentMore } from "../../shared/model";
+import { storeOf } from "../../shared/oldChats";
 import type { ProjectChat } from "../../shared/projects";
 import type { FoundChat, Group, HostState, Overlap, RecentChat, Session, Status } from "../../shared/types";
 import { Consent, CONSENT_FILE } from "./consent";
@@ -302,6 +303,21 @@ export class AgentRows {
     const l = listed?.find((x) => chatIdOf(x.sessionId) === chatId);
     if (record) return { sessionId: record.sessionId, cwd: record.cwd, title: record.yours ?? record.title, lastAt: Math.max(record.lastAt, l?.updatedAt ?? 0) };
     return l ? { sessionId: l.sessionId, cwd: l.cwd, title: l.title, lastAt: l.updatedAt ?? 0 } : null;
+  }
+
+  // Chats that were deleted (deleteChats.ts; store: the agent that had them): what Talpy Den recorded and the agent
+  // listed of them. A model server's chats are OpenCode's
+  forget(machine: string, store: string, chatIds: readonly string[]): void {
+    const gone = new Set(chatIds);
+    const its = (agent: AcpAgentId) => storeOf(registryIdOf(agent)) === store;
+    const records = this.recordsIfThere();
+    for (const r of gone.size && records ? records.all() : []) if (r.machine === machine && gone.has(r.chatId) && its(r.agent)) records!.remove(machine, r.agent, r.sessionId);
+    for (const l of this.listed.values()) {
+      if (l.machine !== machine || !its(l.agent)) continue;
+      l.listed = l.listed.filter((c) => !gone.has(chatIdOf(c.sessionId)));
+      l.chats = l.chats.filter((c) => !gone.has(c.sessionId));
+    }
+    if (gone.size) this.p.update();
   }
 
   // An agent's group's recent chats past what the dashboard lists ("Show N More"): its first count, from what Talpy Den

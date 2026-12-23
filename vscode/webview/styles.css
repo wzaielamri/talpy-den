@@ -9982,6 +9982,10 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
   text-align: left;
 }
 
+.stored-table .stored-unread {
+  color: var(--vscode-descriptionForeground, var(--td-muted));
+}
+
 .stored-hidden {
   margin-left: 6px;
   color: var(--vscode-descriptionForeground, var(--td-muted));
@@ -9994,6 +9998,11 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
   justify-content: space-between;
   gap: 6px 12px;
   margin-top: 12px;
+}
+
+/* (the choice is for Claude's chats alone: said above the table, with what makes it every agent's) */
+.stored-free.stored-apply {
+  margin: 4px 0 10px;
 }
 
 /* (what it would delete, a line of its own under the limit and the button) */

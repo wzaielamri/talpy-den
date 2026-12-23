@@ -61,6 +61,10 @@ export interface ChatMenuFacts {
   stop: string | null;                                // its label (the row's words), null: none
   stopTitle?: string;                                 // its tooltip, another agent's (none: the page's, stopTitle)
   working: boolean; hide: boolean; remove: boolean;   // remove: Delete This Chat… (the row's DeleteAsk)
+  // another agent's chat: what Delete This Chat… does there (its tooltip), and why it can't (greyed). Older facts leave
+  // them out (the page's own words; no item)
+  removeTitle?: string;
+  removeWhy?: string;
   // it needs you ("needs": Mark as Done, Snooze), or you put it aside ("done", "snooze": undone by Mark as Needing Me,
   // Unsnooze; the core's session.held); null: neither. Older facts leave it out
   hold?: "needs" | "done" | "snooze" | null;
@@ -143,11 +147,11 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
 }
 
 // Another coding agent's chat: none of Claude Code's own items (Keep Going After Limits, Go On at …, another
-// account, a Claude Code panel, Remote Control, a terminal or Claude Code to reopen in, Delete, on a row or a recent
-// chat's line: the agent keeps it in its own history); Stop while it works or waits for you (what it asks, which may have no No of
-// its own, is cancelled with its turn), through Talpy Chat (chatActs.ts)
+// account, a Claude Code panel, Remote Control, a terminal or Claude Code to reopen in); Stop while it works or waits
+// for you (what it asks, which may have no No of its own, is cancelled with its turn), through Talpy Chat (chatActs.ts)
 const agentRenameTitle = (name: string, keeps: boolean) => "Rename…\n" + (keeps ? `${name} keeps the name: its own list shows it too.`
   : `Talpy Den keeps the name and shows it in every list. ${name}'s own list doesn't change.`);
+const agentRemoveTitle = (name: string) => `Delete This Chat…\nAsks first. Deletes the chat for good, from ${name}'s own chats too, and closes it in Talpy Chat; one at work is stopped first. The Recap keeps its numbers.`;
 function agentMenuFacts(f: ChatMenuFacts, s: Session | null, group: Group, view: ChatMenuView): ChatMenuFacts {
   // (its messages are in memory while it's open; one that isn't is opened again for them, by an agent that gives them)
   const noMessages = (!s || s.closed) && group.noHistory;
@@ -155,7 +159,8 @@ function agentMenuFacts(f: ChatMenuFacts, s: Session | null, group: Group, view:
   const turn = s?.state === "working" || s?.state === "waiting";
   return {
     ...f, keep: "none", kept: null, goOnAt: null, place: "", rename: true, renameTitle: agentRenameTitle(name, capabilitiesOf(group).names), share: false, moveAccount: false,
-    moveWhy: null, keepOnly: null, moveToClaudeCode: false, remote: null, remoteCan: false, go: [], ...clickFacts(view, true), remove: false,
+    moveWhy: null, keepOnly: null, moveToClaudeCode: false, remote: null, remoteCan: false, go: [], ...clickFacts(view, true),
+    remove: !group.cantDelete, ...(group.cantDelete ? { removeWhy: group.cantDelete } : { removeTitle: agentRemoveTitle(name) }),
     stop: turn ? "Interrupt This Chat" : null, continueWith: noMessages ? `${name} can't give an earlier chat's messages.` : "",
     ...(turn ? { stopTitle: agentStopTitle(name, s?.state === "waiting") } : {}),
   };
@@ -401,7 +406,8 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
   const last: ChatMenuItem[] = [
     ...(f.stop ? [{ id: "stop" as const, label: f.stop, ...(f.stopTitle ? { title: f.stopTitle } : {}), act: { act: "stop" as const } }] : []),
     ...(f.hide ? [{ id: "hide" as const, label: "Hide This Chat", act: { act: "hide" as const } }] : []),
-    ...(f.remove && (where === "row" || where === "card") ? [{ id: "delete" as const, label: "Delete This Chat…" }] : []),
+    ...((f.remove || f.removeWhy) && (where === "row" || where === "card") ? [{ id: "delete" as const, label: "Delete This Chat…",
+      ...(f.removeWhy ? { disabled: true, title: `Delete This Chat…\n${f.removeWhy}` } : f.removeTitle ? { title: f.removeTitle } : {}) }] : []),
   ];
   return [palette, aside, switches, opens, more, last].filter((group) => group.length);
 }

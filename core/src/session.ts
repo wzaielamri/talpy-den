@@ -222,7 +222,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   const rows = new SettingRows(host, backend, (m) => pages.broadcast(m), (call) => session.run(call));
   // (the setting Old chats, and what the page under it shows; whether to keep every chat asked once in VS Code, by the
   // window that notifies: the app's setup asks it there)
-  const oldChats = new OldChats({ host, backend, settings, demo: () => dash.demo, on: () => machinesOn(dash) });
+  const oldChats = new OldChats({ host, backend, settings, demo: () => dash.demo, on: () => machinesOn(dash), deleter: () => dash.chatDeleter(options.agents) });
   if (dash.platform !== "win32") {
     held.push(host.settings.onDidChange((keys) => oldChats.changed(keys)), host.focus.onDidChangeUse(() => host.focus.focused && oldChats.focused()));
     void oldChats.sync();
@@ -264,9 +264,15 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
       await host.showView();
     }
   };
-  const mondayTimer = setInterval(() => void mondayRecap(), MONDAY_EVERY_MS);
+  // (and the other agents' old chats, once a day where Old chats has a limit)
+  const cleanOld = () => void (dash.platform !== "win32" && notifier.isLeader() && oldChats.daily());
+  const mondayTimer = setInterval(() => {
+    void mondayRecap();
+    cleanOld();
+  }, MONDAY_EVERY_MS);
   const mondayFirst = setTimeout(() => {
     void mondayRecap();
+    cleanOld();
     if (host.environment.client === "vscode" && dash.platform !== "win32" && !dash.demo && notifier.isLeader())
       void askToKeep(host, backend, settings.configDirArgs());
   }, MONDAY_FIRST_MS);

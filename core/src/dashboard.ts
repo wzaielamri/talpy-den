@@ -12,10 +12,11 @@
 
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { CLAUDE_CODE, isAcp, registryIdOf, type AcpAgentId, type AgentId } from "./agents";
+import { acpId, CLAUDE_CODE, isAcp, registryIdOf, type AcpAgentId, type AgentId } from "./agents";
 import { AwayWatch, type Digest } from "./away";
 import type { AcpHost, HostEvent } from "./agents/acp/host";
 import { CONSENT_FILE, OPTIONS_FILE, recordsPath, stateDirOf } from "./agents/acp/recordsPath";
+import type { ChatDeleter } from "./agents/acp/deleteChats";
 import type { AgentRules } from "./agents/acp/rules";
 import type { Launch } from "./agents/acp/registry";
 import type { AgentRows, KnownChat } from "./agents/acp/rows";
@@ -59,6 +60,9 @@ const ACP_PACE_MS = 1000; // an agent's chat that changes as it works (its reply
 const AGENT_FOLDERS_MS = 300; // New Chat waits this long at most to learn which of the agents' folders are gone
 const AGENT_FOLDERS_LOOKED = 24; // (the newest ones: New Chat lists at most half as many)
 
+// (each window's chats open in Talpy Chat: Dashboard.setOpenChats)
+const openEverywhere = new Map<object, readonly OpenChat[]>();
+
 // How often demo mode's story moves on: DEMO_STEP_MS, or a whole number of ms (1000 or more) the window's
 // environment gives as TALPY_DEN_DEMO_STEP_MS (the tests hold the story still with it, in the window and in its
 // core alike: the core reads the window's environment)
@@ -87,6 +91,11 @@ function agentsRows(): typeof import("./agents/acp/rows") {
 // What you allowed other agents, for the Permissions tab (agents/acp/rules.ts), loaded the same way
 function agentsRules(): typeof import("./agents/acp/rules") {
   return require("./agents/acp/rules") as typeof import("./agents/acp/rules");
+}
+
+// Their chats deleted (agents/acp/deleteChats.ts), loaded the same way
+function agentsDelete(): typeof import("./agents/acp/deleteChats") {
+  return require("./agents/acp/deleteChats") as typeof import("./agents/acp/deleteChats");
 }
 
 export class Dashboard implements Disposable {
@@ -137,6 +146,7 @@ export class Dashboard implements Disposable {
   private acpSoon = false; // (made again at once, at the next turn of the loop)
   // The agents' rows (agents/acp/rows.ts: their records, their own lists of their chats), made as the first agent's
   // chat or record is there to show: its code is the agents', loaded then
+  private deleter?: ChatDeleter;
   private agentRules?: AgentRules; // (the Permissions tab's, of the other agents)
   private agentRows?: AgentRows;
   private readonly goneFolders = new Set<string>(); // (this computer's folders agents' chats ran in that are gone: lookAtAgentFolders)
@@ -444,6 +454,7 @@ export class Dashboard implements Disposable {
 
   dispose(): void {
     this.disposed = true;
+    openEverywhere.delete(this);
     clearTimeout(this.localTimer);
     clearTimeout(this.hostTimer);
     clearTimeout(this.retryTimer);
@@ -1734,8 +1745,14 @@ export class Dashboard implements Disposable {
     const word = (o: OpenChat) => `${o.host}|${o.chatId}|${o.key}|${o.name}|${o.cwd}|${o.profileDir}|${o.openCommand ?? ""}|${!!o.closed}`;
     if (open.length === this.openChats.length && open.every((o, i) => word(o) === word(this.openChats[i]))) return;
     this.openChats = open;
+    openEverywhere.set(this, open);
     this.noteInFront();
     this.emit();
+  }
+
+  // The chats any window of this core has open in Talpy Chat on a machine, by Talpy Den's ids: none is deleted as an old one
+  static openOn(host: string): string[] {
+    return [...new Set([...openEverywhere.values()].flat().filter((o) => o.host === host).map((o) => o.chatId))];
   }
 
   // A chat Talpy Chat has open, by the key of the row the page made of it (openRows: "…/open", when no list has it), as
@@ -2010,6 +2027,30 @@ export class Dashboard implements Disposable {
   agentChatOf(machine: string, agent: AcpAgentId, chatId: string): KnownChat | null {
     if (!this.agentRows && !fs.existsSync(recordsPath(process.env))) return null;
     return this.rows().chatOf(machine, agent, chatId);
+  }
+
+  // What deletes other agents' chats; null when the agents' code can't be loaded (loadedRows says it in the log). make:
+  // the agents' host, made only as one of them is asked to
+  chatDeleter(make: (() => AcpHost | undefined) | undefined): ChatDeleter | null {
+    if (this.deleter) return this.deleter;
+    if (!this.loadedRows()) return null;
+    const { ChatDeleter: Deleter } = agentsDelete();
+    return (this.deleter = new Deleter({
+      cleanup: (args, ms) => this.backend.cleanup(args, ms), agents: () => make?.(), agentsIfMade: () => this.acpPeek?.(),
+      launch: (machine, agent, sessionId) => this.agentLaunch(machine, agent, sessionId),
+      added: () => Object.entries(this.settings.agents()).flatMap(([id, on]) => (on === true ? [acpId(id)] : [])),
+      open: (machine) => [...new Set([...Dashboard.openOn(machine), ...(this.acpPeek?.()?.openThere(machine) ?? [])])],
+      chatOf: (machine, agent, chatId) => this.agentChatOf(machine, agent, chatId),
+      forget: (machine, store, chatIds) => this.forgetAgentChats(machine, store, chatIds),
+    }));
+  }
+
+  // Other agents' chats that were deleted (store: the agent that had them): Talpy Den's record of them, and their lines
+  forgetAgentChats(machine: string, store: string, chatIds: readonly string[]): void {
+    if (this.disposed || !chatIds.length) return;
+    for (const [key, more] of this.moreRecent)
+      if (key.startsWith(`${machine}|acp:`)) this.moreRecent.set(key, { ...more, recent: more.recent.filter((c) => !chatIds.includes(c.sessionId)) });
+    this.rows().forget(machine, store, chatIds);
   }
 
   // The other agents' chats on a machine with every word of query, for Find a Chat (AgentRows.find): from what Talpy Den

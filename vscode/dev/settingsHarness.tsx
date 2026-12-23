@@ -23,6 +23,7 @@ import "../webview/main";
 import { SETTINGS } from "../../core/src/app/schema";
 import { ADD_AGENT_ON } from "../../core/src/shared/agentsAt";
 import type { AppHostMessage } from "../../core/src/shared/app";
+import { keepsText } from "../../core/src/shared/oldChats";
 import type { AppTheme } from "../../core/src/shared/theme";
 import { NOTHING_SET, type AgentOptions, type OptionKind, type StartsWith } from "../../core/src/shared/agentOptions";
 import type { AccountInfo, AgentRow, HostMessage, ServerRow } from "../../core/src/shared/types";
@@ -141,16 +142,26 @@ const serversAnswer = (busy: boolean): ServersTold => ({
   addresses: { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" },
 });
 
-// (the stored chats, as oldChats.ts gives them; ?old=notSet|forever|90…: the setting)
+// (the stored chats, as oldChats.ts gives them; ?old=notSet|forever|90…: the setting; ?claudeOnly=1: made for Claude's
+// chats alone; ?unread=1: an agent's can't be read)
 const MB = 1024 * 1024;
 let deleted = false;
+let applied = params.get("claudeOnly") !== "1";
 const storedAnswer = (host: string | null, more: Partial<StoredTold> = {}): StoredTold => ({
   type: "storedChats", host, on: params.get("machines") === "1" ? machines.slice(0, 1) : machines, choice: oldChats, days: 30, reading: false, busy: false,
+  ...(applied ? {} : { claudeOnly: true }),
   run: oldChats === "notSet" || oldChats === "forever" ? null : { ok: true, at: Date.UTC(2026, 11, 14, 8, 2), mode: "talpy", chats: 3, bytes: 41 * MB },
-  rows: host ? [{ agent: "claude", account: "team", chats: 86, bytes: 212 * MB }, { agent: "opencode", name: "OpenCode", chats: 12, bytes: 9.4 * MB }] : [
+  others: oldChats === "notSet" || oldChats === "forever" || !applied ? null : { ok: true, at: Date.UTC(2026, 11, 14, 8, 3), agents: [
+    { agent: "codex-acp", name: "Codex", chats: 5, bytes: 9 * MB }, { agent: "pi-acp", name: "pi ACP", chats: 0, bytes: 0, stay: { running: 4 } }] },
+  rows: host ? [{ agent: "claude", account: "team", chats: 86, bytes: 212 * MB }, { agent: "opencode", name: "OpenCode", chats: 12, bytes: 9.4 * MB, database: true }] : [
     { agent: "claude", account: "personal", chats: deleted ? 412 : 1284, bytes: (deleted ? 1100 : 2867) * MB }, { agent: "claude", account: "work", chats: 341, bytes: 902 * MB, hidden: true },
     { agent: "codex-acp", name: "Codex", chats: 96, bytes: 148 * MB }, { agent: "gemini", name: "Gemini CLI", chats: 41, bytes: 22 * MB },
-    { agent: "goose", name: "goose", chats: 18, bytes: 6.2 * MB, keeps: "Talpy Den doesn't delete these chats. Delete them in the agent itself." }],
+    { agent: "github-copilot-cli", name: "GitHub Copilot", chats: 27, bytes: 63 * MB, keeps: keepsText("never", true) },
+    { agent: "goose", name: "goose", chats: 18, bytes: 6.2 * MB, database: true },
+    { agent: "kimi-code", name: "Kimi Code", ...(params.get("unread") === "1" ? { chats: 0, bytes: 0, unread: "~/.kimi-code/sessions: Permission denied" } : { chats: 9, bytes: 3.1 * MB }) },
+    { agent: "mistral-vibe", name: "Mistral Vibe", chats: 14, bytes: 4.4 * MB, keeps: keepsText("ask", false) },
+    { agent: "opencode", name: "OpenCode", chats: 52, bytes: 88 * MB, database: true }, { agent: "pi-acp", name: "pi ACP", chats: 7, bytes: 1.2 * MB },
+    { agent: "qwen-code", name: "Qwen Code", chats: 11, bytes: 5.8 * MB, keeps: keepsText("ask", false) }],
   unused: deleted ? [{ days: 30 }, { days: 90 }, { days: 365 }] : [{ days: 30, chats: 1003, files: 212, bytes: 1902 * MB }, { days: 90, chats: 640, files: 96, bytes: 1210 * MB, plans: 4 }, { days: 365 }], ...more,
 });
 
@@ -198,7 +209,8 @@ posts.push = (...ms: unknown[]) => {
       const host = ask.host ?? null;
       if (ask.act === "load") {
         if (params.get("wait") !== "1") setTimeout(() => send(storedAnswer(host)), 20);
-      } else {
+      } else if (ask.act === "apply") setTimeout(() => (applied = true, send(storedAnswer(host))), 20);
+      else {
         setTimeout(() => send(storedAnswer(host, { busy: true })), 20);
         if (params.get("acting") !== "1") setTimeout(() => (deleted = true, send(storedAnswer(host))), 400);
       }

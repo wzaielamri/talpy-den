@@ -424,7 +424,8 @@ test("isChatAct takes only the menu's acts, each with what it needs", () => {
 
 // Another coding agent's chat (its group's, an "acp:" profile): none of Claude Code's own items (Keep Going After Limits,
 // Go On at …, another account, a Claude Code panel, Remote Control, Claude's terminal to reopen in);
-// its Stop while it works, through Talpy Chat; Rename… in words of its own (Talpy Den keeps the name); a recent one's the same, and no Delete (the agent keeps its history)
+// its Stop while it works, through Talpy Chat; Rename… and Delete This Chat… in words of their own (Talpy Den keeps the
+// name; the agent's chat goes for good), a recent one's the same; greyed with why where its agent's chats can't be deleted
 test("another agent's chat: none of Claude Code's own items; its Stop while it works", () => {
   const gemini = account("Gemini CLI", "acp:gemini", null, { agent: "acp:gemini", agentName: "Gemini CLI" });
   const v = view({ groups: [personal, work, gemini] });
@@ -449,11 +450,13 @@ test("another agent's chat: none of Claude Code's own items; its Stop while it w
                    [{ act: "stop" }, "Stop Gemini CLI's turn: what it asks is canceled, and the chat takes your next message."]);
   const old = chatMenu(chatMenuFacts({ recent: recent({ profileDir: "acp:gemini", openCommand: null }) }, gemini, undefined, v), "row", "app", NOW);
   assert.deepEqual(item(old, "rename")?.act, { act: "rename" });
-  for (const id of ["keepGoing", "goOn", "moveAccount", "terminal", "claudeCode", "place", "delete"] as const)
+  for (const id of ["keepGoing", "goOn", "moveAccount", "terminal", "claudeCode", "place"] as const)
     assert.equal(item(old, id), undefined, `recent: ${id}`);
-  // (its row while it's open in Talpy Chat with no process: no Delete either)
   const notRunning = chatMenu(chatMenuFacts({ session: { ...s, state: "idle", notRunning: true } }, gemini, undefined, v), "row", "app", NOW);
-  assert.equal(item(notRunning, "delete"), undefined);
+  for (const m of [menu, old, notRunning]) assert.match(item(m, "delete")!.title!, /^Delete This Chat…\nAsks first\. Deletes the chat for good, from Gemini CLI's own chats too, /);
+  const why = "Talpy Den can't delete GitHub Copilot's chats. To delete one, enter /session delete in Copilot.";
+  const kept = item(chatMenu(chatMenuFacts({ session: s }, { ...gemini, cantDelete: why }, undefined, v), "row", "app", NOW), "delete")!;
+  assert.deepEqual([kept.disabled, kept.title], [true, `Delete This Chat…\n${why}`]);
   // (Continue With… is every agent's; one that isn't open is opened for it, but by an agent that gives no earlier messages:
   // greyed, and why)
   const goesOn = (row: Parameters<typeof chatMenuFacts>[0], group = gemini) => {

@@ -189,6 +189,7 @@ export interface AgentOffers {
   list: boolean; // session/list
   close: boolean; // session/close
   title: boolean; // session/set_title: the name you give a chat is the agent's too
+  delete: boolean; // session/delete: a chat gone from its agent's own list
   image: boolean; // pictures in a prompt
   authStatus: boolean; // auth/status (and auth/status_update)
   logout: boolean; // logout: its own login there let go of
@@ -583,6 +584,20 @@ export class AcpHost implements Disposable {
     }
   }
 
+  /** The agents with a process of Talpy Den's on the machine, those still ending too */
+  agentsThere(machine: Machine): AcpAgentId[] {
+    const m = machineKey(machine);
+    return [...new Set([...this.procs.values(), ...this.retired, ...this.ending].filter((p) => machineKey(p.machine) === m).map((p) => p.agent))];
+  }
+
+  /** Talpy Den's ids of the chats on a machine (its key) that are in the list (one whose agent ended too), or that a
+   * window shows */
+  openThere(machine: string): string[] {
+    const start = `acp|${machine}|`;
+    const shown = [...this.shown.keys()].filter((key) => key.startsWith(start)).map((key) => chatIdOf(key.slice(key.indexOf("|", start.length) + 1)));
+    return [...new Set([...[...this.chatList.values()].filter((c) => machineKey(c.machine) === machine).map((c) => c.chatId), ...shown])];
+  }
+
   private procsThere(machine: Machine, agent: AcpAgentId): Proc[] {
     const key = thereKey(machine, agent);
     return [...this.procs.values(), ...this.retired].filter((p) => p.status !== "gone" && thereKey(p.machine, p.agent) === key);
@@ -887,6 +902,34 @@ export class AcpHost implements Disposable {
         if (!cursor) break;
       }
       return out.slice(0, LIST_MAX);
+    } finally {
+      this.unclaim(proc);
+    }
+  }
+
+  /** A chat deleted by its agent (session/delete), for good: not one of the list (close it first), nor one may() says no
+   * to as it's about to be asked, nor where the agent doesn't offer it. ok: the agent said so; whether the chat is gone,
+   * its store says. Rejects where the agent couldn't be asked (as listSessions) */
+  async deleteSession(machine: Machine, agent: AcpAgentId, launch: Launch, sessionId: string, cwd: string,
+                      may: () => boolean = () => true): Promise<{ ok: true } | { ok: false; why: "open" | "unoffered" | "refused" }> {
+    if (this.disposed) throw new Error("The agents have stopped.");
+    const refused = this.refusal(machine, agent, launch, {});
+    if (refused) throw new Error(refused);
+    const proc = this.claim(machine, agent, launch, {});
+    try {
+      const p = await proc.ready;
+      if (!proc.offers?.delete) return { ok: false, why: "unoffered" };
+      if (this.chatList.has(chatKeyOf(machine, agent, sessionId)) || !may()) return { ok: false, why: "open" };
+      // (Qwen Code looks for the chat by the folder it was made in, as the request's _meta names it)
+      const answer = await this.within(p.agent.request(acp.methods.agent.session.delete, { sessionId, ...(cwd ? { _meta: { cwd } } : {}) }).then(() => true, (e: unknown) => {
+        if (e instanceof acp.RequestError) return false;
+        throw e;
+      }), launch);
+      if (answer === LATE) {
+        this.endUnused(proc);
+        throw new Error(`${nameOf(agent)} didn't answer.`);
+      }
+      return answer ? { ok: true } : { ok: false, why: "refused" };
     } finally {
       this.unclaim(proc);
     }
@@ -2284,6 +2327,7 @@ export function offersOf(init: unknown): AgentOffers {
     list: !!objectOf(session?.list),
     close: !!objectOf(session?.close),
     title: !!objectOf(session?.title),
+    delete: !!objectOf(session?.delete),
     image: objectOf(caps?.promptCapabilities)?.image === true,
     authStatus: !!objectOf(objectOf(caps?.auth)?.status),
     logout: !!objectOf(objectOf(caps?.auth)?.logout),

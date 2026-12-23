@@ -46,6 +46,7 @@ export interface FakeScenario {
   resume?: boolean;
   close?: boolean; // offers session/close
   titles?: string; // offers session/set_title: the title it answers ("" : an error)
+  delete?: string; // offers session/delete; not empty: it answers with this error
   image?: boolean; // takes pictures (promptCapabilities.image)
   list?: { sessionId: string; cwd: string; title?: string; updatedAt?: string }[];
   listFails?: string; // session/list answers with this error (offered when list is)
@@ -137,6 +138,7 @@ function main(): void {
             ...(scenario.list ? { list: {} } : {}),
             ...(scenario.close ? { close: {} } : {}),
             ...(scenario.titles !== undefined ? { title: {} } : {}),
+            ...(scenario.delete !== undefined ? { delete: {} } : {}),
           },
           ...(scenario.authStatus || scenario.logout ? { auth: { ...(scenario.authStatus ? { status: {} } : {}), ...(scenario.logout ? { logout: {} } : {}) } } : {}),
         },
@@ -222,6 +224,10 @@ function main(): void {
   if (scenario.titles !== undefined) app.onRequest(acp.methods.agent.session.setTitle, () => {
     if (!scenario.titles) throw new acp.RequestError(-32602, "No");
     return { title: scenario.titles };
+  });
+  if (scenario.delete !== undefined) app.onRequest(acp.methods.agent.session.delete, () => {
+    if (scenario.delete) throw new acp.RequestError(-32603, scenario.delete);
+    return {};
   });
   if (scenario.resume) app.onRequest(acp.methods.agent.session.resume, ({ params }) => (open(params.sessionId), (scenario.loadAnswer ?? {}) as acp.ResumeSessionResponse));
   if (scenario.list) app.onRequest(acp.methods.agent.session.list, async () => {

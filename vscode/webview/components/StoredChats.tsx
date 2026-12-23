@@ -1,7 +1,8 @@
 // The stored chats, under the app's Old chats setting (SettingsPage.tsx) and in VS Code's Old Chats tab: how many chats
 // each agent has on a machine and their size, what each limit would delete there, and Delete Old Chats…, which deletes
-// by the limit picked at once, whatever the setting (the core asks first: core/src/oldChats.ts). A machine is read as this
-// comes into view, once each time the page is shown, and after a delete; never on a timer.
+// by the limit picked at once, whatever the setting (the core asks first: core/src/oldChats.ts); a choice made for Claude's
+// chats alone says so, with Apply to Every Agent…. A machine is read as this comes into view, once each time the page is
+// shown, and after a delete; never on a timer.
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { chatsText, choiceText, cleanupText, daysText, keepsNotes, overridesNote, rowName, rowsShown, runText, sentence, sizeText, totalOf } from "../../../core/src/shared/oldChats";
@@ -53,7 +54,7 @@ export function StoredChats({ shown, post, disabled = false }: { shown: { at: nu
   const limits = now?.unused ?? [];
   const limit = limits.find((u) => u.days === days) ?? limits[0];
   const deletes = limit ? cleanupText(limit) : "";
-  const notes = [...keepsNotes(rows ?? []), runText(now?.run, whenText), overridesNote(now?.run?.overrides)].filter((x) => x);
+  const notes = [...keepsNotes(rows ?? []), runText(now?.run, whenText, now?.others), overridesNote(now?.run?.overrides)].filter((x) => x);
   return (
     <div ref={section} class="stored-chats" data-key="storedChats">
       <div class="stored-head">
@@ -66,6 +67,13 @@ export function StoredChats({ shown, post, disabled = false }: { shown: { at: nu
           </label>
         ) : null}
       </div>
+      {now?.claudeOnly ? (
+        <div class="stored-free stored-apply">
+          <span>This choice applies to Claude's chats only.</span>
+          <button type="button" class="btn secondary setting-item-action" disabled={disabled || now.busy || now.reading}
+            onClick={() => post({ type: "storedChats", act: "apply", host: null })}>Apply to Every Agent…</button>
+        </div>
+      ) : null}
       {now?.problem ? <div class="agent-card-line error" role="alert">{now.problem}</div> : null}
       {rows ? (
         <table class="stored-table" aria-busy={now!.reading}>
@@ -74,8 +82,7 @@ export function StoredChats({ shown, post, disabled = false }: { shown: { at: nu
             {rows.map((r) => (
               <tr key={`${r.agent}|${r.account ?? ""}`}>
                 <th scope="row">{rowName(r, rows)}{r.hidden ? <span class="stored-hidden">Hidden</span> : null}</th>
-                <td>{r.chats.toLocaleString("en-US")}</td>
-                <td>{sizeText(r.bytes)}</td>
+                {r.unread ? <td colSpan={2} class="stored-unread">Can't be read</td> : [<td key="n">{r.chats.toLocaleString("en-US")}</td>, <td key="s">{sizeText(r.bytes)}</td>]}
               </tr>
             ))}
             {rows.length ? null : <tr><td colSpan={3} class="stored-none">No chats are stored here.</td></tr>}

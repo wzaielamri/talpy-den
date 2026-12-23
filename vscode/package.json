@@ -1258,17 +1258,17 @@
               "enum": ["notSet", "forever", "365", "90", "30", "custom"],
               "enumItemLabels": ["Not set", "Keep all", "Delete after 1 year", "Delete after 90 days", "Delete after 30 days", "Delete after a custom period"],
               "markdownEnumDescriptions": [
-                "Talpy Den deletes nothing, and each agent goes by its own rule: Claude Code deletes chats after 30 days unless its `cleanupPeriodDays` says otherwise.",
-                "No chat is deleted unless you delete it. Claude Code's own cleanup is turned off (`cleanupPeriodDays` 3650).",
-                "Chats that haven't been used for a year are deleted. Claude Code's own cleanup is turned off.",
-                "Chats that haven't been used for 90 days are deleted. Claude Code's own cleanup is turned off.",
-                "Chats that haven't been used for 30 days are deleted. Claude Code's own cleanup is turned off.",
-                "Chats that haven't been used for the days set in **Old Chats Days** are deleted. Claude Code's own cleanup is turned off."
+                "Talpy Den deletes nothing, and each agent goes by its own rule: Claude Code and Gemini CLI delete chats after 30 days unless their settings say otherwise (`cleanupPeriodDays`, `general.sessionRetention`).",
+                "No chat is deleted unless you delete it. Claude Code's and Gemini CLI's own cleanups are turned off in their settings.",
+                "Chats that haven't been used for a year are deleted. Claude Code's and Gemini CLI's own cleanups are turned off.",
+                "Chats that haven't been used for 90 days are deleted. Claude Code's and Gemini CLI's own cleanups are turned off.",
+                "Chats that haven't been used for 30 days are deleted. Claude Code's and Gemini CLI's own cleanups are turned off.",
+                "Chats that haven't been used for the days set in **Old Chats Days** are deleted. Claude Code's and Gemini CLI's own cleanups are turned off."
               ],
               "default": "notSet",
               "scope": "application",
               "ignoreSync": true,
-              "markdownDescription": "How long chats you haven't used are kept, for every agent, on this computer and on the SSH hosts and containers shown. Older ones are deleted once a day and can't be restored; old plans go to the Trash. Starred, open and queued chats are always kept. Choosing a limit first shows what it deletes and asks. **Talpy Den: Old Chats** shows how many chats each agent has stored, their size, and what each limit would delete. One choice for every copy of Talpy Den on this computer.",
+              "markdownDescription": "How long chats you haven't used are kept, for every agent, on this computer and on the SSH hosts and containers shown. Older ones are deleted once a day and can't be restored; old plans go to the Trash. Starred, open and queued chats are always kept. GitHub Copilot's chats are counted, but only Copilot can delete them. Choosing a limit first shows what it deletes and asks. **Talpy Den: Old Chats** shows how many chats each agent has stored, their size, and what each limit would delete. One choice for every copy of Talpy Den on this computer.",
               "order": 11
             },
             "talpyDen.oldChatsDays": {

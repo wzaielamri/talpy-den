@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
 import type { AccountSwitch } from "../src/accountSwitch";
-import { Actions, AGENTS_FAILED, AGENTS_UPDATED, AGENTS_UPDATED_VS_CODE, AGENTS_UPDATED_WINDOW, CLAUDE_ONLY_DELETE, OTHER_BUILD } from "../src/actions";
+import { Actions, AGENTS_FAILED, AGENTS_UPDATED, AGENTS_UPDATED_VS_CODE, AGENTS_UPDATED_WINDOW, OTHER_BUILD } from "../src/actions";
 import type { AgentId } from "../src/agents";
 import type { AuthAction } from "../src/agents/acp/auth";
 import { newChatState } from "../src/agents/acp/chat";
@@ -207,10 +207,15 @@ test("a Delete only asks its question (the view's), deleting nothing; Keep Only 
   assert.deepEqual(await actions.describeDelete("chat", "c1", ".claude-work"), { ok: true, question, message: "" });
   assert.deepEqual(helpers, [["jump.py", ["--delete-chat", "c1", "--profile", ".claude-work", "--describe"]]], "only what it would delete");
   assert.equal(fake.recorded.messages.length, 0, "the question is the view's, not a dialog of its own");
-  // (another coding agent's chat: never deleted from here, nothing run)
-  assert.deepEqual(await actions.describeDelete("chat", "c1", "acp:claude-acp"), { ok: false, question: "", message: CLAUDE_ONLY_DELETE });
-  assert.equal(await actions.delete("chat", "c1", "acp:gemini", "lab"), false);
-  assert.equal(helpers.length, 1);
+  // (another coding agent's chat: asked and deleted by what deletes those, on a machine that shows; nothing run here)
+  const agents = setup({ shown: ["lab"] }), told: unknown[] = [];
+  const there = { machine: "lab", agent: "acp:gemini", chatId: "c1" }, asks = { ok: true, question: "Delete this chat for good?", message: "" };
+  Object.assign(agents.dash, { chatDeleter: () => ({ describe: async (c: unknown) => (told.push(["describe", c]), asks), one: async (c: unknown) => (told.push(["one", c]), { ok: true, message: "Chat deleted" }) }) });
+  assert.deepEqual(await agents.actions.describeDelete("chat", "c1", "acp:gemini", "lab"), asks);
+  assert.equal(await agents.actions.delete("chat", "c1", "acp:gemini", "lab"), true);
+  assert.deepEqual([told, agents.helpers], [[["describe", there], ["one", there]], []]);
+  assert.equal(await agents.actions.delete("chat", "c1", "acp:gemini", "box"), false);
+  assert.equal(told.length, 2, "a machine that isn't shown: nothing asked of it");
 
   const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-work", name: "Fix the parser", kind: "chat", pid: null, shared: true } as ChatRef;
   const personal = { ...work(), id: "p", title: "personal", profileKeys: [".claude-personal"], shareProfile: "personal" };

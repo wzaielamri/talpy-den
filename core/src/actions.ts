@@ -146,7 +146,6 @@ export const AGENTS_UPDATED_VS_CODE = "Talpy Den was updated. Quit and reopen th
 // (a VS Code window that runs the core itself: the agents' file is the extension's own, read again as the window reloads)
 export const AGENTS_UPDATED_WINDOW = "Talpy Den was updated. Reload the window to use other coding agents here.";
 const CLAUDE_INSTALL_FAILED = "Claude Code's install couldn't be opened here.";
-export const CLAUDE_ONLY_DELETE = "Delete is available for Claude Code chats only.";
 
 // The agent of an agent's group (its id: "acp:gemini@lab", the agent and its machine), else null (a Claude account's)
 function groupAgent(groupId: string | undefined): AcpAgentId | null {
@@ -745,17 +744,26 @@ export class Actions {
   }
 
   // Delete a chat, a plan or a memory to the Trash (an SSH host's to that
-  // host's). The view asks first, on its line: describeDelete says what goes
-  // and on which accounts (the backend's --describe), or why it can't
+  // host's), another coding agent's chat for good (agentDelete). The view asks
+  // first, on its line: describeDelete says what goes and on which accounts
+  // (the backend's --describe), or why it can't
   private deleteRun(kind: "chat" | "plan" | "memory", id: string, profileDir: string, host: string | undefined, describe: boolean): Promise<Answer> {
-    // (another coding agent's chat: the agent keeps it in its own history, never deleted from here)
-    if (kind === "chat" && isAcp(profileDir as AgentId)) return Promise.resolve({ ok: false, message: CLAUDE_ONLY_DELETE });
+    if (kind === "chat" && isAcp(profileDir as AgentId)) return this.agentDelete(profileDir as AcpAgentId, id, host, describe);
     return this.backend.action(host ? "remote.py" : "jump.py", [
       ...(host ? [`--delete-${kind}`, host, id, ...(profileDir && kind !== "memory" ? [profileDir] : [])]
         : [`--delete-${kind}`, id, ...(profileDir && kind !== "memory" ? ["--profile", profileDir] : [])]),
       ...(describe ? ["--describe"] : []),
       ...(host ? [] : this.settings.configDirArgs()),
     ]);
+  }
+
+  // Another coding agent's chat: deleted where the agent keeps it (agents/acp/deleteChats.ts)
+  private async agentDelete(agent: AcpAgentId, chatId: string, host: string | undefined, describe: boolean): Promise<Answer> {
+    if (host && !this.dash.shownHosts().includes(host)) return { ok: false, message: `${hostLabel(host)} isn't one of the SSH hosts and containers shown` };
+    const deleter = this.dash.chatDeleter(this.agents);
+    if (!deleter) return { ok: false, message: AGENTS_FAILED };
+    const chat = { machine: host ?? "", agent, chatId };
+    return describe ? deleter.describe(chat).catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) })) : deleter.one(chat);
   }
 
   // The question before Delete (ok), or why it can't be deleted (not ok)

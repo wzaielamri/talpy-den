@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, type AcpAgentId } from "../../agents";
 import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showControls, showLines, showUnseen } from "../../shared/model";
+import { cantDeleteText, STORES, storeOf, unofferedText } from "../../shared/oldChats";
 import { linkLine, plainOf } from "../../shared/pane";
 import type { ChangeSummary, ChatCost, Group, Peek, PermissionAsk, PlanAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
 import { agentInfo, serverAgentNameIn } from "../info";
@@ -500,6 +501,9 @@ export function acpGroups(
           starred.push(r); // (its line's key as Recent chats has it: the chat's own, as the dashboard and Talpy Chat know it)
         }
     const pictures = mine.some((c) => c.offers?.image), names = mine.some((c) => c.offers?.title && c.process === "running");
+    const store = storeOf(registryIdOf(agent)), how = STORES[store];
+    // (only the agent itself deletes one, and the one that runs here says it can't)
+    const cantDelete = !how || how === "never" ? cantDeleteText(store, info.name) : how === "agent" && mine.some((c) => c.offers && !c.offers.delete) ? unofferedText(info.name) : "";
     return {
       id: `${agent}@${machine}`,
       agent,
@@ -508,6 +512,7 @@ export function acpGroups(
       agentIcon: info.icon,
       capabilities: pictures || names ? Object.freeze({ ...ACP_CAPABILITIES, pictures, names }) : ACP_CAPABILITIES,
       ...(o.noHistory?.(agent) ? { noHistory: true as const } : {}),
+      ...(cantDelete ? { cantDelete } : {}),
       name: info.name,
       plan: null,
       title: info.name,
