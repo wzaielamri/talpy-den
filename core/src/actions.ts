@@ -1565,9 +1565,9 @@ export class Actions {
     if (!read.cwd) return this.fail(`Couldn't tell which folder “${chat.name}” is in.`);
     const folder: ProjectFolder = { path: read.cwd, short: session?.cwdShort || recent?.cwdShort || read.cwd };
     const title = `Continue “${shortLine(chat.name, 60)}” with…`;
-    if (this.app && this.host.newChatDialog)
-      return this.newChatInDialog({ machine: host, ...(group ? { not: entryId(host, acp ? group.agent! : group.id) } : {}) }, undefined, text, folder, undefined, host, title);
-    const picked = await agents.who(this.claudeRows().filter((c) => (c.group.host ?? "") === host), { machine: host, folder, draft: text, title });
+    const on = { machine: host, ...(group ? { not: entryId(host, acp ? group.agent! : group.id) } : {}) }; // (another agent than its own, where one is ready)
+    if (this.app && this.host.newChatDialog) return this.newChatInDialog(on, undefined, text, folder, undefined, host, title);
+    const picked = await agents.who(this.claudeRows().filter((c) => (c.group.host ?? "") === host), { ...on, folder, draft: text, title });
     if (!picked) return;
     const offer = await this.newChatOffer(picked.claude.group, undefined, folder);
     if (offer.blocked) return this.claudeMissing(host || undefined, () => this.continueWith(chat));
@@ -1600,7 +1600,10 @@ export class Actions {
     const rows = all ? every : every.filter((g) => !g.loggedOut || !!g.noLogin || g.sessions.length > 0);
     const claude = this.settings.newChatAgent() === "";
     const defaultOn = new Map([...new Set(rows.map((g) => g.host ?? ""))].map((m) => [m, defaultGroup(rows.filter((g) => (g.host ?? "") === m))]));
-    return rows.map((group) => ({ name: agentTag(group, every), group, isDefault: claude && defaultOn.get(group.host ?? "") === group }));
+    return rows.map((group) => {
+      const own = defaultOn.get(group.host ?? "") === group;
+      return { name: agentTag(group, every), group, isDefault: claude && own, ...(own ? { defaultAccount: true as const } : {}) };
+    });
   }
 
   // Add Agent…, on a machine (none: this computer): the app's window for it, on its settings page's Agents; VS Code's
@@ -1782,7 +1785,7 @@ export class Actions {
     if (plan && offers.every((o) => o.offer.blocked)) return this.noClaudeFor(givenNow()?.host);
     const starts = () => this.settings.startsWith(CLAUDE_CODE.id);
     const claude = (): NewChatEntry[] => offers.filter((o) => !o.offer.blocked).map(({ id, row, offer }) => ({
-      id, agent: CLAUDE_CODE.id, name: row.name, machine: row.group.host ?? "", isDefault: row.isDefault,
+      id, agent: CLAUDE_CODE.id, name: row.name, machine: row.group.host ?? "", isDefault: row.isDefault, ...(row.defaultAccount ? { defaultAccount: true as const } : {}),
       account: this.dialogAccount(offer), options: CLAUDE_OPTIONS, starts: starts(), starred: this.settings.starredModels(CLAUDE_CODE.id),
     }));
     // (one it listed that it doesn't have any more)
@@ -1792,7 +1795,7 @@ export class Actions {
       return offers.find((o) => o.id === e.id)?.offer.blocked || (row?.group.loggedOut ? `Sign in to ${e.name}${e.machine ? ` ${hostWhere(e.machine)}` : ""} first.`
         : `${e.name} isn't listed ${e.machine ? hostWhere(e.machine) : "on this computer"} any more.`);
     };
-    await search?.heard("", this.agentLookMs ?? agentsNewChat().lookHereMs(process.env));
+    await search?.heard((going && on.machine) || "", this.agentLookMs ?? agentsNewChat().lookHereMs(process.env));
     if (this.disposed) return search?.stop();
     if (asked && search && !search.offers().some((o) => o.id === asked.agent && o.machine === asked.machine && (o.ready || o.looking))) {
       search.stop();
@@ -1807,7 +1810,7 @@ export class Actions {
     } : undefined, on, (e, model, starred) => setStarred(this.host, agentKeyOf(e.agent), model, starred), gone);
     const heard = search?.onDidChange(() => forms.tell());
     let open = true;
-    const followed = plan ? undefined : this.followDashboard(search, readClaude, () => open && forms.tell());
+    const followed = plan ? undefined : this.followDashboard(search, readClaude, () => open && forms.tell(), going ? on.machine : undefined);
     let raw: unknown;
     try {
       raw = await this.host.newChatDialog?.(forms.last, forms);
@@ -1841,13 +1844,15 @@ export class Actions {
   }
 
   // The dashboard's news while the dialog is open: Claude's accounts read again, one read at a time, then told; a host
-  // that answered a check since it was last looked at: its agents looked for (again, where it didn't answer)
-  private followDashboard(search: AgentSearch | undefined, read: () => Promise<void>, tell: () => void): Disposable {
+  // that answered a check since it was last looked at: its agents looked for (again, where it didn't answer). on: that
+  // machine alone
+  private followDashboard(search: AgentSearch | undefined, read: () => Promise<void>, tell: () => void, on?: string): Disposable {
     const checked = new Map((search?.machines ?? []).map((m) => [m, this.dash.hostCheckedAt(m)]));
     let reading = false;
     let again = false;
     return this.dash.onState(() => {
       for (const m of this.dash.answeringHosts()) {
+        if (on !== undefined && m !== on) continue;
         const at = this.dash.hostCheckedAt(m);
         if (checked.has(m) && checked.get(m) === at) continue;
         checked.set(m, at);

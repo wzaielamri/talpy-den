@@ -68,7 +68,8 @@ export function runNote(name: string, version: string, kind: string): string {
 }
 // One agent on one machine, ready to start a chat there: a Claude account ("Claude (work)"; "Claude" with one account
 // in all), or another agent you added. id: its name for the answer, the same as the form is told again; isDefault: the
-// one New chat starts with on its machine; command: the command it starts with there, to show (escaped, one line); problem:
+// one New chat starts with on its machine; defaultAccount: a Claude account, the default one of its machine (whichever
+// agent New chat starts with); command: the command it starts with there, to show (escaped, one line); problem:
 // why it can't start there now, in a sentence (one listed all the same: it's asked for, or could start before); pending:
 // not yet, its machine is still looked at
 export interface NewChatEntry {
@@ -77,6 +78,7 @@ export interface NewChatEntry {
   name: string;
   machine: string; // "" this computer, else its SSH host or container
   isDefault: boolean;
+  defaultAccount?: true;
   command?: string;
   problem?: string;
   pending?: true;
@@ -87,6 +89,20 @@ export interface NewChatEntry {
 }
 
 export const entryId = (machine: string, what: string): string => `${machine}\t${what}`;
+
+// Which of those that can start, in their order, New chat opens on: the one it starts with; where that agent can't start,
+// the machine's default Claude account; else the first
+type Startable = Pick<NewChatEntry, "id" | "machine" | "isDefault" | "defaultAccount">;
+export function defaultOf<T extends Startable>(ready: readonly T[]): T | undefined {
+  return ready.find((e) => e.isDefault) ?? ready.find((e) => e.defaultAccount) ?? ready[0];
+}
+
+// So on a machine (none asked for: this computer, or another where nothing here can start); not: the entry left out while
+// another there can start (the chat's own, for Continue with…)
+export function opensOnOf<T extends Startable>(ready: readonly T[], machine?: string, not?: string): T | undefined {
+  const there = ready.filter((e) => e.machine === (machine ?? ""));
+  return defaultOf(there.filter((e) => e.id !== not)) ?? there[0] ?? (machine === undefined ? defaultOf(ready) : undefined);
+}
 
 // A machine of the dialog's Machine menu; note: why nothing (more) is listed there yet ("Checking…", "Didn't answer")
 export interface NewChatMachine { id: string; label: string; note: string }

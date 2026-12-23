@@ -6,7 +6,7 @@ import { isAcp, type AgentId } from "../../../core/src/agents";
 import { choiceText, listOf, menuChoices, modelRows, OPTION_KINDS, SEARCH_FROM, type OptionKind } from "../../../core/src/shared/agentOptions";
 import { hostWhere } from "../../../core/src/shared/model";
 import {
-  otherFolder, type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace, type NewChatWhen,
+  defaultOf, otherFolder, type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace, type NewChatWhen,
   taskWho, tildePath, typedPath,
 } from "../../../core/src/shared/newChat";
 
@@ -134,7 +134,7 @@ export function withMachine(form: NewChatForm, s: NewChatState, id: string): New
   const was = entryOf(form, s);
   const there = readyOn(form, id);
   const same = there.filter((e) => e.agent === was?.agent);
-  return { ...on(form, s, same.find((e) => e.name === was?.name) ?? same.find((e) => e.isDefault) ?? same[0] ?? there.find((e) => e.isDefault) ?? there[0], id), touched: true };
+  return { ...on(form, s, same.find((e) => e.name === was?.name) ?? defaultOf(same) ?? defaultOf(there), id), touched: true };
 }
 
 // The folder another entry opens on: the one picked, where it's on the same machine and has it too, else its newest
@@ -159,8 +159,7 @@ export function followForm(form: NewChatForm, s: NewChatState, was: NewChatForm)
   }
   if (!now) {
     if (s.entry) return s;
-    const there = readyOn(form, s.machine);
-    const to = s.machine === form.machine ? form.entries.find((e) => e.id === form.entry) : there.find((e) => e.isDefault) ?? there[0];
+    const to = s.machine === form.machine ? form.entries.find((e) => e.id === form.entry) : defaultOf(readyOn(form, s.machine));
     return to ? on(form, s, to, s.machine) : s;
   }
   const f = s.folder;

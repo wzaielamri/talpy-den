@@ -134,6 +134,16 @@ test("another machine: the same agent there, else the default one; nothing ready
   assert.equal(answerOf({ ...add, go: true }, f), null);
 });
 
+test("another machine where the agent New chat starts with isn't ready: its default Claude account", () => {
+  const two = [claude("lab", "Claude (work)", lab), { ...claude("lab", "Claude (personal)", lab), defaultAccount: true as const }];
+  const f = form({ entries: [copilot, ...two], entry: COPILOT });
+  const s = withMachine(f, initialState(f), "lab");
+  assert.equal(s.entry, entryId("lab", "Claude (personal)"));
+  // (nothing ready there yet as you picked it: once it answers)
+  const before = form({ entries: [copilot], entry: COPILOT });
+  assert.equal(followForm(f, withMachine(before, initialState(before), "lab"), before).entry, entryId("lab", "Claude (personal)"));
+});
+
 test("a newer form: what you picked stays; its default comes in while you picked nothing", () => {
   const f = form();
   const first = form({ entries: f.entries.slice(0, 2) });

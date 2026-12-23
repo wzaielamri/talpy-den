@@ -7,7 +7,7 @@
 import { Emitter } from "./events";
 import type { NewChatForms } from "./host";
 import { hostLabel } from "./shared/model";
-import { type NewChatEntry, type NewChatForm, type NewChatMachine, starOf } from "./shared/newChat";
+import { type NewChatEntry, type NewChatForm, type NewChatMachine, opensOnOf, starOf } from "./shared/newChat";
 
 // Where the other agents' entries come from: the ones ready now, the machines looked at (as they are now), and what's
 // still to come there
@@ -77,14 +77,12 @@ export class NewChatDialogForms implements NewChatForms {
     return entries.find((e) => e.id === id);
   }
 
-  // The default agent on the machine asked for (this computer); else the one it opened on; else the first there; with no
-  // machine asked for, the default on another, or the first
+  // The default agent on the machine asked for (this computer); else the one it opened on (one to leave out: only while
+  // no other is ready); else as opensOnOf says
   private byDefault(entries: readonly NewChatEntry[], was: string | undefined): NewChatEntry | undefined {
-    const ready = entries.filter((e) => !e.problem);
-    const all = ready.filter((e) => e.machine === (this.opensOn.machine ?? ""));
-    const others = all.filter((e) => e.id !== this.opensOn.not);
-    const there = others.length ? others : all;
-    return there.find((e) => e.isDefault) ?? entries.find((e) => e.id === was) ?? there[0]
-      ?? (this.opensOn.machine === undefined ? ready.find((e) => e.isDefault) ?? ready[0] : undefined);
+    const { machine, not } = this.opensOn;
+    const on = opensOnOf(entries.filter((e) => !e.problem), machine, not);
+    if (on && ((on.isDefault && on.machine === (machine ?? "")) || was === not)) return on;
+    return entries.find((e) => e.id === was) ?? on;
   }
 }
