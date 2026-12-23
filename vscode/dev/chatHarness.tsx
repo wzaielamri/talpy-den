@@ -220,7 +220,8 @@ const items: PaneItem[] = [
 // its answers' checks the core's own, forms.ts, its words for it (&said=html: words that look like HTML); &ask=allowonly:
 // a permission with no No of its own, only its Stop; &ask=plan: a plan of its own to approve; &ask=none: nothing),
 // its plan as the task strip, its replies and steps (a diff, a step whose title is HTML, drawn as text), its model,
-// mode and a switch of its own as pickers (&pictures=1: it takes pictures). ?agent=acp:github-copilot-cli: GitHub Copilot's,
+// mode and a switch of its own as pickers (&pictures=1: it takes pictures), its context's numbers alone (&compact=1: it has
+// a / command to sum the chat up; &compact=hint: one that takes what to keep). ?agent=acp:github-copilot-cli: GitHub Copilot's,
 // the plain agent icon, its own models and modes, a permission with three choices; ?agent=acp:codex-acp: Codex's, the same
 // with its own four settings
 const agentId = params.get("agent") as AgentId | null;
@@ -230,6 +231,7 @@ const agentName = copilot ? "GitHub Copilot" : codex ? "Codex" : "Gemini CLI";
 const agentIcon = copilot || codex ? null : "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#4285f4"/></svg>');
 // (&models=long: a list worth searching, one of them starred, two used last)
 const manyModels = params.get("models") === "long" ? Array.from({ length: 22 }, (_, i) => ({ value: `example-${i + 1}`, name: `Example ${i + 1}` })) : [];
+const agentCompact = params.get("compact") === "hint" ? { command: "/compress", hint: "what the summary must keep" } : params.has("compact") ? { command: "/compact" } : null;
 let agentOptions: Conversation["configOptions"] = copilot ? [
   { id: "model", name: "Model", category: "model", type: "select", value: "gpt-5", options: [{ value: "gpt-5", name: "GPT-5" }, { value: "gpt-5-mini", name: "GPT-5 mini" }] },
   { id: "mode", name: "Mode", category: "mode", type: "select", value: "agent", options: [{ value: "agent", name: "Agent" }, { value: "plan", name: "Plan" }] },
@@ -519,7 +521,7 @@ const conversationNow = () => ({ type: "conversation" as const, answer: { ok: tr
       // (what /model and /effort's lists mark: ?ultracode for a chat with it on)
       options: { model: "claude-opus-5-5", effort: params.has("ultracode") ? "xhigh" : "high", ultracode: params.has("ultracode"), next: false },
       // (?agent=acp:gemini: Gemini CLI's, as the core reads another agent's chat)
-      ...(agentId ? { agent: agentId, agentName, agentIcon, configOptions: agentOptions, permissions: chat.permission ? [chat.permission] : [], closed: false,
+      ...(agentId ? { agent: agentId, agentName, agentIcon, configOptions: agentOptions, compact: agentCompact, permissions: chat.permission ? [chat.permission] : [], closed: false,
                       capabilities: { ...ACP_CAPABILITIES, pictures: params.get("pictures") === "1" }, options: undefined, recap: null } : {}) } });
 window.addEventListener("harness-post", (e: Event) => {
   const m = (e as CustomEvent).detail as { type: string };

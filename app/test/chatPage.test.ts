@@ -1226,6 +1226,32 @@ describe("another coding agent's chat", () => {
     assert.equal(await page.locator('img[src="x"]').count(), 0);
   });
 
+  test("its context: Compact Now with its own command, what to keep only where that takes words; none, its numbers alone", skip, async () => {
+    const menu = page.locator(".toolbar-menu");
+    await show("theme=dark&agent=acp:gemini&ask=none&context=95");
+    await page.locator("span.pane-ctx-plain").first().waitFor({ timeout: 10000 });
+    assert.deepEqual([await page.locator("button.pane-ctx").count(), await page.locator(".pane-ctx-near").count()], [0, 0]);
+    await show("theme=dark&agent=acp:gemini&ask=none&context=95&compact=1");
+    await listen();
+    await page.locator(".pane-ctx-near button").click();
+    await menu.waitFor({ timeout: 3000 });
+    assert.equal(await menu.locator("input").count(), 0);
+    assert.match(await menu.innerText(), /Compact When This Turn Ends\s+Gemini CLI sums up the chat so far to make room \(\/compact\)\.$/);
+    // (at work: it goes for when its turn ends, never as an answer)
+    await menu.getByRole("menuitem").click();
+    assert.ok(await until(async () => (await posted("send")).length === 1, 3000));
+    const [sent] = (await posted("send")) as unknown as { text: string; afterTurn: boolean }[];
+    assert.deepEqual([sent.text, sent.afterTurn], ["/compact", true]);
+    await show("theme=dark&agent=acp:gemini&ask=none&compact=hint");
+    await listen();
+    await page.locator("button.pane-ctx").click();
+    await menu.locator("input").fill("the parser work");
+    assert.equal(await menu.locator("input").getAttribute("placeholder"), "what the summary must keep");
+    await menu.locator("input").press("Enter");
+    assert.ok(await until(async () => (await posted("send")).length === 1, 3000));
+    assert.equal(((await posted("send"))[0] as unknown as { text: string }).text, "/compress the parser work");
+  });
+
   test("its reply box says its own No, the same word as its button and its note's", skip, async () => {
     await show("theme=dark&agent=acp:gemini");
     await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });

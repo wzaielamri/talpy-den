@@ -26,7 +26,7 @@ import { LIMIT, LIMIT_MAX, PAST_ABOVE, PAST_PAGE, pastStep } from "../../chatRea
 import type { ChatReader, ReadPlace } from "../../chatReader";
 import type { Disposable } from "../../events";
 import { shortLine } from "../../shared/model";
-import { CLOSED_CHAT, linkShown, madeOf, type ContextLeft, type Conversation, type PaneItem, type ReviewAnswer, type ReviewFile } from "../../shared/pane";
+import { CLOSED_CHAT, compactBy, linkShown, madeOf, type ContextLeft, type Conversation, type PaneItem, type ReviewAnswer, type ReviewFile } from "../../shared/pane";
 import type { PermissionAsk } from "../../shared/types";
 import { agentInfo } from "../info";
 import { modelOption, shownOptions, type AcpChatState } from "./chat";
@@ -339,6 +339,7 @@ export class AcpRead implements ChatReader {
       closed,
       permissions: closed ? [] : v.asks.map(askShown),
       context: contextOf(st),
+      compact: compactBy(st.commands),
       options: { model: modelOf(st), effort: null, ultracode: false, next: false },
     };
   }

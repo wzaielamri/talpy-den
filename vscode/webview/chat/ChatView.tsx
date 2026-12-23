@@ -28,7 +28,7 @@ import { TaskList } from "../components/TaskList";
 import { AgentPanel } from "./AgentPanel";
 import { AgentOptions, NewChatOptions } from "./ChatOptions";
 import { cameIn, type Incoming, putIn } from "./incoming";
-import { agentOf, CLOSED_CHAT, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
+import { agentContextHint, agentOf, CLOSED_CHAT, type CompactBy, compactByTip, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
 import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, askEnter, boxAfterAnswer, boxAfterSend, boxWith, chatAgentOf, picksAnswered, picksSaid,
          type ChatConfigOption, type OptionPicks } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
@@ -86,14 +86,14 @@ export type ChatConfig = Window["CLAUDE_CHAT"];
 
 // What another coding agent's conversation says of it (chatAgentOf: its name, icon and capabilities; its own settings, the
 // pickers; whether it closed). Claude's chats have none: NO_AGENT, the same object each read, so nothing draws again
-type AgentSaid = Pick<Conversation, "agent" | "agentName" | "agentIcon" | "capabilities" | "configOptions" | "closed">;
+type AgentSaid = Pick<Conversation, "agent" | "agentName" | "agentIcon" | "capabilities" | "configOptions" | "closed" | "compact">;
 const NO_AGENT: AgentSaid = Object.freeze({});
 function agentSaidOf(was: AgentSaid, a: Conversation): AgentSaid {
   if (!a.agent) return NO_AGENT;
   const now: AgentSaid = { agent: a.agent, agentName: a.agentName, agentIcon: a.agentIcon ?? null, capabilities: a.capabilities,
-                           configOptions: a.configOptions ?? [], closed: !!a.closed };
+                           configOptions: a.configOptions ?? [], closed: !!a.closed, compact: a.compact ?? null };
   const same = was.agent === now.agent && was.agentName === now.agentName && was.agentIcon === now.agentIcon && was.closed === now.closed
-    && JSON.stringify([was.capabilities, was.configOptions]) === JSON.stringify([now.capabilities, now.configOptions]);
+    && JSON.stringify([was.capabilities, was.configOptions, was.compact]) === JSON.stringify([now.capabilities, now.configOptions, now.compact]);
   return same ? was : now;
 }
 
@@ -480,20 +480,22 @@ function rowsOf(list: HTMLElement, key: string): HTMLElement[] {
 // "Context 31% used" in the header: how far the chat's context has come toward where Claude compacts it
 // on its own, with a small bar, in the rows' colours (shared/pane.ts contextLevel); Plasma's
 // ContextPill.qml the same
-// (plain: another agent's chat, whose context has no Compact Now nor a handoff: its numbers alone, nothing to click;
-// its tooltip has what the agent, who, says the chat cost so far)
-function ContextPill({ ctx, open, onOpen, plain = false, who }: { ctx: ContextLeft; open: boolean; onOpen: (tag: HTMLElement) => void; plain?: boolean; who: string }) {
+// (agent: another agent's chat, whose menu is its own Compact Now; with no command for that, its numbers alone, nothing
+// to click; its tooltip has what the agent, who, says the chat cost so far)
+function ContextPill({ ctx, open, onOpen, agent, who }: { ctx: ContextLeft; open: boolean; onOpen: (tag: HTMLElement) => void; agent?: { compact?: CompactBy | null }; who: string }) {
   const used = contextUsed(ctx);
-  if (plain)
+  const agentSays = `${contextText(ctx)}\n${agentContextHint(ctx)}${ctx.cost ? `\n${costLine(ctx.cost, who)}` : ""}`;
+  if (agent && !agent.compact)
     return (
-      <span class={`pane-ctx pane-ctx-plain lvl-${contextLevel(ctx)}`} title={`${contextText(ctx)}\n${formatTokens(ctx.used)} of its ${formatTokens(ctx.window)} tokens of context are used.${ctx.cost ? `\n${costLine(ctx.cost, who)}` : ""}`}>
+      <span class={`pane-ctx pane-ctx-plain lvl-${contextLevel(ctx)}`} title={agentSays}>
         <span class="meter" aria-hidden="true"><span style={{ width: `${used}%` }} /></span>
         <PillWords text={contextText(ctx)} />
       </span>
     );
   return (
     <button type="button" class={`pane-ctx lvl-${contextLevel(ctx)}`} aria-expanded={open} aria-haspopup="menu"
-      title={open ? undefined : `${contextText(ctx)}\n${contextHint(ctx)}\n\nClick: Compact Now, or Continue in a New Chat`}
+      title={open ? undefined : agent ? `${agentSays}\n\nClick: Compact Now`
+        : `${contextText(ctx)}\n${contextHint(ctx)}\n\nClick: Compact Now, or Continue in a New Chat`}
       onClick={(e) => onOpen(e.currentTarget)}>
       <span class="meter" aria-hidden="true"><span style={{ width: `${used}%` }} /></span>
       <PillWords text={contextText(ctx)} />
@@ -2558,7 +2560,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // The context menu's actions: /compact (what it must keep), when the turn ends while Claude works or asks (typedLater);
   // the handoff prompt, then (the effect below) Claude's note in a new chat's box
   const compactNow = () => {
-    send("auto", typedLater(chat), compactCommand(keep));
+    send("auto", typedLater(chat), compactCommand(keep, agentSaid.compact?.command));
     setKeep("");
     setCtxMenu(null);
   };
@@ -3942,7 +3944,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         {chat?.plan ? (
           <Tag icon={I.plan} text="Plan" title={`${chat.plan.title}\nThe plan this chat made. Click to read it.`} onClick={() => post({ type: "openPlan" })} />
         ) : null}
-        {soFar.context && !chat?.fresh ? <ContextPill ctx={soFar.context} open={!!ctxMenu} plain={acp} who={who}
+        {soFar.context && !chat?.fresh ? <ContextPill ctx={soFar.context} open={!!ctxMenu} agent={acp ? agentSaid : undefined} who={who}
           onOpen={(tag) => setCtxMenu(ctxMenu ? null : tag)} /> : null}
         {chat?.usage && !chat.fresh ? <UsagePill usage={chat.usage} /> : null}
         <span class="pane-path" title={folderText || undefined}>{folderText}</span>
@@ -4203,26 +4205,28 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               ) : null}
             </div>
           ) : null}
-          {ctxMenu && soFar.context ? (
+          {ctxMenu && soFar.context && (!acp || agentSaid.compact) ? (
             <ViewMenu label="Context" at={{ under: ctxMenu, start: true }} onClose={() => setCtxMenu(null)} groups={[
               [
-                { part: <div class="pane-ctx-said">{contextNumbers(soFar.context)}</div> },
-                { field: true, part: (
-                  <input type="text" class="pane-ctx-keep" placeholder={COMPACT_KEEP} value={keep} aria-label={COMPACT_KEEP}
+                { part: <div class="pane-ctx-said">{acp ? agentContextHint(soFar.context) : contextNumbers(soFar.context)}</div> },
+                // (another agent's: only where its command takes words, by the agent's own hint)
+                ...(acp && !agentSaid.compact?.hint ? [] : [{ field: true, part: (
+                  <input type="text" class="pane-ctx-keep" placeholder={agentSaid.compact?.hint ?? COMPACT_KEEP} value={keep} aria-label={agentSaid.compact?.hint ?? COMPACT_KEEP}
                     onInput={(e) => setKeep(e.currentTarget.value)}
                     onKeyDown={(e) => {
                       if (!ownEnter(e) || text.trim()) return;
                       ctxMenu.focus();
                       compactNow();
                     }} />
-                ) },
+                ) }]),
                 ...(text.trim() ? [{ part: <div class="pane-ctx-said">{BOX_IN_USE}</div> }] : []),
                 { id: "compact", label: compactLabel(turnWaits(chat)), disabled: !!text.trim(), run: compactNow },
+                ...(acp && agentSaid.compact ? [{ part: <div class="pane-ctx-said">{compactByTip(who, agentSaid.compact)}</div> }] : []),
               ],
-              [
+              ...(acp ? [] : [[
                 { id: "continue", label: handoff ? "Waiting for Claude's handoff note…" : "Continue in a New Chat…", disabled: handoff || !!text.trim(), run: continueNew },
                 { part: <div class="pane-ctx-said">{HANDOFF_CAPTION}</div> },
-              ],
+              ]]),
             ]} />
           ) : null}
           {chipMenu ? (
@@ -4236,10 +4240,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           {pictures}
           {pictureOffer}
           {pictureSaving}
-          {soFar.context && !chat?.fresh && !acp && contextLevel(soFar.context) === "high" ? (
+          {soFar.context && !chat?.fresh && (!acp || agentSaid.compact) && contextLevel(soFar.context) === "high" ? (
             <div class={`pane-hint pane-ctx-near lvl-high`}>
               {contextText(soFar.context)} ·{" "}
-              <button type="button" class="linklike" aria-haspopup="menu" onClick={(e) => setCtxMenu(ctxMenu ? null : e.currentTarget)}>
+              <button type="button" class="linklike" aria-haspopup="menu" title={agentSaid.compact ? compactByTip(who, agentSaid.compact) : undefined}
+                onClick={(e) => setCtxMenu(ctxMenu ? null : e.currentTarget)}>
                 Compact Now…
               </button>
             </div>

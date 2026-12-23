@@ -196,6 +196,8 @@ export interface Conversation {
   agentIcon?: string | null;
   capabilities?: Readonly<Capabilities>;
   configOptions?: ChatConfigOption[];
+  // (another agent's chat) its own / command that sums up the chat to make room, where it has one: Compact Now's
+  compact?: CompactBy | null;
   // (another agent's chat) what it asks you now, as its row has it (its PermissionAsk, the agent's own choices); and
   // whether it closed (its conversation as it was then). Not asks and ended: those are how a Claude turn ended
   permissions?: PermissionAsk[];
@@ -1364,9 +1366,26 @@ export const HANDOFF_CAPTION = "Claude writes a handoff note here, then a new ch
 export function contextNumbers(c: ContextLeft): string {
   return `${formatTokens(c.used)} of ${formatTokens(c.window)} tokens used · Claude compacts on its own at about ${formatTokens(c.compactAt)}`;
 }
-export function compactCommand(keep: string): string {
+export function compactCommand(keep: string, command = "/compact"): string {
   const k = keep.replace(/\s+/g, " ").trim();
-  return k ? `/compact ${k}` : "/compact";
+  return k ? `${command} ${k}` : command;
+}
+// Another agent's own / command for it, by the ones its chat offers: its "compact", else its "compress"; null: neither,
+// so its context tag says its numbers alone. hint: what it takes after it, in the agent's words (none: nothing)
+export interface CompactBy {
+  command: string;
+  hint?: string;
+}
+export function compactBy(commands: readonly { name: string; hint?: string }[]): CompactBy | null {
+  const c = commands.find((x) => x.name === "compact") ?? commands.find((x) => x.name === "compress");
+  return c ? { command: `/${c.name}`, ...(c.hint ? { hint: c.hint } : {}) } : null;
+}
+export function compactByTip(name: string, by: CompactBy): string {
+  return `${name} sums up the chat so far to make room (${by.command}).`;
+}
+// Its context tag's numbers (Claude's: contextHint, contextNumbers, which say where it compacts on its own)
+export function agentContextHint(c: ContextLeft): string {
+  return `${formatTokens(c.used)} of its ${formatTokens(c.window)} tokens of context are used.`;
 }
 export function compactLabel(waits: boolean): string {
   return waits ? "Compact When This Turn Ends" : "Compact Now";
