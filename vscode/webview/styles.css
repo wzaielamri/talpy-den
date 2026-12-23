@@ -21,6 +21,19 @@
   --td-tag-bg: var(--vscode-badge-background, #8883);
   --td-tag-fg: var(--vscode-badge-foreground, inherit);
   --td-link: var(--vscode-textLink-foreground, #3794ff);
+  --td-star: var(--vscode-charts-yellow, #e0a800);
+}
+
+/* Light themes: their testing.iconPassed is the dark ones' pale green (1.6 to 2:1 on a page or a button), charts.green
+   reads there as a dot, a bar and an icon (3.4 to 4.3:1); their charts.yellow is a line's in a chart, olive or brown,
+   where a star is golden (3.1 to 3.9:1), also in High Contrast Light */
+body.vscode-light {
+  --td-idle: var(--vscode-charts-green, #388a34);
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+  --td-star: #a87900;
 }
 
 /* High Contrast: there charts.orange is a dark orange beside an orange focus
@@ -166,7 +179,6 @@ body {
   --td-fg: var(--vscode-foreground, #888);
   --td-track: color-mix(in srgb, var(--td-fg) 15%, transparent);
   --td-tag-border: color-mix(in srgb, var(--td-fg) 30%, transparent);
-  --td-positive: var(--td-idle);
 }
 
 h1,
@@ -421,8 +433,8 @@ code {
 }
 
 .msg.info {
-  border-left-color: var(--td-positive);
-  background: color-mix(in srgb, var(--td-positive) 8%, transparent);
+  border-left-color: var(--td-idle);
+  background: color-mix(in srgb, var(--td-idle) 8%, transparent);
 }
 
 .msg.muted {
@@ -544,7 +556,7 @@ code {
 }
 
 .icon.tone-star {
-  color: var(--vscode-charts-yellow, #e0a800);
+  color: var(--td-star);
   fill: currentColor;
 }
 
@@ -7037,7 +7049,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 }
 
 .focus-line.finished .focus-dot {
-  background: var(--vscode-testing-iconPassed, #73c991);
+  background: var(--td-idle);
 }
 
 /* its name, then its colour's dot (ChatDot) right after it */
@@ -8977,8 +8989,13 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
 }
 
 .nc-menu-star.on {
-  color: var(--vscode-charts-yellow, #e0a800);
+  color: var(--td-star);
   opacity: 1;
+}
+
+/* (on the picked row, a deep blue in most light themes: a pale gold where its text is white) */
+body.vscode-light .nc-menu-row.active .nc-menu-star.on {
+  color: color(from currentColor srgb max(0.66, r * 0.86) max(0.475, g * 0.77) calc(b * 0.5));
 }
 
 .nc-menu.up {
