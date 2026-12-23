@@ -40,7 +40,7 @@ import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, down
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { agentChoices, rowTag } from "./shared/machine";
-import { agentUsageOf, chatRefOf, doingText, duration, findPaneRow, hostLabel, liveOf, machineStatus, modeSwitch, NOT_RUNNING, openRowOf, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
+import { agentUsageOf, chatRefOf, doingText, duration, findPaneRow, hostLabel, hostWhere, liveOf, machineStatus, modeSwitch, NOT_RUNNING, openRowOf, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
 import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
@@ -1727,7 +1727,7 @@ class Pane implements Disposable, ReadPlace {
     if (this.agentChat || !shown.paths.has(file)) return { message: "it isn't a file this chat made" }; // (pane.py reads Claude's transcripts)
     const step = typeof asked === "string" && shown.steps.has(asked) ? asked : undefined;
     if (!this.host && (!step || (await fs.promises.stat(file).catch(() => null))?.isFile())) return { file };
-    if (!MADE_PICTURE.test(file) && !MADE_VIDEO.test(file)) return { message: "it's on the SSH host" };
+    if (!MADE_PICTURE.test(file) && !MADE_VIDEO.test(file)) return { message: `it's ${hostWhere(this.host)}` };
     const r = await this.owner.ext.backend.pane([
       "--made", this.chatId, "--path", file, ...(step ? ["--step", step] : []), "--as-file",
       ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []), ...(this.host ? ["--host", this.host] : this.settings.configDirArgs()),

@@ -52,11 +52,11 @@ test("each place's last run, this computer first, a host out of reach by why", (
   const st = cleanupStatusOf({
     ok: true, mode: "talpy", days: 30, preview: {}, previewDays: 30, claudeDays: [],
     runs: { "lab": { ok: false, at: 2, message: "lab didn't answer", chats: 4 }, "": { ok: true, at: 1, mode: "talpy", chats: 1, bytes: 2048, keptPlans: 1 },
-      "docker:web": { ok: true, at: 3, mode: "claude", raised: false } },
+      "docker:web@lab": { ok: true, at: 3, mode: "claude", raised: false } },
   })!;
   assert.deepEqual(runsLines(st, when), [
     "This computer, t1: 1 chat (2 KB); 1 old starred, open or queued one stays",
-    "docker:web, t3: Claude Code's cleanup is back",
+    "web on lab, t3: Claude Code's cleanup is back",
     "lab, t2: lab didn't answer",
   ]);
   assert.match(oldChatsDetail(st, when), /^Talpy Den deletes the chats you haven't used for 30 days once a day;.*next run would delete nothing here\.\n\nThis computer/s);
