@@ -3431,6 +3431,38 @@ test("the side questions panel's pick and whether it's open are kept for every T
   p.dispose();
 });
 
+test("the prompt's box as tall as you made it is kept for every Talpy Chat: the ones open told, the next started with it", async (t) => {
+  const kept = new Map<string, unknown>();
+  const memory = { get: (k: string, fallback?: unknown) => (kept.has(k) ? kept.get(k) : fallback), update: async (k: string, v: unknown) => void kept.set(k, v), keys: () => [...kept.keys()] };
+  const backend = { pane: async () => ({ ok: true, unchanged: true }) };
+  const dash = { opened() {}, state: () => demoState(NOW), refresh: async () => undefined, pollHost: async () => undefined, onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), liveHosts: () => new Set() };
+  const keeping = new VsCodeHost({ info() {}, warn() {}, error() {} } as unknown as vscode.LogOutputChannel, settingNames(manifest), memory as never);
+  t.after(() => keeping.dispose());
+  const p = chatPanes(backend, dash, { canMoveToClaudeCode: () => false }, undefined, keeping);
+  type Shown = { webview: { html: string }; receive(m: unknown): void; show(v: boolean): void; sent: { type: string; height?: number }[] };
+  const open = (chatId: string): Shown => {
+    p.open({ chatId, sessionId: chatId, profileDir: ".claude", name: chatId } as never);
+    const panel = recorded.panels.at(-1)! as unknown as Shown;
+    panel.show(true);
+    panel.receive({ type: "ready" });
+    return panel;
+  };
+  const one = open("tall-1"), two = open("tall-2");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(!one.webview.html.includes("askHeight"));
+  one.receive({ type: "askHeight", height: 212.4 });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual([...kept], [["talpyDen.prompt.height", 212]]);
+  const told = (panel: Shown) => panel.sent.filter((m) => m.type === "askHeight").map((m) => m.height);
+  assert.deepEqual([told(one), told(two)], [[], [212]]);
+  assert.ok(open("tall-3").webview.html.includes('"askHeight":212,"fresh":false'));
+  // (0, or what isn't a height: its automatic one)
+  one.receive({ type: "askHeight", height: "tall" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual([p.askHeight(), told(two)], [undefined, [212, 0]]);
+  p.dispose();
+});
+
 test("what a chat runs in the background, under its working line: a line each, the whole command folded on the Steps tab", () => {
   const shell = (command: string, description = ""): BackgroundShell => ({ id: "b1", command, description, started: 1 });
   // (the Chat tab: the command's first line that says something; a nameless one by what Claude called it)

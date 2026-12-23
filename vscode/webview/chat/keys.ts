@@ -7,18 +7,18 @@ import { POPUPS } from "./scope";
 
 // What the reply box's keys aren't for while the keyboard is in it: another text field, what the chat asks, a panel, a
 // menu. (Not a pick list of the chat's own options, nor the header's buttons: the keys go to the reply box from there)
-const OTHERS = `input:not([type=checkbox], [type=radio]), textarea, [contenteditable=true], .ask-box, .pane-side, .pane-bookmarks, ${POPUPS}`;
+const OTHERS = `input:not([type=checkbox], [type=radio]), textarea, [contenteditable=true], .ask-box, .ask-grip, .pane-side, .pane-bookmarks, ${POPUPS}`;
 
 export function elsewhere(at: EventTarget | null, reply: Element | null): boolean {
   const el = at as Element | null;
   return !!el && el !== reply && typeof el.closest === "function" && !!el.closest(OTHERS);
 }
 
-// Whether the keyboard is in something beside or over the conversation, whose Enter and Esc aren't an answer to what the
-// chat asks (its prompt, elsewhere on the screen)
+// Whether the keyboard is in something beside or over the conversation, or on the prompt's edge, whose Enter and Esc
+// aren't an answer to what the chat asks (its prompt, elsewhere on the screen)
 export const asideOf = (at: EventTarget | null): boolean => {
   const el = at as Element | null;
-  return typeof el?.closest === "function" && !!el.closest(`.pane-side, .pane-bookmarks, .pane-find, ${POPUPS}`);
+  return typeof el?.closest === "function" && !!el.closest(`.pane-side, .pane-bookmarks, .pane-find, .ask-grip, ${POPUPS}`);
 };
 
 // Enter as a box of its own sends: alone, or with Ctrl (Cmd on a Mac), which is the reply box's Send Now anywhere else.

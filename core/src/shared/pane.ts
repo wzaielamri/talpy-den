@@ -478,7 +478,8 @@ export function whereTag(where: ChatWhere, terminalApp = "", account = ""): { ta
 
 // What a chat's page starts with (webview/chat.tsx's window.CLAUDE_CHAT, in this order): the tab it shows first,
 // whether its chat is this computer's (local), its text size, side by side changes, font and suggested replies as the
-// settings say, the side questions panel as kept (open, its pick, its width beside the chat), and whether it's a new chat (fresh); tile: the app's
+// settings say, the side questions panel as kept (open, its pick, its width beside the chat), the prompt's box as tall as
+// you made it (askHeight; not there: its automatic height), and whether it's a new chat (fresh); tile: the app's
 // chat area's (the chat in a tile of the dashboard's page, beside its own window if that's open too), else
 // not there (VS Code's tab, the app's chat window); column: the conversation in a readable column (talpyDen.chatWidth
 // "column"), else not there (it fills the view); still: Talpy still (talpyDen.talpyLevel "still": his working line's
@@ -492,6 +493,7 @@ export interface ChatPage {
   font: string;
   suggest: boolean;
   side: { open: boolean; pick: SidePick; width?: number };
+  askHeight?: number;
   fresh: boolean;
   tile?: boolean;
   full?: boolean; // (a tile's: made now, it takes the place of the chat of the tile you were in last, area.ts fullTile; else beside the others)
@@ -546,6 +548,7 @@ export type PaneHostMessage =
   | { type: "chatWidth"; column: boolean } // talpyDen.chatWidth: a readable column (column), else the whole width
   | { type: "still"; on: boolean } // talpyDen.talpyLevel "still": Talpy's glyph on the working line holds still
   | { type: "clock"; hour12: boolean } // talpyDen.clock: times on the 12-hour clock, or the 24-hour one
+  | { type: "askHeight"; height: number } // the prompt's box as tall as you made it in another chat (0: its automatic height)
   | { type: "picked"; paths: string[] } // files picked to attach (+), attached as dropped ones
   | { type: "picture"; id: string; path: string; error: string } // a pasted picture, saved (path: where the chat opens it)
   | { type: "file"; id: string; path: string } // a file dropped on the tab: named in the reply (@path)
@@ -645,6 +648,8 @@ export type PaneMessage =
   | { type: "sideFold"; id: number; side: string; on: boolean }
   | { type: "sidePart"; id: number; key: string }
   | { type: "sidePrefs"; open?: boolean; pick?: SidePick; width?: number }
+  // (the prompt's upper edge dragged: the most its box takes, for every chat's prompts; 0: its automatic height)
+  | { type: "askHeight"; height: number }
   | { type: "openPicture"; path: string } // a picture of yours, in VS Code's image viewer
   | { type: "made"; id: number; path: string; step?: string } // a made file unfolded (madeAsk): answered with "made"
   // a made file opened (this computer's): a picture in VS Code's image viewer (the app: the system's), a plan in its
@@ -1576,6 +1581,15 @@ export function sidePickOf(v: unknown): SidePick | null {
 export function sideWidthOf(v: unknown): number | undefined {
   return typeof v === "number" && Number.isFinite(v) && v >= SIDE_MIN_WIDTH ? Math.min(4000, Math.round(v)) : undefined;
 }
+
+// The prompt's box under a chat (its upper edge dragged): the most it takes, px, as the page or the host's state says it;
+// a whole number from 40 to 4000, else none (undefined: its automatic height)
+export function askHeightOf(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) && v >= 40 ? Math.min(4000, Math.round(v)) : undefined;
+}
+export const ASK_RESIZE = "Resize the prompt";
+export const ASK_RESIZE_TIP = "Drag to make it taller or shorter; double-click: its automatic height";
+export const ASK_MORE = "More Below";   // (over its buttons, where it ends before what it asks does)
 
 // A conversation item's key a side question can be asked from (talpy_den.side_since_ok: a bookmark's
 // key, "/" in it too, never a flag)

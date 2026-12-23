@@ -1073,6 +1073,147 @@ describe("a short window", () => {
   });
 });
 
+describe("the prompt's box", () => {
+  // (its height, the conversation's and the view's; the conversation's distance from its end; whether each of its
+  // buttons is in sight; whether it says there's more below)
+  const sizes = () => page.evaluate(() => {
+    const at = (q: string) => document.querySelector(q)!.getBoundingClientRect(), l = document.querySelector(".pane-list")!, box = document.querySelector(".ask-box")!, view = at(".chat-view");
+    return { box: Math.round(at(".ask-hold").height), list: Math.round(at(".pane-list").height), view: view.height, end: Math.round(l.scrollHeight - l.scrollTop - l.clientHeight), top: l.scrollTop,
+             more: document.querySelector<HTMLElement>(".ask-cut")!.offsetHeight > 0, cut: box.scrollHeight > box.clientHeight + 1,
+             buttons: [...document.querySelectorAll(".ask-buttons .btn")].map((b) => {
+               const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+               return r.bottom <= Math.min(at(".ask-hold").bottom, view.bottom) && !!hit && b.contains(hit);
+             }) };
+  });
+  const listen = () => page.evaluate(() => {
+    const posts: unknown[] = ((window as unknown as { posts: unknown[] }).posts = []);
+    addEventListener("harness-post", (e) => posts.push((e as CustomEvent).detail));
+  });
+  const kept = () => page.evaluate(() => (window as unknown as { posts: { type: string; height?: number }[] }).posts.filter((p) => p.type === "askHeight").map((p) => p.height));
+  const ask = (command: string) => page.evaluate((c) => {
+    const { chat } = (window as unknown as { told: { chat: { chat: { permission: object } } } }).told.chat;
+    window.postMessage({ type: "chat", chat: { ...chat, permission: { ...chat.permission, tool: "Bash", command: c, line: c, file: "", diff: [], request: c, key: c } } }, "*");
+  }, command);
+  const edge = async () => {
+    const b = (await page.locator(".ask-grip").boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+
+  test("a long command leaves the conversation about a third of the view, its buttons in sight; it says there's more till its end", skip, async () => {
+    // (the last one as low as a tile: about four lines)
+    for (const [query, width, height, least] of [["ask=hook", 760, 900, 270], ["agent=acp:gemini&tasks=open", 760, 900, 270], ["ask=hook&tasks=open", 380, 900, 180], ["agent=acp:gemini", 380, 900, 180],
+                                                 ["ask=hook&tasks=open&agents=0", 520, 560, 85]] as const) {
+      await show(`theme=dark&words=long&long=20&${query}`, width, height, ".ask-hold");
+      await awhile(200);
+      const now = await sizes(), what = `${query}, ${width} px: ${JSON.stringify(now)}`;
+      assert.ok(now.list >= least, what);
+      assert.ok(now.buttons.length >= 3 && now.buttons.every(Boolean), what);
+      assert.deepEqual([now.more, now.cut], [true, true], what);
+      assert.ok(now.end <= 1, what);
+    }
+    await page.locator(".ask-box").evaluate((b) => { b.scrollTop = b.scrollHeight; });
+    assert.ok(await until(async () => !(await sizes()).more, 2000), "at its end: nothing more");
+    assert.ok((await sizes()).buttons.every(Boolean));
+    // a short one is whole, and says nothing
+    await show("theme=dark&agent=acp:gemini&long=20", 380, 900, ".ask-hold");
+    await awhile(200);
+    const short = await sizes();
+    assert.deepEqual([short.more, short.cut], [false, false], JSON.stringify(short));
+  });
+
+  test("its upper edge: a drag makes it shorter or taller, the conversation at its end or where you read; the keys and a double-click too; kept for the next prompt", skip, async () => {
+    await show("theme=dark&ask=hook&long=30", 760, 900, ".ask-hold");
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => `echo ${i}`).join("\n");
+    await ask(lines(60));
+    await page.locator(".ask-command", { hasText: "echo 59" }).waitFor({ timeout: 3000 });
+    await awhile(200);
+    await listen();
+    const grip = page.locator(".ask-grip"), auto = await sizes();
+    assert.deepEqual([await grip.getAttribute("role"), await grip.getAttribute("aria-label"), Number(await grip.getAttribute("aria-valuenow"))], ["separator", "Resize the prompt", auto.box]);
+    const drag = async (by: number, through?: () => Promise<void>) => {
+      const at = await edge();
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      for (let i = 1; i <= 8; i++) {
+        await page.mouse.move(at.x, at.y + (by * i) / 8);
+        await through?.();
+      }
+      await page.mouse.up();
+      await awhile(60);
+    };
+    await drag(80, async () => assert.deepEqual([(await sizes()).end <= 1, await kept()], [true, []], "at its end all the way, kept only once you let go"));
+    let now = await sizes();
+    assert.deepEqual([now.box, now.list], [auto.box - 80, auto.list + 80]);
+    assert.deepEqual(await kept(), [auto.box - 80]);
+    // no shorter than its title, a line and its buttons, no taller than leaves three lines of the conversation
+    await drag(600);
+    now = await sizes();
+    assert.ok(now.box >= 90 && now.box < 150 && now.buttons.every(Boolean) && now.more, JSON.stringify(now));
+    assert.equal(Number(await grip.getAttribute("aria-valuemin")), now.box);
+    await drag(-800);
+    now = await sizes();
+    assert.ok(now.list >= 60 && now.list < 100 && now.buttons.every(Boolean) && now.end <= 1, JSON.stringify(now));
+    // the keyboard
+    await grip.focus();
+    await page.keyboard.press("ArrowDown");
+    assert.equal((await sizes()).box, now.box - 16);
+    await page.keyboard.press("Shift+ArrowDown");
+    assert.equal((await sizes()).box, now.box - 80);
+    await page.keyboard.press("ArrowUp");
+    assert.equal((await sizes()).box, now.box - 64);
+    assert.deepEqual((await kept()).slice(-3), [now.box - 16, now.box - 80, now.box - 64]);
+    await page.keyboard.press("Home");
+    assert.deepEqual([(await sizes()).box, (await kept()).at(-1)], [auto.box, 0], "Home: its automatic height");
+    // where you read stays under your eyes
+    await page.evaluate(() => { const l = document.querySelector(".pane-list")!; l.scrollTop = 400; });
+    await awhile(100);
+    await drag(100, async () => assert.equal((await sizes()).top, 400));
+    // the next prompt takes at most that much; a short one no more than it needs
+    // (from its top, wherever the one before was scrolled to)
+    await page.locator(".ask-box").evaluate((b) => { b.scrollTop = b.scrollHeight; });
+    await ask(lines(40));
+    await page.locator(".ask-command", { hasText: /echo 39$/ }).waitFor({ timeout: 3000 });
+    assert.equal(await page.locator(".ask-box").evaluate((b) => b.scrollTop), 0);
+    assert.equal((await sizes()).box, auto.box - 100);
+    await ask("npm test");
+    await page.locator(".ask-command", { hasText: "npm test" }).waitFor({ timeout: 3000 });
+    await awhile(60);
+    now = await sizes();
+    assert.ok(now.box < auto.box - 100 && !now.cut && now.top === 400, JSON.stringify(now));
+    // nothing taller to make it: a drag keeps nothing
+    const before = (await kept()).length;
+    await drag(-60);
+    assert.deepEqual([(await sizes()).box, (await kept()).length], [now.box, before]);
+    const at = await edge();
+    await page.mouse.dblclick(at.x, at.y);
+    assert.equal((await kept()).at(-1), 0);
+    // as kept, in a chat opened next; as another chat's box is made now
+    await show("theme=dark&agent=acp:gemini&words=long&long=20&askh=180", 760, 900, ".ask-hold");
+    await awhile(200);
+    assert.equal((await sizes()).box, 180);
+    await page.evaluate(() => window.postMessage({ type: "askHeight", height: 240 }, "*"));
+    assert.ok(await until(async () => (await sizes()).box === 240, 2000));
+    // (the keyboard on its edge: Enter allows nothing. Its prompt gone while you drag: the pointer is the page's again)
+    await listen();
+    await page.locator(".ask-grip").focus();
+    await page.keyboard.press("Enter");
+    const at2 = await edge();
+    await page.mouse.move(at2.x, at2.y);
+    await page.mouse.down();
+    await page.mouse.move(at2.x, at2.y + 30);
+    const dragged = () => page.evaluate(() => document.documentElement.classList.contains("td-ask-resizing"));
+    assert.equal(await dragged(), true);
+    await page.evaluate(() => {
+      const { chat } = (window as unknown as { told: { chat: { chat: object } } }).told.chat;
+      window.postMessage({ type: "chat", chat: { ...chat, state: "working", atWork: true, permission: null } }, "*");
+    });
+    await page.locator(".ask-hold").waitFor({ state: "detached", timeout: 3000 });
+    assert.equal(await dragged(), false);
+    await page.mouse.up();
+    assert.equal(await page.evaluate(() => (window as unknown as { posts: { type: string }[] }).posts.filter((p) => p.type === "answer").length), 0);
+  });
+});
+
 describe("an agent's own chat", () => {
   // (what the page asked the core for)
   const listen = () => page.evaluate(() => {

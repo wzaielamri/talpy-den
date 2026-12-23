@@ -4627,12 +4627,27 @@ span.cv-unmarked {
 /* In the chat tab, what it asks takes at most half the height: the conversation stays in sight. It
    scrolls on its tint already laid over the view's ground (.ask-box's 8%, opaque), so its text stays
    sharp; what scrolls inside it sits on that */
+.chat-view :is(.ask-hold, .ask-box) {
+  --ask-ground: color-mix(in srgb, var(--td-waiting) 8%, var(--pane-base));
+}
+
 .chat-view .ask-box {
   max-height: 50cqh;
   overflow-y: auto;
-  --ask-ground: color-mix(in srgb, var(--td-waiting) 8%, var(--pane-base));
   --pane-ground: var(--ask-ground);
   background: var(--pane-ground);
+}
+
+/* (under the conversation, in its hold (AskHold.tsx): as much as you gave it, --ask-h, never less than its least. Its
+   scroll bar's room is always there: its lines break the same whether it scrolls or not) */
+.chat-view .ask-hold > .ask-box {
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: max(var(--ask-h, 50cqh), var(--ask-least, 0px));
+  margin: 0;
+  padding-right: 4px;
+  scrollbar-gutter: stable;
 }
 
 /* (the grounds a scroller sits on inside the view's tinted parts, each its tint over what's under it, opaque, so a
@@ -4802,7 +4817,9 @@ body.vscode-high-contrast-light .pane-side {
 
 /* Talpy Chat in a short view (a small window, a tile): the conversation gives way first, then what's unfolded over the
    tabs (.pane-strips), then what's asked, each down to a few lines and scrolling in itself; what still doesn't fit is
-   scrolled to, so no answer and no Send is ever out of reach. (A scroller: on the view's own ground, opaque) */
+   scrolled to, so no answer and no Send is ever out of reach. While it asks something, the conversation keeps a part to
+   read, a third of the view and six lines, till the other two are at their least; three lines with a prompt's box as
+   tall as you made it. (A scroller: on the view's own ground, opaque) */
 .chat-view > .pane {
   overflow: hidden auto;
   background: var(--pane-base);
@@ -4812,25 +4829,57 @@ body.vscode-high-contrast-light .pane-side {
   min-height: 2.6em;
 }
 
+.chat-view > .pane:has(> .ask-hold) > .pane-list {
+  flex-basis: max(33cqh, 9em);
+}
+
+.chat-view > .pane:has(> .ask-hold[data-sized]) > .pane-list {
+  flex-basis: 4.5em;
+}
+
 .chat-view > .pane > .pane-strips:has(.pane-tasks-list) {
-  flex-shrink: 1000;
+  flex-shrink: 100000000;
   min-height: 3.8em;
 }
 
 @container (max-height: 560px) {
   .chat-view > .pane > .pane-strips:not(:has(.pane-tasks-list)) {
-    flex-shrink: 1000;
+    flex-shrink: 100000000;
     min-height: 1.8em;
   }
 }
 
-.chat-view > .pane > .ask-box {
-  flex-shrink: 1;
-  min-height: 5.6em;
+/* (in a view without that room: what's unfolded over the tabs down to its line, and the reply box down to one while it's
+   empty and nothing can be sent before the answer) */
+.chat-view > .pane:has(> .ask-hold) > .pane-strips {
+  min-height: 1.8em;
+}
+
+@container (max-height: 700px) {
+  .chat-view > .pane:has(> .ask-hold) .pane-reply.later:placeholder-shown {
+    height: calc(1.5em + 12px);
+    min-height: 0;
+  }
+}
+
+/* The prompt's box and its upper edge (AskHold.tsx, which says how tall all of it and its buttons are, and its least: its
+   title, a line or two and its buttons, however many lines they take). A box you didn't size keeps a few lines more in a
+   view that has them, before the conversation has its whole third */
+.chat-view > .pane > .ask-hold {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 10000;
+  min-height: max(var(--ask-least, 5.6em), min(var(--ask-all, 5.6em), 24cqh));
+  margin: 6px 0 4px;
+}
+
+.chat-view > .pane > .ask-hold[data-sized] {
+  min-height: var(--ask-least);
 }
 
 /* (its buttons at its foot, whatever is scrolled in it) */
-.chat-view > .pane > .ask-box > .ask-buttons {
+.chat-view > .pane > .ask-hold .ask-buttons {
   position: sticky;
   bottom: -6px;
   z-index: 1;
@@ -4839,15 +4888,77 @@ body.vscode-high-contrast-light .pane-side {
   background: var(--pane-ground);
 }
 
-/* (in a narrow view its buttons take two or three lines, more than its short box has: whole there, scrolled to) */
-@container (max-width: 380px) {
-  .chat-view > .pane > .ask-box {
-    flex-shrink: 0;
-  }
+/* Where the box ends before what it asks does: its text fades out over the buttons, and a line says there's more. (High
+   contrast: no fade, a line across) */
+.ask-cut {
+  position: absolute;
+  z-index: 2;
+  right: 14px; /* (not over its scroll bar) */
+  bottom: calc(var(--ask-foot, 0px) + 1px);
+  left: 1px;
+  display: none;
+  justify-content: center;
+  padding-top: 1.2em;
+  background: linear-gradient(to bottom, transparent, var(--ask-ground) 1.2em);
+  pointer-events: none;
+}
 
-  .chat-view > .pane > .ask-box > .ask-buttons {
-    position: static;
-  }
+.ask-hold[data-cut] > .ask-cut {
+  display: flex;
+}
+
+.ask-cut > .link {
+  color: var(--td-link);
+  line-height: 1.4;
+  pointer-events: auto;
+}
+
+body.vscode-high-contrast .ask-cut {
+  padding-top: 0;
+  border-top: 1px solid var(--vscode-contrastBorder, var(--td-fg));
+  background: var(--ask-ground);
+}
+
+/* Its upper edge, for a drag, as the side panel's (.pane-side-grip): over its border and the gap above it */
+.ask-grip {
+  position: absolute;
+  z-index: 3;
+  top: -5px;
+  right: 0;
+  left: 0;
+  height: 8px;
+  cursor: ns-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.ask-grip::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 0;
+  left: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: transparent;
+  transition: background-color 0.1s ease-out;
+}
+
+.ask-grip:hover::after {
+  background: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder, #007fd4));
+  transition-delay: 0.3s;
+}
+
+.ask-grip.dragging::after,
+.ask-grip:focus-visible::after {
+  background: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder, #007fd4));
+  transition: none;
+}
+
+html.td-ask-resizing,
+html.td-ask-resizing * {
+  user-select: none !important;
+  cursor: ns-resize !important;
 }
 
 /* A plan, a run or a memory (doc.tsx): the chat tab's look, its text alone */

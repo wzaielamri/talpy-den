@@ -22,7 +22,7 @@
 
 import { type ComponentChildren, Fragment, type JSX, render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, stopAndSendTitle, sidePickOf, sideWidthOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, canReach, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
+import { askHeightOf, costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, stopAndSendTitle, sidePickOf, sideWidthOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, canReach, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { TaskList } from "../components/TaskList";
 import { AgentPanel } from "./AgentPanel";
@@ -51,6 +51,7 @@ import { alsoOnTag, alsoOnTitle, APART_TAG, apartTitle, sharedTagTitle } from ".
 import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
 import { SidePanel } from "../components/SidePanel";
+import { AskHold } from "../components/AskHold";
 import { SideGrip, sideWidthCss } from "../components/SideGrip";
 import { ViewMenu } from "./ViewMenu";
 import { KeptTag, SharedTag, Tag, TestsTag } from "../components/Tag";
@@ -76,7 +77,7 @@ declare global {
     // (side: the side questions panel's pick, whether it was open and its width beside the chat, kept; fresh: a new chat, which has none)
     // (kept: where its page was, a chat moved to another place, checked; chat: its chat's key: both util/keptPlace.ts's)
     CLAUDE_CHAT: { tab: "chat" | "review"; local: boolean; scale?: number; split?: boolean; font?: string; suggest?: boolean;
-                   side?: { open: boolean; pick: string; width?: number }; fresh?: boolean; column?: boolean; still?: boolean; hour12?: boolean; kept?: unknown; chat?: string };
+                   side?: { open: boolean; pick: string; width?: number }; askHeight?: number; fresh?: boolean; column?: boolean; still?: boolean; hour12?: boolean; kept?: unknown; chat?: string };
     // (the app's: where a file you drop is, "" for one that's no file on this computer; VS Code gives its pages none)
     TALPY_FILES?: { pathOf(file: File): string };
   }
@@ -981,6 +982,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     setSideW(w);
     post({ type: "sidePrefs", width: w });
   };
+  // (the prompt's box as tall as its upper edge was dragged, for every Talpy Chat too; 0: its automatic height)
+  const [askH, setAskH] = useState(() => askHeightOf(config.askHeight) ?? 0);
+  const keepAskH = (h: number) => {
+    setAskH(h);
+    post({ type: "askHeight", height: h });
+  };
   const [pickOpen, setPickOpen] = useState(false);
   const [sideNote, setSideNote] = useState<{ text: string; ok: boolean } | null>(null);
   const sideDraft = useRef("");
@@ -1557,6 +1564,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       else if (m.type === "chatWidth") setColumn(m.column);
       else if (m.type === "still") setStill(m.on);
       else if (m.type === "clock") setHour12(m.hour12);
+      else if (m.type === "askHeight") setAskH(m.height);
       else if (m.type === "picked") attachPaths(m.paths);
       else if (m.type === "picture") {
         const url = pending.current.get(m.id)?.url;
@@ -3532,7 +3540,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     <span class="pane-prompt" aria-hidden="true">›</span>
     <div class="pane-reply-wrap">
     <textarea
-      class="pane-reply"
+      class={"pane-reply" + (chat?.permission && !asks && !acp ? " later" : "")}
       rows={card ? 2 : 3}
       ref={reply}
       placeholder={chat?.permission && !asks && !acp ? "It's asking you something: answer that first"
@@ -4187,9 +4195,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               {ownRecap.map((l) => <div key={l.head}><strong>{l.head}:</strong> {l.text}</div>)}
             </div>
           ) : null}
-          {chat?.permission ? <AskBox chat={chat.chatId} ask={(acp && soFar.asks.find((p) => p.request === chat.permission!.request)) || chat.permission} onAnswer={answer} busy={answering > 0} pressed={askKey} keyed={keyed} who={who} answered={answered}
+          {chat?.permission ? <AskHold ask={chat.permission} height={askH} onKeep={keepAskH}><AskBox chat={chat.chatId} ask={(acp && soFar.asks.find((p) => p.request === chat.permission!.request)) || chat.permission} onAnswer={answer} busy={answering > 0} pressed={askKey} keyed={keyed} who={who} answered={answered}
             onTerminal={chat.where === "background" && !acp ? () => post({ type: "openWindow" }) : undefined}
-            onStop={acp ? () => { setStopping(true); post({ type: "stop" }); } : undefined} stopping={stopping} /> : null}
+            onStop={acp ? () => { setStopping(true); post({ type: "stop" }); } : undefined} stopping={stopping} /></AskHold> : null}
           {chat?.queued ? (
             <div class="pane-queued">
               {/* (its background service refused it while the chat ran something in the background: tried again

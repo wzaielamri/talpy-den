@@ -44,7 +44,7 @@ import { isDialogPageMessage } from "./shared/dialogs";
 import { agentChoices, rowTag } from "./shared/machine";
 import { agentUsageOf, chatRefOf, doingText, duration, findPaneRow, hostLabel, hostWhere, liveOf, machineStatus, modeSwitch, NOT_RUNNING, openRowOf, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
-import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReplies, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
+import { answersOf, askHeightOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReplies, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
 import { asPaste, localAncestors, typeInto } from "./terminal";
@@ -62,6 +62,8 @@ const HOST_SIDE_TIMEOUT_MS = 360_000;
 export const SIDE_OPEN_KEY = "talpyDen.sideQuestions.open";
 export const SIDE_PICK_KEY = "talpyDen.sideQuestions.pick";
 export const SIDE_WIDTH_KEY = "talpyDen.sideQuestions.width";
+// (and the most the prompt's box takes under a chat: its upper edge dragged)
+export const ASK_HEIGHT_KEY = "talpyDen.prompt.height";
 // What + attaches to an SSH host's chat: pictures (copied there)
 const PICTURE_FILTERS = { Pictures: ["png", "jpg", "jpeg", "webp", "gif"] };
 
@@ -1023,6 +1025,16 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (width !== undefined) await this.host.state.update(SIDE_WIDTH_KEY, width || undefined);
   }
 
+  // The prompt's box as tall as you made it (its upper edge dragged; none: its automatic height), kept there too, for
+  // every chat: the ones open take it as you let go
+  askHeight(): number | undefined {
+    return askHeightOf(this.host.state.get<unknown>(ASK_HEIGHT_KEY, undefined));
+  }
+  async keepAskHeight(height: number, from: Pane): Promise<void> {
+    for (const pane of this.all()) if (pane !== from) pane.askHeight(height);
+    await this.host.state.update(ASK_HEIGHT_KEY, height || undefined);
+  }
+
   // Stop on a chat's working line (shared/pane.ts stopOf): what Claude does
   // now stops and the chat stays. In one of this window's terminals Ctrl+C is
   // typed in, as Interrupt does; else pane.py --interrupt (Ctrl+C in its tmux
@@ -1219,7 +1231,7 @@ class Pane implements Disposable, ReadPlace {
     // (its page: the settings it follows, the side questions panel's pick and whether it was open, kept;
     // fresh: a new chat's, which has none)
     const page: ChatPage = { tab, local: !this.host, scale: chatTextScale(services), split: sideBySide(services), font: this.settings.chatFont(),
-                             suggest: suggests(services), side: owner.sidePrefs(), fresh: !!this.fresh, ...(tile ? { tile: true } : {}), ...(tile && full ? { full: true } : {}),
+                             suggest: suggests(services), side: owner.sidePrefs(), ...(owner.askHeight() ? { askHeight: owner.askHeight() } : {}), fresh: !!this.fresh, ...(tile ? { tile: true } : {}), ...(tile && full ? { full: true } : {}),
                              ...(readableColumn(services) ? { column: true } : {}),
                              ...(this.settings.talpyLevel() === "still" ? { still: true } : {}),
                              ...(this.settings.clock() === "12h" ? { hour12: true } : {}) };
@@ -1431,6 +1443,11 @@ class Pane implements Disposable, ReadPlace {
     return waits && r.ok ? { ...r, how: "later" } : r;
   }
 
+  // The prompt's box as tall as you made it in another chat (ChatPanes.keepAskHeight)
+  askHeight(height: number): void {
+    if (this.ready) this.post({ type: "askHeight", height });
+  }
+
   // An answer to what the chat asks, on its way or gone (ChatPanes.answer): shown at once
   answering(m: Extract<PaneHostMessage, { type: "answering" | "answered" }>): void {
     if (this.ready) this.post(m);
@@ -1460,6 +1477,7 @@ class Pane implements Disposable, ReadPlace {
     this.post({ type: "still", on: this.settings.talpyLevel() === "still" });
     this.post({ type: "clock", hour12: this.settings.clock() === "12h" });
     this.post({ type: "suggest", on: suggests(services) });
+    this.post({ type: "askHeight", height: this.owner.askHeight() ?? 0 });
     if (this.surface.visible) this.wantsFocus = true;
   }
 
@@ -2111,6 +2129,9 @@ class Pane implements Disposable, ReadPlace {
       case "sidePrefs":
         await this.owner.keepSidePrefs(typeof m.open === "boolean" ? m.open : undefined, sidePickOf(m.pick) ?? undefined,
           m.width === 0 ? 0 : sideWidthOf(m.width));
+        break;
+      case "askHeight":
+        await this.owner.keepAskHeight(askHeightOf(m.height) ?? 0, this);
         break;
       case "hold":
         if (typeof m.id === "number" && typeof m.text === "string"

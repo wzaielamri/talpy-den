@@ -440,6 +440,14 @@ if (params.get("made")) {
     }, 900);
 }
 
+// ?words=long (with ?ask=… or ?agent=…): a long command to run, more than its box shows
+if (params.get("words") === "long" && chat.permission && !chat.permission.questions?.length) {
+  const command = ["set -euo pipefail", "for package in parser calendar reports; do", "  npm run build --workspace \"$package\"", "  npm test --workspace \"$package\" -- --run --reporter=dot",
+    "done", ...["2026-12-31", "2027-01-01", "2032-12-31"].map((d) => `node scripts/check-week.mjs --date ${d} --expect "$(date -d ${d} +%G-W%V)" --verbose`),
+    "npx eslint src test --max-warnings 0", "git add -A", "git commit -m \"Count week 53 in long years\"", "rm -rf build/cache", "git push origin fix/week-53"].join("\n");
+  Object.assign(chat.permission, { tool: agentId ? "execute" : "Bash", line: agentId ? "set -euo pipefail" : "Bash: set -euo pipefail", command, file: "", diff: [] });
+}
+
 // ?ask=question&answering=1: your answer shows at once, as yours, under the question, till the conversation has it
 if (ask === "question" && params.get("answering") === "1") {
   items.push({ kind: "tool", key: "aq", name: "AskUserQuestion", line: "AskUserQuestion: Which weeks should the fix cover?", status: "open", at: now - 5_000,
