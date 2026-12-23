@@ -45,7 +45,7 @@ Using VS Code? Install [Talpy Den from the Marketplace](https://marketplace.visu
 
 - **One list for every agent's chats,** per machine: this computer, your SSH hosts and your Docker or Podman containers. The chats that need you come first, each with what it asks; then what the others are working on, and which are done. Filter it by agent, machine, state or color. Chats you start in Talpy Den show live, whatever the agent. One started in an agent's own terminal shows live for Claude Code, and in **Recent chats** for the agents that list theirs.
 - **Start any agent the same way:** pick the agent, the machine and the folder, then its model, effort and mode, as far as it has them. **Add Agent…** walks you through installing and signing in. Your own OpenAI-compatible model servers work too, through OpenCode, with their keys in your desktop keyring.
-- **Answer without switching:** in **Talpy Chat** you reply, answer permission prompts and questions, stop a turn and see what changed; one chat in a window, or several side by side.
+- **Answer without switching:** in **Talpy Chat** you reply, answer permission prompts and questions, stop a turn and see what changed; one chat in a window, or several side by side. A chat that went on without you says what it did since you last looked.
 - **Keep working when a limit stops you:** **Continue With…** goes on in a new chat with another agent, with a summary you can edit first. How much of your plan is used, and when it resets, shows for Claude and GitHub Copilot.
 - **Find it again:** search chats by their words; star, color or hide chats; see everything by project.
 - **Look back:** the **Recap** has your day, week or month with all your agents: time, prompts and what got done. **Permissions** lists what you allowed them, to revoke.
@@ -65,7 +65,7 @@ Every agent below can be started, followed, answered and stopped in Talpy Den, o
 |---|---|---|:---:|
 | Claude Code | live | model, effort, permission mode | ✓ |
 | Codex | in Recent chats | model, effort, mode | |
-| Gemini CLI | not shown | mode | |
+| Gemini CLI | not shown | model, mode | |
 | GitHub Copilot | in Recent chats | model, effort, mode | ✓ |
 | goose | in Recent chats | model, effort, mode | |
 | Kimi Code | in Recent chats | model, effort, mode | |
@@ -129,7 +129,7 @@ This is an independent, personal project. It is not affiliated with, endorsed by
 
 ### What it reads, changes and sends
 
-Talpy Den shows what each agent tells it over ACP while it runs, and reads the files Claude Code writes on your own computer. It changes an agent's files only when you ask it to: when you edit an agent's instructions, or allow or revoke a permission; and, with Claude Code, when you share or move a chat between your accounts, delete a chat, a plan or a memory (to the Trash), move a plan into a project's folder, add, remove or pick a default account, undo or commit a chat's changes from its review, or let Talpy Den answer its permission prompts and show its steps live (hooks in Claude's settings).
+Talpy Den shows what each agent tells it over ACP while it runs, and reads the files Claude Code writes on your own computer. It changes an agent's files only when you ask it to: when you edit an agent's instructions, allow or revoke a permission, delete a chat, or choose how long old chats are kept; and, with Claude Code, when you share or move a chat between your accounts, delete a plan or a memory (to the Trash), move a plan into a project's folder, add, remove or pick a default account, undo or commit a chat's changes from its review, or let Talpy Den answer its permission prompts and show its steps live (hooks in Claude's settings).
 
 It has no server, no account and no telemetry. Each agent talks to its own service, as it would in a terminal. Talpy Den itself asks your model servers for their model lists, GitHub for Copilot's plan usage (through your own `gh`), and, if you say yes, GitHub for new versions and for OpenCode's download. Claude's plan usage comes from Claude Code itself. [Privacy](docs/privacy.md) has all of it.
 
