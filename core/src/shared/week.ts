@@ -962,10 +962,16 @@ export function promptsNone(host: string): string {
   return `Claude asked for no permission you had to answer ${host ? hostWhere(host) : "on this computer"} in the last 7 days.`;
 }
 
-// The other agents used on a machine whose own list Talpy Den doesn't read, by name (listed: the agents whose list it does)
-export function ownLists(groups: readonly Group[], f: ChatFilter): string[] {
-  return groups.filter((g) => isAcp(g.agent) && g.agent !== LISTED && (!f.agents.length || f.agents.includes(agentIdOf(g)))).map((g) => g.agentName ?? g.name);
+// The other agents used on a machine whose own list Talpy Den doesn't read (listed: the agents whose list it does), by
+// name; part: the heading docs/agents.md has it under, as a link names it ("": it has none there)
+export function ownLists(groups: readonly Group[], f: ChatFilter): { name: string; part: string }[] {
+  return groups.filter((g) => isAcp(g.agent) && g.agent !== LISTED && (!f.agents.length || f.agents.includes(agentIdOf(g)))).map((g) => {
+    const name = g.agentName ?? g.name;
+    return { name, part: g.agent!.startsWith("acp:server-") ? "your-model-servers-as-coding-agents" : DESCRIBED.has(g.agent!) ? name.toLowerCase().replace(/ /g, "-") : "" };
+  });
 }
+// (the featured agents, each with a part of its own there)
+const DESCRIBED: ReadonlySet<string> = new Set(["codex-acp", "gemini", "goose", "kimi-code", "mistral-vibe", "opencode", "pi-acp", "qwen-code"].map((id) => `acp:${id}`));
 const LISTED = "acp:github-copilot-cli"; // (its list's format is documented)
 
 // A rule that waits for Copilot's chats to be done (chats: how many still work; none: it's taken out now)

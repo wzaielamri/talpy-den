@@ -19,7 +19,6 @@ import { HereHiddenLine } from "./ThisComputer";
 
 const COPILOT = "acp:github-copilot-cli"; // (its list is the one that's read: what of it isn't listed is said)
 const REFRESH_MS = 10 * 60000; // while the tab is in sight
-// (an agent's part of the documentation: its heading there is its name)
 const AGENT_DOCS = "https://github.com/wzaielamri/talpy-den/blob/main/docs/agents.md#";
 
 // The Permissions tab: on each machine, in the Chats tab's order, the
@@ -223,14 +222,14 @@ function Prompts({ prompts: p, host, many, rules: suggest, reload, change: busyK
   );
 }
 
-// The agents whose permissions are set in them alone, each name a link to its part of the documentation
-function OwnLists({ names }: { names: string[] }) {
+// The agents whose permissions are set in them alone, each name a link to its part of the documentation, where it has one
+function OwnLists({ agents }: { agents: ReturnType<typeof ownLists> }) {
   return (
     <div class="small muted">
-      What {names.map((name, i) => [
-        i ? (i === names.length - 1 ? " and " : ", ") : "",
-        <a key={name} class="link" href={AGENT_DOCS + name.toLowerCase().replace(/ /g, "-")} title="Open this agent's part of the documentation">{name}</a>,
-      ])} may do without asking is set in {names.length === 1 ? names[0] : "each agent"} itself; Talpy Den doesn't list it yet.
+      What {agents.map(({ name, part }, i) => [
+        i ? (i === agents.length - 1 ? " and " : ", ") : "",
+        part ? <a key={name} class="link" href={AGENT_DOCS + part} title="Open this agent's part of the documentation">{name}</a> : name,
+      ])} may do without asking is set in {agents.length === 1 ? agents[0].name : "each agent"} itself; Talpy Den doesn't list it yet.
     </div>
   );
 }
@@ -239,7 +238,7 @@ function OwnLists({ names }: { names: string[] }) {
 // revoke (it asks first). One of GitHub Copilot's list may wait for its chats to be done (ruleWaits): it says so, with
 // Cancel. notes: what isn't listed, and why; own: the agents there that keep a list of their own Talpy Den doesn't read
 function Granted({ title, intro, granted, host, notes, own, filter, owners, many, reload, change: busyKey, setChange, said }: {
-  title: string; intro?: true; granted: WeekGrant[]; host: string; notes?: string[]; own?: string[]; filter: ChatFilter; owners: readonly Choice[]; many: boolean;
+  title: string; intro?: true; granted: WeekGrant[]; host: string; notes?: string[]; own?: ReturnType<typeof ownLists>; filter: ChatFilter; owners: readonly Choice[]; many: boolean;
   reload: () => void; change: string; setChange: (key: string) => void; said: boolean;
 }) {
   const answer = useStore(weekRevokeAnswer);
@@ -306,7 +305,7 @@ function Granted({ title, intro, granted, host, notes, own, filter, owners, many
         <MoreButton shown={shown.length} count={kept.length} size={kept.length} title={`${shown.length} of ${kept.length} show.`} onClick={() => setAll(true)} />
       ) : null}
       {notes?.length && (!filter.agents.length || filter.agents.includes(COPILOT)) ? notes.map((n) => <div key={n} class="small muted">{n}</div>) : null}
-      {own?.length ? <OwnLists names={own} /> : null}
+      {own?.length ? <OwnLists agents={own} /> : null}
       {said && answer?.message && answer.host === host ? (
         <div class={"small" + (answer.ok ? "" : " error")} role="status">{answer.ok ? answer.message : `Nothing changed: ${answer.message}`}</div>
       ) : null}

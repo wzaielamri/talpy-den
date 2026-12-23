@@ -2,8 +2,10 @@
 // extension takes from the page's Week messages.
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
 import { test } from "node:test";
 import * as vscode from "vscode";
+import { FEATURED, registryAgents } from "../../core/src/agents/acp/registry";
 import { demoState } from "../../core/src/shared/demo";
 import { clockText } from "../../core/src/shared/model";
 import { NO_FILTER } from "../../core/src/shared/machine";
@@ -20,6 +22,7 @@ import {
   daysBack, laneHoverText, laneTicks, mixLabel, mixTip, mixValue, modelRowText, modelTip, tipChatAct, tipChatFigure, tipsShown, tipShareShown, tipWas,
 } from "../../core/src/shared/week";
 import { DashboardPages } from "../../core/src/dashboardPages";
+import { repoPath } from "../../core/test/support/repo";
 import { COPILOT, demoLimits, demoPerms, demoWeek, GEMINI, withOthers } from "../dev/weekMix";
 import { host as windowHost } from "./useHost";
 import { ViewHost } from "../src/view";
@@ -395,7 +398,15 @@ test("a permission's tag and the filter: its agent's, its Claude account's, or j
   assert.deepEqual([claudeShown(NO_FILTER), claudeShown({ ...NO_FILTER, agents: ["claude|work"] }), claudeShown({ ...NO_FILTER, agents: ["acp:gemini"] })], [true, true, false]);
   // (Copilot's list is read; another agent there keeps its own)
   const there = [group("personal"), group("GitHub Copilot", "acp:github-copilot-cli"), group("OpenCode", "acp:opencode")];
-  assert.deepEqual([ownLists(there, NO_FILTER), ownLists(there, { ...NO_FILTER, agents: ["claude|personal"] })], [["OpenCode"], []]);
+  assert.deepEqual([ownLists(there, NO_FILTER), ownLists(there, { ...NO_FILTER, agents: ["claude|personal"] })], [[{ name: "OpenCode", part: "opencode" }], []]);
+  // each linked to a part docs/agents.md has: the featured agents' own, the model servers' one; no other agent
+  const parts = fs.readFileSync(repoPath("docs", "agents.md"), "utf8").match(/^#+ .*$/gm)!.map((h) => h.replace(/^#+ /, "").toLowerCase().replace(/ /g, "-"));
+  for (const a of registryAgents().filter((x) => x.id !== "github-copilot-cli")) {
+    const [{ part }] = ownLists([group(a.name, `acp:${a.id}`)], NO_FILTER);
+    assert.deepEqual([part !== "", !part || parts.includes(part)], [FEATURED.includes(a.id), true], a.id);
+  }
+  const [server] = ownLists([group("Work models (OpenCode)", "acp:server-0123456789abcdef")], NO_FILTER);
+  assert.ok(server.part.includes("model-servers") && parts.includes(server.part), server.part);
   assert.deepEqual([promptsTitle("", false), promptsTitle("lab", true)], ["Permission prompts, last 7 days", "Claude's permission prompts on lab, last 7 days"]);
   // (Claude's prompts: only where there's a Claude account, or its chats answered some; never while other agents alone are picked)
   const none = { answered: 0 };
