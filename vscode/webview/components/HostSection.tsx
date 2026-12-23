@@ -11,6 +11,16 @@ import { MachineBody, MachineCount } from "./MachineBody";
 import { Tag } from "./Tag";
 import { Spinner } from "./Spinner";
 
+// What goes on there once Talpy Den is disconnected: a chat of Claude's runs in its background service there; another
+// agent's in Talpy Den, over a line of its own, which Disconnect leaves open (remote.py's disconnect)
+function goOn(groups: readonly Group[]): string {
+  const others = groups.some((g) => g.agent && g.sessions.length);
+  const claude = groups.some((g) => !g.agent);
+  if (!others) return " Its chats go on there (Claude's background service runs them).";
+  return claude ? " Its chats go on: Claude's in its background service there, the others while Talpy Den runs."
+    : " Its chats go on while Talpy Den runs.";
+}
+
 // An SSH host or a container you picked: its heading, what's wrong with it, then its chats and lists (MachineBody.tsx).
 // Its last good answer is kept when a check fails: Claude's shown
 // dimmed, under the error. A stopped container says so, with Start (it isn't
@@ -65,7 +75,7 @@ export function HostSection({ host: h, groups, agents, filter }: { host: HostSta
           <IconButton
             icon={I.signOut}
             label={`Disconnect from ${container?.host || h.name}`}
-            title={`Disconnect from ${container?.host || h.name}\nCloses the connection you logged in with. To check ${name} again, log in again. Its chats go on there (Claude's background service runs them), and what one asks waits there till you're back.`}
+            title={`Disconnect from ${container?.host || h.name}\nCloses the connection you logged in with. To check ${name} again, log in again.${goOn(groups)} What one asks waits there till you're back.`}
             onClick={() => post({ type: "disconnectHost", host: h.name })}
           />
         ) : null}
@@ -81,7 +91,7 @@ export function HostSection({ host: h, groups, agents, filter }: { host: HostSta
           <IconButton
             icon={I.signOut}
             label={`Disconnect from ${name}`}
-            title={`Disconnect from ${name}\nStops checking it${container?.host ? ` and closes the connection to ${container.host} when nothing else shown uses it` : container ? "" : " and closes the connection to it"}. Its chats go on there (Claude's background service runs them), and what one asks waits there. Pick it again with the hosts button.`}
+            title={`Disconnect from ${name}\nStops checking it${container?.host ? ` and closes the connection to ${container.host} when nothing else shown uses it` : container ? "" : " and closes the connection to it"}.${goOn(groups)} What one asks waits till you pick it again with the hosts button.`}
             onClick={() => post({ type: "hideHost", host: h.name })}
           />
         ) : null}
@@ -123,7 +133,7 @@ export function HostSection({ host: h, groups, agents, filter }: { host: HostSta
 
       {groups.length ? <MachineBody groups={groups} host={h.name} agents={agents} filter={filter} />
         : h.ok && result && !agentsOnly ? (
-          <div class="muted host-empty" title={`Talpy Den looks for Claude's folders there (~/.claude, ~/.claude-*); another agent's chats show once you start one with New Chat.`}>
+          <div class="muted host-empty" title={`Start one there with New Chat, with any agent installed ${container ? "in it" : "on it"}. Claude Code's chats there are found on their own (~/.claude, ~/.claude-*).`}>
             {container ? "No chats in this container yet" : "No chats on this host yet"}
           </div>
         ) : null}
