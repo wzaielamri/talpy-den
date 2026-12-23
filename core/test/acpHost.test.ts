@@ -1202,6 +1202,35 @@ test("a chat opened to be read keeps when it was last used, till your next messa
   assert.deepEqual([chatOf(h, r.key!).state.lastAt, chatOf(h, r.key!).state.restAt], [listed, listed]);
 });
 
+// A turn cut off (its agent crashed, the host ended) is a use of its chat, as one that ended is: recorded so
+test("a chat whose turn was cut off by its agent's crash or the host's end is recorded as used then", async () => {
+  for (const how of ["crash", "dispose"] as const) {
+    const HOUR = 3600000;
+    let now = Date.now() - 9 * HOUR;
+    const go = join(root, `go-${made + 1}`);
+    const w = scenario({ turns: [[{ say: "one" }], [{ say: "two" }], [{ say: "three" }, { untilFile: go }, { crash: true }]] });
+    const { h, stateDir } = hostOf({ now: () => now });
+    const key = await started(h, w);
+    for (const n of [1, 2]) {
+      now += 120000; // (a turn's end is recorded at most once a minute)
+      await h.send(key, "go on");
+      await until(() => stateOf(h, key) === "idle" && replies(h, key).length === n);
+    }
+    now += 3 * HOUR;
+    await h.send(key, "again");
+    await until(() => replies(h, key).includes("three"));
+    now += 1000;
+    if (how === "dispose") h.dispose();
+    else {
+      writeFileSync(go, "");
+      await until(() => stateOf(h, key) === "stopped");
+      h.dispose();
+    }
+    const at = JSON.parse(readFileSync(join(stateDir, RECORDS_FILE), "utf8"))[0].lastAt;
+    assert.ok(now - at <= 1000, `${how}: recorded as used ${now - at} ms before its end`);
+  }
+});
+
 // A Copilot CLI chat VS Code started (its vscode.metadata.json in Copilot's store), opened while a VS Code agent host
 // runs (an entry whose pid runs): both would write to it, so you're asked first, before its agent starts; no (or no way
 // to ask) opens nothing. Only that: another chat of Copilot's, another agent's chat, or VS Code closed, isn't asked

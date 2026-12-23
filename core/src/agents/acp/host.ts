@@ -35,8 +35,8 @@
 //   its requestId names (else the process's sign-in, else its starts): any but a sign-in's link is declined, and that
 //   request's failure says the agent asked for something it couldn't show.
 // - Talpy Den's record of the chats it started (records.ts) is written when a chat starts or opens, when its name
-//   changes, when a turn ends (at most once a minute a chat) and when it closes, never per update; what wasn't written
-//   yet, once more as the host ends.
+//   changes, when a turn ends or is cut off (at most once a minute a chat) and when it closes, never per update; what
+//   wasn't written yet, once more as the host ends.
 // - Each turn, as it ends (however it ends), is a line for the Recap (turnLog.ts): when it began and ended, and when it
 //   waited for your answer. What an agent replays as a chat opens is no turn, so it has none.
 // - Light: a core makes this only when a window first uses an agent (agents/agentHost.ts loads it then), and it
@@ -1476,12 +1476,14 @@ export class AcpHost implements Disposable {
       chat.proc = null;
       this.dropAsks(chat, "ended");
       this.logTurn(chat, "ended");
+      const used = chat.prompting || (AT_WORK.has(chat.state.state) && !chat.opening);
       if (chat.prompting || AT_WORK.has(chat.state.state)) {
         addNote(chat.state, said, why !== "ended", this.now());
         chat.state.state = "stopped";
         chat.state.stoppedWhy = said;
         chat.state.restAt = this.now();
       }
+      if (used) this.record(chat, false);
       chat.prompting = false;
       chat.stopping = false;
       clearTimeout(chat.stopTimer);
@@ -1515,6 +1517,7 @@ export class AcpHost implements Disposable {
     chat.turn = { start: now, waits: [], asking: null, pauses: [], heard: now };
     turnStarted(chat.state, text, now);
     if (keptName(chat.state) !== chat.recordedName) this.record(chat, false); // (your first message names it)
+    chat.unrecorded = true; // (as last used in this turn, however it ends)
     this.changed(chat);
     this.idleCheck(proc);
     const prompt: acp.ContentBlock[] = [{ type: "text", text }, ...pictures.map((x) => ({ type: "image" as const, mimeType: x.mime, data: x.data }))];
