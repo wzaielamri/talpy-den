@@ -6714,7 +6714,7 @@ def note_overlaps(groups, changed, home):
 # ---------------------------------------------------------------- tasks waiting for a usage limit
 #
 # A task for a background session can wait until the usage limit of its
-# account resets: it's kept in ~/.cache/talpy-den/queue.json (an SSH
+# account resets: it's kept in ~/.local/state/talpy-den/queue.json (an SSH
 # host's too: they start from here, over ssh), and every status lists it
 # ("due" once its time has come). A widget (or the VS Code extension) then
 # starts it with jump.py --start-queued, which takes it out of the queue
@@ -7806,10 +7806,10 @@ def in_background(task):
 # ---------------------------------------------------------------- plans
 #
 # A chat in plan mode writes its plan to <cfg>/plans/<slug>.md, the slug
-# being the chat's (its transcript's entries carry it). Claude writes the
-# file in place, so a plan hard-linked into several profiles (shared, like a
-# chat: sharing.py) stays one file. Each account lists its plans, newest
-# first, with the chat that made each one where it's still there.
+# being the chat's (its transcript's entries carry it). A plan shared, like a
+# chat, is hard-linked into several profiles until Claude writes it anew on
+# one (sharing.py). Each account lists its plans, newest first, with the chat
+# that made each one where it's still there.
 
 PLANS_LISTED = 8
 PLAN_TITLE_BYTES = 4096
@@ -10195,12 +10195,16 @@ def tidy_videos(home):
 
 
 TIDY_STAMP = "pictures-tidied"  # (in the cache: touched as a look starts)
+# What was read of the commands a chat left running (shells.py running, AgentCache): read again from the transcript
+# once it's gone
+SHELLS_KEEP_DAYS = 30
+SHELLS_NAMES = re.compile(r"[0-9A-Za-z_-]+(\.ends)?\.json|\..+\.tmp")
 
 
 def tidy_due(home, now):
-    """Is a day's look at the old pictures and videos (tidy_pictures) due? A check that runs by itself asks: one stat,
-    but once a day. Without one, they'd go only as another is pasted or unfolded, and Talpy Chat keeps some there by
-    itself (those of a chat you open, a host's)."""
+    """Is a day's look at the old pictures, videos and shells' files (tidy_pictures) due? A check that runs by itself
+    asks: one stat, but once a day. Without one, they'd go only as another is pasted or unfolded, and Talpy Chat keeps
+    some there by itself (those of a chat you open, a host's)."""
     stamp = cache_dir(home) / TIDY_STAMP
     try:
         if abs(now - os.stat(str(stamp)).st_mtime) < 86400:
@@ -10213,16 +10217,20 @@ def tidy_due(home, now):
         os.utime(str(stamp), (now, now))
     except OSError:
         return False  # (it would be asked every check)
-    return os.path.lexists(str(images_dir(home))) or os.path.lexists(str(videos_dir(home)))
+    return any(os.path.lexists(str(p)) for p in (images_dir(home), videos_dir(home), cache_dir(home) / "shells"))
 
 
 def tidy_pictures(home):
-    """Pictures older than IMAGES_KEEP_DAYS go, and the videos' names (tidy_videos)."""
+    """Pictures older than IMAGES_KEEP_DAYS go, the videos' names (tidy_videos), and what was read of chats' shells
+    longer than SHELLS_KEEP_DAYS ago."""
     if os.path.lexists(str(images_dir(home))):
         with own_folder(cache_dir(home), "images") as folder:
             let_go(folder, IMAGES_NAMES, IMAGES_KEEP_DAYS * 86400)
     if os.path.lexists(str(videos_dir(home))) or os.path.lexists(str(images_dir(home) / "videos")):
         tidy_videos(home)
+    if os.path.lexists(str(cache_dir(home) / "shells")):
+        with own_folder(cache_dir(home), "shells") as folder:
+            let_go(folder, SHELLS_NAMES, SHELLS_KEEP_DAYS * 86400)
 
 
 # A comparison of a chat's changes (VS Code's changes view): the copies of its

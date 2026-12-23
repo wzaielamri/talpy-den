@@ -200,6 +200,17 @@ class OwnFolderTests(unittest.TestCase):
             td.tidy_pictures(self.home)
         self.assertEqual(list(videos.iterdir()), [])
 
+    def test_what_was_read_of_chats_shells_goes_once_nobody_reads_it(self):
+        # (each file holds the commands a chat left running: they stayed for good, a deleted chat's too)
+        shells = self.cache / "shells"
+        shells.mkdir(parents=True)
+        for name, days in {"c-1.json": 60, "c-1.ends.json": 60, "c-2.json": 5, "notes.txt": 60}.items():
+            (shells / name).write_text("{}")
+            os.utime(shells / name, (time.time() - days * 86400,) * 2)
+        self.assertTrue(td.tidy_due(self.home, time.time()))
+        td.tidy_pictures(self.home)
+        self.assertEqual({p.name for p in shells.iterdir()}, {"c-2.json", "notes.txt"})
+
 
 if __name__ == "__main__":
     unittest.main()
