@@ -890,6 +890,60 @@ test("Stop and Quit while a chat opens with an ask of its agent's open: the ask 
   assert.ok(!recordOf(w.record).got.some((m) => m.method === "session/cancel"), "no turn to cancel");
 });
 
+// What you set in a chat, once its agent's process ended (idle, a crash) and it opens again for your next message: an
+// agent that keeps it only in its process answers with its own (or says none), so it's set again before that message
+// goes. Where it can't be, the message waits for you, the chat showing what it has now; for the effort alone it goes. What
+// you didn't set, or the agent changed since, isn't set
+test("a chat opened again has the mode, model and effort you set before your message goes; without one, the message waits", async () => {
+  const modes = (now: string, ...ids: string[]) => ({ currentModeId: now, availableModes: ids.map((id) => ({ id, name: id[0].toUpperCase() + id.slice(1) })) });
+  const select = (id: string, category: string, currentValue: string, ...values: string[]) =>
+    ({ id, name: id, type: "select", category, currentValue, options: values.map((value) => ({ value, name: value })) });
+  const model = (now: string, ...ids: string[]) => select("Model", "model", now, ...ids);
+  const effort = (now: string, ...ids: string[]) => select("Effort", "thought_level", now, ...ids);
+  const ALL = modes("default", "default", "plan", "yolo");
+  const again = async (next: Partial<FakeScenario>, turn: FakeScenario["turns"][0] = [{ say: "one" }]) => {
+    const w = scenario({ modes: ALL, configOptions: [model("large", "large", "small"), effort("low", "low", "high")], turns: [turn] });
+    const { h } = hostOf();
+    const key = await started(h, w);
+    await h.setMode(key, "plan");
+    await h.setConfig(key, "Model", "small");
+    await h.setConfig(key, "Effort", "high");
+    await h.send(key, "first");
+    await until(() => stateOf(h, key) === "idle");
+    writeFileSync(w.file, JSON.stringify({ record: w.record, loadSession: true, configOptions: [model("large", "large", "small"), effort("low", "low", "high")], turns: [[{ say: "two" }]], ...next }));
+    process.kill(recordOf(w.record).pids[0], "SIGKILL");
+    await until(() => chatOf(h, key).process === "gone");
+    const was = recordOf(w.record).got.length;
+    const r = await h.send(key, "next");
+    await until(() => stateOf(h, key) === "idle");
+    const sent = () => recordOf(w.record).got.slice(was).flatMap((m) => m.params?.modeId ?? m.params?.value ?? m.params?.prompt?.[0].text ?? []);
+    return { h, key, r, sent, shown: shownOptions(chatOf(h, key).state).map((o) => o.value), said: notes(h, key).filter((n) => !n.startsWith("Earlier")) };
+  };
+  const OK = { ok: true, queued: false, message: "" };
+  const OWN = { modes: ALL, configOptions: [model("large", "large", "small"), effort("low", "low", "high")] };
+  for (const [how, next] of [["load", { loadAnswer: OWN }], ["resume", { loadSession: false, resume: true, loadAnswer: OWN }], ["said none", {}]] as const) {
+    const { r, sent, shown, said } = await again(next);
+    assert.deepEqual([r, sent(), shown, said], [OK, ["small", "high", "plan", "next"], ["small", "high", "plan"], []], how);
+  }
+  // (come back as you had it, or changed by the agent since: nothing set)
+  const same = await again({ loadAnswer: { modes: modes("plan", "default", "plan"), configOptions: [model("small", "small"), effort("high", "high")] } });
+  assert.deepEqual([same.r, same.sent()], [OK, ["next"]]);
+  const its = await again({ loadAnswer: { ...OWN, modes: modes("yolo", "plan", "yolo") } }, [{ mode: "default" }]);
+  assert.deepEqual([its.r, its.sent()], [OK, ["small", "high", "next"]]);
+  // (one it hasn't any more, or refuses: the message waits, back in its caller's box; sent again, it goes)
+  const held = (without: string) => ({ ok: false, queued: false, message: `Gemini CLI started again without ${without}. Your message wasn't sent: check the chat's settings, then send it again.` });
+  const none = await again({ loadAnswer: { ...OWN, modes: modes("yolo", "default", "yolo") } });
+  assert.deepEqual([none.r, none.sent(), none.shown, none.said], [held("Mode: Plan"), ["small", "high"], ["small", "high", "yolo"], ["Gemini CLI started again without Mode: Plan."]]);
+  assert.deepEqual([none.h.busy(), chatOf(none.h, none.key).queued], [false, []]);
+  assert.deepEqual(await none.h.send(none.key, "next"), OK);
+  await until(() => replies(none.h, none.key).includes("two"));
+  const refused = await again({ setFails: "no", loadAnswer: OWN });
+  assert.deepEqual([refused.r, refused.shown], [held("Model: small, Effort: high and Mode: Plan"), ["large", "low", "default"]]);
+  // (its effort alone: it goes)
+  const less = await again({ loadAnswer: { ...OWN, configOptions: [model("small", "small"), effort("low", "low")] } });
+  assert.deepEqual([less.r, less.sent(), less.said], [OK, ["plan", "next"], ["Gemini CLI started again without Effort: high."]]);
+});
+
 // The send's own message goes back to its caller; one whose window went meanwhile (the app quit) can't put it back,
 // so it gives it to the host to keep for the box (keep): handed back as the others are, a closed chat's till taken
 test("a send's message its window can't put back is kept for the box: handed back, and a closed chat's kept till taken", async () => {

@@ -110,7 +110,7 @@ On an SSH host or in a container, an agent gets the environment that ssh (or the
 
 **Recent chats** of an agent are the chats Talpy Den started with it and, where the agent lists its chats (`session/list`), the newest 50 of the ones it keeps, also those you started in its own terminal. Talpy Den asks an agent for its list (500 chats at most) at most once a minute, and only on a machine where that agent runs, or where Talpy Den started a chat with it before (then it starts the agent to ask).
 
-**Reopening a chat** asks the agent to load it, which replays its history in Talpy Chat. An agent that can't load chats but can resume them continues the chat without replaying it, and says its earlier messages are in the agent's own history. One that can do neither says *This agent can't reopen chats.*
+**Reopening a chat** asks the agent to load it, which replays its history in Talpy Chat. An agent that can't load chats but can resume them continues the chat without replaying it, and says its earlier messages are in the agent's own history. One that can do neither says *This agent can't reopen chats.* The mode, model and other settings you picked in a chat are set again when its agent comes back without them. Where the agent doesn't take one, the chat says so and your message waits in the reply box; for the reasoning effort alone, it goes.
 
 **Stop** ends the agent's current turn; the chat stays and takes your next message. A permission prompt open at that moment is cancelled. An agent that hasn't ended its turn 20 seconds after Stop is taken as stopped (*Gemini CLI didn't answer the Stop.*), and what it sends for that turn afterwards is ignored.
 
