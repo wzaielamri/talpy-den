@@ -341,6 +341,8 @@ The settings file looks like this:
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
+  "share": "disabled",
+  "update": "disable",
   "enabled_providers": ["talpy-<id>"],
   "provider": {
     "talpy-<id>": {
@@ -355,6 +357,7 @@ The settings file looks like this:
 }
 ```
 
+- `share` and `update` keep these chats off OpenCode's share page, and OpenCode from updating itself in them, whatever your global OpenCode config says. Talpy Den also starts it with `OPENCODE_DISABLE_MODELS_FETCH=1` and `OPENCODE_DISABLE_AUTOUPDATE=1`: it then doesn't fetch its list of every provider's models from `models.opencode.ai` (it uses the copy built into it; your server's models are in this file), nor ask `opencode.ai` for a newer version. An OpenCode you add yourself as an agent keeps its own settings.
 - `enabled_providers` keeps OpenCode to your server alone, and `small_model` has it title chats with the server's model too, so a chat never falls back to another provider (and another key) of your global OpenCode config.
 - Your global OpenCode config (`~/.config/opencode`) still applies to these chats, whether your own OpenCode or Talpy Den's copy runs them. If it has its own `enabled_providers` list, OpenCode keeps to that list over this file's, so a list without `talpy-<id>` stops your server's chats. Add `talpy-<id>` to it (the list's other providers then stay on in these chats too), or remove the list (these chats then keep to your server alone). `<id>` is the sha256 of the server's address as Settings → Agents shows it: with `/v1` where you gave no path, without a trailing `/` or `/models`, and its host in lowercase (for example `printf %s https://example.org/v1 | sha256sum`).
 - OpenCode fills in `{env:…}` and `{file:…}` anywhere in this file before it reads it, and has no way to escape them. So every `{` and `}` Talpy Den writes in a name, an address or a model is written as JSON's `\u007b` and `\u007d`, which OpenCode reads back as `{` and `}` and never fills in. The only one it fills in is the key's variable.
