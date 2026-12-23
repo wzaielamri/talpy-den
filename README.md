@@ -37,7 +37,7 @@ and the other agents in the [ACP registry](https://github.com/agentclientprotoco
    ```
 
 2. **Run** `talpy-den`, or start **Talpy Den** from your apps menu.
-3. **See your chats:** after a few first-start questions, the dashboard lists the Claude Code chats running on this computer. **Add Agent…** sets up any other agent, and **New chat** starts a chat with it.
+3. **See your chats:** after a few first-start questions, the dashboard lists the Claude Code chats running on this computer. **Add Agent…** sets up any other agent, and **New Chat** starts a chat with it.
 
 Using VS Code? Install [Talpy Den from the Marketplace](https://marketplace.visualstudio.com/items?itemName=wzaielamri.talpy-den) instead. [Get it](#get-it) has the details.
 
@@ -46,15 +46,15 @@ Using VS Code? Install [Talpy Den from the Marketplace](https://marketplace.visu
 - **One list for every agent's chats,** per machine: this computer, your SSH hosts and your Docker or Podman containers. The chats that need you come first, each with what it asks; then what the others are working on, and which are done. Filter it by agent, machine, state or color.
 - **Start any agent the same way:** pick the agent, the machine and the folder, then its model, effort and permission mode. **Add Agent…** walks you through installing and signing in. Your own OpenAI-compatible model servers work too, through OpenCode, with their keys in your desktop keyring.
 - **Answer without switching:** in **Talpy Chat** you reply, answer permission prompts and questions, stop a turn and see what changed; one chat in a window, or several side by side.
-- **Keep working when a limit stops you:** see how much of your Claude and GitHub Copilot plans is used and when it resets, and use **Continue with…** to go on in a new chat with another agent, with a summary you can edit first.
+- **Keep working when a limit stops you:** see how much of your Claude and GitHub Copilot plans is used and when it resets, and use **Continue With…** to go on in a new chat with another agent, with a summary you can edit first.
 - **Find it again:** search chats by their words; star, color or hide chats; see everything by project.
 - **Look back:** the **Recap** has your day, week or month with all your agents: time, prompts and what got done. **Permissions** lists what you allowed them, to revoke.
 - **Notifications** when a chat needs you or finishes, answered right there.
 - **On your desk:** [Talpy Den Display](https://github.com/wzaielamri/talpy-den-display), a small touch screen beside your keyboard, shows which chats work, which need you and your plan usage, fed by your PC over USB.
 
 <p align="center">
-  <img src="docs/screenshots/new-chat.png" alt="New chat, its agent list open: two Claude accounts, GitHub Copilot, Codex, Gemini CLI, a model server through OpenCode, and Add Agent…" width="410" align="top">
-  <img src="docs/screenshots/chat.png" alt="Talpy Chat with a GitHub Copilot chat that asks to run npm test: Allow once, Always allow or Deny" width="410" align="top">
+  <img src="docs/screenshots/new-chat.png" alt="New Chat, its agent list open: two Claude accounts, GitHub Copilot, Codex, Gemini CLI, a model server through OpenCode, and Add Agent…" width="410" align="top">
+  <img src="docs/screenshots/chat.png" alt="Talpy Chat with a GitHub Copilot chat that asks to run npm test: Allow Once, Always Allow or Deny" width="410" align="top">
 </p>
 
 ### What works with which agent
@@ -64,7 +64,7 @@ Claude Code writes its chats to files Talpy Den can read, so some things work on
 | | Claude Code | Other agents |
 |---|:---:|:---:|
 | Start, follow, answer and stop chats in Talpy Den, here, on SSH hosts and in containers | ✓ | ✓ |
-| Permission prompts, notifications, Recap, projects, Continue with… | ✓ | ✓ |
+| Permission prompts, notifications, Recap, projects, Continue With… | ✓ | ✓ |
 | Chats started in the agent's own terminal | live | in Recent chats, where the agent lists them |
 | Plan usage | ✓ | GitHub Copilot |
 | Tokens, and what they'd cost at API prices | ✓ | |

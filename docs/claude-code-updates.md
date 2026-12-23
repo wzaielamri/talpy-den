@@ -122,7 +122,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
 
     Every key should be there, the file named after the pid, and the times in ms.
   - Breaks: chats vanish from every list, or rows lose their name, folder and times. Stop, Interrupt and Reply
-    say "That chat isn't running any more".
+    say "That chat isn't running anymore".
   - Test: SessionTests.test_session_states_and_filtering (test_talpy_den.py), LiveAttributionTests
     (test_chats.py).
 - [ ] **Remote Control in the session file.** A session with Remote Control on names its claude.ai session in
@@ -248,7 +248,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Check: with a throwaway chat in VS Code's Claude panel and one in a terminal,
     `jq -r .entrypoint $C/sessions/*.json | sort | uniq -c`. Only the panel chat should say `claude-vscode`.
   - Breaks: panel chats get handled as terminal chats: SIGTERM (an error in the tab), replies that go nowhere,
-    and Keep going or a hand-over ending a tab still in use. Tags are wrong, and Default account no longer
+    and Keep Going or a hand-over ending a tab still in use. Tags are wrong, and Default account no longer
     protects working panel chats from the reload.
   - Test: ChatStopTests.test_vscode_chat_gets_sigint (test_jump.py),
     HandoverTests.test_vscode_and_busy_sessions_stay (test_tasks.py); vscode/test/pane.test.ts "the tag under
@@ -540,7 +540,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Used in: talpy_den.py finish_row, row_over.
   - Check: `has 'rate limited'`. After a real limit hit in a background chat, `jq '{state,tempo,needs}'` on
     its job.
-  - Breaks: limit-stopped background chats show "needs you" (Keep going still works off the transcript).
+  - Breaks: limit-stopped background chats show "needs you" (Keep Going still works off the transcript).
   - Test: RowTests.test_a_background_session_the_limit_blocked_waits_for_the_limit (test_tasks.py).
 - [ ] **The job record names the new chat at once.** `claude --bg` writes `jobs/<short>/state.json`, whose
   `sessionId` starts with the short id, before it answers. Talpy Chat's `--start` waits 2 s at most.
@@ -683,7 +683,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   asks first, once its account check is done (a moment): *1. Enable Remote Control* (the mark on it) and
   *2. Never mind*, Enter to confirm, Esc for Never mind (2.1.337). Talpy Den reads what the session shows till
   the mark is on one of the two, or the session file names the link, within the switch's wait; then it
-  presses ↑ till the mark is on *Enable Remote Control* and Enter (the click on Turn on Remote Control is the
+  presses ↑ till the mark is on *Enable Remote Control* and Enter (the click on Turn On Remote Control is the
   answer), Esc if it never gets there. It presses a key only while the mark is on one of them: a chat's answer
   can have their words. On, it opens Claude's dialog: the choices *Disconnect this session*, *Show QR code*
   (not always there) and *Continue*, the mark `❯` on *Continue*, ↑/↓ to move, Enter to pick, Esc to close;
@@ -728,7 +728,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     `python3 -I $TD/pane.py --interrupt $ID`. `tail -3 "$T" | jq -c '{type,c:.message.content}'` should show
     your prompt with no reply and no note, and `claude attach $SHORT` should show the prompt back in its input
     box.
-  - Breaks: Talpy Chat shows your prompt unanswered with no "Interrupted" note, and Keep going may read the
+  - Breaks: Talpy Chat shows your prompt unanswered with no "Interrupted" note, and Keep Going may read the
     turn as broken off and retry it. The text left in the input box can go out later, together with a message
     typed into the session.
   - Test: no test.
@@ -788,7 +788,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Check: with a background session running, `claude` in the scratch folder should open the agent view, and
     `CLAUDE_CODE_DISABLE_AGENT_VIEW=1 claude` a plain prompt (`/exit` both). `claude --help` lists the
     subcommands a one-word task could hit.
-  - Breaks: New chat opens the agent view, and a one-word task runs `claude update` or similar.
+  - Breaks: New Chat opens the agent view, and a one-word task runs `claude update` or similar.
   - Test: TaskTests.test_a_one_word_task_isnt_one_of_claudes_commands (test_tasks.py), RemoteModeTests
     (test_chats.py).
 - [ ] **`claude --resume`.** `claude --resume <id>`, run in the chat's last folder, reopens a finished chat.
@@ -990,7 +990,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     Renamed or removed commands are still offered, new ones are missing, and a prompt command's turn isn't
     followed.
   - Test: CommandKindsTests.test_each_builtin_commands_kind, test_typed_names_not_listed (test_pane.py; they
-    pin the table, not Claude's behaviour).
+    pin the table, not Claude's behavior).
 - [ ] **`/rename <name>`, the chat menu's Rename….** Rename… (a chat's ⋯ menu, in VS Code and the app)
   sends `/rename <name>` to the chat as Talpy Chat sends a "here" command (BUILTIN_COMMANDS: it runs where
   the chat runs and prints into it), by the chat's route and once its turn is over (`pane.py --send
@@ -1009,7 +1009,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Test: chatActs.test.ts "rename asks the name, then /rename goes after the turn; a route that can't take
     it says why and sends nothing", chatPanes.core.test.ts "rename and the pane's completions read the
     commands the same way" (core/test); CommandKindsTests.test_each_builtin_commands_kind (test_pane.py).
-    They pin Talpy Den's side, not Claude's behaviour.
+    They pin Talpy Den's side, not Claude's behavior.
 - [ ] **Plan usage fetch.** Talpy Den runs
   `claude -p /usage --no-session-persistence --setting-sources user --strict-mcp-config --settings '{"disableAllHooks":true}' --output-format json`
   in `~/.cache/talpy-den/usage-check`. It refreshes `cachedUsageUtilization`, uses no tokens and saves no
@@ -1371,7 +1371,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Check: `has isApiErrorMessage 'No response requested.' '<synthetic>'` (the native binary doesn't keep the
     last two side by side).
   - Breaks: errors show as Claude's reply, the model tag reads `<synthetic>`, the context meter drops to 0, a
-    turn never ends, and Keep going gives up on a turn that broke off.
+    turn never ends, and Keep Going gives up on a turn that broke off.
   - Test: ConversationTests.test_items, SuggestedRepliesTests.test_how_the_turn_ended,
     ContextAndTurnTests.test_context_is_claudes_last_message_of_its_own (test_pane.py);
     AgentTests.test_how_an_agent_can_end (test_talpy_den.py); LinkCacheTests.test_finished_reply_rules
@@ -1391,7 +1391,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Used in: turns.py TurnSoFar.over; replies.py TurnEnd.assistant, reply_records (REPLY_STOP); talpy_den.py
     TURN_ENDS, last_turn, step_text, finished_reply, agent_end, LinkCache.transcript, queued_tasks.
   - Check: `grep -o '"stop_reason":[a-z"_]*' "$T" | sort | uniq -c; has pause_turn`.
-  - Breaks: the working line never ends or ends mid-turn, and Keep going thinks a turn broke off. Chips show
+  - Breaks: the working line never ends or ends mid-turn, and Keep Going thinks a turn broke off. Chips show
     mid-turn, the peek sticks on "writing…", and moved-chat detection breaks.
   - Test: ContextAndTurnTests.test_the_turn_so_far, SuggestedRepliesTests.test_how_the_turn_ended
     (test_pane.py); PeekTests.test_working_on_a_tool (test_talpy_den.py);
@@ -1401,7 +1401,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   new id. `/clear` and `/resume` also leave the old id in `session_id`, but those entries are new (their
   `uuid` isn't in the old transcript). Talpy Den reports the move as `status.moved {old: new}`. The front ends
   follow it, and treat a session whose `sessionId` differs from its `chatId` as one that continues another
-  chat, which must not be ended (pane.py gets `--session <id>`). Stars, hides, Keep going and bookmarks follow
+  chat, which must not be ended (pane.py gets `--session <id>`). Stars, hides, Keep Going and bookmarks follow
   the chat.
   - Used in: talpy_den.py LinkCache.moved_from, LinkCache.copied, chat_moves, moved_chat, continuation,
     follow_moved, note_moved, go_on_with, list_kept, look_after_kept, bookmarks_moved; core/src/chatPanes.ts
@@ -1411,7 +1411,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     `ls -t $C/projects/$M/ | head -2`, `head -3 <newest>.jsonl | jq -c '{sessionId,session_id,uuid}'`, and
     `jq -c 'select(.kind=="bg")|{sessionId,jobId}' $C/sessions/*.json`.
   - Breaks: the chat is listed twice, and go-ons resume the old id (a second copy at work). Stars, hides,
-    bookmarks and Keep going lose the chat, Talpy Chat's window goes stale, and queued messages go to the old
+    bookmarks and Keep Going lose the chat, Talpy Chat's window goes stale, and queued messages go to the old
     id.
   - Test: MovedChatTests.test_a_moved_transcript_names_the_chat_it_continues_read_once,
     test_the_go_on_goes_on_with_the_new_id_never_the_old,
@@ -1453,7 +1453,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Used in: talpy_den.py chat_folder, start_folder, read_chat_info, scan_transcripts; week.py take_line;
     replies.py reply_records; made.py Collector.step, Collector.reply (pictures named by relative path).
   - Check: ask a throwaway chat to `cd /tmp` and run `pwd`, then `grep -o '"cwd":"[^"]*"' "$T" | uniq`.
-  - Breaks: Resume, New chat and go-ons open in the wrong folder, Projects and Recap file chats under the
+  - Breaks: Resume, New Chat and go-ons open in the wrong folder, Projects and Recap file chats under the
     wrong project, and pictures a reply names by a relative path aren't found.
   - Test: ResumeChatTests.test_resumes_in_the_chats_last_folder (test_jump.py),
     RecapTests.test_a_days_chats_and_a_projects (test_week.py).
@@ -1550,7 +1550,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Check: `has ultra_effort_enter ultra_effort_exit`. Start a throwaway chat with `--effort ultracode` on a
     model that takes it, send one prompt, then `grep -o '"type":"ultra_effort_[a-z]*"' "$T"`.
   - Breaks: the "· ultracode" tag and the /effort list's check mark are wrong, a go-on loses ultracode, and
-    "Turn ultracode on" fails.
+    "Turn Ultracode On" fails.
   - Test: PeekTests.test_ultracode_as_claude_last_noted_it, RowTests.test_ultracode_stays_on_after_a_big_turn
     (test_tasks.py), ChatPickTests.test_ultracode_on_and_off_for_this_chat (test_pane.py).
 - [ ] **Plans and slug.** While a chat has a plan, its entries carry `slug`, and the plan is
@@ -1881,8 +1881,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   `tool_name`, `tool_input` and `permission_suggestions`. Undocumented: `tool_use_id` is absent (2.1.311; used
   only if a string shows up), and the suggestions' shapes are
   `{type: setMode|addRules|addDirectories, mode, behavior:'allow', rules:[{toolName, ruleContent}], directories:[…], destination: session|cliArg|localSettings|projectSettings|userSettings}`.
-  Always allow sends these back unchanged as `updatedPermissions`. For a file edit Claude suggests only
-  `setMode` `acceptEdits`, so the button reads "Allow all edits" (ALWAYS_LABELS).
+  Always Allow sends these back unchanged as `updatedPermissions`. For a file edit Claude suggests only
+  `setMode` `acceptEdits`, so the button reads "Allow All Edits" (ALWAYS_LABELS).
   - Used in: permission_hook.py main; talpy_den.py always_allow, always_label, ALWAYS_LABELS, ALWAYS_MODES,
     ALWAYS_WHERE, request_view, permission_view; pane.py decision_of.
   - Check:
@@ -1894,7 +1894,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     Ask it to 'run touch x', then 'edit a.txt', and answer No in its dialog. Then
     `jq -c '{k:keys, s:.permission_suggestions}' /tmp/pr.jsonl`.
   - Breaks: if `session_id` is renamed, requests are dropped, so no Allow or Deny shows anywhere. A new
-    suggestion type or destination is dropped, so Always allow has no words and becomes a one-time Allow.
+    suggestion type or destination is dropped, so Always Allow has no words and becomes a one-time Allow.
   - Test: HookTests.test_the_widget_answers, test_the_tool_call_it_asks_about, PermissionViewTests,
     PermissionViewTests.test_always_allow_says_all_it_does (test_pane.py).
 - [ ] **The hook runs beside Claude's dialog.** Whichever answers first counts. A decision printed on stdout
@@ -2062,7 +2062,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
 - [ ] **Talpy Den rewrites settings.json.** It reads an account's settings.json, changes it and replaces the
   real file atomically (links followed), for hook entries and `cleanupPeriodDays`, locking only against its
   own helpers. It relies on Claude keeping no in-memory copy that it later saves over the whole file (Claude's
-  own writes, such as a model pick, an Always allow saved to userSettings or a /config change, read the file
+  own writes, such as a model pick, an Always Allow saved to userSettings or a /config change, read the file
   again and change one key), and on Claude writing through a linked settings.json rather than replacing the
   link.
   - Used in: talpy_den.py write_claude_settings, claude_settings_lock, claude_settings_files; pane.py
@@ -2375,7 +2375,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     has prompt_cache seven_day_sonnet
     ```
   - Breaks: plan % and resets are wrong, and an old reading wins (32% shown after 100%). Forecasts are off,
-    weekly windows vanish after a reset, the status bar % and 5-hour warnings vanish, and Keep going waits on
+    weekly windows vanish after a reset, the status bar % and 5-hour warnings vanish, and Keep Going waits on
     the wrong window.
   - Test: LimitTests.test_limits_and_context, test_a_weekly_window_missing_after_its_reset_shows_as_reset,
     test_an_idle_chats_status_line_drawn_again_is_an_old_reading, test_when_a_snapshots_numbers_were_read
@@ -2422,7 +2422,7 @@ main="$ext/$(jq -r .main "$ext/package.json")"
     `code --open-url 'vscode://anthropic.claude-code/open?prompt=a%2526b%252Bc'`: the input should read
     `a&b+c` and not be sent. With `session=<id of a throwaway panel chat>`, its tab should come up, and a
     closed chat's id should resume it in a new tab.
-  - Breaks: Reply to a panel chat, New chat in VS Code with a task, Reopen and Open in Claude Code open
+  - Breaks: Reply to a panel chat, New Chat in VS Code with a task, Reopen and Open in Claude Code open
     nothing or an empty chat, or cut prompts at `&` and turn `+` into a space.
   - Test: SendTests.test_vscode, test_a_hosts_vscode_link_is_made_here,
     TypeInTests.test_vscode_and_the_clipboard (test_pane.py); TaskTests.test_vscode_link_types_the_task_in,
@@ -2537,10 +2537,10 @@ main="$ext/$(jq -r .main "$ext/package.json")"
 
     Look for new "<name> limit" words near "You've hit your", and read the reset format with
     `LC_ALL=C grep -a -o '.\{60\}resets .\{60\}' "$B" | head`.
-  - Breaks: limit-stopped chats aren't marked. Queued and Keep going go-ons never fire, fire at the wrong
+  - Breaks: limit-stopped chats aren't marked. Queued and Keep Going go-ons never fire, fire at the wrong
     time, or retry an error as a limit. Rows show no reset, the window isn't shown full, Recap misses limit
     hits, and an expired login is retried as an error. A network block shows as "Needs input · login
-    required" and Keep going never retries it; a too old Claude Code is retried for nothing.
+    required" and Keep Going never retries it; a too old Claude Code is retried for nothing.
   - Test: PeekTests.test_what_stopped_it, test_a_network_block_or_an_old_claude_code_isnt_a_login,
     RowTests.test_a_background_session_the_network_blocked_isnt_a_login, LimitStopTests.test_time_in_the_message,
     test_resets_with_its_window, test_login_and_unknown_limits_dont_reset,
@@ -2552,7 +2552,7 @@ main="$ext/$(jq -r .main "$ext/package.json")"
     last_turn, agent_end, kept_step; week.py take_user.
   - Check: `has '[Request interrupted by user'` (3 on 2.1.356, 10 on 2.1.318). Press Esc mid-reply in a throwaway chat, then
     `tail -2 "$T" | jq -c '{type,c:.message.content}'`.
-  - Breaks: an interruption shows as your prompt. Keep going reads your Esc as a turn that broke off and goes
+  - Breaks: an interruption shows as your prompt. Keep Going reads your Esc as a turn that broke off and goes
     on by itself, and chips, subagents' "stopped" state and Recap's turn ends go wrong.
   - Test: ConversationTests.test_items, SuggestedRepliesTests.test_how_the_turn_ended (test_pane.py);
     TurnTests.test_a_stopped_turn_ends_where_you_stopped_it (test_week.py);
@@ -2612,7 +2612,7 @@ main="$ext/$(jq -r .main "$ext/package.json")"
   - Test: KeysTests.test_options, test_keys (test_pane.py).
 - [ ] **Dialog labels copied into the UI.** The plan dialog's options and their order: Approve and accept
   edits, Approve, Keep planning (the decisions approve-edits, approve, keep). The permission dialog's "Yes,
-  and don't ask again" and "Yes, allow all edits during this session" (and Always allow's "Allow all edits"),
+  and don't ask again" and "Yes, allow all edits during this session" (and Always Allow's "Allow All Edits"),
   the question dialog's "Type something…" ("Type something." before; also "Type something else"), and the Deny note's "What should Claude do instead?".
   - Used in: PermissionAsk.qml (pressKey, tooltips), QuestionForm.qml; core/src/shared/pane.ts answerText;
     core/src/notify.ts; talpy_den.py ALWAYS_LABELS.
@@ -2621,7 +2621,7 @@ main="$ext/$(jq -r .main "$ext/package.json")"
     command and an AskUserQuestion too.
   - Breaks: labels and order differ from Claude's, and keys in tmux press the wrong option.
   - Test: vscode/test/pane.test.ts "your answer as the conversation will have it: …" (texts only).
-- [ ] **Terminal look and behaviour Talpy Den copies or describes.** `∴` before Claude's thinking lines,
+- [ ] **Terminal look and behavior Talpy Den copies or describes.** `∴` before Claude's thinking lines,
   "Manual" as the name of the default mode (2.1.312), ↑ taking back a queued message, Esc stopping a
   background chat, and Shift+Tab changing the mode. A background chat can start in auto or bypass mode only
   once you turned it on in a terminal, and `--bg` only works in folders Claude already trusts.
@@ -2697,7 +2697,7 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
   - Check: `ssh HOST claude --version`, then the Sessions items' `jq` reads on the host's files
     (`ssh HOST 'jq -c "{status,waitingFor,version}" ~/.claude*/sessions/*.json'`) while a throwaway chat there
     asks a permission.
-  - Breaks: options refused there ("invalid option"), Stop greyed out or typing into an unknown protocol, and
+  - Breaks: options refused there ("invalid option"), Stop grayed out or typing into an unknown protocol, and
     prompts of host chats never reaching Talpy Chat.
   - Test: ActionTests.test_stop_a_working_chat_or_interrupt_it_on_the_host (test_remote.py; fake host).
 - [ ] **A chat's own hook on a host or in a container.** Talpy Chat starts (`--start`) and reopens (`--send`)
@@ -2708,7 +2708,7 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
   make it older. It relies on the host's Claude taking a `--settings` PermissionRequest hook in a background
   chat, on the hook running in the worker's environment with `python3` on its PATH and the same
   `XDG_STATE_HOME` the status run reads (its requests land in `~/.local/state/talpy-den/permissions/` there),
-  and on the session file saying `waiting` while the hook waits. "Answer it in a terminal"
+  and on the session file saying `waiting` while the hook waits. "Answer It in a Terminal"
   (`claude attach JOB` over `ssh -t`) is the way out when the hook didn't start. A host taken off the list
   loses the copy unless a chat there still names it in its `respawnFlags` or the hook is on for every chat
   there.
@@ -2726,7 +2726,7 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
     The copy is 0600, a request file is there, and `--settings` names the copy. The prompt should show in
     Talpy Chat within about a second; Allow should run the command. No settings.json there should have
     changed. Stop and remove the chat after.
-  - Breaks: chats started there ask prompts nobody sees and stall ("Answer it in a terminal" only), requests
+  - Breaks: chats started there ask prompts nobody sees and stall ("Answer It in a Terminal" only), requests
     land where the status run doesn't look, or an older front end's copy wins.
   - Test: HostHookTests.test_its_copy_comes_from_the_code_sent_and_only_ever_newer,
     test_a_folder_others_may_write_in, test_hooked_says_whether_talpy_chat_answers_what_it_asks,
