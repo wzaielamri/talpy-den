@@ -6,9 +6,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AccountInfo, AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
-  ADD_ACCOUNT, ADD_SERVER, addOther, addRows, agentButtons, agentsMatch, agentState, buttonAsk, canInstallOpenCode, canUpdateOpenCode, commandWords, defaultAsk, keptNote, localEdited, localNote,
+  ADD_SERVER, addDetail, addOther, addRows, agentButtons, agentsMatch, agentState, buttonAsk, canInstallOpenCode, canUpdateOpenCode, claudeKnown, claudeRow, commandWords, defaultAsk, keptNote, localEdited, localNote,
   machines, openCodeLine, OPENCODE_NOTE, orphanNote, serverLines, startChoices, stepAt, stepButtons, stepOf, stepWords, toldShown, type AgentsTold, usageLine,
 } from "../webview/util/agentsPage";
+import type { AccountsTold } from "../webview/util/accountsPage";
 
 const agent = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({
   id, name: id, version: "1.0.0", license: "MIT", description: "", featured: true, added: true, found: "", ask: false, command: "", own: [],
@@ -44,22 +45,44 @@ test("an agent's card: how it is on the machine shown, in a few words, its comma
   assert.match(agentButtons(HERE, null, false).at(-1)!.tip, /on every machine\. The agent itself stays installed\.$/);
 });
 
-test("New Chat starts with: the one used last, Claude (its default account, with several), each agent added, each model server; for one that's gone, the one used last", () => {
+test("New Chat starts with: the one used last, by name each agent added and Claude (its default account, with several), each model server; for one that's gone, the one used last", () => {
   const told = { agents: [HERE, { ...GOOSE, added: false }], servers: [{ key: "server-1", name: "Work models (OpenCode)" }], newChatAgent: "gemini" };
   const work = { label: "work", default: true } as AccountInfo;
-  assert.deepEqual(startChoices(told, [work, { label: "personal" } as AccountInfo]),
+  assert.deepEqual(startChoices(told, [work, { label: "personal" } as AccountInfo], true),
     { picked: "gemini", list: [{ value: "", label: "Last used" }, { value: "claude-code", label: "Claude (work)" }, { value: "gemini", label: "Gemini CLI" }, { value: "server-1", label: "Work models (OpenCode)" }] });
-  assert.deepEqual([startChoices({ ...told, newChatAgent: "goose" }, [work]).picked, startChoices(undefined, [work]).list], ["", [{ value: "", label: "Last used" }, { value: "claude-code", label: "Claude" }]]);
+  const amp = agent("amp-acp", { name: "Amp" });
+  assert.deepEqual(startChoices({ ...told, agents: [HERE, amp] }, [work], true).list.map((c) => c.label), ["Last used", "Amp", "Claude", "Gemini CLI", "Work models (OpenCode)"]);
+  // (Claude: only where a machine shown has it, or while it's the one set)
+  assert.deepEqual([false, true].map((set) => startChoices({ ...told, newChatAgent: set ? "claude-code" : "" }, [], false).list.some((c) => c.value === "claude-code")), [false, true]);
+  assert.deepEqual([startChoices({ ...told, newChatAgent: "goose" }, [work], true).picked, startChoices(undefined, [work], true).list], ["", [{ value: "", label: "Last used" }, { value: "claude-code", label: "Claude" }]]);
   assert.deepEqual(defaultAsk("lab", ""), { type: "agentsPage", act: "default", host: "lab", key: "" });
 });
 
-test("Add Agent's list: the featured agents first, more under them; a search finds names first, then what they're about", () => {
+test("Claude Code is one of the page's agents where a machine shown has it: the core's word, its command found, or an account", () => {
+  const accounts = (a: Partial<AccountsTold>) => ({ "": { accounts: [], canCheck: false, ...a } as AccountsTold });
+  const known = (core: boolean, a: Partial<AccountsTold> = {}) => claudeKnown({ claude: { known: core } } as AgentsTold, accounts(a));
+  assert.deepEqual([known(true), known(false), known(false, { canCheck: true }), known(false, { accounts: [{} as AccountInfo] }), known(false, { accounts: null, canCheck: true }), claudeKnown(undefined, {})],
+    [true, false, true, true, false, false]);
+});
+
+test("Add Agent's list: the ones installed there first, the featured agents, more under them; a search finds names first, then what they're about", () => {
   const cline = agent("cline", { name: "Cline", featured: false, description: "Autonomous coding agent" });
   const codex = agent("codex-acp", { name: "Codex", description: "OpenAI's coding agent" });
-  const all = [{ ...GEMINI, description: "Google's coding agent" }, codex, cline];
-  const names = (q: string) => Object.values(addRows(all, q)).map((l: AgentRow[]) => l.map((r) => r.name));
-  assert.deepEqual([names(""), names("cod"), names("nothing")], [[["Gemini CLI", "Codex"], ["Cline"]], [["Codex"], ["Gemini CLI", "Cline"]], [[], []]]);
-  assert.deepEqual([addOther(ADD_SERVER, "server"), addOther(ADD_SERVER, "claude"), addOther(ADD_ACCOUNT, "claude")], [true, false, true]);
+  const told = (accounts: number, canCheck: boolean) => ({ accounts: Array(accounts).fill({}), canCheck }) as unknown as AccountsTold;
+  const claude = claudeRow(told(0, false));
+  const all = [{ ...GEMINI, description: "Google's coding agent" }, claude, codex, cline];
+  const names = (q: string, rows = all as Parameters<typeof addRows>[0]) => { const { installed, first, more } = addRows(rows, q); return [installed, first, more].map((l) => l.map((r) => r.name)); };
+  assert.deepEqual([names(""), names("cod"), names("nothing")],
+    [[[], ["Claude Code", "Codex", "Gemini CLI"], ["Cline"]], [[], ["Claude Code", "Codex"], ["Gemini CLI", "Cline"]], [[], [], []]]);
+  assert.deepEqual([names("anthropic")[2], names("account")[2]], [["Claude Code"], ["Claude Code"]]);
+  assert.deepEqual([addOther(ADD_SERVER, "server"), addOther(ADD_SERVER, "claude")], [true, false]);
+  // installed there and not added: first, by name, each saying how it is there; one added stays among the others. Typing, one list
+  const codexThere = { ...codex, added: false, found: "/home/me/.local/bin/codex-acp", signedIn: true };
+  const goose = { ...GOOSE, added: false, found: "/usr/bin/goose", ask: true };
+  const there = [HERE, codexThere, goose, claudeRow(told(0, true)), { ...cline, added: false, found: "/home/me/.local/bin/cline" }];
+  assert.deepEqual([names("", there), names("goose", there)], [[["Claude Code", "Cline", "Codex", "goose"], ["Gemini CLI"], []], [[], ["goose"], []]]);
+  assert.deepEqual([addDetail(codexThere), addDetail(goose), ...[HERE, claude, claudeRow(told(0, true)), claudeRow(told(2, true)), claudeRow(undefined)].map(addDetail)],
+    ["Installed · Signed in", "Found at /usr/bin/goose", "Added", "Anthropic's coding agent", "Installed", "Added · Add another account", "Anthropic's coding agent"]);
 });
 
 test("Add Agent's steps: Install, Sign in, Ready, each with its words and buttons, Allow first for a command that may be another program", () => {

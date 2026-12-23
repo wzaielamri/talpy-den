@@ -264,7 +264,7 @@ function NoChats() {
         <button type="button" class="btn secondary" onClick={() => post({ type: "addAgent" })}>Add Agent…</button>
       </p>
       <p class="muted">
-        Claude Code's chats are found on their own, also the ones you start in a terminal or in VS Code. Any other agent's show up once you've added the agent
+        Claude Code's chats are found on their own, also the ones you start outside Talpy Den. Any other agent's show up once you've added the agent
         and started a chat with it here.
         {shell === "app" ? " Chats on other machines: Show SSH Hosts and Containers…, in the toolbar."
           : editorTab ? " Chats on other machines: Show SSH Hosts…, above." : " Chats on other machines: Show SSH Hosts and Containers…, in the view's title bar."}

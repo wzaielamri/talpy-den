@@ -519,27 +519,22 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   await new Promise((done) => setTimeout(done, 500));
   assert.equal(phoneLists().length, 1, "once a show");
   // the Agents section, before Chats: asked for as it comes into view (accounts.py --list --check among it, through the
-  // window's session), and drawn from the core's answers: Claude's card, with no account in this home, and no other
-  // agent (none added)
+  // window's session), and drawn from the core's answers: Claude Code's card (its command is the world's stand-in),
+  // not signed in: this home has no account, and no other agent (none added)
   const agents = page.locator('.settings-group[data-section="Agents"]');
   assert.deepEqual((await page.locator(".settings-toc-entry").allInnerTexts()).slice(1, 4), ["General", "Agents", "Chats"]);
   await agents.scrollIntoViewIfNeeded();
-  const addAccount = agents.locator(".agent-card").getByRole("button", { name: "Add Account…", exact: true });
-  await addAccount.waitFor({ timeout: 20000 });
-  assert.deepEqual([await agents.locator(".agent-card-name").allInnerTexts(), await agents.locator(".agent-account-name").count()], [["Claude"], 0]);
-  // Add Agent…: the registry's agents, the featured first, then a model server and one more Claude account, all in one
-  // list; a Claude account: Add and Sign In… on once a name with no problem is typed (the world's claude stand-in found)
+  await agents.locator(".agent-card").getByRole("button", { name: "Sign In…", exact: true }).waitFor({ timeout: 20000 });
+  assert.deepEqual([await agents.locator(".agent-card-name").allInnerTexts(), await agents.locator(".agent-account-name").count()], [["Claude Code"], 0]);
+  // Add Agent…: the agents installed here first (the world's claude stand-in among them), then the registry's featured
+  // ones and a model server, all in one list; Claude Code, with no account yet: signing in on its own folder
   await agents.locator(".agents-add").click();
   const add = page.locator(".agents-dialog .add-agent");
   await add.locator('[data-agent="gemini"]').waitFor({ timeout: 20000 });
-  assert.equal(await add.locator(".nc-menu-row .nc-menu-label").first().innerText(), "Gemini CLI");
-  await add.locator('[data-agent="+claude"]').click();
-  const signIn = add.getByRole("button", { name: "Add and Sign In…", exact: true });
-  assert.equal(await signIn.isDisabled(), true, "no name yet");
-  await add.getByRole("textbox", { name: "Name" }).fill("main");
-  assert.equal(await add.locator(".add-agent-note.error").innerText(), "main is taken: main is what ~/.claude is called, default marks the default account");
-  await add.getByRole("textbox", { name: "Name" }).fill("work");
-  assert.equal(await signIn.isDisabled(), false);
+  assert.equal(await add.locator(".nc-menu-heading").first().innerText(), "Installed on this computer");
+  await add.locator('[data-agent="claude-code"]').click();
+  await add.getByRole("button", { name: "Sign In…", exact: true }).waitFor({ timeout: 5000 });
+  assert.deepEqual([await add.locator("#agents-dialog-title").innerText(), await add.locator(".add-agent-steps .now").innerText()], ["Add Claude Code", "2 Sign in"]);
   await page.keyboard.press("Escape");
   await add.waitFor({ state: "detached", timeout: 5000 });
   assert.equal(await agents.locator(".agents-add").evaluate((e) => e === document.activeElement), true, "the keyboard back on Add Agent…");

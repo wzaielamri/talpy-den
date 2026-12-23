@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 const REGISTRY = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "core", "src", "agents", "acp", "registry.json");
 // (core/src/agents/acp/registry.ts's FEATURED, in its order: core/test/acpRegistry.test.ts keeps the two equal)
-const FEATURED = ["gemini", "codex-acp", "opencode", "goose", "github-copilot-cli", "qwen-code", "mistral-vibe", "kimi-code", "pi-acp"];
+const FEATURED = ["codex-acp", "gemini", "github-copilot-cli", "goose", "kimi-code", "mistral-vibe", "opencode", "pi-acp", "qwen-code"];
 const DROPPED = new Set(["opencode-v2"]);
 // The agents whose icon Talpy Den ships, by id: none. An icon is its maker's logo, their mark: the registry's license
 // (Apache-2.0) grants no right to it (its section 6), and neither the registry nor the makers say it may be shipped. An

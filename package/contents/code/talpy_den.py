@@ -631,6 +631,10 @@ def find_profiles(home, extra_dirs=()):
         d = Path(e).expanduser()
         if is_dir(d):
             found.append(d)
+    if not found and is_dir(home / ".claude"):  # (signed in for the first time, no chat yet)
+        data = kept_json(home / ".claude.json")
+        if isinstance(data, dict) and data.get("oauthAccount"):
+            found.append(home / ".claude")
     by_real = {}
     for d in found:
         by_real.setdefault(d.resolve(), []).append(d)

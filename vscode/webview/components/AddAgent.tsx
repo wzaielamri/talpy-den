@@ -1,5 +1,5 @@
-// The Add Agent… window, over the Agents page (AgentsPage.tsx): one list to pick from, a coding agent (the
-// featured ones first, a search box over them), a model server or one more Claude account; then what's left before a chat
+// The Add Agent… window, over the Agents page (AgentsPage.tsx): one list to pick from, a coding agent (the ones
+// installed there first, then the featured ones, Claude Code among them, a search box over them) or a model server; then what's left before a chat
 // can start with it on the machine shown, step by step (Install › Sign in › Ready), ending with New Chat or Done. An
 // agent is added as it's picked. Nothing is installed by Talpy Den itself: Install… opens a terminal with its maker's
 // command, shown here first. The steps follow what the session tells (agentsPage, agentServers, accountsPage), asked
@@ -11,10 +11,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AccountsOn, AgentRow, WebviewMessage } from "../../../core/src/shared/types";
 import { hostWhere } from "../../../core/src/shared/model";
 import {
-  ADD_BUTTON, ADD_COMMAND_NOTE, ADD_NOTE, addCommandLabel, type AccountsTold, canAdd, nameLine, shareChoices, shareNote, sharePicked,
+  ADD_BUTTON, ADD_COMMAND_NOTE, ADD_NOTE, addCommandLabel, type AccountsTold, canAdd, FIRST_ACCOUNT, FIRST_NOTE, nameLine, shareChoices, shareNote, sharePicked,
 } from "../util/accountsPage";
 import {
-  ADD_ACCOUNT, ADD_AGENT, ADD_SERVER, addOther, addRows, type AddAct, type AgentsTold, canInstallOpenCode, CHECKING, INSTALL_OPENED, KEY_KEEP, KEY_PLACEHOLDER, MORE_AGENTS,
+  ADD_AGENT, ADD_SERVER, addDetail, addOther, addRows, type AddAct, type AddRow, type AgentsTold, canInstallOpenCode, CHECKING, CLAUDE, CLAUDE_NAME, claudeRow, FEATURED_AGENTS, INSTALL_OPENED, installedOn, KEY_KEEP, KEY_PLACEHOLDER, MORE_AGENTS,
   NO_AGENT_FOUND, openCodeLine, SEARCH_AGENTS, SERVER_NOTE, type ServersTold, stepAt, stepButtons, stepOf, STEPS, stepWords, WORKING,
 } from "../util/agentsPage";
 import { CODICONS, WORDS } from "../util/dialogs";
@@ -25,8 +25,8 @@ import { useReadAgain } from "../util/stores";
 import { tabRound } from "./DialogLayer";
 import { OpenCodeInstall } from "./ModelServers";
 
-// Where the window is: its list; an agent's steps (its registry id); a model server's form (edit: one of yours); one more
-// Claude account
+// Where the window is: its list; an agent's steps (its registry id); a model server's form (edit: one of yours); Claude
+// Code's first account, or one more
 export type AddAt = { step: "list" } | { step: "agent"; id: string } | { step: "server"; edit?: string } | { step: "claude" };
 
 // A box over the page, VS Code's modal look: its title, × and what's in it, its buttons at the bottom right. Tab goes
@@ -139,16 +139,19 @@ function PickAgent(p: AddProps) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string | null>(null); // (the row you went to; none: the list's first)
   const list = useRef<HTMLDivElement>(null);
-  const { first, more } = addRows(p.told?.agents ?? [], query);
+  const { installed, first, more } = addRows([claudeRow(p.accounts), ...(p.told?.agents ?? [])], query);
   type Row = { key: string; label: string; detail: string; heading?: string; pick(): void };
-  const agent = (r: AgentRow): Row => ({ key: r.id, label: r.name, detail: r.added ? "Added" : r.description, pick: () => {
+  const agent = (r: AddRow): Row => ({ key: r.id, label: r.name, detail: addDetail(r), pick: () => {
+    if (r.id === CLAUDE) return p.go({ step: "claude" });
     if (!r.added && !p.fileBroken) p.post({ type: "agentsPage", act: "add", host: p.host, agent: r.id });
     p.go({ step: "agent", id: r.id });
   } });
+  const under = (group: Row[], heading: string): Row[] => group.map((r, i) => (i || !heading ? r : { ...r, heading }));
   const rows: Row[] = [
-    ...first.map(agent),
-    ...[{ ...ADD_SERVER, key: "+server", pick: () => p.go({ step: "server" }) }, { ...ADD_ACCOUNT, key: "+claude", pick: () => p.go({ step: "claude" }) }].filter((o) => addOther(o, query)),
-    ...more.map((r, i) => ({ ...agent(r), ...(i || !first.length ? {} : { heading: MORE_AGENTS }) })),
+    ...under(installed.map(agent), installedOn(p.host)),
+    ...under(first.map(agent), installed.length ? FEATURED_AGENTS : ""),
+    ...(addOther(ADD_SERVER, query) ? [{ ...ADD_SERVER, key: "+server", pick: () => p.go({ step: "server" }) }] : []),
+    ...under(more.map(agent), first.length ? MORE_AGENTS : ""),
   ];
   // (by its key: the machine's agents may come in above it while you're on it)
   const active = Math.max(0, rows.findIndex((r) => r.key === picked));
@@ -320,7 +323,9 @@ function ServerForm({ edit, machine, ...p }: AddProps & { edit: string | undefin
   );
 }
 
-// ---------------------------------------------------------------- one more Claude account
+// ---------------------------------------------------------------- Claude Code: its first account, or one more
+
+const SIGN_IN_OPENED = "A terminal opened with Claude's login. Sign in there, then come back here.";
 
 function ClaudeAccount({ machine, onTerminal, ...p }: AddProps & { machine: ComponentChildren; onTerminal(): void }) {
   const [name, setName] = useState("");
@@ -334,34 +339,50 @@ function ClaudeAccount({ machine, onTerminal, ...p }: AddProps & { machine: Comp
   const load = () => p.post({ type: "accountsPage", act: "load", host: p.host });
   const account = added ? accounts.find((a) => a.folder === added) : undefined;
   const steps = (at: number) => <Steps names={STEPS} at={at} />;
-  if (t?.accounts && !t.canCheck) {
+  // (Claude's own folder, with no name to give: the first account there)
+  const first = added ? added === FIRST_ACCOUNT.folder : t?.accounts ? !accounts.length : !p.told?.claude.known;
+  const title = first ? `Add ${CLAUDE_NAME}` : "Add a Claude Account";
+  if (!t?.accounts) {
+    return (
+      <Modal title={title} about={machine} onClose={p.onClose} at={`checking ${!!t?.problem}`} buttons={(
+        <>
+          <Cancel onClick={p.onClose} />
+          {t?.problem ? <button type="button" class="btn" data-first="" onClick={load}>Check Again</button> : null}
+        </>
+      )}>
+        <div class={t?.problem ? "error" : ""} aria-live="polite">{t?.problem ?? CHECKING}</div>
+      </Modal>
+    );
+  }
+  if (!t.canCheck) {
     const cmd = p.told?.claude.install ?? "";
     return (
-      <Modal title="Add a Claude Account" about={machine} onClose={p.onClose} at="install" buttons={(
+      <Modal title={title} about={machine} onClose={p.onClose} at="install" buttons={(
         <>
           <Cancel label="Close" onClick={p.onClose} />
           <button type="button" class="btn secondary" onClick={load}>Check Again</button>
           <button type="button" class="btn" data-first="" onClick={() => {
             onTerminal();
-            p.post({ type: "agentsPage", act: "install", host: p.host, agent: "claude-code" });
+            p.post({ type: "agentsPage", act: "install", host: p.host, agent: CLAUDE });
           }}>Install…</button>
         </>
       )}>
         {steps(0)}
-        <div>Claude Code isn't installed {where}.</div>
+        <div>{CLAUDE_NAME} isn't installed {where}.</div>
         <code class="add-agent-command">{cmd}</code>
         <div class="add-agent-said" aria-live="polite">{p.told?.said ?? ""}</div>
       </Modal>
     );
   }
   if (account) {
+    const name = first ? CLAUDE_NAME : `Claude (${account.label})`;
     return (
-      <Modal title={`Add Claude (${account.label})`} about={machine} onClose={p.onClose} at={`added ${account.loggedIn}`} buttons={account.loggedIn ? (
+      <Modal title={`Add ${name}`} about={machine} onClose={p.onClose} at={`added ${account.loggedIn}`} buttons={account.loggedIn ? (
         <>
           <Cancel label="Done" onClick={p.onClose} />
           <button type="button" class="btn" data-first="" onClick={() => {
             p.onClose();
-            p.post({ type: "agentsPage", act: "newChat", host: p.host, key: "claude-code", account: account.key });
+            p.post({ type: "agentsPage", act: "newChat", host: p.host, key: CLAUDE, account: account.key });
           }}>New Chat</button>
         </>
       ) : (
@@ -371,14 +392,34 @@ function ClaudeAccount({ machine, onTerminal, ...p }: AddProps & { machine: Comp
         </>
       )}>
         {steps(account.loggedIn ? 2 : 1)}
-        <div>{account.loggedIn ? `Claude (${account.label}) is ready ${where}. New Chat lists it now.` : `Sign in with ${account.label} in the terminal that opened, then come back here.`}</div>
+        <div>{account.loggedIn ? `${name} is ready ${where}. New Chat lists it now.` : first ? SIGN_IN_OPENED : `Sign in with ${account.label} in the terminal that opened, then come back here.`}</div>
+      </Modal>
+    );
+  }
+  if (first) {
+    return (
+      <Modal title={title} about={machine} onClose={p.onClose} at="first" buttons={(
+        <>
+          <Cancel label="Close" onClick={p.onClose} />
+          <button type="button" class="btn secondary" disabled={t.busy} onClick={load}>Check Again</button>
+          <button type="button" class="btn" data-first="" disabled={t.busy} onClick={() => {
+            onTerminal();
+            setAdded(FIRST_ACCOUNT.folder);
+            p.post({ type: "accountsPage", act: "login", host: p.host, key: FIRST_ACCOUNT.key });
+          }}>Sign In…</button>
+        </>
+      )}>
+        {steps(1)}
+        <div>{CLAUDE_NAME} is installed {where}.</div>
+        <div class="add-agent-note">{FIRST_NOTE}</div>
+        <div class="add-agent-said" aria-live="polite">{t.busy ? WORKING : added ? SIGN_IN_OPENED : ""}</div>
       </Modal>
     );
   }
   const named = nameLine(name, accounts);
   const from = sharePicked(share, accounts);
   return (
-    <Modal title="Add a Claude Account" about={machine} onClose={p.onClose} at="name" buttons={(
+    <Modal title={title} about={machine} onClose={p.onClose} at="name" buttons={(
       <>
         <Cancel onClick={p.onClose} />
         <button type="button" class="btn" disabled={!canAdd(name, ctx)} onClick={() => {
@@ -403,7 +444,7 @@ function ClaudeAccount({ machine, onTerminal, ...p }: AddProps & { machine: Comp
         </span>
         <span class="setting-item-description">{addCommandLabel(name, accounts)}. {ADD_COMMAND_NOTE}</span>
       </label>
-      <div class="add-agent-said" aria-live="polite">{t?.busy ? WORKING : !t?.accounts ? t?.problem ?? CHECKING : ""}</div>
+      <div class="add-agent-said" aria-live="polite">{t.busy ? WORKING : ""}</div>
     </Modal>
   );
 }

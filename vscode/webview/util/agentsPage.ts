@@ -4,8 +4,9 @@
 // which checks each ask again); here are only the words and which buttons show, the same in the app and VS Code.
 
 import { dayText, hostLabel, hostWhere, limitUsed } from "../../../core/src/shared/model";
-import { commandQuestion, LAST_USED_AGENT, runNote } from "../../../core/src/shared/newChat";
+import { byName, commandQuestion, LAST_USED_AGENT, runNote } from "../../../core/src/shared/newChat";
 import { type AccountInfo, type AccountsOn, type AgentRow, type AgentUsage, type HostMessage, type LocalAddresses, OPENCODE_BEFORE, OPENCODE_FLOOR, type OpenCodeThere, type ServerRow, type WebviewMessage } from "../../../core/src/shared/types";
+import type { AccountsTold } from "./accountsPage";
 
 export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
 export type ServersTold = Extract<HostMessage, { type: "agentServers" }>;
@@ -16,12 +17,14 @@ export const AGENTS_SECTION = "Agents";
 export const ON_LABEL = "On";
 export const STARTS_LABEL = "New Chat starts with";
 export const ADD_AGENT = "Add Agent…";
+export const NO_AGENTS = "No agent added yet. Choose Add Agent… to add one.";
 export const THIS_COMPUTER: AccountsOn = { host: null, label: "This computer", container: false };
 export const CHECKING = "Checking…";
 export const WORKING = "Working…";
 export const LOCAL_TITLE = "Local servers";
 
-const CLAUDE = "claude-code"; // (agents.ts agentKeyOf's, Claude's)
+export const CLAUDE = "claude-code"; // (agents.ts agentKeyOf's, Claude's)
+export const CLAUDE_NAME = "Claude Code"; // (as an agent among the others; its chats and accounts are "Claude")
 const thereOf = (host: string | null) => (host ? hostWhere(host) : "on this computer");
 
 // The local servers' addresses as you edit them: null (nothing to save, no Save) once they're as saved again
@@ -42,15 +45,24 @@ export function machines(told: Record<string, AgentsTold>, host: string | null):
   return (told[host ?? ""] ?? Object.values(told).at(-1))?.on ?? [THIS_COMPUTER];
 }
 
-// New Chat starts with: the agent and account used last (""), Claude (with several accounts on this computer, on its
-// default one), each agent added, each model server, by their settings' keys; picked: the one set, the first for one
-// that's gone
-export function startChoices(told: Pick<AgentsTold, "agents" | "servers" | "newChatAgent"> | undefined, accounts: readonly AccountInfo[]): { picked: string; list: { value: string; label: string }[] } {
+// Whether Claude Code is one of the page's agents: a machine shown has it, as the core says, or as their accounts' own
+// answers do (its command found, or an account)
+export function claudeKnown(told: Pick<AgentsTold, "claude"> | undefined, accounts: Record<string, AccountsTold>): boolean {
+  return !!told?.claude.known || Object.values(accounts).some((a) => !!a.accounts && (a.accounts.length > 0 || a.canCheck));
+}
+
+// New Chat starts with: the agent and account used last (""), then by name each agent added and Claude (known, or the
+// one set; with several accounts on this computer, on its default one), then each model server, by their settings' keys;
+// picked: the one set, the first for one that's gone
+export function startChoices(told: Pick<AgentsTold, "agents" | "servers" | "newChatAgent"> | undefined, accounts: readonly AccountInfo[], claude: boolean): { picked: string; list: { value: string; label: string }[] } {
   const own = accounts.length > 1 ? accounts.find((a) => a.default) : undefined;
+  const agents = byName([
+    ...(claude || told?.newChatAgent === CLAUDE ? [{ id: CLAUDE, name: own ? `Claude (${own.label})` : "Claude" }] : []),
+    ...(told?.agents ?? []).filter((r) => r.added),
+  ]);
   const list = [
     { value: "", label: LAST_USED_AGENT },
-    { value: CLAUDE, label: own ? `Claude (${own.label})` : "Claude" },
-    ...(told?.agents ?? []).filter((r) => r.added).map((r) => ({ value: r.id, label: r.name })),
+    ...agents.map((a) => ({ value: a.id, label: a.name })),
     ...(told?.servers ?? []).map((s) => ({ value: s.key, label: s.name })),
   ];
   return { picked: list.some((c) => c.value === told?.newChatAgent) ? told!.newChatAgent : "", list };
@@ -132,19 +144,40 @@ export const COMMAND_NOTE = "Enter the program and each argument on its own line
 // ---------------------------------------------------------------- Add Agent…
 
 export const SEARCH_AGENTS = "Search all agents";
+export const FEATURED_AGENTS = "Featured";
 export const MORE_AGENTS = "More agents";
 export const NO_AGENT_FOUND = "No agent matches";
 
+// An agent as the window lists it: the registry's, or Claude Code (claudeRow); again: what it says once it's added,
+// where there's more of it to add; words: what else a search finds it by
+export type AddRow = Pick<AgentRow, "id" | "name" | "description" | "featured" | "added" | "found" | "ask" | "signedIn"> & { again?: string; words?: string };
+
+// Claude Code as one of them, from what its accounts there say: added with an account, installed with its command alone
+export function claudeRow(t: AccountsTold | undefined): AddRow {
+  return {
+    id: CLAUDE, name: CLAUDE_NAME, description: "Anthropic's coding agent", featured: true, added: !!t?.accounts?.length, found: t?.accounts && t.canCheck ? "claude" : "", ask: false, signedIn: null,
+    again: "Added · Add another account", words: "claude account sign in",
+  };
+}
+
 // The window's agents for what's typed in its search box: those named so first, then those it's about; nothing typed,
-// the featured ones first. The window has a model server and a Claude account between the two, found by their words too
-export function addRows(rows: readonly AgentRow[], query: string): { first: AgentRow[]; more: AgentRow[] } {
+// the ones installed there and not added yet, the featured ones, then the rest. The window has a model server after the
+// featured ones, found by its words too
+export function addRows(rows: readonly AddRow[], query: string): { installed: AddRow[]; first: AddRow[]; more: AddRow[] } {
   const words = wordsOf(query);
-  const named = (r: AgentRow) => (words.length ? found(`${r.name} ${r.id}`, words) : r.featured);
-  const hit = rows.filter((r) => found(`${r.name} ${r.id} ${r.description}`, words));
-  return { first: hit.filter(named), more: hit.filter((r) => !named(r)) };
+  const named = (r: AddRow) => (words.length ? found(`${r.name} ${r.id}`, words) : r.featured);
+  const hit = [...byName(rows.filter((r) => r.featured)), ...rows.filter((r) => !r.featured)].filter((r) => found(`${r.name} ${r.id} ${r.description} ${r.words ?? ""}`, words));
+  const there = (r: AddRow) => !words.length && !!r.found && !r.added;
+  const rest = hit.filter((r) => !there(r));
+  return { installed: byName(hit.filter(there)), first: rest.filter(named), more: rest.filter((r) => !named(r)) };
+}
+export const installedOn = (host: string | null): string => `Installed ${thereOf(host)}`;
+export function addDetail(r: AddRow): string {
+  if (r.added) return r.again ?? "Added";
+  if (!r.found) return r.description;
+  return r.ask ? `Found at ${r.found}` : r.signedIn ? "Installed · Signed in" : "Installed";
 }
 export const ADD_SERVER = { label: "Model Server…", detail: "Your own address and key" };
-export const ADD_ACCOUNT = { label: "Claude Account…", detail: "One more sign-in" };
 export const addOther = (o: { label: string; detail: string }, query: string): boolean => found(`${o.label} ${o.detail}`, wordsOf(query));
 
 // Where an agent is on its way there: to install (or to run with npx), to allow (a command that may be another
@@ -204,7 +237,7 @@ const found = (text: string, words: readonly string[]) => words.every((w) => tex
 
 // Whether a search finds the section (each word somewhere in its title or what it's about)
 const ABOUT = "agents: coding agents on this computer or a host, add agent, remove, new chat starts with, default agent, model, effort, mode, starred, " +
-  "sign in, sign out, log in, log out, login, install, run with npx, npx, uvx, install page, command, claude accounts, add account, make default, hide, show, " +
+  "sign in, sign out, log in, log out, login, install, run with npx, npx, uvx, install page, command, claude code, claude accounts, add account, make default, hide, show, " +
   "claude-name command, gemini, codex, opencode, goose, copilot, qwen, mistral, kimi, model servers, openai, key, keyring, ollama, lm studio, llama.cpp, " +
   "local models, refresh models, delete keys";
 export const agentsMatch = (query: string): boolean => found(ABOUT, wordsOf(query));

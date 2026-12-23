@@ -36,6 +36,8 @@ export type AccountsAsk = Extract<WebviewMessage, { type: "accountsPage" }>;
 export type AccountsTold = Extract<HostMessage, { type: "accountsPage" }>;
 
 const ACTS: readonly string[] = ["default", "login", "logout", "remove", "hide", "show", "command", "noCommand"] satisfies AccountAct[];
+// (Claude's own folder, ~/.claude: the first account's, by its key)
+const FIRST_ACCOUNT = ".claude";
 // (a machine's id as the page names it: null, or a host's or a container's, which page() finds among those shown)
 const HOST_ID = /^[^\s\0]{1,300}$/;
 
@@ -263,9 +265,11 @@ export class Accounts {
   // The Agents page's buttons on an account (by its key, among the machine's accounts listed last), through the
   // quick pick's flows: Make Default (the app's asks first), Log In… (Claude's login in a terminal), Log Out… and
   // Remove… (ask first, and say why not while chats run or accounts.py won't let it go), Hide and Show, and its
-  // claude-NAME command. One the widget's page wouldn't offer now (shared/model.ts accountCan) does nothing
+  // claude-NAME command. One the widget's page wouldn't offer now (shared/model.ts accountCan) does nothing. With no
+  // account there yet, Sign In… on ~/.claude is the first one's (Add Agent…'s Claude Code)
   async act(act: AccountAct, key: string, host?: string): Promise<void> {
     const listed = await this.known(host);
+    if (act === "login" && key === FIRST_ACCOUNT && listed && !listed.accounts.length && listed.canCheck) return this.login(key, host);
     const a = listed?.accounts.find((o) => o.key === key);
     if (!listed || !a) return;
     if (act === "logout") return a.loggedIn ? this.logout(a, host) : undefined;

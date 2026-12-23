@@ -1698,12 +1698,12 @@ export type HostMessage =
       canCheck: boolean; version: string; busy: boolean; problem?: string }
   // (the app's settings page's Agents section: the machines it offers, the agents on host (featured first, then the
   // registry's others by name), the agent New Chat starts with (newChatAgent: its settings' key; "": the one used last), what
-  // Claude's new chats start with and its maker's install command, your model servers' names, still checked there (checking), an act under way (busy:
+  // Claude's new chats start with, its maker's install command and whether any machine shown has Claude (known), your model servers' names, still checked there (checking), an act under way (busy:
   // its agent's id; doing: what it does now, where that's said), the registry snapshot's version and date, what
   // the last act came to (said) and the agent it was on (saidOn: its row shows it), why the search failed (problem);
   // OpenCode there for your model servers (opencode: your own's path, else Talpy Den's copy's, as found; installing:
   // Install Talpy Den's Copy runs there; said: what it came to): core/src/agents/agentsPage.ts)
-  | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; newChatAgent: string; claude: { starts: StartsWith; starred: string[]; recent?: string[]; install: string };
+  | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; newChatAgent: string; claude: { starts: StartsWith; starred: string[]; recent?: string[]; install: string; known?: boolean };
       servers: { key: string; name: string }[]; checking: boolean; busy: string | null; doing?: string;
       registry: { version: string; date: string }; said?: string; saidOn?: string; problem?: string; opencode: OpenCodeThere }
   // (its model servers: yours, then the local ones found; where those are looked for; keyring: the desktop keyring

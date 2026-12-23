@@ -39,7 +39,7 @@ import { DEMO_ONLY } from "../clientWords";
 import type { HostServices } from "../host";
 import { AGENT_KEY, settingsOf } from "../settings";
 import { type AgentOptions, CLAUDE_OPTIONS, listOf, OPTION_KINDS, type OptionKind } from "../shared/agentOptions";
-import { agentUsageOf, containerOf, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
+import { agentUsageOf, containerOf, hasClaude, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import type { AccountsOn, AgentAct, AgentRow, HostMessage, LocalAddresses, OpenCodeThere, ServerRow, ViewState, WebviewMessage } from "../shared/types";
 import { Consent, CONSENT_FILE } from "./acp/consent";
 import { askFirst, askWhy, COPY_ID, copyVersion, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
@@ -256,12 +256,18 @@ export class AgentsPage {
     return {
       type: "agentsPage", host, on: this.on(host), agents: host === null || this.hostShown(host) ? this.rowsOn(machine, !!away) : [], newChatAgent: settings.newChatAgent(),
       claude: { starts: settings.startsWith(CLAUDE_CODE.id), starred: settings.starredModels(CLAUDE_CODE.id), recent: modelsUsed(this.p.host, CLAUDE_CODE.id),
-                install: installCommandOf(CLAUDE_CODE.id)!.command },
+                install: installCommandOf(CLAUDE_CODE.id)!.command, known: this.claudeKnown() },
       servers: settings.modelServers().map((s) => ({ key: agentKeyOf(serverAgentId(s.id)), name: serverAgentName(s) })),
       checking: !away && this.searching.has(machine),
       busy: this.acting.get(machine) ?? null, registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED },
       ...(said ? { said, ...(saidOn ? { saidOn } : {}) } : {}), ...(problem ? { problem } : {}), opencode: this.openCodeOn(machine),
     };
+  }
+
+  // Whether any machine shown has Claude, as their last checks said (else its card and New Chat's choice are left out)
+  private claudeKnown(): boolean {
+    const { status, hosts } = this.p.state();
+    return [status, ...hosts.map((h) => h.result)].some((s) => !!s && !s.agentsOnly && hasClaude(s));
   }
 
   private async agentsPage(ask: AgentsAsk, tell: (told: AgentsTold | ServersTold) => void): Promise<void> {

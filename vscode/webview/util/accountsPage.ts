@@ -1,4 +1,4 @@
-// Claude's accounts on the Agents page (components/ClaudeCard.tsx) and Add Agent…'s Claude Account… (AddAgent.tsx),
+// Claude's accounts on the Agents page (components/ClaudeCard.tsx) and Add Agent…'s Claude Code (AddAgent.tsx),
 // as the Plasma widget's Accounts page (package/contents/ui/configAccounts.qml) has them, in the app's words: a line per
 // account (its name, its Default tag, its plan and folder, its login), Sign In… or Sign Out…, a menu with the rest, and
 // the Add an account form. What each may do now is the core's (shared/model.ts accountCan, which the core checks
@@ -113,6 +113,9 @@ export function addCommandLabel(typed: string, accounts: readonly AccountInfo[])
 }
 export const ADD_COMMAND_NOTE = "In ~/.local/bin: runs Claude on the new account in any terminal.";
 export const ADD_BUTTON = "Add and Sign In…";
+// (the first account: Claude's own folder; its name, once it's there)
+export const FIRST_ACCOUNT = { key: ".claude", folder: "~/.claude" };
+export const FIRST_NOTE = "A terminal opens with Claude's own login: sign in in your browser. Claude keeps the login in ~/.claude; Talpy Den never sees it.";
 export const ADD_NOTE = "A terminal opens with Claude's own login: sign in in your browser with the other account. Claude keeps the login in the new " +
   "folder; Talpy Den never sees it.";
 // Whether Add and Sign In… is on: a name with no problem, Claude's login there, no act running

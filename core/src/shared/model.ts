@@ -2549,3 +2549,8 @@ export function agentNameText(name: string): string {
 export function claudeGroups(groups: Group[]): Group[] {
   return groups.filter((g) => !isAcp(g.agent));
 }
+
+// Whether a machine has Claude at all: an account, one you hid too, or its command, not signed in yet
+export function hasClaude(machine: Status): boolean {
+  return claudeGroups(machine.groups).length > 0 || (machine.hiddenGroups?.length ?? 0) > 0 || machine.cli?.installed === true;
+}

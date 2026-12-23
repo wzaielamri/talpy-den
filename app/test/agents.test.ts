@@ -288,7 +288,7 @@ step("7. with no core service: the Agents page answers; a key is kept, and Remov
   const card = section.locator('.agent-card[data-agent^="server-"]');
   assert.ok(await until(async () => (await card.innerText().catch(() => "")).includes("key saved"), 30000), await section.innerText());
   // (the cards' order: Claude, the agents added, the model servers)
-  assert.deepEqual(await section.locator(".agent-card-name").allInnerTexts(), ["Claude", "Gemini CLI", "Lab models (OpenCode)"]);
+  assert.deepEqual(await section.locator(".agent-card-name").allInnerTexts(), ["Claude Code", "Gemini CLI", "Lab models (OpenCode)"]);
   const kept = fs.readdirSync(keys);
   assert.equal(kept.length, 1);
   assert.equal(fs.readFileSync(path.join(keys, kept[0]), "utf8"), "sk-bench");

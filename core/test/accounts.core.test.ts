@@ -208,6 +208,13 @@ test("act runs accounts.py's flag for each act; logout and remove ask first and 
     ["info", "--no-command .claude-old: done."], ["info", "--default .claude-team: done."],
   ]);
   assert.deepEqual(view.polled, ["lab"], "the host's accounts looked at again");
+  // the first account: Sign In… on ~/.claude, only where there's no account yet
+  const none = helper({ "": [], lab: [acct(".claude-team", { plan: "Team" })] });
+  const first = new Accounts(fake, none.backend, view.dash, terminals, sw);
+  await first.act("login", ".claude");
+  await first.act("login", ".claude", "lab");
+  assert.deepEqual(none.calls.filter((c) => c.args[0] !== "--list"), [{ args: ["--login", ".claude", "--print-command"] }]);
+  assert.equal(terminals.runs.at(-1)?.key, "login||.claude");
 });
 
 // Add and Log In…: the name (trimmed), the account to share with and the command, as Add Account… asks them, then the

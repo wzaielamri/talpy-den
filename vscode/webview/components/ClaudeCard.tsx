@@ -1,6 +1,6 @@
-// Claude on the Agents page (AgentsPage.tsx), the first agent there: its version on the machine shown, a line
+// Claude Code on the Agents page (AgentsPage.tsx), among the other agents: its version on the machine shown, a line
 // per account (Sign In… or Sign Out…, and a menu with Make Default, its claude-NAME command, Hide or Show, Remove…), what
-// its new chats start with and Add Account… (Add Agent…'s window, on it). Everything it shows is the window's session's
+// its new chats start with (where it's installed) and Add Account… (Add Agent…'s window, on it). Everything it shows is the window's session's
 // (accountsPage, to the page that asked: core/src/accounts.ts), and every button is an ask of the session's, which runs
 // the quick pick's own flows (Sign Out… and Remove… ask first, in the core's modal message box). While an act runs (its
 // line says Working…), every button is off; the list comes again once it's done.
@@ -10,7 +10,7 @@ import { CLAUDE_OPTIONS, type OptionKind } from "../../../core/src/shared/agentO
 import { hostWhere } from "../../../core/src/shared/model";
 import type { AccountAct, AccountInfo, WebviewMessage } from "../../../core/src/shared/types";
 import { accountLines, type AccountsTold, type CardContext, cardButtons, cardCommand, linkedNote } from "../util/accountsPage";
-import { type AgentsTold, CHECKING, WORKING } from "../util/agentsPage";
+import { type AgentsTold, CHECKING, CLAUDE_NAME, WORKING } from "../util/agentsPage";
 import { CODICONS } from "../util/dialogs";
 import { AGENT_ICON, Icon } from "../util/icons";
 import { shell } from "../util/shell";
@@ -43,12 +43,13 @@ export function ClaudeCard({ host, told, claude, above, post, onAdd, onPick, onS
     <div class="agent-card" data-agent="claude-code" tabIndex={-1}>
       <div class="agent-card-title">
         <Icon name={AGENT_ICON} />
-        <span class="agent-card-name">Claude</span>
+        <span class="agent-card-name">{CLAUDE_NAME}</span>
         <span class="agent-card-about">{told?.version}</span>
       </div>
       {told?.problem ? (told.problem === above ? null : <div class="agent-card-line error" role="alert">{told.problem}</div>)
         : !told?.accounts ? <div class="agent-card-line" aria-live="polite">{CHECKING}</div>
-        : gone ? <div class="agent-card-line">Claude Code isn't installed {host ? hostWhere(host) : "on this computer"}.</div> : null}
+        : gone ? <div class="agent-card-line">Not installed {host ? hostWhere(host) : "on this computer"}</div>
+        : accounts.length ? null : <div class="agent-card-line">Not signed in</div>}
       {accounts.map((a) => (
         <AccountLine key={a.key} account={a} ctx={ctx} working={acting === a.key} onAct={(act) => {
           setActing(a.key);
@@ -56,10 +57,10 @@ export function ClaudeCard({ host, told, claude, above, post, onAdd, onPick, onS
         }} />
       ))}
       {note ? <div class="agent-card-line">{note}</div> : null}
-      {claude ? <OptionChips id="agent-claude" name="Claude" entry={{ options: CLAUDE_OPTIONS, ...claude }} onPick={onPick} onStar={onStar} /> : null}
+      {claude && !gone ? <OptionChips id="agent-claude" name="Claude" entry={{ options: CLAUDE_OPTIONS, ...claude }} onPick={onPick} onStar={onStar} /> : null}
       {told?.accounts ? (
         <div class="setting-item-actions">
-          <button type="button" class="btn secondary setting-item-action" disabled={ctx.busy} onClick={onAdd}>{gone ? "Set Up…" : "Add Account…"}</button>
+          <button type="button" class="btn secondary setting-item-action" disabled={ctx.busy} onClick={onAdd}>{gone ? "Set Up…" : accounts.length ? "Add Account…" : "Sign In…"}</button>
         </div>
       ) : null}
     </div>

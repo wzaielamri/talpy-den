@@ -162,7 +162,7 @@ test("asked again in the middle of an act (another session took the page over): 
 test("Add a Claude Account: Enter in its name adds it", skip, async () => {
   await agentsPage();
   await addAgent();
-  await inBox('[data-agent="+claude"]').click();
+  await inBox('[data-agent="claude-code"]').click();
   await page.evaluate(() => postMessage((window as unknown as { told: Record<string, unknown> }).told.accountsPage, "*"));
   await inBox(".add-agent-field input").fill("work2");
   await inBox(".add-agent-field input").press("Enter");
@@ -175,12 +175,12 @@ test("Add Agent's list: the row you went to stays picked as the machine's agents
   await addAgent();
   const active = () => inBox(".nc-menu-row.active .nc-menu-label").textContent();
   await inBox(".add-agent-search").press("ArrowDown");
-  assert.equal(await active(), "Claude Account…");
+  assert.equal(await active(), "Model Server…");
   await told("agentsPage", {});
   assert.ok((await inBox(".nc-menu-row").count()) > 4, "the agents are in");
-  assert.equal(await active(), "Claude Account…");
+  assert.equal(await active(), "Model Server…");
   await inBox(".add-agent-search").press("Enter");
-  assert.equal(await inBox("#agents-dialog-title").textContent(), "Add a Claude Account");
+  assert.equal(await inBox("#agents-dialog-title").textContent(), "Add a Model Server");
   assert.ok(!(await posts()).includes("agentsPage add"), "no agent added");
 });
 

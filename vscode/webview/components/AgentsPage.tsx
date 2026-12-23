@@ -2,8 +2,8 @@
 // agents New Chat offers, one way for all of them.
 // - Add Agent… (its window: AddAgent.tsx), the machine the section shows (On, when there are hosts or containers) and the
 //   agent New Chat starts with;
-// - Claude first, with its accounts (ClaudeCard.tsx), then each agent you added (AgentCard), then your model servers
-//   (ModelServers.tsx): each a card with how it is on that machine, what its new chats start with (the New chat dialog's
+// - by name, each agent you added (AgentCard) and, where a machine shown has it, Claude Code with its accounts
+//   (ClaudeCard.tsx), then your model servers (ModelServers.tsx): each a card with how it is on that machine, what its new chats start with (the New chat dialog's
 //   own menus, a model's star too) and its few buttons.
 // Everything it shows is the window's session's (agentsPage, agentServers and accountsPage, to the page that asked), every
 // button an ask the session checks again. It asks as it comes into view, once each time the page is shown, as a machine
@@ -13,10 +13,11 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { agentUsageTitle } from "../../../core/src/shared/model";
+import { byName } from "../../../core/src/shared/newChat";
 import type { AgentRow, WebviewMessage } from "../../../core/src/shared/types";
 import {
-  ADD_AGENT, AGENTS_SECTION, agentButtons, type AgentButtonId, type AgentsAsk, agentState, type AgentsTold, usageLine, buttonAsk, CHECKING, COMMAND_NOTE, commandWords, defaultAsk, machines, ON_LABEL,
-  startChoices, STARTS_LABEL, toldShown, WORKING,
+  ADD_AGENT, AGENTS_SECTION, agentButtons, type AgentButtonId, type AgentsAsk, agentState, type AgentsTold, usageLine, buttonAsk, CHECKING, CLAUDE, CLAUDE_NAME, claudeKnown, COMMAND_NOTE, commandWords, defaultAsk, machines, ON_LABEL,
+  NO_AGENTS, startChoices, STARTS_LABEL, toldShown, WORKING,
 } from "../util/agentsPage";
 import { AGENT_ICON, Icon } from "../util/icons";
 import { createStore, useStore } from "../util/store";
@@ -173,7 +174,8 @@ export function AgentsPage({ shown, adding = null, post, hidden = false, fileBro
   const choose = (ask: Partial<AgentsAsk>) => post({ type: "agentsPage", host, ...ask } as AgentsAsk);
 
   const added = (now?.agents ?? last?.agents ?? []).filter((r) => r.added);
-  const starts = startChoices(last, accounts[""]?.accounts ?? []);
+  const claude = claudeKnown(last, accounts);
+  const starts = startChoices(last, accounts[""]?.accounts ?? [], claude);
   // (what an act came to: under its agent's card; else, that one not drawn or none named, under the first rows)
   const saidOn = now?.said && now.saidOn && added.some((r) => r.id === now.saidOn) ? now.saidOn : null;
   return (
@@ -198,9 +200,11 @@ export function AgentsPage({ shown, adding = null, post, hidden = false, fileBro
       </div>
       {now?.problem ? <div class="agent-card-line outside error" role="alert">{now.problem}</div> : null}
       {now?.said && !saidOn && !window_ ? <div class="agent-card-line outside" aria-live="polite">{now.said}</div> : null}
-      <ClaudeCard host={host} told={accounts[host ?? ""]} claude={last?.claude} above={now?.problem} post={post} onAdd={() => openWindow({ step: "claude" }, "claude-code")}
-        onPick={(kind, value) => choose({ act: "startsWith", key: "claude-code", kind, value })} onStar={(model, starred) => choose({ act: "star", key: "claude-code", model, on: starred })} />
-      {added.map((r) => {
+      {byName<{ name: string; row?: AgentRow }>([...(claude ? [{ name: CLAUDE_NAME }] : []), ...added.map((row) => ({ name: row.name, row }))]).map(({ row: r }) => {
+        if (!r) return (
+          <ClaudeCard key={CLAUDE} host={host} told={accounts[host ?? ""]} claude={last?.claude} above={now?.problem} post={post} onAdd={() => openWindow({ step: "claude" }, CLAUDE)}
+            onPick={(kind, value) => choose({ act: "startsWith", key: CLAUDE, kind, value })} onStar={(model, starred) => choose({ act: "star", key: CLAUDE, model, on: starred })} />
+        );
         const working = acting === r.id || now?.busy === r.id;
         return (
           <AgentCard key={r.id} agent={r} host={host} checking={!now || now.checking} failed={!!now?.problem} busy={busy} fileBroken={fileBroken}
@@ -208,6 +212,7 @@ export function AgentsPage({ shown, adding = null, post, hidden = false, fileBro
             onPick={(kind, value) => choose({ act: "startsWith", key: r.id, kind, value })} onStar={(model, starred) => choose({ act: "star", key: r.id, model, on: starred })} />
         );
       })}
+      {last && accounts[host ?? ""] && !claude && !added.length && !last.servers.length ? <div class="agent-card-line outside">{NO_AGENTS}</div> : null}
       <ModelServers shown={shown} names={last?.servers ?? []} told={servers} post={post} fileBroken={fileBroken}
         openCode={{ host, there: now?.opencode, checking: !now || now.checking }} onEdit={(id) => openWindow({ step: "server", edit: id }, "")} />
       {window_ ? <AddAgent at={window_} go={setWindow} onClose={() => setWindow(null)} host={host} on={on} onHost={pick} told={now} servers={servers} accounts={accounts[host ?? ""]}

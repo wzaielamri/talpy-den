@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -300,6 +301,27 @@ class LoginTests(Home):
     def test_plain_default_logs_in_without_the_variable(self):
         out = self.main("--login", ".claude", "--print-command")
         self.assertIn("env -u CLAUDE_CONFIG_DIR", out["command"])
+
+    def test_the_first_account_is_claudes_own_folder(self):
+        # no account here yet: ~/.claude's login, the folder Claude's to make; signed in there, it's an account before
+        # its first chat. (With another account, ~/.claude isn't made one: that's Add Account…'s)
+        self.assertFalse(self.main("--login", ".claude-none", "--print-command")["ok"])
+        shutil.rmtree(str(self.home / ".claude"))
+        self.assertFalse(self.main("--login", ".claude", "--print-command")["ok"])
+        for folder in self.home.glob(".claude-*"):
+            shutil.rmtree(str(folder))
+        signed_in = (self.home / ".claude.json").read_text()
+        (self.home / ".claude.json").unlink()
+        self.assertEqual(self.listed(), {})
+        out = self.main("--login", ".claude", "--print-command")
+        self.assertTrue(out["ok"], out)
+        self.assertIn("Sign in to Claude for Claude (~/.claude)", out["command"])
+        self.assertTrue(out["command"].endswith("auth login"))
+        self.assertIn("env -u CLAUDE_CONFIG_DIR", out["command"])
+        (self.home / ".claude").mkdir()
+        self.assertEqual(self.listed(), {})
+        (self.home / ".claude.json").write_text(signed_in)
+        self.assertEqual([(a["key"], a["loggedIn"]) for a in self.listed().values()], [(".claude", True)])
 
     def test_the_list_has_claudes_version(self):
         # as its installer lays it out (the command a link to versions/2.1.347): read from there, Claude not run; one that

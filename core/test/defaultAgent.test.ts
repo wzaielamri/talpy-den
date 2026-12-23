@@ -11,13 +11,13 @@ import { FakeHost } from "./fakeHost";
 
 const ID = serverId("https://models.example.com/v1"); // (the setting's server, by its address)
 
-function pickOf(claude: ClaudeRow[] = []) {
+function pickOf(claude: ClaudeRow[] = [], known = true) {
   const fake = new FakeHost();
   fake.values.set("agents", { "codex-acp": true });
   fake.values.set("modelServers", [{ name: "Work models", url: "https://models.example.com/v1" }]);
   const did: string[] = [];
   const page = { now: () => ({ agents: {
-    agents: [{ id: "codex-acp", name: "Codex", added: true }, { id: "goose", name: "goose", added: false }], servers: [{ key: `server-${ID}`, name: "Work models (OpenCode)" }],
+    claude: { known }, agents: [{ id: "codex-acp", name: "Codex", added: true }, { id: "goose", name: "goose", added: false }], servers: [{ key: `server-${ID}`, name: "Work models (OpenCode)" }],
   } }) } as unknown as AgentsPage;
   const pick = (word: string) => {
     fake.answer.pick = (items) => items.find((i) => i.label.includes(word));
@@ -42,4 +42,10 @@ test("Default Agent…: the one used last, each Claude account, each agent added
   const none = pickOf();
   await none.pick("Codex");
   assert.deepEqual([none.listed().slice(0, 2), none.fake.values.get("newChatAgent")], [[["Last used", "Default"], ["Claude", ""]], "codex-acp"]);
+  // no machine shown has Claude: not offered, unless it's the one chosen
+  const without = pickOf([], false);
+  await without.pick("Codex");
+  without.fake.values.set("newChatAgent", "claude-code");
+  await without.pick("Codex");
+  assert.deepEqual(without.fake.recorded.picks.map((p) => p.items.map((i) => i.label)), [["Last used", "Codex", "Work models (OpenCode)"], ["Last used", "Claude", "Codex", "Work models (OpenCode)"]]);
 });

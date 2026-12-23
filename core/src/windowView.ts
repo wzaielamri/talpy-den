@@ -18,7 +18,7 @@ import { windowFolders } from "./folders";
 import type { WindowFolder } from "./host";
 import type { StatusBarView, TrayChat, TrayMenuView, WindowView } from "./ports";
 import type { Settings } from "./settings";
-import { allGroups, chatMark, chatRefOf, markIdOf, claudeCodeGroup, claudeGroups, type FocusItem, focusLists, countStates, defaultGroup, type HiddenKind, hereChecked, hiddenCount, machineStatus, overallState, panelWindow, planAccount, tooltipLines, usageBarsWanted } from "./shared/model";
+import { allGroups, chatMark, chatRefOf, markIdOf, claudeCodeGroup, claudeGroups, type FocusItem, focusLists, countStates, defaultGroup, hasClaude, type HiddenKind, hereChecked, hiddenCount, machineStatus, overallState, panelWindow, planAccount, tooltipLines, usageBarsWanted } from "./shared/model";
 import type { GameName, Status, ViewState } from "./shared/types";
 
 const HIDDEN_KINDS: HiddenKind[] = ["chats", "plans", "memories", "projects"];
@@ -79,11 +79,6 @@ export function trayChats(state: ViewState, max = 10): TrayChat[] {
     color: chatMark(state.status, markIdOf(i.session), i.group.host).color,
   });
   return [...focus.needs.map((i) => chat(i, "waiting")), ...focus.working.map((i) => chat(i, "working"))].slice(0, max);
-}
-
-// Whether a machine has Claude at all: an account, one you hid too, or its command, not signed in yet
-function hasClaude(machine: Status): boolean {
-  return claudeGroups(machine.groups).length > 0 || (machine.hiddenGroups?.length ?? 0) > 0 || machine.cli?.installed === true;
 }
 
 // The window's view. unseen: the chats that finished since you last looked (Dashboard.unseenCount), those that

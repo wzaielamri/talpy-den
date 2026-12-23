@@ -1117,7 +1117,10 @@ def main(argv=None):
                 elif said:
                     message += f". {said}"
         elif action == "--login":
-            profile, _ = find_profile(home, extra, target)
+            profile, others = find_profile(home, extra, target)
+            if profile is None and target == ".claude" and not others:  # the first account: Claude makes the folder
+                profile = td.Profile(home / ".claude", home)
+                profile.label = "Claude"
             if profile is None:
                 ok, message = False, f"No Claude profile called {target}"
             else:

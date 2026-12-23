@@ -80,6 +80,9 @@ export interface NewChatEntry {
 // What New Chat opens on where no default agent is set, as Default Agent… and the Agents page name it
 export const LAST_USED_AGENT = "Last used";
 
+// Agents in the order they're listed in everywhere: by name, Claude among them
+export const byName = <T extends { name: string }>(agents: readonly T[]): T[] => [...agents].sort((a, b) => a.name.localeCompare(b.name, "en"));
+
 export const entryId = (machine: string, what: string): string => `${machine}\t${what}`;
 
 // Which of those that can start, in their order, New Chat opens on: the default agent; where that one can't start (or it's

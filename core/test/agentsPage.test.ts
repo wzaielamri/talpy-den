@@ -60,7 +60,7 @@ function spyKeyring(o: { available?: boolean; lookupFails?: boolean; clearFails?
 // The section's core over a FakeHost: this computer found as found says (a stand-in search; lab answers with labFound),
 // the hosts shown (lab), its own state folder, a keyring and a fetch of its own (models: each address's model list)
 function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; models?: Record<string, string[]>; acp?: Partial<AcpHost>; runners?: string[];
-                     install?: AgentsPagePorts["install"]; slow?: Record<string, Promise<void>>; client?: "app" | "vscode"; demo?: boolean } = {}) {
+                     install?: AgentsPagePorts["install"]; slow?: Record<string, Promise<void>>; client?: "app" | "vscode"; demo?: boolean; claude?: object } = {}) {
   forgetFound();
   const fake = new FakeHost({ client: o.client ?? "app" });
   fake.answer.message = (_text, actions) => (actions.includes("Remove") ? "Remove" : undefined); // (a server's Remove…: yes)
@@ -80,7 +80,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
   };
   const ports: AgentsPagePorts = {
     host: fake,
-    state: () => ({ status: null, hosts: [{ name: "lab", ok: true, result: { groups: [] } } as unknown as HostState] }),
+    state: () => ({ status: null, hosts: [{ name: "lab", ok: true, result: { groups: [], ...o.claude } } as unknown as HostState] }),
     demo: () => !!o.demo,
     backendJson: async () => null,
     env: () => ({ PATH: "", HOME: root, XDG_CONFIG_HOME: config }),
@@ -128,6 +128,10 @@ test("the agents on a machine: the featured first, in their order, then the rest
     ["Gemini CLI", "0.73.0", "Apache-2.0", GEMINI_PATH, false, true, false, true], "found in ~/.local/bin: ready to add, not added on its own");
   assert.deepEqual([t.agents.filter((a) => a.added), t.newChatAgent, gemini.options], [[], "", undefined], "none added till you add it: Claude alone");
   assert.match(t.claude.install, /claude/);
+  // (Claude: known once a machine shown has it, its command or an account, also one you hid)
+  const known = async (claude?: object) => lastAgents(await pageOf({ claude }).hear({ type: "agentsPage", act: "load", host: null })).claude.known;
+  assert.deepEqual([t.claude.known, await known({ cli: { installed: true } }), await known({ groups: [{ name: "work" }] }), await known({ hiddenGroups: [{ name: "work" }] }), await known({ groups: [{ agent: "acp:gemini" }] })],
+    [false, true, true, true, false]);
 });
 
 test("Install command… for an npx agent: the exact line it runs; allowed, your yes is kept and it's ready where npx is found", async () => {
