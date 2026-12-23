@@ -42,6 +42,11 @@ before(async () => {
   };
   app = await _electron.launch({ executablePath: ELECTRON, args: [root, "--ozone-platform=headless", "--disable-gpu"], env, cwd: root, timeout: 60000, chromiumSandbox: true });
   page = await app.firstWindow();
+  // (the first message of each type a page is sent, for told() below)
+  await page.addInitScript(() => {
+    const told: Record<string, unknown> = ((window as unknown as { told: Record<string, unknown> }).told = {});
+    addEventListener("message", (e: MessageEvent<{ type?: string } | null>) => void (e.data?.type && (told[e.data.type] ??= e.data)));
+  });
 }, { timeout: 120000 });
 
 after(async () => {
@@ -69,4 +74,90 @@ test("what an action came to shows on every tab, under the header", skip, async 
     const at = (await line.boundingBox())!;
     assert.ok(at.y >= 0 && at.y + at.height <= 400, `${tab || "Chats"}: at ${at.y}`);
   }
+});
+
+// Settings → Agents (settings.html), its core's part played here: what the page posts is kept (posts), nothing answers
+// but what the test tells
+const agentsPage = async () => {
+  await load("settings.html", "theme=dark-2026&added=gemini,goose", ".agents-page .agent-card", 1000, 900);
+  await page.locator(".agents-local").scrollIntoViewIfNeeded({ timeout: 10000 }); // (the servers are asked for as they come into view)
+  await page.locator(".agents-local-field input").first().waitFor({ timeout: 10000 });
+  await page.evaluate(() => {
+    const w = window as unknown as { hostPosts: unknown[]; last: Record<string, unknown>; posts: unknown[] };
+    w.posts = [];
+    w.hostPosts.push = (...ms: unknown[]) => w.posts.push(...ms);
+  });
+};
+// (a message of the core's: the page's first of its type, changed so)
+const told = (type: string, change: Record<string, unknown>) => page.evaluate(([t, c]) => {
+  const w = window as unknown as { told: Record<string, object> };
+  postMessage({ ...w.told[t as string], ...(c as object) }, "*");
+  return new Promise<void>((done) => setTimeout(done, 60));
+}, [type, change] as const);
+const posts = () => page.evaluate(() => (window as unknown as { posts: { type: string; act?: string }[] }).posts.splice(0).map((m) => `${m.type} ${m.act ?? ""}`.trim()));
+const inBox = (selector: string) => page.locator(`.agents-dialog ${selector}`);
+const addAgent = () => page.locator(".agents-page").getByRole("button", { name: "Add Agent…", exact: true }).first().click();
+
+test("Add a Model Server: empty as it opens, Enter in any of its fields adds it, and what comes of it shows then", skip, async () => {
+  await agentsPage();
+  await told("agentServers", { said: "Lab is removed." });
+  await addAgent();
+  await inBox('[data-agent="+server"]').click();
+  assert.equal(await inBox(".add-agent-said").textContent(), "", "nothing of the act before");
+  const field = (label: string) => inBox(".add-agent-field").filter({ hasText: label }).locator("input");
+  await field("Address").press("Enter");
+  assert.deepEqual(await posts(), [], "no address: nothing to add");
+  await field("Address").fill("https://lab.example.org/v1");
+  await field("Address").press("Enter");
+  assert.deepEqual(await posts(), ["agentServers add"], "from Address");
+  await told("agentServers", { busy: true });
+  await told("agentServers", { said: "That server is listed already." });
+  assert.deepEqual([await inBox(".add-agent-said").textContent(), await inBox(".add-agent-said.error").count()], ["That server is listed already.", 1]);
+  await field("Name").press("Enter");
+  assert.deepEqual(await posts(), ["agentServers add"], "from Name");
+});
+
+test("Add a Claude Account: Enter in its name adds it", skip, async () => {
+  await agentsPage();
+  await addAgent();
+  await inBox('[data-agent="+claude"]').click();
+  await page.evaluate(() => postMessage((window as unknown as { told: Record<string, unknown> }).told.accountsPage, "*"));
+  await inBox(".add-agent-field input").fill("work2");
+  await inBox(".add-agent-field input").press("Enter");
+  assert.deepEqual((await posts()).filter((p) => p.endsWith(" add")), ["accountsPage add"]);
+});
+
+test("Add Agent's list: the row you went to stays picked as the machine's agents come in above it", skip, async () => {
+  await agentsPage();
+  await told("agentsPage", { agents: [] });
+  await addAgent();
+  const active = () => inBox(".nc-menu-row.active .nc-menu-label").textContent();
+  await inBox(".add-agent-search").press("ArrowDown");
+  assert.equal(await active(), "Claude Account…");
+  await told("agentsPage", {});
+  assert.ok((await inBox(".nc-menu-row").count()) > 4, "the agents are in");
+  assert.equal(await active(), "Claude Account…");
+  await inBox(".add-agent-search").press("Enter");
+  assert.equal(await inBox("#agents-dialog-title").textContent(), "Add a Claude Account");
+  assert.ok(!(await posts()).includes("agentsPage add"), "no agent added");
+});
+
+test("Local servers: an address you type stays till it's saved, whatever else on the page ends", skip, async () => {
+  await agentsPage();
+  const ollama = page.locator(".agents-local-field input").first();
+  const save = page.locator(".agents-local").getByRole("button", { name: "Save", exact: true });
+  await ollama.fill("http://127.0.0.1:9999");
+  await page.locator(".agent-card").getByRole("button", { name: "Remove…" }).last().click();
+  await told("agentServers", { busy: true, asking: true });
+  await told("agentServers", { busy: false });
+  assert.deepEqual([await ollama.inputValue(), await save.count()], ["http://127.0.0.1:9999", 1], "Remove… cancelled");
+  await save.click();
+  assert.ok((await posts()).includes("agentServers local"));
+  await told("agentServers", { busy: true });
+  await told("agentServers", { busy: false, said: "That isn't an address." });
+  assert.equal(await ollama.inputValue(), "http://127.0.0.1:9999", "not saved: still there");
+  await save.click();
+  await told("agentServers", { busy: true });
+  await told("agentServers", { busy: false, addresses: { ollama: "http://127.0.0.1:9998", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" } });
+  assert.deepEqual([await ollama.inputValue(), await save.count()], ["http://127.0.0.1:9998", 0], "saved, as the setting has it");
 });

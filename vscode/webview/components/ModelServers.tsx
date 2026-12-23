@@ -44,12 +44,16 @@ export function ModelServers({ shown, names, told, post, fileBroken, openCode, o
   const [local, setLocal] = useState<LocalAddresses | null>(null);
   const busy = !!told?.busy || fileBroken; // (an edit writes the setting: off while the file can't be read)
   const checking = !told || told.checking;
-  const wasBusy = useRef(false);
+  // (what you typed goes once it's saved: its own Save, not another act on your servers that ends meanwhile)
+  const saving = useRef<"asked" | "busy" | null>(null);
   useEffect(() => {
-    if (wasBusy.current && !busy && !told?.said) setLocal(null);
-    wasBusy.current = busy;
+    if (busy) return void (saving.current &&= "busy");
+    if (saving.current !== "busy") return;
+    saving.current = null;
+    if (!told?.said) setLocal(null);
   }, [busy]);
-  const addresses = local ?? told?.addresses ?? null;
+  const edited = local && localEdited(local, told?.addresses);
+  const addresses = edited ?? told?.addresses ?? null;
   const choose = (ask: Partial<AgentsAsk>) => post({ type: "agentsPage", host: openCode.host, ...ask } as AgentsAsk);
   const kept = keptNote(told?.kept ?? 0);
   return (
@@ -102,14 +106,17 @@ export function ModelServers({ shown, names, told, post, fileBroken, openCode, o
               <label key={k} class="agents-local-field">
                 <span>{LOCAL_NAMES[k]}</span>
                 <input type="text" class="setting-text-input" value={addresses[k]} spellcheck={false} maxLength={2048} disabled={busy}
-                  onInput={(e) => setLocal(localEdited({ ...addresses, [k]: e.currentTarget.value }, told?.addresses))} />
+                  onInput={(e) => setLocal({ ...addresses, [k]: e.currentTarget.value })} />
               </label>
             ))}
           </div>
         ) : null}
-        {local ? (
+        {edited ? (
           <div class="setting-item-actions">
-            <button type="button" class="btn secondary setting-item-action" disabled={busy} onClick={() => post({ type: "agentServers", act: "local", local })}>Save</button>
+            <button type="button" class="btn secondary setting-item-action" disabled={busy} onClick={() => {
+              saving.current = "asked";
+              post({ type: "agentServers", act: "local", local: edited });
+            }}>Save</button>
           </div>
         ) : null}
       </div>
