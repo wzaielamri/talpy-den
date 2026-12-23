@@ -125,7 +125,7 @@ On an SSH host or in a container, an agent gets the environment that ssh (or the
 The summary has your first message and your last ones, the chat's task list, the files it changed, its last reply and whether its last turn was broken off. Long texts are cut. You read it before it's sent, and can change it:
 
 - **In the app,** New chat opens with the summary as its task, on another agent than the chat's own where one is ready. **Start** sends it.
-- **In VS Code,** you pick the agent, and the new chat opens with the summary in its reply box, for you to send.
+- **In VS Code,** you pick the agent, and the new chat opens with the summary in its reply box, for you to send. If you pick a Claude account that doesn't trust the folder yet, Talpy Den asks whether you do. With **Open in a Terminal**, on an SSH host and in a container, the chat starts in a terminal instead, where Claude asks, and the summary is its first message.
 
 The new chat gets the summary, not the conversation, and looks at the files itself. The old chat stays as it is, and nothing links the two. While the old one still works, both change the same files: stop it first. Another agent's chat has to be open in Talpy Chat for this, since only its agent has its messages.
 

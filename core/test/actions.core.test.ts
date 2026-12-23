@@ -2006,6 +2006,40 @@ test("Continue with… in VS Code: the machine's agents, then a new chat in the 
   assert.match(draft, SUMMARY);
 });
 
+// Claude's trust in the chat's folder, on the account picked: asked here for this computer's (Open in a Terminal: the
+// summary is its task there); a host's or a container's isn't this computer's to check or keep, so it opens in a terminal
+// there, where Claude asks; the home folder, whose trust Claude never keeps, in a terminal
+test("Continue with… in VS Code on an account that may not trust the folder: asked here, a host's in a terminal there, the summary its task", async () => {
+  const personal = (host?: string) => ({ ...work(host), id: "personal", title: "personal", name: "personal", profileKeys: [".claude-personal"], chatProfile: ".claude-personal" }) as unknown as Group;
+  const go = async (host: string | undefined, chat: object, answers: Partial<Answer>[], choice?: string) => {
+    const own = [{ ...work(host), sessions: [chat] } as unknown as Group, personal(host)];
+    const vscode = setup({ ...(host ? { hosts: [{ name: host, current: false, ok: true, result: { groups: own, cli: { installed: true } } }], answering: [host], which: { [host]: {} } } : { groups: own }), answers });
+    readBy(vscode.actions);
+    vscode.fake.answer.message = () => choice;
+    const going = vscode.actions.continueWith({ ...chat, ...(host ? { host } : {}) } as unknown as ChatRef);
+    const who = await pickList(vscode.fake, 0);
+    who.accept(who.items.find((i) => i.label === "Claude (personal)"));
+    await going;
+    return { ...vscode, asked: vscode.fake.recorded.messages.map((m) => m.text), prompt: vscode.helpers.at(-1)?.[1].at((vscode.helpers.at(-1)?.[1].indexOf("--prompt") ?? -1) + 1) };
+  };
+  const unsure = { path: "/w/pay", short: "~/pay", trusted: false, trustQuestion: "Is this a project you trust?" };
+  const trusts = await go(undefined, parser, [unsure, {}], "Trust It, Open in Talpy Chat");
+  assert.deepEqual([trusts.asked, trusts.helpers.map(([, a]) => a.slice(0, 2)), trusts.opened.map((o) => o[1])],
+    [["Trust ~/pay?"], [["--pick-folder", ".claude-personal"], ["--trust-folder", ".claude-personal"]], [{ path: "/w/pay", short: "~/pay" }]]);
+  const terminal = await go(undefined, parser, [unsure, { command: "cd /w/pay; claude" }], "Open in a Terminal");
+  assert.deepEqual([terminal.opened, terminal.helpers[1][0], terminal.helpers[1][1].slice(0, 4), terminal.terminals.runs.length], [[], "talpy_den.py", ["--task-command", "/w/pay", "--profile", ".claude-personal"], 1]);
+  assert.match(String(terminal.prompt), SUMMARY);
+  for (const host of ["lab", "docker:web"]) {
+    const there = await go(host, parser, [{ command: "cd /w/pay; claude" }]);
+    assert.deepEqual([there.asked, there.opened, there.errors], [[], [], []], host);
+    assert.deepEqual(there.helpers.map(([script, a]) => [script, a.slice(0, 4)]), [["remote.py", ["--task", host, ".claude-personal", "/w/pay"]]], "nothing asked or kept on this computer");
+    assert.match(String(there.prompt), SUMMARY);
+    assert.deepEqual(there.infos, ["Claude may not trust /w/pay yet: this chat opens in a terminal, where it asks."]);
+  }
+  const home = await go(undefined, { ...parser, cwd: os.homedir(), cwdShort: "~" }, [{ path: os.homedir(), short: "~", trusted: false }, { command: "claude" }]);
+  assert.deepEqual([home.opened, home.helpers.map(([, a]) => a.slice(0, 2)), home.terminals.runs.length], [[], [["--pick-folder", ".claude-personal"], ["--task-command", os.homedir()]], 1]);
+});
+
 test("Continue with… on a chat it can't read, or with nothing said in it, says so and starts nothing", async () => {
   const { fake, actions, opened, errors } = setup({ client: "app", groups: [{ ...work(), sessions: [parser] } as unknown as Group] });
   agentsOf(actions);

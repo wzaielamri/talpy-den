@@ -1572,7 +1572,10 @@ export class Actions {
     const offer = await this.newChatOffer(picked.claude.group, undefined, folder);
     if (offer.blocked) return this.claudeMissing(host || undefined, () => this.continueWith(chat));
     if (!offer.talpy) return this.fail(offer.talpyOff?.why || TALPY_CHAT_ONLY);
-    return this.startNewChat(offer, { label: "", start: "talpy", folder, ...(offer.canTrust(folder) ? {} : { choose: "check" as const }) }, undefined, undefined, this.settings.chatOptionArgs(), undefined, text);
+    // (the folder as that account has it: one Claude may not trust there is checked first)
+    const there = offer.folders.find((f) => f.path === folder.path) ?? folder;
+    const trusted = offer.canTrust(there) && !offer.check(there).choose;
+    return this.startNewChat(offer, { label: "", start: "talpy", folder: there, ...(trusted ? {} : { choose: "check" as const }) }, undefined, undefined, this.settings.chatOptionArgs(), undefined, text);
   }
 
   // A Claude chat as Continue with… sums it up, read from its transcript (pane.py --conversation); null: it couldn't be
@@ -1956,7 +1959,6 @@ export class Actions {
                              dialog?: { options: ChatStartOptions; vscodeFolder?: string }, draft?: string): Promise<void> {
     const { group, host, folders, label, unknown, canTrust, home, chat } = o;
     let pick = item;
-    const hasTask = !!task || !!plan;
     if (pick.start === "talpy") {
       let where = pick.folder ? { path: pick.folder.path, short: pick.folder.short } : null;
       if (pick.choose === "dialog" || pick.choose === "check") {
@@ -1971,7 +1973,7 @@ export class Actions {
         where = { path: checked.path, short: checked.short };
         if (!checked.trusted) {
           // (one whose trust Claude never keeps, your home folder, or Open in a Terminal: Claude asks there)
-          this.dash.setActionInfo(`Claude doesn't trust ${where.short} yet: this chat opens in a terminal, where it asks.`);
+          this.dash.setActionInfo(`Claude ${host ? "may not" : "doesn't"} trust ${where.short} yet: this chat opens in a terminal, where it asks.`);
           pick = { label: "", start: "terminal", folder: { path: where.path, short: where.short, trusted: false } as Project };
         }
       }
@@ -1980,8 +1982,9 @@ export class Actions {
         if (task && task === this.unsentTask) this.unsentTask = "";
         return this.panes.openNew(group, where, task ?? "", plan, draft ?? "", dialog?.options);
       }
-      task ??= draft;
     }
+    task ??= draft;
+    const hasTask = !!task || !!plan;
     if (pick.start === "panel") {
       if (this.app) return this.newChatInVscode(group, folders, label, task, plan, dialog ? { path: dialog.vscodeFolder ?? "" } : undefined);
       return this.panelChat(group, hasTask ? await this.taskText(task ?? "", plan, host) : undefined);
@@ -2125,8 +2128,11 @@ export class Actions {
   // this window has open that no chat ran in yet): a background chat can't ask, so one it doesn't trust,
   // whose trust Claude keeps, is asked about here in the words of Claude's own question (jump.py
   // trust_question), and yes is kept where Claude keeps it (--trust-folder). Its path and short name as
-  // the backend has them, and whether Claude trusts it now; undefined: cancelled, or it failed (said)
+  // the backend has them, and whether Claude trusts it now; undefined: cancelled, or it failed (said). A host's or a
+  // container's folder is neither looked at nor trusted here (both are this computer's alone): Claude asks in a terminal
+  // there
   private async checkTrust(group: Group, folder: string, yes: string, terminal = true): Promise<{ path: string; short: string; trusted: boolean } | undefined> {
+    if (group.host) return { path: folder, short: tildeFolder(folder, folderOf(group.homeChatCommand ?? "")), trusted: false };
     const answer = await this.backend.action("jump.py", ["--pick-folder", group.chatProfile, "--cwd", folder, ...this.settings.configDirArgs()]);
     if (!this.report(answer, "Couldn't open a new chat")) return;
     const where = { path: String(answer.path ?? folder), short: String(answer.short ?? folder) };
