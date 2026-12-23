@@ -35,6 +35,9 @@
   player that fits the chat, with a button that fills the tab with it (VS Code gives extensions no full screen); an SSH
   host's or a container's too, up to 100 MB. VS Code's player shows only H.264 (MP4, MOV), most without
   sound, and says so: **Open** plays any video in your video player.
+- Read a plan or a document right in the chat: one a reply names by its path (`~/plans/design.md`) has a line under
+  the reply, as pictures and videos do, and a click on the line, or on the path itself, shows it there; **Open** opens
+  it in the editor. A link that leads to another kind of file isn't shown.
 - Files Claude sends you (its *SendUserFile* step) show in Talpy Chat: pictures, videos, pages and PDFs.
 - Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy
   Chat, with the agent started as that chat's was: your own command, npx, or goose's Ollama model. A Copilot CLI chat

@@ -6986,6 +6986,13 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   font-size: 0.88em;
 }
 
+/* (a path in a reply whose file has a line in the chat, under the pointer: a click shows it, chat/namedFiles.ts) */
+.pane-list code[data-shows]:hover {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* (inline code that holds a hidden character set apart: nothing in it reorders the words around it) */
 .md :not(pre) > code.md-isolated {
   unicode-bidi: isolate;

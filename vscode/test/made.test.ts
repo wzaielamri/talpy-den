@@ -14,6 +14,7 @@ import { ChatSurfaces } from "../src/chatPane";
 import { VsCodeEditor } from "../src/vscodeEditor";
 import { demoState } from "../../core/src/shared/demo";
 import { findParts, madeAsk, madeLine, madeOf, madeSize, newBelow, showsOn, type PaneItem } from "../../core/src/shared/pane";
+import { madeNamed } from "../webview/chat/namedFiles";
 import { madeWhere, pictureCant } from "../webview/components/MadeLine";
 import { recorded } from "./vscode-stub";
 
@@ -44,6 +45,24 @@ test("unfolding asks for the file as it is now, or what Claude saw; nothing for 
   const of = madeOf(items);
   assert.deepEqual([[...of.paths], [...of.steps]], [["/tmp/shot.png", "/a/b.png"], ["r1"]]);
   assert.deepEqual([...madeOf(undefined).paths], []);
+});
+
+test("a path in a reply shows its file: the reply's own line first, else the nearest above; nothing for one without a line", () => {
+  const items: PaneItem[] = [
+    { kind: "tool", key: "w1", at: NOW, name: "Write" }, made("w1/made/0", { path: "/w/app/docs/a.md", type: "plan" }),
+    { kind: "tool", key: "w2", at: NOW, name: "Write" }, made("w2/made/0", { path: "/w/other/docs/a.md", type: "plan" }),
+    { kind: "claude", key: "c1", at: NOW, text: "…" }, made("c1/made/0", { path: "/home/alice/notes/design.md", type: "plan" }),
+    { kind: "you", key: "u1", at: NOW, text: "`/w/app/docs/a.md`" }];
+  const at = (word: string, key = "c1") => madeNamed(items, key, word)?.key;
+  assert.equal(at("~/notes/design.md"), "c1/made/0");
+  assert.equal(at("/home/alice/notes/design.md"), "c1/made/0");
+  assert.equal(at("/w/app/docs/a.md"), "w1/made/0"); // (a whole path: that file, not the nearest of its name)
+  assert.equal(at("docs/a.md"), "w2/made/0");
+  assert.equal(at("./docs/a.md"), "w2/made/0");
+  // (a file that has no line, part of a name, a command, a word; a message of yours shows none)
+  for (const word of ["/notes/design.md", "/etc/passwd", "sign.md", "cat docs/a.md", "design", "", "https://example.com/docs/a.md"])
+    assert.equal(at(word), undefined, word);
+  assert.equal(at("/w/app/docs/a.md", "u1"), undefined);
 });
 
 test("where a made file is and why it can't come here name the chat's machine: a container as one, never its id", () => {

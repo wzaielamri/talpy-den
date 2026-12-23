@@ -1,0 +1,64 @@
+// A file's path in a reply, as code (`~/notes/design.md`): a click shows the file in the chat, unfolding its line
+// (MadeLine: under the reply, or under the step that made it) and going to it. Only a file that has a line in the
+// conversation, so a path an agent writes reads nothing by itself and starts no program: Open is the line's own button.
+import { useEffect, useRef } from "preact/hooks";
+import type { PaneItem } from "../../../core/src/shared/pane";
+
+// The line of the file a reply (its key) names as word: its path, or how it's written from the home folder (~/…) or
+// the chat's (docs/a.md); the reply's own line first, else the nearest above, else the nearest below. undefined: none
+export function madeNamed(items: readonly PaneItem[], key: string, word: string): PaneItem | undefined {
+  const said = word.trim().replace(/^(~|\.)(?=\/)/, "");
+  if (!said || said.length > 4096 || !/\.\w{2,8}$/.test(said)) return undefined;
+  const whole = said === word.trim() && said.startsWith("/");
+  const end = said.startsWith("/") ? said : `/${said}`;
+  const named = (it: PaneItem | undefined) => it?.kind === "made" && !!it.made && (whole ? it.made.path === said : it.made.path.endsWith(end));
+  const at = items.findIndex((it) => it.kind === "claude" && String(it.key) === key);
+  if (at < 0) return undefined;
+  const own = items.slice(at + 1).find((it) => it.of === items[at].key && named(it));
+  if (own) return own;
+  for (let i = at - 1; i >= 0; i--) if (named(items[i])) return items[i];
+  return items.slice(at + 1).find(named);
+}
+
+// On the list (its own listeners, so no row is drawn for it): a path that has a line is underlined under the pointer
+// (data-shows: styles.css), the whole path of the file in its tooltip
+export function NamedFiles({ list, items, show }: {
+  list: { readonly current: HTMLElement | null }; items: () => readonly PaneItem[]; show: (key: string) => void;
+}) {
+  const now = useRef({ items, show });
+  now.current = { items, show };
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return undefined;
+    const lineOf = (t: EventTarget | null): [HTMLElement, PaneItem | undefined] | null => {
+      const code = t instanceof Element ? t.closest<HTMLElement>("code") : null;
+      if (!code || code.closest("pre, a, .pane-made")) return null;
+      const row = code.closest<HTMLElement>(".pane-claude[data-key]");
+      return row ? [code, madeNamed(now.current.items(), row.dataset.key!, code.textContent ?? "")] : null;
+    };
+    const over = (e: MouseEvent) => {
+      const at = lineOf(e.target);
+      if (!at) return;
+      const [code, it] = at;
+      if (it) {
+        code.dataset.shows = "";
+        code.title = `${it.made!.path}\nClick to see it`;
+      } else if (code.dataset.shows !== undefined) {
+        delete code.dataset.shows;
+        code.removeAttribute("title");
+      }
+    };
+    const click = (e: MouseEvent) => {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !(document.getSelection()?.isCollapsed ?? true)) return;
+      const it = lineOf(e.target)?.[1];
+      if (it) now.current.show(String(it.key));
+    };
+    el.addEventListener("mouseover", over);
+    el.addEventListener("click", click);
+    return () => {
+      el.removeEventListener("mouseover", over);
+      el.removeEventListener("click", click);
+    };
+  }, []);
+  return null;
+}

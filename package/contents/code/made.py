@@ -12,10 +12,11 @@ started anywhere:
 - Read results that carry an image: the picture Claude saw, which the
   transcript keeps (a screenshot in a folder long emptied, a file written
   again since); a PDF's: a file, opened only;
-- the files a SendUserFile step sent you, of those kinds, a video or a PDF;
+- the files a SendUserFile step sent you, of those kinds, any Markdown, a video or a PDF;
 - a Bash step whose output names a picture or a video that's there and newer
   than the turn;
-- pictures and videos a reply names that are there.
+- pictures and videos a reply names that are there, and documents (Markdown, a page) it
+  names by their full path (/… or ~/…: one to read, not the README.md it speaks of).
 
 (ExitPlanMode's plan is AskedCard's card, already shown in the Chat tab.)
 
@@ -60,6 +61,9 @@ KNOWN = frozenset(tuple(PICTURES) + PAGES + PLANS)   # (the extensions of what a
 # of its characters
 SHOWN_IN = re.compile(r"\.(?:png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv)(?![\w-])", re.I)
 SHOWN_PATH = re.compile(r"(?<![^\s`'\"()\[\]<>{}|,;:=*?])[^\s`'\"()\[\]<>{}|,;:=*?]+\.(?:png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv)(?![\w-])", re.I)
+# (a document a reply names by its full path)
+DOC_IN = re.compile(r"\.(?:md|markdown|html?)(?![\w-])", re.I)
+DOC_PATH = re.compile(r"(?<![^\s`'\"()\[\]<>{}|,;:=*?])~?/[^\s`'\"()\[\]<>{}|,;:=*?]+\.(?:md|markdown|html?)(?![\w-])", re.I)
 NAMED_MAX = 12
 NEW_SLACK_MS = 2000   # (a file a little older than the turn's start: the clocks of the write and the transcript)
 
@@ -94,6 +98,11 @@ def type_of(path, plans=True):
     return None
 
 
+def document_of(path):
+    """type_of(), any Markdown a "plan" (drawn as one): what a reply names, or a step sent you."""
+    return "plan" if os.path.splitext(path)[1].lower() in PLANS else type_of(path)
+
+
 def heading(text):
     """A Markdown text's title: its first heading's words, else None."""
     for line in (text or "").split("\n", 200)[:200]:
@@ -105,14 +114,19 @@ def heading(text):
     return None
 
 
-def named_paths(text, cwd):
+def named_docs(text):
+    """The documents a text names by their full path (absolute, normalized), each once, at most NAMED_MAX."""
+    return named_paths(text, None, DOC_IN, DOC_PATH)
+
+
+def named_paths(text, cwd, quick=SHOWN_IN, each=SHOWN_PATH):
     """The pictures and videos a text names (absolute, normalized), each once, at most
     NAMED_MAX; relative ones from cwd (none without it)."""
     out = []
-    if not text or not SHOWN_IN.search(text):
+    if not text or not quick.search(text):
         return out
     home = os.path.expanduser("~")
-    for m in SHOWN_PATH.finditer(text):
+    for m in each.finditer(text):
         word = m.group(0)
         if word.startswith("//") and not word.startswith("///"):   # (a link's host: https://host/…)
             continue
@@ -191,7 +205,7 @@ class Collector:
                 if not isinstance(path, str) or not (path.startswith("/") or isinstance(cwd, str) and cwd.startswith("/")):
                     continue
                 path = os.path.normpath(os.path.join(cwd or "/", path))
-                kind = type_of(path) or ("file" if os.path.splitext(path)[1].lower() in FILES else None)
+                kind = document_of(path) or ("file" if os.path.splitext(path)[1].lower() in FILES else None)
                 if kind is not None:
                     made.append((path, kind, None, "made"))
         if made:
@@ -221,10 +235,11 @@ class Collector:
         named it (a picture Claude read: each other picture it saw there; the first it saw of
         a file shown already goes on that line, which shows what Claude saw: a screenshot a
         command made and named, then read, is one line); one a command or a reply names only
-        when it's there (a command's, when it's newer than the turn). Those before first
+        when it's there (a command's, when it's newer than the turn); a document, under the
+        first reply that names it too, unless its line is right above. Those before first
         aren't listed (the conversation's newest only): only those of the turn first is in
         are gone through, for what that turn showed already."""
-        out, start, shown, unseen = [], None, set(), {}   # (unseen: path -> the line of a file shown with nothing Claude saw on it)
+        out, start, shown, unseen, read, above = [], None, set(), {}, set(), ()   # (unseen: path -> the line of a file shown with nothing Claude saw on it)
         begin = first
         while begin > 0 and not (items[begin].get("kind") == "you" and not items[begin].get("answered") and not items[begin].get("queued")):
             begin -= 1
@@ -236,17 +251,23 @@ class Collector:
             kind = it.get("kind")
             if kind == "you":
                 if not it.get("answered") and not it.get("queued"):
-                    start, shown, unseen = it.get("at"), set(), {}   # (a turn of its own)
+                    start, shown, unseen, read = it.get("at"), set(), {}, set()   # (a turn of its own; read: the documents its replies showed)
                 continue
+            above, before = [], above   # (the files on the lines right above it)
             if kind == "tool":
                 found = self.steps.get(it.get("key"))
-            elif kind == "claude" and SHOWN_IN.search(it.get("text") or ""):
-                found = [(p, type_of(p), None, "named") for p in named_paths(it.get("text"), self.folders.get(it.get("key")))]
+            elif kind == "claude":
+                text = it.get("text") or ""
+                found = [(p, type_of(p), None, "named") for p in named_paths(text, self.folders.get(it.get("key")))]
+                found += [(p, document_of(p), None, "read") for p in named_docs(text)]
             else:
                 continue
             for n, (path, what, size, how) in enumerate(found or ()):
                 seen = isinstance(how, tuple)
-                if (path, how[1]) in shown if seen else path in shown:
+                if how == "read":
+                    if path in read or path in before:
+                        continue
+                elif (path, how[1]) in shown if seen else path in shown:
                     continue
                 if seen and path in unseen:   # (on the line of it shown already: what Claude saw)
                     shown.add((path, how[1]))
@@ -255,11 +276,14 @@ class Collector:
                     line.update(size=size, step=it["key"])
                     continue
                 st = None if seen else self.stat(path)
-                if how in ("new", "named"):
+                if how in ("new", "named", "read"):
                     since = start if start is not None else it.get("at")
                     if st is None or (how == "new" and since and st.st_mtime_ns // 1000000 < since - NEW_SLACK_MS):
                         continue
                 shown.add(path)   # (a reply that names a picture Claude read or made here: shown already)
+                above.append(path)
+                if how == "read":
+                    read.add(path)
                 if seen:
                     shown.add((path, how[1]))
                 name = os.path.basename(path)
@@ -272,7 +296,7 @@ class Collector:
                         unseen[path] = made
                     if st is None:
                         made["gone"] = True
-                title = (self.titles.get(path) or os.path.splitext(name)[0]) if what == "plan" else None
+                title = (self.titles.get(path) or os.path.splitext(name)[0]) if what == "plan" and in_plans(path) else None
                 if listed:
                     out.append({"kind": "made", "key": f"{it['key']}/made/{n}", "of": it["key"], "at": it.get("at"),
                                 "text": "Plan: " + title if title else name, "made": made})
@@ -541,7 +565,7 @@ def bring(home, host, path, ask):
 def show(transcript, path, step=None, as_file=False, offset=None):
     """--made: a file the chat made, unfolded. A picture: {"ok", "type": "picture", "mime",
     "data" (base64), "size"}; a page or a plan: {"ok", "type", "text" (its first lines),
-    "cut" (there's more), "size"}. Only a picture, a page or a plan the transcript names,
+    "cut" (there's more), "size"}. Only a picture, a page or Markdown the transcript names,
     a plain file of at most PICTURE_SHOW_MAX (an SVG: SVG_SHOW_MAX; a text: its first
     TEXT_SHOW_BYTES); else {"ok": False, "message", "gone"|"big": True}. step (a Read's
     tool call): the picture Claude saw there, from the transcript, whatever became of the
@@ -562,7 +586,7 @@ def show(transcript, path, step=None, as_file=False, offset=None):
         return {"ok": True, "type": "picture", "mime": found[0], "data": found[1], "size": size, "seen": True}
     if not isinstance(path, str) or not path.startswith("/") or "\0" in path or os.path.normpath(path) != path:
         return not_made()
-    what = type_of(path)
+    what = document_of(path)
     if what is None or not named_in(transcript, path):
         return not_made()
     if what == "video":
@@ -580,7 +604,12 @@ def show(transcript, path, step=None, as_file=False, offset=None):
     elif what == "picture":
         data, other = td.bytes_to_compare(path, SVG_SHOW_MAX if ext == ".svg" else PICTURE_SHOW_MAX)
     else:
-        data, other = td.bytes_to_compare(path, TEXT_SHOW_BYTES, head=True)
+        # (a link's own name says nothing of the file it leads to: a project's notes.md can lead to your keys, so that
+        # one has to be a document of the kind too, and it's the one read)
+        real = os.path.realpath(path)
+        if document_of(real) != what:
+            return {"ok": False, "message": "It leads to a file that isn't a document"}
+        data, other = td.bytes_to_compare(real, TEXT_SHOW_BYTES, head=True)
     if data is None:
         if other == td.NOT_PLAIN:
             return {"ok": False, "message": "It isn't a plain file"}

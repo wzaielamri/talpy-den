@@ -407,8 +407,9 @@ if (params.get("made")) {
     made("r1/made/0", "/tmp/shots/week53.png", "picture", 41_532, { step: "r1" }),
     { kind: "tool", key: "r2", name: "Read", line: "Read: spec.pdf", status: "ok", summary: "", at: now - 350_000 },
     made("r2/made/0", "/home/alice/projects/webapp/docs/spec.pdf", "file", 242_891),
-    { kind: "claude", key: "m1", text: "The badge is in `media/badge.svg`, and the old one, `/tmp/old-badge.png`, is gone now.", at: now - 300_000 },
+    { kind: "claude", key: "m1", text: "The badge is in `media/badge.svg`, and the old one, `/tmp/old-badge.png`, is gone now. The plan to read first: `~/.claude/plans/brave-otter.md`.", at: now - 300_000 },
     made("m1/made/0", "/tmp/old-badge.png", "picture", 3_880, { gone: true }),
+    made("m1/made/1", "/home/alice/.claude/plans/brave-otter.md", "plan", 3172, {}, "Plan: Fix the week numbers"),
   );
   if (params.get("made") === "video")
     items.splice(1, items.length,

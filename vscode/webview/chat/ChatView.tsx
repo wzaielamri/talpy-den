@@ -67,6 +67,7 @@ import { bindingMatches, escTarget, KEY_GROUPS, KEYS, keyText } from "../../vend
 import { elsewhere as keyElsewhere, asideOf, ownEnter, keyWhat } from "./keys";
 import { type ChatChannel, clearFindMarks, popupOpen, POPUPS, setFindMarks, useViewScope, type ViewPlace } from "./scope";
 import { ItemRow, keyed, MAC, rowActsOf, rowShown, rowView, type RowActs, type RowPage } from "./ItemRow";
+import { NamedFiles } from "./namedFiles";
 import { reuseItems } from "./sameItems";
 
 declare global {
@@ -2327,6 +2328,21 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     goToRow(el, row, key);
     if (close) closeMarks();
   };
+  // A file's path in a reply, clicked (NamedFiles): its line unfolded and at the list's top, there again as what it
+  // shows comes (the list was too short to go that far), unless you've scrolled since
+  const madeAt = useRef({ key: "", top: 0 });
+  const toMade = (key: string): boolean => {
+    const el = list.current, row = key && key === madeAt.current.key ? el?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`) : null;
+    if (!el || !row || Math.abs(el.scrollTop - madeAt.current.top) > 2) return false;
+    el.scrollTop = Math.max(0, row.offsetTop - 8);
+    madeAt.current.top = el.scrollTop;
+    return true;
+  };
+  const showMade = (key: string) => {
+    setOpen((was) => (was[key] ? was : { ...was, [key]: true }));
+    goToMark(key);
+    madeAt.current = { key, top: list.current?.scrollTop ?? 0 };
+  };
   // A chat Find a Chat found (findWords): the words for the find bar, and the message to go to (key; reached: read back
   // to it, or that failed; mores: Show Earlier read for a prompt of yours further back), till it's gone to, or the bar
   // closed or on other words
@@ -2860,10 +2876,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     fold: (key, now, e) => toggleFold(key, now)(e),
     toggle: (key) => setOpen((was) => ({ ...was, [key]: !was[key] })),
     toggleAsked: (key) => setOpen((was) => ({ ...was, [key]: !(was[key] ?? allOpen) })),
-    grew: (kept) => {
+    grew: (kept, key) => {
       const el = list.current;
       if (el && kept && follow.current) el.scrollTop = el.scrollHeight;
-      else if (el) measure(el);
+      else if (el && !toMade(key)) measure(el);
     },
     big: setBig,
     release,
@@ -4085,6 +4101,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               </div>
             ) : null}
             {!past && chat?.state === "working" && soFar.shells.length ? <ShellLines shells={soFar.shells} steps={tab === "steps"} /> : null}
+            <NamedFiles list={list} items={() => shownNow.current} show={showMade} />
             <HoverBar list={list} itemOf={(key) => shownNow.current.find((it) => it.key === key)} copied={copiedKey} onCopy={(it) => copyItem(it, true)}
               marked={(key) => !!markedKeys[key]} onMark={toggleMark} hovered={hoverKey} marks={!acp} />
             {/* (↓ Latest whenever it isn't at its newest, ↓ 3 new once something came in below: at the list's

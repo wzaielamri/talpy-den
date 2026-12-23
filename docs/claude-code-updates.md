@@ -1665,10 +1665,11 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   `file_path`/`notebook_path` (an absolute path) and Write's `content`; a Read result's image blocks
   `{type:'image', source:{media_type, data}}` (what Claude saw, kept in the transcript), its `document` blocks
   (a PDF) and `toolUseResult.file.originalSize`; a Bash result's text naming a picture or a video newer than the
-  turn; a SendUserFile call's `files` (a list of paths); pictures and videos a reply names. Unfolding one (`pane.py --made`) finds the file's name in the transcript
+  turn; a SendUserFile call's `files` (a list of paths); pictures and videos a reply names, and Markdown and pages it
+  names by their whole path. Unfolding one (`pane.py --made`) finds the file's name in the transcript
   as JSON writes it, and a Read's picture by its `tool_use_id`.
   - Used in: made.py Collector.step, Collector.reply, Collector.place, results_of, type_of, in_plans,
-    named_paths, named_in, seen_in, lines_with, show, keep_copy, to_play; pane.py conversation, conversation_items,
+    named_paths, named_docs, document_of, named_in, seen_in, lines_with, show, keep_copy, to_play; pane.py conversation, conversation_items,
     --made.
   - Check: in a throwaway chat, ask it to write `a.svg`, Read a png, and run `ls *.png`. Then:
 

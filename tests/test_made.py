@@ -211,6 +211,41 @@ class MadeItemsTests(MadeFixture):
         keys = [i["key"] for i in items]
         self.assertEqual(keys[keys.index("r1") + 1:], ["r1/made/0", "r1/made/1"])
 
+    def test_documents_a_reply_names_by_their_full_path(self):
+        """A line under the reply that says to read it, also one a step wrote earlier; the README.md it speaks of has none."""
+        plan, notes = self.home / "work/plans/api/design.md", self.home / "notes.md"
+        for f in (plan, notes, self.folder / "README.md"):
+            write(f, "# The API\n\nWords.")
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            items = self.items(
+                tool_use("w1", "Write", {"file_path": str(plan), "content": "# The API\n\nWords."}, self.at(1), "m1"),
+                tool_result("w1", self.at(2)),
+                text_reply(f"It's in {plan}.", self.at(3), "r1"),   # (its line is right above)
+                tool_use("w2", "Bash", {"command": "true"}, self.at(4), "m2"),
+                tool_result("w2", self.at(5)),
+                text_reply(f"Read the design: `~/work/plans/api/design.md`. Notes: {notes}; I changed README.md, see "
+                           f"https://example.com/a.html and /nowhere/gone.md", self.at(6), "r2"),
+                text_reply("As said: ~/work/plans/api/design.md", self.at(7), "r3", stop="end_turn"))
+        self.assertEqual([(i["of"], i["text"], i["made"]["type"], i["made"]["path"]) for i in items if i["kind"] == "made"], [
+            ("w1", "Plan: The API", "plan", str(plan)), ("r2", "Plan: The API", "plan", str(plan)), ("r2", "notes.md", "plan", str(notes))])
+        got = self.cli("--made", SID, "--path", str(notes), "--profile", ".claude-work")
+        self.assertEqual((got["ok"], got["type"], got["text"]), (True, "plan", "# The API\n\nWords."))
+
+    def test_a_document_that_is_a_link(self):
+        """Read when it leads to a document of its kind, never when it leads to another file: a project's notes.md can
+        lead to a key."""
+        key, real = self.home / "secret.key", self.home / "real.md"
+        write(key, "SECRET")
+        write(real, "# Real")
+        links = {"notes.md": key, "page.html": key, "other.html": real, "good.md": real}
+        for name, to in links.items():
+            (self.folder / name).symlink_to(to)
+        self.items(text_reply(" ".join(str(self.folder / n) for n in links), self.at(1), "r1", stop="end_turn"))
+        for name in links:
+            got = self.cli("--made", SID, "--path", str(self.folder / name), "--profile", ".claude-work")
+            self.assertEqual((got["ok"], got.get("text")), (True, "# Real") if name == "good.md" else (False, None), name)
+            self.assertNotIn("SECRET", str(got))
+
     def test_a_video_a_command_or_a_reply_names(self):
         old, new = self.folder / "old.mp4", self.folder / "out/demo.mp4"
         for f in (old, new):
