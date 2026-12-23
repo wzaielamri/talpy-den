@@ -44,6 +44,12 @@ test("your message, then the agent's thinking and its reply under the agent's na
   ]);
 });
 
+test("what a command at work printed so far reads as in a terminal: no color codes, a progress bar's last line", () => {
+  const s = chat({ sessionUpdate: "tool_call", toolCallId: "t1", title: "npm test", kind: "execute", status: "in_progress",
+                   _meta: { terminal_output_delta: { data: "\x1b[32mok\x1b[0m 1\n10%\r100%" } } });
+  assert.equal(toPaneItems(s, NAME)[0].output, "ok 1\n100%");
+});
+
 // A step's title is the line you read before you allow it: what reorders, hides or blanks out text in it (a direction
 // override that shows "gpj.exe" as "exe.jpg") is written out as an escape, as a command to confirm is; its lines kept
 test("a step's title shows what reorders or hides text as escapes, its lines kept", () => {

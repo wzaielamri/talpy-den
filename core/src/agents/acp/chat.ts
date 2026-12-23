@@ -639,7 +639,7 @@ function printed(t: AcpToolCall, u: acp.ToolCall | acp.ToolCallUpdate): void {
     t.printed = true;
   }
   if (t.status !== "completed" && t.status !== "failed") return;
-  if (t.printed && /[\r\x1b]/.test(t.output)) t.output = plainPrinted(t.output);
+  if (t.printed && TERMINAL_MARKS.test(t.output)) t.output = plainPrinted(t.output);
   const raw = u.rawOutput === undefined ? "" : rawText(u.rawOutput);
   if (raw && !/\S/.test(t.output)) t.output = !t.diffs.length || t.status === "failed" ? cut(raw) : t.output;
   else if (raw.length > t.output.length && t.kind === "execute" && !t.printed && raw.includes(lastLineOf(t.output))) t.output = cut(raw);
@@ -672,8 +672,9 @@ function lastLineOf(text: string): string {
 }
 
 // What a terminal was sent, as it reads there: its escapes (colors, titles, links) left out, a line written over again
-// (a progress bar's, after a \r) as it was left
-function plainPrinted(text: string): string {
+// (a progress bar's, after a \r) as it was left. TERMINAL_MARKS: whether it has any of either
+export const TERMINAL_MARKS = /[\r\x1b]/;
+export function plainPrinted(text: string): string {
   return text.replace(/\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\|(?=\x1b)|$)|\[[0-?]*[ -/]*[@-~])/g, "").split("\n").map((l) => {
     let end = l.length;
     while (end && l[end - 1] === "\r") end--;

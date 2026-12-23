@@ -22,7 +22,7 @@ import { posix } from "node:path";
 import { structuredPatch } from "diff";
 import { showLines } from "../../shared/model";
 import type { PaneItem } from "../../shared/pane";
-import { CONTEXT, cut, differing, LINE_CHARS, type AcpChatState, type AcpDiff, type AcpToolCall } from "./chat";
+import { CONTEXT, cut, differing, LINE_CHARS, plainPrinted, TERMINAL_MARKS, type AcpChatState, type AcpDiff, type AcpToolCall } from "./chat";
 import { toolKey } from "./ids";
 
 export { toolKey };
@@ -177,13 +177,20 @@ function toolItem(t: AcpToolCall, cwd: string, at: number): PaneItem {
     line: title,
     toolKind: t.kind,
     status: STATUS[t.status],
-    output: t.output,
+    output: printedSoFar(t),
     diff: stepLines(t, cwd),
     at,
   };
   if (t.input !== undefined) it.input = inputText(t.input);
   if (t.locations.length) it.locations = t.locations;
   return it;
+}
+
+// Its output; what a command at work printed so far as a terminal would show it (chat.ts makes it so for good as it ends:
+// a piece may end in the middle of an escape)
+function printedSoFar(t: AcpToolCall): string {
+  const ended = t.status === "completed" || t.status === "failed";
+  return t.printed && !ended && TERMINAL_MARKS.test(t.output) ? plainPrinted(t.output) : t.output;
 }
 
 // A step's input as JSON, cut to INPUT_CHARS (a long string cut before it's made JSON)
