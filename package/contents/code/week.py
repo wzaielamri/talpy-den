@@ -1255,16 +1255,21 @@ def load_cache(cache_root):
 class cache_lock:
     """Holds the cache's lock (another run may be reading the transcripts:
     another widget, the VS Code extension); .held is False when it didn't
-    come within LOCK_WAIT_S."""
+    come within LOCK_WAIT_S. Where none can be made (a home folder that can't
+    be written to) nothing is kept either: it goes on without."""
 
     def __init__(self, cache_root):
         self.cache_root = cache_root
 
     def __enter__(self):
         import fcntl
-        td.private_dir(self.cache_root)
-        self.fd = os.open(str(self.cache_root / CACHE_LOCK), os.O_CREAT | os.O_RDWR, 0o600)
-        self.held, waited = False, 0.0
+        self.held, self.fd, waited = True, None, 0.0
+        try:
+            td.private_dir(self.cache_root)
+            self.fd = os.open(str(self.cache_root / CACHE_LOCK), os.O_CREAT | os.O_RDWR, 0o600)
+        except OSError:
+            return self
+        self.held = False
         while True:
             try:
                 fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1277,7 +1282,8 @@ class cache_lock:
                 waited += 0.2
 
     def __exit__(self, *exc):
-        os.close(self.fd)
+        if self.fd is not None:
+            os.close(self.fd)
 
 
 def shown_profiles(home, config_dirs, cache_root):

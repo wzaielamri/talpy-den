@@ -2660,6 +2660,22 @@ class OutputTests(Home):
             answer = json.loads(text[text.rfind("\n" + td.REMOTE_MARK) + 1 + len(td.REMOTE_MARK):])
             self.assertEqual(list(answer["chats"]), chats, (since, until, now))
 
+    def test_a_home_that_cant_be_written_to_has_a_recap_all_the_same(self):
+        import io
+        from contextlib import redirect_stdout
+        self.write(Transcript().prompt(self.t0).reply(self.t0 + 1000, "a").duration(self.t0 + 2000, 2000))
+        blocked = self.home / "no-folder"
+        blocked.write_text("")   # (no folder can be made in it: nothing is kept, and no lock)
+        with mock.patch.dict(os.environ, HOME=str(self.home), XDG_CACHE_HOME=str(blocked), XDG_STATE_HOME=str(blocked)):
+            for args, has in ((["--data"], lambda r: list(r["chats"])), (["--projects"], lambda r: [c["sessionId"] for p in r["projects"] for c in p["chats"]]),
+                              (["--permissions"], lambda r: ["chat-a"])):
+                out = io.StringIO()
+                with redirect_stdout(out), mock.patch.object(week.time, "time", lambda: self.now / 1000):
+                    week.main(args)
+                r = json.loads(out.getvalue())
+                self.assertTrue(r["ok"], r)
+                self.assertEqual(has(r), ["chat-a"])
+
     def test_the_monday_recap_counts_the_ssh_hosts_shown(self):
         import io
         from contextlib import redirect_stdout
