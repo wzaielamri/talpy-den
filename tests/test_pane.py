@@ -4795,6 +4795,19 @@ class SliceTests(PaneFixture):
         both = self.slice("u1500", 5000, 5000)   # (PANE_ITEMS_MAX on each side at most)
         self.assertEqual((len(both["items"]), both["earlier"], both["later"]), (3000, False, False))
 
+    def test_a_message_whose_line_is_longer_than_the_first_read(self):
+        # (a prompt with a picture pasted in: its id stands behind the picture's data)
+        rows = self.prompts(200)
+        rows[100]["message"]["content"] = [{"type": "text", "text": "look at this"}, {"type": "image", "source": {
+            "type": "base64", "media_type": "image/png", "data": "A" * 9000}}]
+        rows[100]["uuid"] = rows[100].pop("uuid")
+        self.chat(*rows)
+        with mock.patch.object(pane, "SLICE_BYTES", 2000):
+            for key in (99, 100, 101):
+                got = self.slice(f"u{key}", 3, 3)
+                self.assertTrue(got["found"], key)
+                self.assertEqual(self.keys(got), [f"u{k}" for k in range(key - 3, key + 4)])
+
     def test_not_in_the_chat(self):
         self.chat(*self.prompts(300))
         for key in ("m-gone", 'a"b', "queued-123", ""):

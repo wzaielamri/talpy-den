@@ -1110,15 +1110,17 @@ def conversation_slice(path, key, above, below, pictures=None):
     with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
         # (its own line is the first to name it: a later one names it as its parent, its result)
         at = next((n for n in (m.find(needle) for needle in needles) if n >= 0), -1)
-    if at < 0:
-        return None
+        if at < 0:
+            return None
+        # (read from its line's own start and end: with a picture pasted in, one line may be longer than what's read)
+        begins, ends = m.rfind(b"\n", 0, at) + 1, m.find(b"\n", at)
     back = ahead = SLICE_BYTES
     while True:
-        lines, start, end = window_lines(path, size, at - back, at + ahead)
+        lines, start, end = window_lines(path, size, begins - back, (ends if ends >= 0 else size) + ahead)
         found = made.Collector()
         items = conversation_items(lines, pictures, None, {}, found, None, False, start == 0)
         n = next((i for i, item in enumerate(items) if item.get("key") == key), -1)
-        if n < 0:   # (its line is in the middle of what was read: no item of it, none further either)
+        if n < 0:   # (its whole line was read: no item of it, none further either)
             return None
         first, last = (SLICE_EDGE if start > 0 else 0), len(items) - (SLICE_EDGE if end < size else 0)
         short_back = start > 0 and n - first < above and back < PANE_TAIL_MAX
