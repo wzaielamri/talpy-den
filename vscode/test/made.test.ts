@@ -56,6 +56,8 @@ test("what's unfolded is that file's line: one sent again under the same key wit
   assert.equal(shows(plain, open), true);
   assert.equal(shows(made("tool/t1/made/0", { path: "/w/plain.pdf", step: "t1", size: 9 }), open), true, "the same file, read since");
   assert.equal(shows(made("tool/t1/made/0", { path: "/home/me/passport.pdf" }), open), false);
+  assert.equal(shows(made("tool/t1/made/1", { path: "/w/plain.pdf" }), open), true, "a file handed over late took its number");
+  assert.equal(shows(made("tool/t2/made/0", { path: "/w/plain.pdf" }), open), false, "another step's line of it");
   assert.equal(shows(made("tool/t1/made/0", { path: "/w/plain.pdf" }), { "tool/t1/made/0": true }), false, "nor a step unfolded whose id says a line's key");
 });
 

@@ -88,9 +88,9 @@ export function rowShown(it: PaneItem, steps: boolean, answering: ReadonlySet<st
   return it.kind !== "tool" || steps || it.asked?.state === "denied" || askedShows(it, answering.has(it.key));
 }
 
-// What of an item you unfolded is remembered by (RowPage.open): its key; a file's line, its file's path too, so that no
-// file is read by itself as an agent sends a step again with another one under the same key
-export const foldKey = (it: PaneItem): string => (it.kind === "made" && it.made ? `${it.key}\0${it.made.path}` : String(it.key));
+// What of an item you unfolded is remembered by (RowPage.open): its key; a file's line, its step or reply and its path,
+// not the number in its key, which another file has once one more is handed over or the step is sent again
+export const foldKey = (it: PaneItem): string => (it.kind === "made" && it.made ? `${it.of}\0${it.made.path}` : String(it.key));
 
 // A row's view (prev: the item before it in the list; last: it's the list's last)
 export function rowView(it: PaneItem, prev: PaneItem | undefined, last: boolean, page: RowPage): RowView {
