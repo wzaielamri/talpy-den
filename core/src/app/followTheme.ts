@@ -31,8 +31,8 @@
 //
 // ThemeFollower reads the first of VS Code's settings files that exists (importSettings.ts vscodeFiles: Code, then
 // Code - Insiders, Code - OSS, VSCodium; JSON with comments, stripJsonc: the default profile's; a profile's own
-// settings aren't followed) and follows it: each edition's User folder is watched, as SettingsFile watches its own,
-// and the file read again 100 ms after the last change. VS Code installed, or started for the first time, while the app
+// settings aren't followed) and follows it: each edition's User folder is watched, as SettingsFile watches its own (a
+// settings.json that's a link: its target's folder too), and the file read again 100 ms after the last change. VS Code installed, or started for the first time, while the app
 // runs is noticed with no polling: the config folder ($XDG_CONFIG_HOME) is watched for an edition's folder, the
 // edition's folder for its User folder, which is then followed. A file that isn't JSON: the settings last read this run
 // stay, else VS Code's defaults; the log says so once. The desktop's changes come from the shell (nativeTheme's
@@ -45,6 +45,7 @@ import * as path from "node:path";
 import { Emitter, type Disposable, type Event } from "../events";
 import type { AppTheme, ThemeKey, ThemeKind, ThemeScheme } from "../shared/theme";
 import { stripJsonc, vscodeFiles } from "./importSettings";
+import { LinkWatch } from "./settingsFile";
 
 export type { AppTheme, PageTheme, ThemeKey, ThemeKind, ThemeScheme } from "../shared/theme";
 
@@ -203,6 +204,7 @@ export class ThemeFollower implements Disposable {
   private brokenSaid = false;
   private chosen: AppTheme;
   private readonly watchers = new Map<string, fs.FSWatcher>(); // (by the folder watched)
+  private readonly links: LinkWatch[]; // (each edition's settings.json that's a link)
   private timer: NodeJS.Timeout | undefined;
   private disposed = false;
   private readonly changed = new Emitter<AppTheme>();
@@ -213,6 +215,7 @@ export class ThemeFollower implements Disposable {
     this.desktop = { dark: desktop.dark, highContrast: desktop.highContrast };
     this.read();
     this.chosen = this.choose();
+    this.links = vscodeFiles(env).map((file) => new LinkWatch(file, () => this.heard(), (m) => log(`VS Code's theme: ${m}`)));
     this.arm();
   }
 
@@ -241,6 +244,7 @@ export class ThemeFollower implements Disposable {
     this.timer = undefined;
     for (const watcher of this.watchers.values()) watcher.close();
     this.watchers.clear();
+    for (const link of this.links) link.dispose();
     this.changed.dispose();
   }
 
@@ -264,6 +268,19 @@ export class ThemeFollower implements Disposable {
         this.watch(user, () => true);
       } else this.watch(editions[i], (name) => name === null || name === "User");
     });
+    for (const link of this.links) link.arm();
+  }
+
+  // Something watched changed: the settings read again, 100 ms after the last
+  private heard(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      if (this.disposed) return;
+      this.arm();
+      if (this.read()) this.update();
+    }, DEBOUNCE_MS);
+    this.timer.unref();
   }
 
   private unwatch(dir: string): void {
@@ -277,15 +294,7 @@ export class ThemeFollower implements Disposable {
     if (this.watchers.has(dir) || !fs.existsSync(dir)) return;
     try {
       const watcher = fs.watch(dir, (_event, name) => {
-        if (!matters(name === null ? null : String(name))) return;
-        if (this.timer) clearTimeout(this.timer);
-        this.timer = setTimeout(() => {
-          this.timer = undefined;
-          if (this.disposed) return;
-          this.arm();
-          if (this.read()) this.update();
-        }, DEBOUNCE_MS);
-        this.timer.unref();
+        if (matters(name === null ? null : String(name))) this.heard();
       });
       watcher.on("error", (e) => {
         this.log(`VS Code's theme: watching ${dir} failed: ${e.message}`);

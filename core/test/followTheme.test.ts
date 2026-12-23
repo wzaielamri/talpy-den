@@ -324,6 +324,24 @@ test("ThemeFollower: a change of the file reaches onDidChange once, and only whe
   }
 });
 
+// A settings.json kept with your dotfiles is a link, which VS Code writes through: nothing changes in its own folder
+test("ThemeFollower: a settings.json that is a link is followed where it's written", async () => {
+  const w = world();
+  try {
+    const target = path.join(w.env.HOME, "dotfiles", "vscode.json");
+    fs.mkdirSync(path.dirname(target));
+    fs.writeFileSync(target, '{ "workbench.colorTheme": "Dark+" }');
+    fs.mkdirSync(path.dirname(w.file()), { recursive: true });
+    fs.symlinkSync(target, w.file());
+    const f = w.follow(DARK);
+    assert.equal(f.theme.key, "dark-plus");
+    fs.writeFileSync(target, '{ "workbench.colorTheme": "Visual Studio Dark" }');
+    assert.ok(await until(() => f.theme.key === "dark-vs", 5000), f.theme.key);
+  } finally {
+    w.done();
+  }
+});
+
 // VS Code installed, or started for the first time, while the app runs: its folder (Code, then Code/User) comes in the
 // config folder, then its settings.json: followed, with no polling (the folders watched as they come)
 test("ThemeFollower: a VS Code installed while the app runs is followed", async () => {

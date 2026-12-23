@@ -301,6 +301,32 @@ test("a settings.json that is a link is written through it: the link stays and i
   assert.deepEqual(fs.readdirSync(path.dirname(target)), ["talpy-den-settings.json"], "no temp file is left");
 });
 
+test("a settings.json that is a link: a change of its target by another program is noticed, also once it points elsewhere", async () => {
+  const root = tempRoot();
+  const dots = path.join(root, "dotfiles");
+  fs.mkdirSync(dots, { recursive: true });
+  fs.writeFileSync(path.join(dots, "one.json"), JSON.stringify({ recentChats: 7 }));
+  fs.mkdirSync(path.join(root, "other"));
+  fs.writeFileSync(path.join(root, "other", "two.json"), JSON.stringify({ recentChats: 8 }));
+  const dir = path.join(root, "config", "talpy-den");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "settings.json");
+  fs.symlinkSync(path.join(dots, "one.json"), file);
+  const settings = new SettingsFile(file, "app", () => undefined);
+  made.push(settings);
+  const one = nextChange(settings);
+  fs.writeFileSync(path.join(dots, "one.json"), JSON.stringify({ recentChats: 9 }));
+  assert.deepEqual(await one, ["recentChats"]);
+  const linked = nextChange(settings);
+  fs.rmSync(file);
+  fs.symlinkSync(path.join(root, "other", "two.json"), file);
+  assert.deepEqual(await linked, ["recentChats"]);
+  const two = nextChange(settings);
+  fs.writeFileSync(path.join(root, "other", "two.json"), JSON.stringify({ recentChats: 10 }));
+  assert.deepEqual(await two, ["recentChats"]);
+  assert.equal(settings.get("recentChats", 0), 10);
+});
+
 test("a settings.json that is a link to no file yet gets its target written", async () => {
   const root = tempRoot();
   const target = path.join(root, "dotfiles", "settings.json");
