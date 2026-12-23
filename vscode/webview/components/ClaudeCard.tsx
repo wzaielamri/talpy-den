@@ -1,4 +1,4 @@
-// Claude in the app's Settings → Agents (AgentsPage.tsx), the first agent there: its version on the machine shown, a line
+// Claude on the Agents page (AgentsPage.tsx), the first agent there: its version on the machine shown, a line
 // per account (Sign In… or Sign Out…, and a menu with Make Default, its claude-NAME command, Hide or Show, Remove…), what
 // its new chats start with and Add Account… (Add Agent…'s window, on it). Everything it shows is the window's session's
 // (accountsPage, to the page that asked: core/src/accounts.ts), and every button is an ask of the session's, which runs

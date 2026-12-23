@@ -458,7 +458,7 @@ test("a server's chat starts with the servers of the window that starts it, not 
   assert.equal(refused.ok, false);
   assert.match(refused.ok ? "" : refused.message, /This model server isn't in your settings anymore\. Add it again in the app's Settings → Agents\./);
   const vs = await listed.start({ machine: HERE, agent, cwd: root, launch: serverLaunch(fakeLaunch(scenario({ turns: [[]] }))), servers: [other], client: "vscode" });
-  assert.match(vs.ok ? "" : vs.message, /This model server isn't in your settings anymore\. Add it again with Agents… in Talpy Den's ⋯ menu\.$/);
+  assert.match(vs.ok ? "" : vs.message, /This model server isn't in your settings anymore\. Add it again in Agents… \(Talpy Den's ⋯ menu\)\.$/);
   listed.dispose();
   await until(() => !holding(KEY).environ.length);
 });
@@ -516,23 +516,21 @@ test("New chat: each model server an agent of its own, \"<name> (OpenCode)\", wh
   await until(() => !search.busy);
   const offers = search.offers();
   const of = (id: string) => offers.filter((o) => o.id === id).map((o) => [o.machine, o.name, o.ready, o.launch?.argv, o.launch?.env]);
-  assert.deepEqual(of("acp:opencode"), [["", "OpenCode", false, undefined, undefined], ["lab", "OpenCode", true, ["/home/u/.opencode/bin/opencode", "acp"], {}],
-    ["box", "OpenCode", false, undefined, undefined]], "the agent OpenCode: yours alone (elsewhere not installed, with its ways in)");
-  assert.deepEqual(offers.filter((o) => o.id === "acp:opencode").map((o) => o.setup?.install), ["command", undefined, "command"], "Talpy Den's copy isn't yours");
+  assert.deepEqual(of("acp:opencode"), [["lab", "OpenCode", true, ["/home/u/.opencode/bin/opencode", "acp"], {}]], "the agent OpenCode: yours alone, never Talpy Den's copy");
   assert.deepEqual(of(serverAgentId(SERVER.id)), [
     ["", "Lab models (OpenCode)", true, [copy, "acp"], { ...NO_PROJECT_CONFIG }],
     ["lab", "Lab models (OpenCode)", true, ["/home/u/.opencode/bin/opencode", "acp"], { ...NO_PROJECT_CONFIG }],
   ]);
   assert.deepEqual(of(serverAgentId(other.id)).map(([m]) => m), ["", "lab"]);
   assert.equal(search.whyNotOn(serverAgentId(SERVER.id), "box"), "OpenCode isn't installed on box. Install it in the app's Settings → Agents.");
-  // (a VS Code window's: its own Agents… installs Talpy Den's copy)
+  // (a VS Code window's: its own Agents…)
   const vs = searchOf(["acp:opencode"], ["box"], { box: [] }, { servers: [SERVER], client: "vscode" });
   await until(() => !vs.busy);
-  assert.equal(vs.whyNotOn(serverAgentId(SERVER.id), "box"), "OpenCode isn't installed on box. Install it with Agents… in Talpy Den's ⋯ menu.");
+  assert.equal(vs.whyNotOn(serverAgentId(SERVER.id), "box"), "OpenCode isn't installed on box. Install it in Agents… (Talpy Den's ⋯ menu).");
   // (no servers: none offered, OpenCode's command looked for only as the agent OpenCode is)
   const none = searchOf(["acp:gemini"], [""], { "": [] });
   await until(() => !none.busy);
-  assert.deepEqual(none.offers().map((o) => o.id), ["acp:gemini"], "the agent alone (not installed: its ways in)");
+  assert.deepEqual(none.offers(), []);
 });
 
 test("New chat: Goose with each model of a local Ollama, \"goose · <model> (Ollama)\", on this computer where Goose is found: its command, and GOOSE_PROVIDER, GOOSE_MODEL and OLLAMA_HOST alone; Ollama asked only once Goose is found", async () => {
@@ -587,11 +585,11 @@ test("your own OpenCode's version: what --version printed read as a version (its
   assert.equal(ownRefusal("on lab", ownOpenCode("1.0.12")), "Your OpenCode on lab is 1.0.12. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Update it, or install Talpy Den's copy in the app's Settings → Agents.");
   assert.equal(ownRefusal("on this computer", ownOpenCode(null)), "Your OpenCode on this computer didn't report a version. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Update it, or install Talpy Den's copy in the app's Settings → Agents.");
   // (in a VS Code window: only the app installs Talpy Den's copy and keeps a server's key; app's words as they are)
-  assert.equal(forClient(ownRefusal("on lab", ownOpenCode("1.0.12")), "vscode"), "Your OpenCode on lab is 1.0.12. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Update it, or install Talpy Den's copy with Agents… in Talpy Den's ⋯ menu.");
+  assert.equal(forClient(ownRefusal("on lab", ownOpenCode("1.0.12")), "vscode"), "Your OpenCode on lab is 1.0.12. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Update it, or install Talpy Den's copy in Agents… (Talpy Den's ⋯ menu).");
   assert.equal(forClient("The key kept for Lab isn't one line of text. Enter it again in the app's Settings → Agents.", "vscode"),
-    "The key kept for Lab isn't one line of text. Enter it again with Agents… in Talpy Den's ⋯ menu.");
+    "The key kept for Lab isn't one line of text. Enter it again in Agents… (Talpy Den's ⋯ menu).");
   assert.equal(forClient("This model server isn't in your settings anymore. Add it again in the app's Settings → Agents.", "vscode"),
-    "This model server isn't in your settings anymore. Add it again with Agents… in Talpy Den's ⋯ menu.");
+    "This model server isn't in your settings anymore. Add it again in Agents… (Talpy Den's ⋯ menu).");
   assert.equal(forClient(ownRefusal("on lab", ownOpenCode("1.0.12")), "app"), ownRefusal("on lab", ownOpenCode("1.0.12")));
   assert.equal(ownRefusal("on lab", ownOpenCode("3.0.0")), "Your OpenCode on lab is 3.0.0. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Use a version before 3.0, or install Talpy Den's copy in the app's Settings → Agents.");
   assert.deepEqual([OPENCODE_FLOOR, OPENCODE_BEFORE], ["2.5.1", "3.0.0"]);

@@ -26,14 +26,9 @@ const VSCODE_ONLY = /VS\s+Code|editor tab|this window's terminal|a terminal of t
 const ALLOWED: Record<string, string[]> = {
   "core/src/actions.ts": [
     "nor in VS Code's Claude Code extension", // (where claude was looked for: the program's extension, its own claude)
-    "and in VS Code's Claude Code extension", // (the same, as a Check Again that found nothing says it, in the agents' words)
     "a terminal of a VS Code window connected to", // (a host's chat in VS Code's terminal there: the program it runs in)
     "Open in VS Code", // (a host's chat in VS Code's Claude Code panel, handed to VS Code connected to it)
-    "In VS Code", // (New Chat…'s Claude Code chat tab: VS Code's panel)
-    "in VS Code, in a folder you pick", // (the app's: VS Code's panel, through jump.py)
-    "A Claude Code chat tab in VS Code", // (the same, its folder)
-    "Claude Code's chat tab in VS Code", // (the same, in the app's New Chat dialog)
-    "The folder VS Code opens it in",
+    "Claude Code's chat tab in VS Code", // (the app's New Chat…: VS Code's panel, through jump.py)
     "Couldn't open a new chat in VS Code",
     // (the command, by the title and category the app's command menu shows it under too: it has every command of
     // VS Code's palette)

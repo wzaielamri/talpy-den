@@ -13,7 +13,8 @@
 //   counted from when it came while the page is visible (one with actions stays till it's answered: toastExpires);
 //   each said as it comes through VS Code's alert region, as its notifications are (util/aria.ts);
 // - a status message, and a task's progress in the "window": VS Code's status bar text, at the bottom left;
-// - the app's New chat dialog (NewChatDialog.tsx), over the dimmed page as a modal message: its own keys.
+// - the New Chat dialog (NewChatDialog.tsx), over the dimmed page as a modal message: its own keys. It's the one dialog VS
+//   Code's pages draw too (the rest are VS Code's own there).
 // The keys are VS Code's (its quick input's on Linux, read in the installed 1.147 bundle: quickInput.next and previous,
 // pageNext and pagePrevious, first and last, nextSeparator and previousSeparator, each with the modifiers it's bound
 // with): ↑ ↓ and Ctrl+↑ ↓ move the cursor past headings and round, PageUp and PageDown (with Ctrl or Alt too) a page,

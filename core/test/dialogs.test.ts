@@ -464,23 +464,25 @@ test("two dialogs at once: each answer goes to its own caller", async () => {
 // back once; a page that goes, as dismissed
 test("newChat: Choose a Folder… is told back while it's open; its answer comes back once", async () => {
   const { page, dialogs, asked } = setup();
-  const form = { title: "New Chat", entries: [] } as unknown as NewChatForm;
-  let folders = ["/srv/new"];
+  const form = { title: "New Chat", entries: [{ id: "e", machine: "", account: { other: "choose" } }, { id: "typed", machine: "lab", account: { other: "type" } }] } as unknown as NewChatForm;
+  const folders = ["/srv/new"];
+  const chosenFor: string[] = [];
   const answer: NewChatAnswer = { go: true, machine: "", entry: "e", task: "Fix it", folder: { kind: "chosen", path: "/srv/new" }, place: "terminal", when: "now", model: "", effort: "", mode: "" };
-  const asking = dialogs.newChat(form, async () => folders.shift());
+  const asking = dialogs.newChat(form, async (entry) => (chosenFor.push(entry.id), folders.shift()));
   await turns();
   const d = page.last("newChat");
   assert.deepEqual([asked, d.form, dialogs.modalOn(page)], [[true], form, true], "it holds its window's keys and close, as a modal box does");
-  page.say({ type: "dialogChoose", id: d.id });
+  page.say({ type: "dialogChoose", id: d.id, entry: "e" });
   await turns();
-  page.say({ type: "dialogChoose", id: d.id }); // (cancelled this time: nothing told)
+  page.say({ type: "dialogChoose", id: d.id, entry: "e" }); // (cancelled this time: nothing told)
+  for (const entry of ["typed", "gone"]) page.say({ type: "dialogChoose", id: d.id, entry }); // (one typed on its host, one not listed: not asked)
   await turns();
-  assert.deepEqual(page.updates(d.id), [{ type: "dialogUpdate", id: d.id, chosen: "/srv/new" }]);
+  assert.deepEqual(page.updates(d.id), [{ type: "dialogUpdate", id: d.id, chosen: { machine: "", path: "/srv/new" } }]);
+  assert.deepEqual(chosenFor, ["e", "e"], "for the agent it's chosen for");
   page.say({ type: "dialogAnswer", id: d.id, newChat: answer });
   assert.deepEqual(await asking, answer);
   assert.deepEqual([page.closes(d.id), dialogs.modalOn(page)], [1, false]);
   // its page gone: as dismissed
-  folders = [];
   const gone = dialogs.newChat(form, async () => undefined);
   await turns();
   page.close();

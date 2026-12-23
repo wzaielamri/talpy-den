@@ -148,7 +148,7 @@ interface Fresh {
   plan: { slug: string; profileDir: string; title: string } | null;
   task: string; // sent as its first message once the tab is ready
   draft?: string; // or put in its box, to send yourself (Continue in a New Chat's handoff note)
-  options?: ChatStartOptions; // the model, effort and mode it starts with (the app's New Chat dialog's; none: the settings')
+  options?: ChatStartOptions; // the model, effort and mode it starts with (the New Chat dialog's; none: the settings')
 }
 
 // The account a tab's chat is on (its name and its ⋯ in the header; Continue in a New Chat starts there): the group its

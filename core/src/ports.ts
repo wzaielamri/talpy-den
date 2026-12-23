@@ -98,7 +98,7 @@ export interface ChatPanesPort {
   // The chat's pane, opened or brought up as open does, its find bar open at those words (a chat Find a Chat found)
   openAt(chat: ChatRef, find: ChatFind): void;
   // A new chat in a pane of its own, nothing started yet; plan: one it carries out (actions' newChat); draft: put in its
-  // box to send yourself; options: the model, effort and mode it starts with (the app's New Chat dialog's; none: the
+  // box to send yourself; options: the model, effort and mode it starts with (the New Chat dialog's; none: the
   // new-chat settings, as it starts)
   openNew(group: Group, folder: { path: string; short: string }, task?: string, plan?: PlanItem, draft?: string, options?: ChatStartOptions): void;
   // An answer to what a waiting chat asks, to the prompt shown and no other; changed: it asks something
@@ -191,6 +191,7 @@ export interface ChatPlace {
 export interface ViewPage {
   readonly id: string; // (the host's own name for it, one per page)
   readonly editorTab: boolean; // an editor tab's (Open in Editor Tab), not the side bar's view
+  readonly agents?: boolean; // the Agents page alone (VS Code's Agents…), not the dashboard
   readonly visible: boolean; // on screen
   readonly ready: boolean; // its script said "ready" (a page shown before this core began)
   post(message: HostMessage): void; // (nothing once it's closed)

@@ -152,10 +152,10 @@ export interface HostServices {
   quickPick<T extends PickItem>(options: QuickPickOptions): QuickPick<T>; // (shown once show() is called)
   input(options?: InputOptions): Promise<string | undefined>;
   choose(options: ChooseOptions): Promise<string[] | undefined>;
-  // The app's New Chat dialog (shared/newChat.ts): every choice of a new chat at once, answered once (its go false:
-  // cancelled; undefined: gone, its page closed). Only the app has it; VS Code's New Chat… is its quick pick. later:
-  // the form as it changes while the dialog is open (other agents found): it shows the last one, then each newer
-  newChatDialog?(form: NewChatForm, later?: NewChatForms): Promise<NewChatAnswer | undefined>;
+  // The New Chat dialog (shared/newChat.ts), drawn by one of the window's pages: every choice of a new chat at once,
+  // answered once (its go false: cancelled; undefined: gone, its page closed). later: the form as it changes while the
+  // dialog is open (other agents found): it shows the last one, then each newer
+  newChatDialog(form: NewChatForm, later?: NewChatForms): Promise<NewChatAnswer | undefined>;
   saveTo(options: SaveOptions): Promise<string | undefined>; // (undefined: Escape)
   progress<R>(options: { where: "window" | "notification"; title: string }, task: () => Promise<R>): Promise<R>;
   statusMessage(text: string, ms: number): void;
@@ -188,7 +188,8 @@ export interface HostServices {
   // This computer's file shown in the system's file manager (actions' Show It); VS Code: "revealFileInOS"
   revealFile(path: string): Promise<void>;
   // The settings shown at one: query is a talpyDen setting's full id ("talpyDen.oldChats"; the dashboard's
-  // Settings button); VS Code: "workbench.action.openSettings"
+  // Settings button); VS Code: "workbench.action.openSettings". Or the Agents page (shared/agentsAt.ts): the app's, a
+  // section of its settings; VS Code's, a tab of its own
   openSettings(query: string): Promise<void>;
   // Talpy Den's dashboard (its list of chats) brought up and shown, the window to the front (actions' nextChat
   // with no chat left, the away digest's Show Chats); VS Code: "talpyDen.view.focus"

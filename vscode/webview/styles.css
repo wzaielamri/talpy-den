@@ -8797,7 +8797,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   }
 }
 
-/* The app's New chat dialog (NewChatDialog.tsx): over the dimmed page as a modal message, a little under the window's
+/* The New Chat dialog (NewChatDialog.tsx), the app's and VS Code's: over the dimmed page as a modal message, a little under the window's
    top, in the box's colours, border, corners and shadow (the dialog box's above: editorWidget, widget.border,
    cornerRadius-large); its controls VS Code's own (the input's, the dropdown's, the buttons'); where it opens, a switch
    whose picked half is framed, never filled; the model, effort and mode as chips, each a menu */
@@ -8977,6 +8977,13 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
 
 .nc-none {
   flex-wrap: wrap;
+}
+
+/* (the window's own folder, which can't be picked: a line as tall as the control in its place) */
+.nc-own.nc-plain {
+  max-width: 100%;
+  min-height: 26px;
+  margin-left: 0;
 }
 
 /* A folder, and the controls that are dropdowns: VS Code's dropdown's colours, 26 px */
@@ -9584,10 +9591,18 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
    title with its section in bold, its description and its control, the
    modified bar at its left, the gear (More Actions...) left of it, shown on
    its hover or focus; the sections' list at its left, VS Code's table of
-   contents. VS Code's page never shows it. */
+   contents. VS Code shows its Agents section alone, in a tab (AgentsTab.tsx). */
 
 .settings-page:focus {
   outline: none;
+}
+
+/* (VS Code's Agents tab: no header over it, the sections' column as wide as VS Code's settings') */
+.agents-tab {
+  box-sizing: border-box;
+  max-width: 1000px;
+  margin: 0 auto;
+  padding-top: 10px;
 }
 
 /* (the header's height, which the sections' list stays under) */

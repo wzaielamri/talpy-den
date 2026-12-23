@@ -6,7 +6,7 @@
 //
 // - The tab scenario: activate, the view's page ready (the view open as the window starts) and its first state;
 //   the short chat's pane opens (openPane) and gets its conversation; Find Chat's pick list opens, "Bench" is typed
-//   in it, then Escape; New Chat's pick, cancelled; New Chat again, in a terminal, the made-up home picked as its
+//   in it, then Escape; New Chat's dialog on the view's page, cancelled; New Chat again, in a terminal, the made-up home picked as its
 //   folder (its terminal opens); talpyDen.recentChats set to 1 (checked again: the state is sent again, two recent chats in it); Refresh; demo mode on (its message); the pane
 //   closed. Not in demo mode before that: clicks there do nothing.
 //   The side bar's: activate and the view's first state; the short chat opens in Talpy Chat's view (VS Code makes
@@ -185,6 +185,11 @@ function normalizer(clock: number, start: number, ends: number[]) {
       const id = `${key}:${value}`;
       if (!numbered.has(id)) numbered.set(id, [...numbered.keys()].filter((k) => k.startsWith(`${key}:`)).length + 1);
       return `<${key}#${numbered.get(id)}>`;
+    }
+    // (a dialog's id: counted in this process, both legs')
+    if (typeof value === "number" && key === "id") {
+      if (!numbered.has(`id:${value}`)) numbered.set(`id:${value}`, [...numbered.keys()].filter((k) => k.startsWith("id:")).length + 1);
+      return `<id#${numbered.get(`id:${value}`)}>`;
     }
     if (typeof value === "number") return value >= 1e12 && value < 1e13 ? time(value) : value;
     if (typeof value === "string") {
@@ -480,42 +485,40 @@ async function inTabs({ run, rec, views }: Window): Promise<void> {
   await rec.quiet();
   rec.record("Find Chat: Escape");
 
-  // New Chat: with Gemini CLI added (talpyDen.agents) and installed here (agentBin), its first step asks which one:
-  // Escape there; Claude in it below
-  const agentStep = (from: number) =>
-    rec.quickPicks().slice(from).find((q) => q.visible && q.placeholder === "New chat with…");
+  // New Chat: with Gemini CLI added (talpyDen.agents) and installed here (agentBin), Talpy Den's own dialog on the view's
+  // page: cancelled there; Claude in it below
+  type NewChatShown = Extract<Extract<HostMessage, { type: "dialog" }>["dialog"], { kind: "newChat" }>;
+  const dialogFrom = (from: number) => (views.view.sent.slice(from) as HostMessage[]).flatMap((m) => (m.type === "dialog" && m.dialog.kind === "newChat" ? [m.dialog as NewChatShown] : []))[0];
+  const closedFrom = (from: number) => hasType(views.view.sent.slice(from), "dialogClose");
   stub.overrides.set("agents", { gemini: true });
   stub.changeSettings("talpyDen.agents");
   const before = stub.calls.length;
-  const picksBefore = rec.quickPicks().length;
+  const dialogsAt = views.view.sent.length;
   run("talpyDen.newChat");
-  assert.ok(await until(() => !!agentStep(picksBefore)?.items.some((i) => i.label === "Gemini CLI"), 20000), "New Chat asks which one first");
-  assert.deepEqual([asked("showQuickPick", before).length, asked("showOpenDialog", before).length], [0, 0], "nothing of Claude's asked yet");
-  agentStep(picksBefore)!.hide();
+  assert.ok(await until(() => !!dialogFrom(dialogsAt)?.form.entries.some((e) => e.name === "Gemini CLI"), 20000), "New Chat's dialog, Gemini in it");
+  assert.deepEqual([asked("showQuickPick", before).length, asked("showOpenDialog", before).length], [0, 0], "nothing of VS Code's asked");
+  views.view.page({ type: "dialogAnswer", id: dialogFrom(dialogsAt).id, newChat: null });
+  assert.ok(await until(() => closedFrom(dialogsAt), 20000), "closed");
   await rec.quiet();
   rec.record("New Chat cancelled");
 
   // New Chat again, in a terminal, a folder picked (Choose a Folder…, then the made-up home in the folder dialog):
-  // its terminal opens, shown, the chat's command in it (the pick list as the window shows it: its rows' labels,
-  // an "In a terminal" line over that section's)
-  stub.answers.set("showQuickPick", (items: { label: string; kind?: number }[]) => {
-    const terminalsAt = items.findIndex((i) => i.label === "In a terminal");
-    return items.slice(terminalsAt + 1).find((i) => i.label === "$(folder-opened) Choose a Folder…");
-  });
+  // its terminal opens, shown, the chat's command in it
   stub.answers.set("showOpenDialog", () => [vscode.Uri.file(environment.home)]);
   try {
     const opened = stub.calls.length;
-    const picksAt = rec.quickPicks().length;
+    const from = views.view.sent.length;
     run("talpyDen.newChat");
-    assert.ok(await until(() => !!agentStep(picksAt), 20000), "its first step");
-    const step = agentStep(picksAt)!;
-    step.select(step.items.filter((i) => i.label === "Claude"));
-    step.accept();
+    assert.ok(await until(() => !!dialogFrom(from), 20000), "its dialog");
+    const { id, form } = dialogFrom(from);
+    const claude = form.entries.find((e) => e.name === "Claude")!;
+    views.view.page({ type: "dialogChoose", id, entry: claude.id });
+    assert.ok(await until(() => (views.view.sent.slice(from) as HostMessage[]).some((m) => m.type === "dialogUpdate" && !!m.chosen), 20000), "the folder told");
+    views.view.page({ type: "dialogAnswer", id, newChat: { go: true, machine: "", entry: claude.id, task: "", folder: { kind: "chosen", path: environment.home }, place: "terminal", when: "now", ...claude.starts } });
     assert.ok(await until(() => asked("createTerminal", opened).length > 0 || rec.terminalsMade() > 0, 20000), "its terminal");
     await rec.quiet();
     rec.record("New Chat in a terminal");
   } finally {
-    stub.answers.delete("showQuickPick");
     stub.answers.delete("showOpenDialog");
   }
 

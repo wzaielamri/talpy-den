@@ -28,6 +28,7 @@ import { ChatSurfaces } from "./chatPane";
 import { NEW_CHAT_HERE } from "./chatSurface";
 import { initDocs } from "./doc";
 import { carryOverSettings, settingNames } from "./legacySettings";
+import { dialogPage } from "./pageDialogs";
 import { PlanReview, planFileOf } from "./planReview";
 import { registerPreview, setUpUsageBars } from "./statuslinePreview";
 import { terminalLinkOf, Terminals } from "./terminals";
@@ -78,6 +79,11 @@ export function activate(context: vscode.ExtensionContext): void {
   const editor = new VsCodeEditor(host, review);
   const terminals = new Terminals(host, codeDir);
   const surfaces = new ChatSurfaces(context.extensionUri, host, window);
+  // (New Chat… and the Agents page: Talpy Den's own, as in the app)
+  host.shows({
+    dialogPage: () => dialogPage([...viewHost.dialogPages, ...surfaces.dialogPages], () => viewHost.sideBarDialogs()),
+    showAgents: (at) => viewHost.showAgents(at),
+  });
   context.subscriptions.push(surfaces.sideBar()); // (Talpy Chat's view in the secondary side bar: talpyDen.chatPlace)
   // The window's Python worker for its status checks when it runs the core itself (one Python that stays, not
   // one every 2 s; started at the first check, ended with the window)
@@ -95,7 +101,10 @@ export function activate(context: vscode.ExtensionContext): void {
     env: process.env, build: BUILD, client: "vscode", host, ports, settingKeys, settingsQuery, log: (m) => log.info(m),
     environmentChanged: vscode.window.onDidChangeVisibleTextEditors,
     inProcess: () => startOwnSession(makeAgents, (agents) => startSession(host, ports, { codeDir, settingsQuery, workers, ...agents })),
-    waiting: (on) => viewHost.holdMessages(on),
+    waiting: (on) => {
+      viewHost.holdMessages(on);
+      if (on) host.closeDialogs(); // (its core's gone: nobody would hear the answer)
+    },
   });
   windowSession = session;
 

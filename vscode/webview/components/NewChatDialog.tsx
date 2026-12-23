@@ -1,10 +1,10 @@
-// The app's New chat dialog (core/src/shared/newChat.ts: the core asks it for New Chat… in the app, everywhere it starts
-// one; VS Code keeps its quick picks). Calm and compact, its choices as controls: in the title line the agent (each
-// Claude account and each other agent ready on the machine picked, the default marked, Add Agent… last) and the machine
-// (a menu where there are several); the task; the folder (the newest preselected; a menu of the others, Home and Choose
-// a Folder… or Type a Folder…; none known yet: those two up front), where it opens (Talpy Chat, Terminal, Claude Code:
-// where there's a choice), and the model, effort and mode it starts with, for this chat alone: those the agent offers,
-// starred models first. Start, or its ▾: a task with no window, now, after the usage limit resets or later (Claude's).
+// The New Chat dialog, the app's and VS Code's (core/src/shared/newChat.ts: the core asks it for New Chat…, everywhere it
+// starts one). Calm and compact, its choices as controls: in the title line the agent (each Claude account and each other
+// agent ready on the machine picked, the default marked, Add Agent… last) and the machine (a menu where there are
+// several); the task; the folder (the newest preselected; a menu of the others, Home and Choose a Folder… or Type a
+// Folder…; none known yet: those two up front; the window's own, where the place picked always opens there), where it
+// opens (Talpy Chat, Terminal, Claude Code: where there's a choice), and the model, effort and mode it starts with, for
+// this chat alone: those the agent offers, starred models first. Start, or its ▾: a task with no window, now, after the usage limit resets or later (Claude's).
 // Nothing ready on the machine picked: so, with Add Agent…. The core sent every choice and the words about what happens
 // where; util/newChat.ts keeps what's picked, and the answer goes back once (DialogLayer: Shown).
 // Keys: the layer hands it every key while it shows (none reaches the page): Enter in the task starts (Shift+Enter: a
@@ -20,7 +20,7 @@ import type { NewChatOpen, Shown } from "../util/dialogState";
 import { AGENT_ICON, I, Icon, type IconName, TalpyChatLogo } from "../util/icons";
 import {
   accountOf, agentRows, answerFor, chipsOf, entryOf, folderLabel, folderPicked, followForm, initialState, laterChoices, machineLabel,
-  type NewChatState, noneReady, picked, placeHint, placeShown, searchHint, startProblem, taskHint, withEntry, withMachine, WORDS,
+  type NewChatState, noneReady, ownFolder, picked, placeHint, placeShown, searchHint, startProblem, taskHint, withChosen, withEntry, withMachine, WORDS,
 } from "../util/newChat";
 import { ChoiceMenu, choiceRows, firstActive, keyAt, menuKey, rowAt, type MenuRow } from "./ChoiceMenu";
 
@@ -58,7 +58,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     if (n.told === told.current) return;
     told.current = n.told;
     const chosen = n.chosen;
-    setSt((x) => picked(x, { chosen, folder: { kind: "chosen", path: chosen } }));
+    if (chosen) setSt((x) => withChosen(x, chosen));
   }, [n.told]);
 
   // A newer form (a machine answered, a model starred): what's picked stays
@@ -113,7 +113,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     focusTyped.current = true;
     setSt((x) => picked(x, { folder: { kind: "typed", text: x.typed } }));
   };
-  const chooseFolder = () => s.chooseFolder(n);
+  const chooseFolder = () => s.chooseFolder(n, now.current.st.entry);
 
   // Each menu's rows, as things stand (query: what's typed in its search box)
   const rows = (which: MenuId, query = ""): MenuRow[] => {
@@ -136,8 +136,8 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
           key: `f:${f.path}`, label: f.short, detail: f.note, icon: I.folder, checked: st.folder.kind === "listed" && st.folder.path === f.path,
           pick: () => set({ folder: { kind: "listed", path: f.path } }),
         }));
-        if (st.chosen && a.other === "choose" && !a.folders.some((f) => f.path === st.chosen)) {
-          const chosen = st.chosen;
+        const chosen = st.chosen?.machine === st.machine ? st.chosen.path : "";
+        if (chosen && a.other === "choose" && !a.folders.some((f) => f.path === chosen)) {
           out.unshift({ key: "chosen", label: folderLabel(a, { ...st, folder: { kind: "chosen", path: chosen } })?.text ?? chosen, icon: I.folder,
                         checked: st.folder.kind === "chosen", pick: () => set({ folder: { kind: "chosen", path: chosen } }) });
         }
@@ -248,6 +248,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   });
 
   const shownFolder = folderLabel(a, st);
+  const own = ownFolder(a, st);
   const none = st.folder.kind === "none";
   const typing = st.folder.kind === "typed";
   const typedWrong = typing && !!st.typed.trim() && !folderPicked(a, st);
@@ -315,7 +316,9 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
           {/* (the labels' column as wide as its widest label, shown or not) */}
           <Label id={id("folder-label")}>{WORDS.folder}</Label>
           <div class="nc-control">
-            {typing ? (
+            {own !== null ? (
+              <span class="nc-account nc-plain nc-own"><Icon name={I.folder} /><span class="nc-text">{own}</span></span>
+            ) : typing ? (
               <span class="nc-wrap nc-typed-row">
                 <input ref={typedBox} class={"nc-typed" + (typedWrong ? " problem" : "")} type="text" value={st.typed} placeholder={WORDS.typedHint}
                   spellcheck={false} autocomplete="off" aria-labelledby={id("folder-label")} aria-invalid={typedWrong}
@@ -349,7 +352,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
                 {menuFor("folder", WORDS.folder)}
               </span>
             )}
-            {typedWrong ? <div class="nc-note problem">{WORDS.typedProblem}</div> : null}
+            {typedWrong && own === null ? <div class="nc-note problem">{WORDS.typedProblem}</div> : null}
           </div>
 
           {placeRow ? (

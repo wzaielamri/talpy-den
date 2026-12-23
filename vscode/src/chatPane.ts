@@ -16,6 +16,7 @@ import type { ChatPage, ChatPlace, ChatWhere, PaneSurface, PaneSurfaces } from "
 import { type Settings, settingsOf } from "../../core/src/settings";
 import { type PageKept, type PaneHostMessage, type PaneMessage, pageKeptOf } from "../../core/src/shared/pane";
 import { CHAT_TO_SIDE, CHAT_TO_TAB, CHAT_VIEW, CHAT_VIEW_CONTEXT, CHAT_VIEW_HAS_CHAT, emptyView, sideBarSupported, ViewSurface } from "./chatSurface";
+import { PageDialogs } from "./pageDialogs";
 import type { VsCodeWindow } from "./vscodeWindow";
 
 // Where the core's chats show: an editor tab each, or the side bar's view
@@ -200,6 +201,11 @@ export class ChatSurfaces implements PaneSurfaces {
       ?? (shown.length === 1 ? shown[0] : undefined);
   }
 
+  // Each chat's page as a dialog's place (pageDialogs.ts)
+  get dialogPages(): readonly PageDialogs[] {
+    return [...this.tabs, ...(this.side ? [this.side] : [])].map((s) => s.dialogs);
+  }
+
   // The side bar's view for a chat: the one it showed closes (a message it held still goes) without the empty view in
   // between, the view shown. Let go (its chat closed, or moved to a tab), the view's empty page, while no other took it
   private viewPanel(view: vscode.WebviewView): ViewSurface {
@@ -266,10 +272,10 @@ function chatWebviewOptions(uri: vscode.Uri, env: Readonly<NodeJS.ProcessEnv>): 
 }
 
 // A chat's page in its panel (an editor tab, or the side bar's view as one), as the core's ChatPanes uses it.
-// Three things the page says are VS Code's alone, done here once (whoever listens) and not passed on: "focus"
+// Four things the page says are VS Code's alone, done here once (whoever listens) and not passed on: "focus"
 // (the side bar's view: whether its keys are this chat's, as VS Code doesn't say which view has the focus),
-// "paste", and "keep" (where the page is: kept for the page a move loads); onDidReceive passes on the rest, until
-// it closes. A move (moveInto) puts its page in another panel: the surface stays, its listeners with it
+// "paste", "keep" (where the page is: kept for the page a move loads), and its answers to a dialog it draws (dialogs);
+// onDidReceive passes on the rest, until it closes. A move (moveInto) puts its page in another panel: the surface stays, its listeners with it
 class ChatSurface implements PaneSurface {
   private panel!: vscode.WebviewPanel;
   private bound: vscode.Disposable[] = []; // (what it listens to its panel with)
@@ -282,6 +288,10 @@ class ChatSurface implements PaneSurface {
   // (focus moving between editors too: the core goes by visible)
   readonly onDidChangeView: Event<void> = this.viewChanged.event;
   readonly onDidDispose: Event<void> = this.gone.event;
+  readonly dialogs = new PageDialogs("chat", {
+    tab: () => !this.inSideBar, visible: () => this.visible, show: () => this.reveal(),
+    send: (m) => void this.panel.webview.postMessage(m),
+  });
 
   // key: its chat's "<host>|<chat id>" as it opened (a tab VS Code made for it: ChatSurfaces.adopt); page: what its page
   // starts with (loaded again on a move); sideFocused: the side bar's chat has the focus, so a tab's keys aren't its own
@@ -298,6 +308,7 @@ class ChatSurface implements PaneSurface {
   moveInto(panel: vscode.WebviewPanel): void {
     const title = this.title;
     for (const d of this.bound.splice(0)) d.dispose();
+    this.dialogs.moved(); // (what it drew stays behind)
     this.bind(panel);
     this.title = title;
     this.load();
@@ -339,6 +350,7 @@ class ChatSurface implements PaneSurface {
     if (this.ended) return;
     this.ended = true;
     for (const d of this.bound.splice(0)) d.dispose();
+    this.dialogs.close();
     this.gone.fire(undefined);
     for (const e of [this.received, this.viewChanged, this.gone]) e.dispose();
   }
@@ -373,6 +385,7 @@ class ChatSurface implements PaneSurface {
   }
 
   private receive(m: unknown): void {
+    if (this.dialogs.take(m)) return;
     const type = m && typeof m === "object" ? (m as { type?: unknown }).type : undefined;
     if (type === "focus") {
       if (this.panel instanceof ViewSurface) this.panel.focus((m as { on?: unknown }).on === true);

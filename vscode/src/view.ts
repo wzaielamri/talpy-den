@@ -1,23 +1,26 @@
-// The dashboard's pages in VS Code: the Activity Bar view's webview, and optionally an editor tab's. Both load
-// the same page (its HTML here, its script dist/webview.js); what they show, and what's done with what they
-// say, is the core's (core/src/dashboardPages.ts, through ViewSurfaces): the page only talks to the extension
-// through messages (core/src/shared/types.ts), never to the network. Here also: the badge on the Activity Bar
-// icon.
+// The dashboard's pages in VS Code: the Activity Bar view's webview, and optionally an editor tab's; and the Agents
+// page (Agents…, the app's Settings → Agents) in a tab of its own. All load the same page (its HTML here, its script
+// dist/webview.js); what they show, and what's done with what they say, is the core's (core/src/dashboardPages.ts,
+// through ViewSurfaces): the page only talks to the extension through messages (core/src/shared/types.ts), never to
+// the network. Here also: the badge on the Activity Bar icon.
 
 import * as crypto from "node:crypto";
 import * as vscode from "vscode";
 import { Emitter } from "../../core/src/events";
 import type { ViewPage, ViewSurfaces } from "../../core/src/ports";
 import { badgeOf } from "../../core/src/shared/model";
+import type { AgentsAt } from "../../core/src/shared/agentsAt";
 import type { HostMessage } from "../../core/src/shared/types";
+import { firstOf, PageDialogs } from "./pageDialogs";
 
 // A page in its webview (the view's or the editor tab's), as the core runs it: what it says is passed on, and
 // whether it said "ready" kept (a core that starts later knows it's loaded); once its view or tab is gone,
 // nothing more (its webview throws from then on). While held (the window has no session: hold), what it says
 // waits, in order, for the session that comes (hold(false)); its "ready" doesn't wait: kept and passed on at once
-// (a core whose hello said it wasn't ready yet hears it then)
+// (a core whose hello said it wasn't ready yet hears it then). What it says of a dialog it draws (dialogs), and which
+// page has the keyboard, is the window's: never the session's, never held
 class WebviewPage implements ViewPage {
-  ready = false;
+  readonly dialogs: PageDialogs;
   private closed = false;
   private held: unknown[] | undefined; // (undefined: not held)
   private received = new Emitter<unknown>();
@@ -28,14 +31,21 @@ class WebviewPage implements ViewPage {
   readonly onDidClose = this.gone.event;
   private listening: vscode.Disposable;
 
-  // isVisible: its view's or tab's visible (asked only while it's open)
-  constructor(readonly id: string, readonly editorTab: boolean, private webview: vscode.Webview, private isVisible: () => boolean) {
+  // at: its view's or tab's visible (asked only while it's open), and brought to the front with the keyboard
+  constructor(readonly id: string, readonly editorTab: boolean, readonly agents: boolean, private webview: vscode.Webview,
+              private at: { visible(): boolean; show(): void }) {
+    this.dialogs = new PageDialogs(agents ? "agents" : "dashboard", { tab: () => editorTab, visible: () => this.visible, show: () => at.show(), send: (m) => void webview.postMessage(m) });
     this.listening = webview.onDidReceiveMessage((m: unknown) => {
-      const ready = !!m && typeof m === "object" && (m as { type?: unknown }).type === "ready";
-      if (ready) this.ready = true;
-      if (this.held && !ready) this.held.push(m);
+      if (this.dialogs.take(m)) return;
+      const type = m && typeof m === "object" ? (m as { type?: unknown }).type : undefined;
+      if (type === "focus") return;
+      if (this.held && type !== "ready") this.held.push(m);
       else this.received.fire(m);
     });
+  }
+
+  get ready(): boolean {
+    return this.dialogs.ready;
   }
 
   hold(on: boolean): void {
@@ -52,7 +62,7 @@ class WebviewPage implements ViewPage {
   }
 
   get visible(): boolean {
-    return !this.closed && this.isVisible();
+    return !this.closed && this.at.visible();
   }
 
   post(message: HostMessage): void {
@@ -68,12 +78,16 @@ class WebviewPage implements ViewPage {
     if (this.closed) return;
     this.closed = true;
     this.listening.dispose();
+    this.dialogs.close();
     this.gone.fire(undefined);
     this.received.dispose();
     this.visibility.dispose();
     this.gone.dispose();
   }
 }
+
+// How long VS Code may take to make the side bar's view once it's asked for
+const MADE_MS = 5000;
 
 export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscode.Disposable {
   static readonly viewId = "talpyDen.view";
@@ -83,7 +97,8 @@ export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscod
   readonly onDidOpen = this.opened.event;
   private made = 0; // (the pages' ids)
   private holding = false; // (the window has no session: what the pages say waits)
-  private panel: vscode.WebviewPanel | undefined;
+  private panel: vscode.WebviewPanel | undefined; // (the dashboard's tab)
+  private agentsPanel: { panel: vscode.WebviewPanel; page: WebviewPage } | undefined;
   private view: vscode.WebviewView | undefined;
   // The Activity Bar badge's: a tree view nobody sees (package.json: when
   // talpyDen.never) badges the container from startup; a webview view's badge
@@ -109,8 +124,20 @@ export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscod
     for (const page of [...this.open]) page.hold(on);
   }
 
+  // The pages as a dialog's place (pageDialogs.ts), and the side bar's view brought up for one, made if it wasn't
+  get dialogPages(): readonly PageDialogs[] {
+    return [...this.open].map((p) => p.dialogs);
+  }
+  async sideBarDialogs(): Promise<PageDialogs | undefined> {
+    const side = () => [...this.open].find((p) => !p.editorTab)?.dialogs;
+    await vscode.commands.executeCommand(`${ViewHost.viewId}.focus`);
+    if (!side()) await firstOf([this.opened.event], MADE_MS);
+    return side();
+  }
+
   dispose(): void {
     this.panel?.dispose();
+    this.agentsPanel?.panel.dispose();
     this.badgeTree.dispose();
     this.opened.dispose();
   }
@@ -119,7 +146,7 @@ export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscod
     this.view = view;
     this.showBadge();
     const webview = view.webview; // (a disposed view's throws: onDidDispose)
-    const page = this.setUp(webview, false, () => view.visible);
+    const page = this.setUp(webview, "view", { visible: () => view.visible, show: () => view.show(false) });
     view.onDidChangeVisibility(() => page.viewChanged(view.visible));
     view.onDidDispose(() => {
       page.close();
@@ -134,21 +161,34 @@ export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscod
       this.panel.reveal();
       return;
     }
-    const panel = vscode.window.createWebviewPanel("talpyDen.panel", "Talpy Den", vscode.ViewColumn.Active, {
+    this.panel = this.tab("talpyDen.panel", "Talpy Den", "tab", () => (this.panel = undefined)).panel;
+  }
+
+  // The Agents page, in its tab (brought to the front if it's open). at.add: with Add Agent… open on that machine
+  showAgents(at: AgentsAt): void {
+    if (this.agentsPanel) this.agentsPanel.panel.reveal();
+    else this.agentsPanel = this.tab("talpyDen.agents", "Talpy Den: Agents", "agents", () => (this.agentsPanel = undefined));
+    const { page } = this.agentsPanel;
+    if (at.add !== undefined) void page.dialogs.shown().then((there) => there && page.post({ type: "showAgents", add: at.add }));
+  }
+
+  // A page in an editor tab of its own; closed: once its tab is
+  private tab(viewType: string, title: string, kind: "tab" | "agents", closed: () => void): { panel: vscode.WebviewPanel; page: WebviewPage } {
+    const panel = vscode.window.createWebviewPanel(viewType, title, vscode.ViewColumn.Active, {
       enableScripts: true,
       retainContextWhenHidden: true,
       localResourceRoots: this.roots(),
     });
     panel.iconPath = vscode.Uri.joinPath(this.extensionUri, "media", "talpy.svg");
-    this.panel = panel;
     const webview = panel.webview; // (a closed panel's throws: onDidDispose)
-    const page = this.setUp(webview, true, () => panel.visible);
+    const page = this.setUp(webview, kind, { visible: () => panel.visible, show: () => panel.reveal() });
     panel.onDidChangeViewState(() => page.viewChanged(panel.visible));
     panel.onDidDispose(() => {
       page.close();
-      this.panel = undefined;
+      closed();
     });
     this.opened.fire(page);
+    return { panel, page };
   }
 
   // The count on the Activity Bar icon: chats that need you, else chats that
@@ -169,20 +209,20 @@ export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscod
     return [vscode.Uri.joinPath(this.extensionUri, "dist"), vscode.Uri.joinPath(this.extensionUri, "vendor", "pets")];
   }
 
-  private setUp(webview: vscode.Webview, editorTab: boolean, visible: () => boolean): WebviewPage {
+  private setUp(webview: vscode.Webview, kind: "view" | "tab" | "agents", at: { visible(): boolean; show(): void }): WebviewPage {
     webview.options = { enableScripts: true, localResourceRoots: this.roots() };
-    webview.html = this.html(webview, editorTab);
-    const page = new WebviewPage(`${editorTab ? "tab" : "view"}-${++this.made}`, editorTab, webview, visible);
+    webview.html = this.html(webview, { editorTab: kind !== "view", ...(kind === "agents" ? { page: kind } : {}) });
+    const page = new WebviewPage(`${kind}-${++this.made}`, kind !== "view", kind === "agents", webview, at);
     if (this.holding) page.hold(true);
     this.open.add(page);
     page.onDidClose(() => this.open.delete(page));
     return page;
   }
 
-  private html(webview: vscode.Webview, editorTab: boolean): string {
+  private html(webview: vscode.Webview, start: { editorTab: boolean; page?: "agents" }): string {
     const nonce = crypto.randomBytes(16).toString("base64");
     const asset = (...p: string[]) => webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, ...p)).toString();
-    const config = JSON.stringify({ editorTab });
+    const config = JSON.stringify(start);
     // Scripts run only with the nonce, and nothing loads from outside the
     // extension. Styles may also be set inline (the pets move by element
     // styles).

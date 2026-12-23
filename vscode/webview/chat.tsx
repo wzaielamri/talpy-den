@@ -1,7 +1,7 @@
 // Talpy Chat's page (VS Code's Talpy Chat tab, src/chatPane.ts; the app's chat window, app/pages/chat.html): one chat
 // view (chat/ChatView.tsx) on the page's own channel, its window's messages (chat/scope.ts pageChannel). A page has one
-// acquireVsCodeApi(): this calls it, and the view talks only through its channel. Over it the page's dialogs (for a
-// host with none of its own: the app's) and, in the app, its command menu, Talpy Chat's commands in it.
+// acquireVsCodeApi(): this calls it, and the view talks only through its channel. Over it the page's dialogs (every one of
+// the app's; New Chat in VS Code) and, in the app, its command menu, Talpy Chat's commands in it.
 
 // (first: the dialog layer's key listener is registered as its module loads, so it's the first of the page's, whatever
 // order the page draws in; a box's keys must never reach the page's own listeners)
@@ -41,8 +41,8 @@ function start(): void {
   root.id = "root";
   document.body.appendChild(root);
   render(<ChatView channel={channel} config={window.CLAUDE_CHAT} place="page" />, root);
-  // (dialogs the page draws for a host with none of its own, over it: VS Code never sends one. Its capture listener
-  // for keys must stay the page's first: it is, registered as DialogLayer.tsx loads, not as this draws)
+  // (dialogs the page draws, over it: every one of the app's; New Chat in VS Code. Its capture listener for keys must
+  // stay the page's first: it is, registered as DialogLayer.tsx loads, not as this draws)
   const dialogs = document.createElement("div");
   dialogs.id = "dialogs";
   document.body.appendChild(dialogs);

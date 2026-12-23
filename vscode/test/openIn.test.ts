@@ -27,6 +27,7 @@ import {
   terminalReopenHint,
   thisWindowFirst,
 } from "../../core/src/shared/model";
+import type { NewChatAnswer, NewChatForm } from "../../core/src/shared/newChat";
 import type { Group, PlanItem } from "../../core/src/shared/types";
 import * as vscode from "vscode";
 import { host } from "./useHost";
@@ -39,6 +40,23 @@ import type { Terminals } from "../src/terminals";
 import { VsCodeEditor } from "../src/vscodeEditor";
 
 const chat = { kind: "interactive", entrypoint: "cli", state: "idle", pid: 42 };
+
+// New Chat…'s dialog answered (its page: newChatDialog.test.ts) while run() goes: the forms it was shown with
+async function newChats(answer: (form: NewChatForm) => Partial<NewChatAnswer> | undefined, run: (forms: NewChatForm[]) => Promise<void>): Promise<void> {
+  const forms: NewChatForm[] = [];
+  const own = host.newChatDialog;
+  host.newChatDialog = async (form) => {
+    forms.push(form);
+    const a = answer(form);
+    return a && { go: true, machine: form.machine, entry: form.entry, task: "", folder: { kind: "none" }, place: "talpy", when: "now", ...form.entries.find((e) => e.id === form.entry)!.starts, ...a };
+  };
+  try {
+    await run(forms);
+  } finally {
+    host.newChatDialog = own;
+  }
+}
+const accountIn = (form: NewChatForm) => form.entries.find((e) => e.id === form.entry)!.account;
 
 test("a chat with a process can be stopped, whatever it's doing; a working one interrupted", () => {
   assert.equal(canEndChat(chat), true);
@@ -167,61 +185,45 @@ test("in a Remote-SSH window, the section of its host comes first, then this com
   assert.deepEqual(thisWindowFirst([h("lab"), h("podman:web")]), { first: [], rest: [h("lab"), h("podman:web")] }, "a local window: as before");
 });
 
-test("New Chat… on an SSH host offers Talpy Chat in its folders, or says why not in its section's place", async () => {
-  const stub = vscode as unknown as typeof import("./vscode-stub");
-  const window = stub.window as unknown as Record<string, unknown>;
-  const pick = window.showQuickPick;
-  const shown: { label: string; description?: string; kind?: number }[][] = [];
-  window.showQuickPick = async (items: { label: string; description?: string; kind?: number }[]) => (shown.push(items), undefined);
-  try {
-    const group = (host: string) => ({
-      id: host || "w", title: "work", chatProfile: ".claude", profileKeys: [".claude"], sessions: [], homeChatCommand: "cd ~ 2>/dev/null; claude", host: host || undefined,
-      projects: [{ path: "/srv/app", short: "~/app", newChatCommand: "cd /srv/app 2>/dev/null; claude", trusted: true },
-                 { path: "/srv/web", short: "~/web", newChatCommand: "cd /srv/web 2>/dev/null; claude", trusted: true }],
-    } as unknown as Group);
-    let answered = true;
-    const dash = { opened() {}, demo: false, currentHost: "build-server",
-      state: () => ({ status: { groups: [group("")], cli: { installed: true } },
-                      hosts: [{ name: "build-server", current: true, ok: answered, result: { groups: [group("build-server")], cli: { installed: true } } }] }),
-      setActionError: () => undefined, isVisible: () => true };
-    const actions = new Actions(host, {} as unknown as Terminals, new VsCodeEditor(host),
-      { action: async () => ({ ok: true, message: "" }) } as unknown as Backend, dash as unknown as Dashboard, {} as AccountSwitch);
-    const workspace = stub.workspace as unknown as Record<string, unknown>;
+test("New Chat… on an SSH host offers Talpy Chat in its folders, or says why not", async () => {
+  const workspace = (vscode as unknown as typeof import("./vscode-stub")).workspace as unknown as Record<string, unknown>;
+  const group = (host: string) => ({
+    id: host || "w", title: "work", chatProfile: ".claude", profileKeys: [".claude"], sessions: [], homeChatCommand: "cd ~ 2>/dev/null; claude", host: host || undefined,
+    projects: [{ path: "/srv/app", short: "~/app", newChatCommand: "cd /srv/app 2>/dev/null; claude", trusted: true },
+               { path: "/srv/web", short: "~/web", newChatCommand: "cd /srv/web 2>/dev/null; claude", trusted: true }],
+  } as unknown as Group);
+  let answered = true;
+  const dash = { opened() {}, demo: false, currentHost: "build-server", answeringHosts: () => (answered ? ["build-server"] : []), hostCheckedAt: () => undefined, onState: () => ({ dispose() {} }),
+    state: () => ({ status: { groups: [group("")], cli: { installed: true } },
+                    hosts: [{ name: "build-server", current: true, ok: answered, result: { groups: [group("build-server")], cli: { installed: true } } }] }),
+    setActionError: () => undefined, isVisible: () => true };
+  const actions = new Actions(host, {} as unknown as Terminals, new VsCodeEditor(host),
+    { action: async () => ({ ok: true, message: "" }) } as unknown as Backend, dash as unknown as Dashboard, {} as AccountSwitch);
+  await newChats(() => undefined, async (forms) => {
     workspace.workspaceFolders = [{ uri: { path: "/srv/web" } }];   // (this Remote-SSH window has ~/web open)
     try {
       await actions.newChat("build-server", "build-server");
     } finally {
       workspace.workspaceFolders = undefined;
     }
-    const there = shown[0].map((i) => i.label);
-    const first = there.indexOf("In Talpy Chat");
-    assert.deepEqual(there.slice(first + 1, first + 3), ["$(folder) ~/web  (open here)", "$(folder) ~/app"], "its own folders, the window's first");
-    assert.equal(there[first + 3], "In a terminal", "no folder dialog: it can't be browsed");
+    const there = accountIn(forms[0]);
+    assert.deepEqual([forms[0].machine, there.folders.map((f) => [f.short, f.talpy, f.note ?? ""])], ["build-server", [["~/web", "", "open here"], ["~/app", "", ""]]], "its own folders, the window's first");
+    assert.deepEqual([there.places.map((p) => p.place), there.off], [["talpy", "terminal"], []]);
     answered = false;   // (its last check didn't answer)
     await actions.newChat("build-server", "build-server");
-    const labels = shown[1].map((i) => i.label);
-    const at = labels.indexOf("In Talpy Chat");
-    assert.ok(at >= 0, labels.join(" | "));
-    assert.equal(labels[at + 1], "$(info) Talpy Chat: not connected");
-    assert.equal(shown[1][at + 2].label, "In a terminal", "only the line");
-    assert.equal(shown[1][at + 1].description, "build-server hasn't answered its last check");
+    assert.deepEqual([accountIn(forms[1]).places.map((p) => p.place), accountIn(forms[1]).off],
+      [["terminal"], ["Talpy Chat isn't offered: build-server hasn't answered its last check"]]);
     await actions.newChat("w");
-    const here = shown[2].map((i) => i.label);
-    assert.ok(!here.some((l) => l.startsWith("$(info) Talpy Chat")), "offered on this computer");
-    assert.equal(here[here.indexOf("In Talpy Chat") + 1], "$(folder) ~/app");
-  } finally {
-    window.showQuickPick = pick;
-  }
+    assert.deepEqual([forms[2].machine, accountIn(forms[2]).places.map((p) => p.place), accountIn(forms[2]).off, accountIn(forms[2]).folders[0].short],
+      ["", ["talpy", "terminal"], [], "~/app"], "offered on this computer");
+  });
 });
 
 test("New Chat… lists the folder this window has open first, also one no chat ran in yet; its button starts a chat there at once", async () => {
   const stub = vscode as unknown as typeof import("./vscode-stub");
   const window = stub.window as unknown as Record<string, unknown>;
   const workspace = stub.workspace as unknown as Record<string, unknown>;
-  const saved = { pick: window.showQuickPick, warn: window.showWarningMessage, folders: workspace.workspaceFolders };
-  const shown: { label: string; description?: string; kind?: number }[][] = [];
-  let chosen: string | undefined;
-  window.showQuickPick = async (items: { label: string; description?: string }[]) => (shown.push(items), items.find((i) => i.label === chosen));
+  const saved = { warn: window.showWarningMessage, folders: workspace.workspaceFolders };
   const asked: string[] = [];
   let answer: string | undefined;
   window.showWarningMessage = async (m: string) => (asked.push(m), answer);
@@ -238,7 +240,7 @@ test("New Chat… lists the folder this window has open first, also one no chat 
     const backend = { action: async (_script: string, args: string[]) => (helpers.push(args), args[0] === "--pick-folder"
       ? { ok: true, message: "", path: fresh, short: "~/repos/fresh", trusted, ...(trusted ? {} : { trustQuestion: "Do you trust it?" }) }
       : { ok: true, message: "" }) };
-    const dash = { opened() {}, demo: false, currentHost: undefined, setActionError: () => undefined, setActionInfo: () => undefined, isVisible: () => true,
+    const dash = { opened() {}, demo: false, currentHost: undefined, answeringHosts: () => [], hostCheckedAt: () => undefined, onState: () => ({ dispose() {} }), setActionError: () => undefined, setActionInfo: () => undefined, isVisible: () => true,
       state: () => ({ status: { groups: [group("personal"), group("work", { defaultHere: true })], cli: { installed: true } }, hosts: [] }) };
     const runs: string[] = [];
     const actions = new Actions(host, { run: async (_k: string, _n: string, command: string) => void runs.push(command) } as unknown as Terminals,
@@ -246,37 +248,35 @@ test("New Chat… lists the folder this window has open first, also one no chat 
     const opened: [string, string][] = [];
     actions.panes = { openNew: (g: Group, where: { path: string }) => void opened.push([g.id, where.path]) } as never;
 
-    // New Chat…: first in each section, marked; this computer's folders only (not the remote one)
-    await actions.newChat("work");
-    const labels = shown[0].map((i) => i.label);
-    const mine = "$(folder) ~/repos/fresh  (open here)";
-    assert.deepEqual(labels.slice(labels.indexOf("In Talpy Chat") + 1, labels.indexOf("In Talpy Chat") + 3), [mine, "$(folder) /srv/app"]);
-    assert.deepEqual(labels.slice(labels.indexOf("In a terminal") + 1, labels.indexOf("In a terminal") + 3), [mine, "$(folder) /srv/app"]);
-    assert.ok(!labels.some((l) => l.includes("/srv/x")), "a Remote-SSH folder isn't this computer's");
-    assert.equal(helpers.length, 0, "nothing asked before it's picked");
+    let start: Partial<NewChatAnswer> | undefined;
+    await newChats(() => start, async (forms) => {
+      // New Chat…: first in its list, marked; this computer's folders only (not the remote one)
+      await actions.newChat("work");
+      assert.deepEqual(accountIn(forms[0]).folders.map((f) => [f.path, f.short, f.note ?? ""]), [[fresh, "~/repos/fresh", "open here"], ["/srv/app", "/srv/app", ""]]);
+      assert.equal(helpers.length, 0, "nothing asked before it's picked");
 
-    // picked in Talpy Chat: whether Claude trusts it is asked first, as for Choose a Folder…
-    chosen = mine;
-    answer = "Trust It, Open in Talpy Chat";
-    await actions.newChat("work");
-    assert.deepEqual(asked, ["Trust ~/repos/fresh?"]);
-    assert.deepEqual(helpers.map((a) => a.slice(0, 4)), [["--pick-folder", ".claude-work", "--cwd", fresh], ["--trust-folder", ".claude-work", "--cwd", fresh]]);
-    assert.deepEqual(opened, [["work", fresh]]);
-    // ... Open in a Terminal: in a terminal there, where Claude asks
-    answer = "Open in a Terminal";
-    await actions.newChat("work");
-    assert.deepEqual([opened.length, runs], [1, [`cd ${fresh} 2>/dev/null; claude --model opus --effort xhigh`]]);
+      // picked in Talpy Chat: whether Claude trusts it is asked first, as for Choose a Folder…
+      start = { folder: { kind: "listed", path: fresh } };
+      answer = "Trust It, Open in Talpy Chat";
+      await actions.newChat("work");
+      assert.deepEqual(asked, ["Trust ~/repos/fresh?"]);
+      assert.deepEqual(helpers.map((a) => a.slice(0, 4)), [["--pick-folder", ".claude-work", "--cwd", fresh], ["--trust-folder", ".claude-work", "--cwd", fresh]]);
+      assert.deepEqual(opened, [["work", fresh]]);
+      // ... Open in a Terminal: in a terminal there, where Claude asks
+      answer = "Open in a Terminal";
+      await actions.newChat("work");
+      assert.deepEqual([opened.length, runs], [1, [`cd ${fresh} 2>/dev/null; claude --model opus --effort xhigh`]]);
 
-    // the empty view's button: on the default account, at once, no list
-    trusted = true;
-    helpers.length = 0;
-    const lists = shown.length;
-    await actions.newChatHere(uri.toString());
-    assert.equal(shown.length, lists, "no list to pick from");
-    assert.deepEqual(helpers.map((a) => a.slice(0, 2)), [["--pick-folder", ".claude-work"]], "work: the default account");
-    assert.deepEqual(opened.at(-1), ["work", fresh]);
+      // the empty view's button: on the default account, at once, no dialog
+      trusted = true;
+      helpers.length = 0;
+      const shown = forms.length;
+      await actions.newChatHere(uri.toString());
+      assert.equal(forms.length, shown, "nothing to pick from");
+      assert.deepEqual(helpers.map((a) => a.slice(0, 2)), [["--pick-folder", ".claude-work"]], "work: the default account");
+      assert.deepEqual(opened.at(-1), ["work", fresh]);
+    });
   } finally {
-    window.showQuickPick = saved.pick;
     window.showWarningMessage = saved.warn;
     workspace.workspaceFolders = saved.folders;
   }
@@ -613,11 +613,7 @@ test("a chat the Recap names that isn't running reopens: with the command its ac
 // desktop's terminal (remote.py), as its other chats do
 test("with openIn system, a new chat on an SSH host opens in the desktop's terminal", async () => {
   const stub = vscode as unknown as typeof import("./vscode-stub");
-  const window = stub.window as unknown as Record<string, unknown>;
   stub.overrides.set("openIn", "system");
-  const pickFolder = window.showQuickPick;
-  // (~/app in a terminal: the list's rows are VS Code's, which carry their labels)
-  window.showQuickPick = async (items: { label: string }[]) => items.find((i) => i.label === "$(folder) ~/app");
   try {
     const lab = {
       id: "l", title: "work", chatProfile: ".claude", profileKeys: [".claude"], sessions: [], homeChatCommand: "cd /home/me 2>/dev/null; claude",
@@ -629,7 +625,7 @@ test("with openIn system, a new chat on an SSH host opens in the desktop's termi
       demo: false,
       state: () => ({ status: { groups: [], cli: { installed: true } }, hosts: [{ name: "lab", result: { groups: [lab], cli: { installed: true } } }] }),
       setActionError: () => undefined,
-      isVisible: () => true,
+      isVisible: () => true, answeringHosts: () => ["lab"], hostCheckedAt: () => undefined, onState: () => ({ dispose() {} }),
     };
     const actions = new Actions(
       host,
@@ -639,14 +635,13 @@ test("with openIn system, a new chat on an SSH host opens in the desktop's termi
       dash as unknown as Dashboard,
       {} as AccountSwitch,
     );
-    await actions.newChat("l", "lab");
+    await newChats(() => ({ place: "terminal", folder: { kind: "listed", path: "/srv/app" } }), () => actions.newChat("l", "lab"));
     assert.deepEqual(runs, [], "not in a VS Code terminal");
     assert.equal(helpers.length, 1);
     const [script, args] = helpers[0];
     assert.deepEqual([script, args.slice(0, 2)], ["remote.py", ["--open", "lab"]]);
     assert.match(args[2], /^cd \/srv\/app 2>\/dev\/null; claude/);
   } finally {
-    window.showQuickPick = pickFolder;
     stub.overrides.delete("openIn");
   }
 });

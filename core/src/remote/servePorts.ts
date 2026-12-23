@@ -150,7 +150,7 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
 
   // ---- pages, by the window's id
   const pages = new Map<string, { page: ViewPage; subscriptions: Disposable[] }>();
-  const wire = (page: ViewPage): WirePage => ({ id: page.id, editorTab: page.editorTab, visible: page.visible, ready: page.ready });
+  const wire = (page: ViewPage): WirePage => ({ id: page.id, editorTab: page.editorTab, ...(page.agents ? { agents: true as const } : {}), visible: page.visible, ready: page.ready });
   const servePage = (page: ViewPage): boolean => {
     if (pages.has(page.id)) return false;
     const served = { page, subscriptions: [] as Disposable[] };

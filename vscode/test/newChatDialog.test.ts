@@ -306,13 +306,14 @@ test("the layer shows it, takes the chosen folder, and answers once", () => {
   shown.told({ type: "dialog", dialog: { kind: "newChat", id: 1, form: f } });
   const n = shown.newChat!;
   assert.deepEqual([opened, n.told], [["newChat"], 0]);
-  shown.chooseFolder(n);
-  shown.told({ type: "dialogUpdate", id: 1, chosen: "/srv/new" });
-  assert.deepEqual([posted, n.chosen, n.told], [[{ type: "dialogChoose", id: 1 }], "/srv/new", 1]);
+  shown.chooseFolder(n, f.entry);
+  const chosen = { machine: "", path: "/srv/new" };
+  shown.told({ type: "dialogUpdate", id: 1, chosen });
+  assert.deepEqual([posted, n.chosen, n.told], [[{ type: "dialogChoose", id: 1, entry: f.entry }], chosen, 1]);
   // a newer form (another machine answered): the dialog draws it, the folder taken stays taken
   const newer = form({ entries: f.entries.slice(0, 2) });
   shown.told({ type: "dialogUpdate", id: 1, form: newer });
-  assert.deepEqual([shown.newChat === n, n.d.form, n.chosen, n.told], [true, newer, "/srv/new", 1]);
+  assert.deepEqual([shown.newChat === n, n.d.form, n.chosen, n.told], [true, newer, chosen, 1]);
   shown.told({ type: "dialogUpdate", id: 9, form: f });
   assert.equal(n.d.form, newer, "another dialog's: not this one's");
   // a model starred goes to the core, for this dialog

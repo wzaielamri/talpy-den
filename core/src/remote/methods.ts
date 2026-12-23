@@ -46,7 +46,7 @@ export type LogLevel = "info" | "warn" | "error";
 export const RESOURCE = "talpy-resource:";
 
 // What a dashboard's page is, as a window tells the core (its hello's pages, page.open)
-export interface WirePage { id: string; editorTab: boolean; visible: boolean; ready: boolean }
+export interface WirePage { id: string; editorTab: boolean; agents?: true; visible: boolean; ready: boolean }
 
 // What a window's own UI says of Claude Code's panel (EditorPort's synchronous members), as it is now
 export interface WireEditor { claudeCodeInstalled: boolean; localPanelConfigDir: string; localPanelProfileKey: string }
@@ -71,7 +71,7 @@ export interface ToWindow {
   // id: what input.validate names it by while it's open; validates: the caller gave validateInput
   "host.input": { p: { id: number; options: Omit<InputOptions, "validateInput">; validates: boolean }; r: string | null };
   "host.choose": { p: { options: ChooseOptions }; r: string[] | null };
-  // the app's New Chat dialog: the page's answer (the core checks it: shared/newChat.ts answerOf), null when it went;
+  // the New Chat dialog: the page's answer (the core checks it: shared/newChat.ts answerOf), null when it went;
   // id: what host.newChatForm names it by (a newer form told while it's open)
   "host.newChat": { p: { form: NewChatForm; id?: number }; r: NewChatAnswer | null };
   "host.saveTo": { p: { options: SaveOptions }; r: string | null };

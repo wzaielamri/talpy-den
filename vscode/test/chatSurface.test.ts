@@ -438,6 +438,7 @@ test("a chat page's paste runs VS Code's paste once and isn't passed on; the res
     assert.equal(pastes(), 1, "once");
     panel.receive({ type: "focus", on: true }); // (a tab's: VS Code says which tab is in front)
     panel.receive({ type: "ready" });
+    panel.receive({ type: "dialogAnswer", id: 1, newChat: null }); // (New Chat's dialog drawn on it: the window's)
     assert.deepEqual(heard, [[{ type: "ready" }], [{ type: "ready" }]]);
     answers.set("executeCommand", (id: string) => (id === "editor.action.clipboardPasteAction" ? Promise.reject(new Error("no editor")) : undefined));
     panel.receive({ type: "paste" });

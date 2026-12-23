@@ -1,4 +1,5 @@
-// The app's Settings → Agents, before Chats (SettingsPage.tsx): the agents New chat offers, one way for all of them.
+// The Agents page: the app's Settings → Agents, before Chats (SettingsPage.tsx), and VS Code's Agents… tab (AgentsTab.tsx): the
+// agents New Chat offers, one way for all of them.
 // - Add Agent… (its window: AddAgent.tsx), the machine the section shows (On, when there are hosts or containers) and the
 //   agent New Chat starts with;
 // - Claude first, with its accounts (ClaudeCard.tsx), then each agent you added (AgentCard), then your model servers

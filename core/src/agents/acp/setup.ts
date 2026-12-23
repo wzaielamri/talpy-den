@@ -1,7 +1,6 @@
-// A coding agent that isn't installed on a machine, set up where you meet it (New Chat, the Agents page): Install…
+// A coding agent that isn't installed on a machine, set up from the Agents page: Install…
 // opens a terminal on that machine (this computer, an SSH host or a container) with its maker's install command
-// (installs.ts), shown first and run only when you press Enter there (closing the window cancels it); the words its
-// ways in show. Talpy Den itself downloads nothing here: the command is the maker's, run by your Enter. The terminal's
+// (installs.ts), shown first and run only when you press Enter there (closing the window cancels it). Talpy Den itself downloads nothing here: the command is the maker's, run by your Enter. The terminal's
 // line is made of fixed strings alone (the table's command, words of Talpy Den's own; this computer's, Talpy Den's own
 // PATH too, quoted): nothing a page, a setting or an agent says goes into it. A host's runs over ssh with no agent or X
 // forwarding, a container's through its engine's exec, as a sign-in's terminal does (signIn.ts).
@@ -11,7 +10,7 @@ import { hostWhere, shellQuote } from "../../shared/model";
 import type { Place } from "../../terminal";
 import { SHIM_GLOBS, SHIMMED, staleFound } from "./find";
 import { installCommandOf, ownFolderCommand, type InstallCommand } from "./installs";
-import { AGENT_DIRS, AGENT_PATH, LOGIN_PATH, machineOf, ownPath } from "./machine";
+import { AGENT_PATH, LOGIN_PATH, machineOf, ownPath } from "./machine";
 
 // What an install's terminal asks of the window's actions: where a machine's terminal runs (place) and the line for an
 // SSH host's or a container's (sshLine: terminal.ts terminalLine's, without forwarding); this window's terminals; the
@@ -83,8 +82,8 @@ export function installLine(place: Place, script: string, sshLine: (place: Place
 // Where an agent's own install fails on a host, what works from here instead: OpenCode's alone (Talpy Den's copy, sent
 // from this computer, for your model servers' chats)
 const FAILED_THERE: Readonly<Record<string, string>> = {
-  opencode: "For your model servers' chats, the Talpy Den app can send a copy of OpenCode from this computer, with no internet needed there: " +
-    "Settings > Agents > Model servers > OpenCode.",
+  opencode: "For your model servers' chats, Talpy Den can send a copy of OpenCode from this computer, with no internet needed there: " +
+    "Agents > Model servers > OpenCode.",
 };
 
 /** Install… for an agent (its registry id, or Claude Code's) on a machine (host: an SSH host or a container; none:
@@ -106,18 +105,4 @@ export async function openInstall(p: InstallPorts, id: string, name: string, hos
   }
   staleFound(machineOf(host ?? ""));
   return "";
-}
-
-/** "Gemini CLI isn't installed on this computer." */
-export function notInstalledText(name: string, machine: string): string {
-  return `${name} isn't installed ${machine ? hostWhere(machine) : "on this computer"}.`;
-}
-
-/** Where a check looked for bin and didn't find it, in a sentence (find.ts: PATH, then AGENT_DIRS) */
-export function lookedText(bin: string, machine: string): string {
-  const plain = AGENT_DIRS.filter((d) => !d.includes("fnm") && !d.includes("nvm")).map((d) => `~/${d}`);
-  const dirs = `${plain.join(", ")} and the Node folders of fnm and nvm`;
-  return machine
-    ? `Not found ${hostWhere(machine)}: Talpy Den looked for ${bin} on the PATH ~/.profile sets there, in ${dirs}.`
-    : `Not found: Talpy Den looked for ${bin} on its PATH, in ${dirs}.`;
 }

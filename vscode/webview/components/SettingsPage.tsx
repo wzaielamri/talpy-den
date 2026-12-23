@@ -39,6 +39,7 @@
 // VS Code's page never shows it: VS Code never sends appShow or appSettings (its gear opens VS Code's own editor).
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { agentsAt as agentsAsked } from "../../../core/src/shared/agentsAt";
 import type { AppHostMessage, AppPageMessage } from "../../../core/src/shared/app";
 import { AGENTS_SECTION, agentsMatch } from "../util/agentsPage";
 import { CODICONS } from "../util/dialogs";
@@ -75,11 +76,6 @@ export function gotSettingRow(m: Extract<HostMessage, { type: "settingRow" }>): 
 const TICK = CODICONS.check;
 const GEAR = CODICONS["settings-gear"];
 const CLEAR = CODICONS["clear-all"];
-
-// (what Open Settings is asked for, for the Agents section: at it; its Add Agent… window, on a machine ("" this
-// computer), by its id after it. The session's: session.ts agents, actions.ts addAgent)
-const AT_AGENTS = "agents:";
-const ADD_AGENT_ON = "addAgent:";
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -148,11 +144,11 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
       setQuery("");
       return;
     }
-    const agents = shown.key === AT_AGENTS || shown.key?.startsWith(ADD_AGENT_ON);
+    const agents = agentsAsked(shown.key);
     if (agents) {
       setQuery("");
       setReveal({ key: "", at: shown.at });
-      setAdding(shown.key!.startsWith(ADD_AGENT_ON) ? { host: shown.key!.slice(ADD_AGENT_ON.length), at: shown.at } : null);
+      setAdding(agents.add !== undefined ? { host: agents.add, at: shown.at } : null);
     } else if (shown.key) {
       setQuery(shown.key);
       const key = queriedKey(shown.key);

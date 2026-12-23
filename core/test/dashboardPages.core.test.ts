@@ -90,6 +90,32 @@ test("a tab shown goes to the view's page once, not to a page that loads hours l
   assert.deepEqual(first.of("showTab"), [{ type: "showTab", tab: "week" }]);
 });
 
+// VS Code's Agents page, in a tab of its own: it has the state (its Zoom) and what it asks for, and nothing of the
+// dashboard's; it shows no chat, so it doesn't count as the dashboard in sight (checks at its pace, a chat seen)
+test("the Agents page is told the state alone, is answered, and doesn't count as the dashboard in sight", async () => {
+  const seen: boolean[] = [];
+  const dash = { ...quiet(), state: () => demoState(NOW), setVisible: (on: boolean) => void seen.push(on) };
+  const surfaces = new FakePages();
+  const asked: unknown[] = [];
+  const agents = { hear: async (m: unknown, tell: (m: unknown) => void) => (asked.push(m), tell({ type: "agentsPage", host: null })) };
+  const pages = new DashboardPages(new FakeHost(), surfaces, dash as never, {} as never, new FakeWindow(), SETTINGS, undefined, { agents: () => agents } as never);
+  const page = surfaces.open({ agents: true });
+  pages.showTab("week");
+  page.say({ type: "ready" });
+  pages.playWithTalpy("run");
+  assert.deepEqual(page.posts.map((m) => m.type), ["state", "visible"]);
+  assert.ok(!seen.includes(true), "no dashboard in sight");
+  page.say({ type: "agentsPage", act: "load", host: null });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual([asked, page.of("agentsPage").length], [[{ type: "agentsPage", act: "load", host: null }], 1]);
+  const view = surfaces.open();
+  view.say({ type: "ready" });
+  assert.deepEqual([view.of("showTab").length, seen.at(-1)], [1, true], "the tab asked for waits for the dashboard");
+  view.close();
+  page.show(false);
+  assert.equal(seen.at(-1), false);
+});
+
 // Refresh (the view's title bar, the Command Palette, an editor tab's
 // header): the chats and the plan usage, and in every page the Recap,
 // Permissions or Projects tab in sight reads again (the Recap's own Read
@@ -766,9 +792,9 @@ test("a settingRow reaches the session's rows in the app only, checked first", (
   surfaces.open().say({ type: "settingRow", key: "phoneDevice", act: "load" });
 });
 
-// The app's settings page's Accounts section (accounts.ts page): a page's accountsPage reaches the accounts in the app's
-// session only, checked first, and the answer goes to that page alone
-test("an accountsPage reaches the accounts in the app only, checked first, answered to its page", () => {
+// The Accounts section (accounts.ts page; the app's settings page, and VS Code's Agents page): a page's accountsPage reaches
+// the accounts, checked first, and the answer goes to that page alone
+test("an accountsPage reaches the accounts, checked first, answered to its page", () => {
   const heard: unknown[] = [];
   const accounts = { page: async (m: unknown, tell: (m: unknown) => void) => {
     heard.push(m);
@@ -788,11 +814,9 @@ test("an accountsPage reaches the accounts in the app only, checked first, answe
     for (const odd of [{ type: "accountsPage", act: "drop", host: null, key: ".claude" }, { type: "accountsPage", act: "load" }, { type: "accountsPage" }])
       page.say(odd);
   }
-  assert.deepEqual(heard, [
-    { type: "accountsPage", act: "load", host: null },
-    { type: "accountsPage", act: "logout", host: "lab", key: ".claude-work" },
-  ], "the app's two, as the core takes them; nothing from VS Code's page");
-  assert.deepEqual(asking.map((p) => p.of("accountsPage").length), [2, 0], "answered to the page that asked");
+  const two = [{ type: "accountsPage", act: "load", host: null }, { type: "accountsPage", act: "logout", host: "lab", key: ".claude-work" }];
+  assert.deepEqual(heard, [...two, ...two], "the two, as the core takes them");
+  assert.deepEqual(asking.map((p) => p.of("accountsPage").length), [2, 2], "answered to the page that asked");
   assert.deepEqual(others.map((p) => p.of("accountsPage").length), [0, 0], "and to no other");
 });
 

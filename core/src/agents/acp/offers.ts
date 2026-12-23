@@ -11,22 +11,18 @@
 // command is looked for with the others). And goose with a model of a local Ollama, "goose · <model> (Ollama)", on this
 // computer where Goose is found: Ollama is asked for its models once this computer's answer found Goose (ollama:
 // never before, nor when Goose isn't offered). An offer's id names its choice: its agent's, or one of its own.
-// An agent isn't installed on a machine that answered: it's listed there too, with its ways in (setup: Install…, Install
-// Page, Run with npx or uvx where that runner is found there, Check Again). Check Again (and New Chat's window getting
-// the focus back) looks for that one agent on that machine again (find.ts lookAgain: never a whole search); Run with
-// npx says the Agents page's yes (consent.ts: one yes for both), and the offer can start at once.
+// An agent that isn't installed on a machine that answered isn't offered there (the one asked for is, with why: pinned):
+// the Agents page (agentsPage.ts) is where it's set up.
 
 import { registryIdOf, type AcpAgentId } from "../../agents";
 import { Emitter } from "../../events";
 import { hostLabel, hostWhere } from "../../shared/model";
 import type { ClientKind } from "../../protocol/hello";
 import { agentInfo } from "../info";
-import { COPY_ID, findAgents, foundKept, launchOf, lookAgain, openCodeIn, openCodeShown, runnersKept, type Found } from "./find";
-import { installCommandOf, installPageOf } from "./installs";
+import { findAgents, foundKept, launchOf, openCodeIn, openCodeShown, runnersKept, type Found } from "./find";
 import { machineOf, type Machine, type MachineDeps } from "./machine";
-import { lookedText } from "./setup";
 import { forClient, gooseOllamaEnv, LOCAL_ADDRESS, serverAgentId, serverAgentName, serverLaunch } from "./opencode";
-import { addedAgents, FEATURED, launch, ownCommand, packageLaunches, registryAgent, type Launch, type RegistryAgent } from "./registry";
+import { addedAgents, launch, ownCommand, packageLaunches, registryAgent, type Launch, type RegistryAgent } from "./registry";
 import { addressIsLocal, type ModelServer } from "./servers";
 
 // An agent on a machine as New Chat… offers it: ready to start there, or why not; signIn: it said it wants a sign-in
@@ -38,20 +34,7 @@ export interface AgentOffer {
   id: string; // its choice: its agent's (agent), or its own (a model server's, Goose with a model)
   agent: AcpAgentId; name: string; icon: string | null; machine: string; ready: boolean; signIn: boolean; why: string; looking: boolean; found?: Found;
   launch?: Launch; command: string;
-  setup?: OfferSetup;
   dimmed?: true;
-}
-
-// An agent's ways in on a machine that answered without it: Install… (install "command": its maker's install command,
-// installs.ts) or Install Page ("page": page), else neither (null); Run with npx or uvx (runner: its package launch,
-// where that runner is found there and your yes doesn't cover it yet); checking: Check Again runs now; looked: where
-// the last Check Again looked, having found nothing
-export interface OfferSetup {
-  install: "command" | "page" | null;
-  page: string;
-  runner?: Launch;
-  checking: boolean;
-  looked?: string;
 }
 
 // Goose's models of a local Ollama (goose · <model> (Ollama), its name as the registry writes it), in Ollama's order:
@@ -70,10 +53,6 @@ export interface SearchDeps extends MachineDeps {
   allowed?(a: RegistryAgent, launch: Launch): boolean;
   // the package runners found on m (find.ts runnersKept, unless a test's own)
   runners?(m: Machine): ReadonlySet<string> | undefined;
-  // your yes to the agent's npx or uvx launch, kept (consent.ts, as the Agents page keeps it: Run with npx)
-  allow?(a: RegistryAgent, launch: Launch): void;
-  // how one agent is looked for again on a machine: find.ts lookAgain (a test's own)
-  lookAgain?: typeof lookAgain;
   // the agents a connection left on a host or in a container (left.ts): its search asks them to end, and forgets
   // those it says are gone
   left?: Pick<import("./left").LeftThere, "of" | "ended">;
@@ -96,7 +75,7 @@ interface Known {
   name: string;
   icon: string | null;
   custom: Launch | null;
-  yes: Launch[]; // (asked again as you say yes, and as Check Again looks)
+  yes: Launch[];
   server?: ModelServer;
   ollama?: Record<string, string>;
 }
@@ -125,15 +104,12 @@ export class AgentSearch {
   private ollamaAsked?: Promise<void>;
   private ollamaAsking = false;
   private ollamaThere = false; // (a local Ollama answered)
-  private readonly checks = new Set<string>(); // (Check Again running: "<offer id>\0<machine>")
-  private readonly looked = new Map<string, string>(); // (where the last Check Again looked, having found nothing)
 
-  // (pinned: the one offer listed whatever its state, why not where it can't start: an agent's group's +, on its
-  // machine; every other offer is listed only where the agent can start)
+  // (pinned: the one offer listed whatever its state, why not where it can't start: the agent New Chat was asked for,
+  // on its machine; every other offer is listed only where the agent can start)
   constructor(agents: readonly AcpAgentId[], private readonly pinned: { agent: AcpAgentId; machine: string } | undefined,
               machines: readonly string[], private readonly deps: SearchDeps) {
-    // (a model server's agent: through OpenCode, looked for as OpenCode is; each of your servers, unless one agent alone
-    // is searched for)
+    // (a model server's agent: through OpenCode, looked for as OpenCode is)
     const opencode = registryAgent("opencode");
     const serverOf = (server: ModelServer): Known[] => {
       const agent = serverAgentId(server.id);
@@ -149,8 +125,7 @@ export class AgentSearch {
       return [{ id: agent, agent, a, name, icon, custom: custom?.length ? launchOf(a, undefined, custom) : null,
                 yes: packageLaunches(a).filter((l) => !!deps.allowed?.(a, l)) }];
     });
-    const alone = !!pinned && agents.length === 1 && machines.length === 1; // (an agent's group's +: that agent there alone)
-    if (!alone) for (const server of deps.servers ?? []) if (!this.knows(serverAgentId(server.id))) this.known.push(...serverOf(server));
+    for (const server of deps.servers ?? []) if (!this.knows(serverAgentId(server.id))) this.known.push(...serverOf(server));
     this.all = [...new Set(this.known.map((k) => k.a))];
     this.machines.push(...machines);
     for (const m of machines) {
@@ -187,49 +162,6 @@ export class AgentSearch {
       : this.answers.get(machine) === null ? `${machine ? hostLabel(machine) : "This computer"} didn't answer.` : "";
   }
 
-  // Check Again: that agent looked for again on that machine (one that answered without it), and the runner of its
-  // package launch; your yes to that launch asked again too. said: you asked (where it looked is said when it's still
-  // not found); else the window got the focus back (nothing said). Told as it starts and as it ends
-  async checkAgain(id: string, machine: string, said: boolean): Promise<void> {
-    const k = this.known.find((x) => x.id === id);
-    const key = `${id}\0${machine}`;
-    if (!k || k.server || k.ollama || !Array.isArray(this.answers.get(machine)) || this.checks.has(key)) return;
-    this.checks.add(key);
-    this.tell();
-    let found: Found[] | null = null;
-    try {
-      found = await (this.deps.lookAgain ?? lookAgain)(machineOf(machine), k.a, this.deps);
-    } catch {
-      // (it didn't answer: said below)
-    }
-    this.checks.delete(key);
-    const ids = [k.a.id, ...(k.a.id === "opencode" ? [COPY_ID] : [])];
-    if (found) this.answers.set(machine, [...(this.answers.get(machine) ?? []).filter((f) => !ids.includes(f.agentId)), ...found]);
-    this.ask(k);
-    const label = machine ? hostLabel(machine) : "This computer";
-    if (!said || this.launchOn(k, machine).launch) this.looked.delete(key);
-    else this.looked.set(key, found ? lookedText(ownCommand(k.a)?.bin ?? k.a.id, machine) : `${label} didn't answer.`);
-    this.list();
-    this.tell();
-  }
-
-  // Run with npx (or uvx): your yes to the agent's package launch, kept as the Agents page keeps it; whether it was
-  async allowRunner(id: string): Promise<boolean> {
-    const k = this.known.find((x) => x.id === id);
-    const pkg = k && !k.server && !k.ollama ? packageLaunches(k.a)[0] : undefined;
-    if (!k || !pkg || !this.deps.allow) return false;
-    this.deps.allow(k.a, pkg);
-    this.ask(k);
-    this.list();
-    this.tell();
-    return true;
-  }
-
-  // (your yeses to the agent's launches, asked again)
-  private ask(k: Known): void {
-    if (!k.server && !k.ollama) k.yes = packageLaunches(k.a).filter((l) => !!this.deps.allowed?.(k.a, l));
-  }
-
   private tell(): void {
     if (!this.stopped) this.changed.fire(undefined);
   }
@@ -241,40 +173,16 @@ export class AgentSearch {
   }
 
   // (an offer's choice, by its id: an agent's, or one of its own)
-  knows(id: string): boolean {
+  private knows(id: string): boolean {
     return this.known.some((k) => k.id === id);
   }
 
-  nameOf(id: string): string {
+  private nameOf(id: string): string {
     return this.known.find((k) => k.id === id)?.name ?? agentInfo(id as AcpAgentId).name;
   }
 
-  // Why the agent can start nowhere (on: on that machine), in a sentence: where it isn't installed, which machines
-  // didn't answer
-  missingText(id: string, on?: string): string {
-    const k = this.known.find((x) => x.id === id);
-    const name = this.nameOf(id);
-    if (!k) return `Talpy Den doesn't know ${name}.`;
-    if (k.server) return this.notFound(on === undefined ? this.machines : [on], (found) => !openCodeIn(found), "OpenCode isn't installed", name);
-    return this.notFound(on === undefined ? this.machines : [on], (found) => found.every((f) => f.agentId !== k.a.id), `${name} isn't installed`, name);
-  }
-
-  // "<missing> on this computer or on lab." (each machine that answered without it), then which didn't answer (a
-  // host's name as it's written); none answered: "Talpy Den couldn't check for <what>: lab didn't answer."
-  private notFound(machines: readonly string[], without: (found: Found[]) => boolean, missing: string, what: string): string {
-    const answered = machines.filter((m) => {
-      const found = this.answers.get(m);
-      return !!found && without(found);
-    });
-    const places = answered.map((m) => (m ? hostWhere(m) : "on this computer"));
-    const quiet = machines.filter((m) => this.answers.get(m) === null).map((m) => (m ? hostLabel(m) : "this computer"));
-    const didnt = `${listed(quiet, "and")} didn't answer.`;
-    if (places.length) return `${missing} ${listed(places, "or")}.${quiet.length ? ` ${didnt.replace(/^this computer/, "This computer")}` : ""}`;
-    return `Talpy Den couldn't check for ${what}${quiet.length ? `: ${didnt}` : "."}`;
-  }
-
-  // Why the agent can't start on that machine, in a sentence ("" where it can): not installed there (missingText's
-  // words), it didn't answer, it hadn't answered yet, or a sign-in first
+  // Why the agent can't start on that machine, in a sentence ("" where it can): not installed there, it didn't
+  // answer, it hadn't answered yet, or a sign-in first
   whyNotOn(id: string, machine: string): string {
     const k = this.known.find((x) => x.id === id);
     const name = this.nameOf(id);
@@ -356,9 +264,7 @@ export class AgentSearch {
     this.known.forEach((k, i) => {
       for (const machine of this.machines) {
         if (this.order.some((o) => o.k === i && o.machine === machine)) continue;
-        if ((pinned?.agent === k.agent && pinned.machine === machine) || this.launchOn(k, machine).launch || this.settable(k, machine) || this.away(k, machine)) {
-          this.order.push({ k: i, machine });
-        }
+        if ((pinned?.agent === k.agent && pinned.machine === machine) || this.launchOn(k, machine).launch || this.away(k, machine)) this.order.push({ k: i, machine });
       }
     });
     if (!this.read) this.order.sort((a, b) => a.k - b.k || this.machines.indexOf(a.machine) - this.machines.indexOf(b.machine));
@@ -368,22 +274,6 @@ export class AgentSearch {
   // there, dimmed, saying why it can't start there)
   private away(k: Known, machine: string): boolean {
     return !!k.server && !!machine && addressIsLocal(k.server.url) && !!openCodeIn(this.answers.get(machine) ?? []);
-  }
-
-  // (an agent of the registry's own, that machine answered: listed there with its ways in, where it isn't installed)
-  private settable(k: Known, machine: string): boolean {
-    return !k.server && !k.ollama && Array.isArray(this.answers.get(machine));
-  }
-
-  // Its ways in on that machine, where it can't start there (setup)
-  private waysIn(k: Known, machine: string): OfferSetup {
-    const page = installPageOf(k.a) ?? "";
-    const pkg = packageLaunches(k.a)[0];
-    const runners = pkg && (this.deps.runners ?? runnersKept)(machineOf(machine));
-    const key = `${k.id}\0${machine}`;
-    const looked = this.looked.get(key);
-    return { install: installCommandOf(k.a.id) ? "command" : page ? "page" : null, page, ...(pkg && runners?.has(pkg.kind) ? { runner: pkg } : {}),
-             checking: this.checks.has(key), ...(looked ? { looked } : {}) };
   }
 
   // How the agent starts on that machine now (launchOf's order): your own command (this computer's), its own command
@@ -427,13 +317,7 @@ export class AgentSearch {
       : `Not installed ${machine ? hostWhere(machine) : "on this computer"}`;
     // (a model server's: the OpenCode it most likely runs, Talpy Den's copy where your own can't be used)
     const command = !launch ? "" : k.server ? openCodeShown(answer ?? [], machineOf(machine)) : launch.kind === "own" ? launch.argv[0] : launch.shown;
-    const setup = !launch && this.settable(k, machine) ? this.waysIn(k, machine) : undefined;
     return { id: k.id, agent: k.agent, name: k.name, icon: k.icon, machine, ready: !why, signIn, why, looking: !launch && answer === undefined,
-             ...(found ? { found } : {}), ...(launch ? { launch } : {}), command, ...(setup ? { setup } : {}), ...(away ? { dimmed: true as const } : {}) };
+             ...(found ? { found } : {}), ...(launch ? { launch } : {}), command, ...(away ? { dimmed: true as const } : {}) };
   }
-}
-
-// a, b or c
-function listed(words: readonly string[], last: "and" | "or"): string {
-  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} ${last} ${words.at(-1)}`;
 }

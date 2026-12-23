@@ -1070,7 +1070,7 @@ test("a dialog answer from a page never reaches the session", () => {
     dialogActive: { type: "dialogActive", id: 1, version: 1, indices: [0] },
     dialogSelection: { type: "dialogSelection", id: 1, version: 1, indices: [0] },
     dialogButton: { type: "dialogButton", id: 1, index: 0 },
-    dialogChoose: { type: "dialogChoose", id: 1 },
+    dialogChoose: { type: "dialogChoose", id: 1, entry: "a" },
     dialogStar: { type: "dialogStar", id: 1, star: { entry: "a", model: "opus", on: true } },
   };
   const appKinds: AppPageMessage[] = [
@@ -1087,7 +1087,7 @@ test("a dialog answer from a page never reaches the session", () => {
   ];
   for (const m of [...Object.values(dialogKinds), ...appKinds]) assert.equal(isAppPageMessage(m), true, JSON.stringify(m));
   const webview: Record<Exclude<WebviewMessage["type"], DialogPageMessage["type"]>, true> = {
-    ready: true, shareCard: true, open: true, openPane: true, agentChats: true, openWindow: true, answerPermission: true, openInClaudeCode: true,
+    ready: true, focus: true, shareCard: true, open: true, openPane: true, agentChats: true, openWindow: true, answerPermission: true, openInClaudeCode: true,
     moveToClaudeCode: true, stop: true, dismiss: true, hide: true, delete: true, deleteDescribe: true, moveDescribe: true,
     movePlan: true, share: true, compareChanges: true, openAgentRun: true, dismissDigest: true, newChat: true, addAgent: true, openSettings: true, handOver: true,
     openPlan: true, sendPlanFeedback: true, openMemory: true, carryOutPlan: true, continuePlanChat: true, sharePlan: true, findChat: true,

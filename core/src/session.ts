@@ -15,7 +15,6 @@ import { isAcp } from "./agents";
 import { USAGE_PAGE } from "./app/commands"; // (Open Usage Page on claude.ai's address)
 import { Backend } from "./agents/claudeCode/backend";
 import type { AcpHost } from "./agents/acp/host";
-import type { AgentsMenu } from "./agents/agentsMenu";
 import type { AgentsPage } from "./agents/agentsPage";
 import type { WorkerPool } from "./agents/claudeCode/worker";
 import { ChatPanes } from "./chatPanes";
@@ -32,6 +31,7 @@ import type { EditorPort, PaneSurfaces, TerminalPort, ViewSurfaces, WindowPort }
 import { answerPermissionsHere, liveModeHere } from "./relay";
 import { SettingRows } from "./settingRows";
 import { settingsOf } from "./settings";
+import { AT_AGENTS } from "./shared/agentsAt";
 import { asWords } from "./shared/dialogs";
 import { chatRefOf, findChatRef, findPaneRow, hereChecked, type HiddenKind, placeKeyOf, recentRef } from "./shared/model";
 import { type MondayRecap, mondayText } from "./shared/week";
@@ -75,8 +75,8 @@ export interface SessionOptions {
 // - openChat: a chat (the tray's item), as a click on its row's name: its tab, or the chat itself (clickOpensPane);
 // - nextChat: the chat that needs you next (needsYou: in its Talpy Chat tab); none, the dashboard shown;
 // - switchAccount, accounts, addAccount: the account VS Code's Claude runs on, Claude Accounts…, Add Account…;
-// - agents, addAgent, defaultAgent: Agents… (the app's Settings → Agents; VS Code's pick list), Add Agent…, the agent
-//   New Chat starts with;
+// - agents, addAgent, defaultAgent: Agents… (the app's Settings → Agents; a tab of its own in VS Code), Add Agent…, the
+//   agent New Chat starts with;
 // - chatKey: one of Talpy Chat's keys, to the chat tab in front (keys.mjs's id);
 // - answerOldest: the permission prompt that has waited longest, of any agent, allowed or denied (oldest.ts);
 // - refresh, forgetRecapHistory, oldChats, pickHosts, newChat, findChat: as the dashboard's buttons;
@@ -216,13 +216,10 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   held.push(actions);
   opener = actions;
   const accounts = new Accounts(host, backend, dash, terminals, account);
-  // (Add Agent…'s Claude Account… and Model Server…: VS Code's, in quick picks and input boxes; the app has a window for it)
-  actions.addAccount = (on) => accounts.add(undefined, on);
-  actions.addServer = async () => agentsMenuOf()?.server();
   // (the app's settings page's rows the core fills in: told to every page; its picker of hosts is the session's)
   const rows = new SettingRows(host, backend, (m) => pages.broadcast(m), (call) => session.run(call));
   // (what Open Settings shows; the game bests in the host's state; what the app's settings page asks)
-  // (the app's settings page's Agents section: its code, and the registry it reads, loaded as it first asks)
+  // (the Agents page, the app's and VS Code's: its code, and the registry it reads, loaded as it first asks)
   let agentsPage: AgentsPage | undefined;
   const agentsPageOf = (): AgentsPage => {
     if (agentsPage) return agentsPage;
@@ -236,15 +233,11 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
       log: (m) => (options.journal ? options.journal(m) : host.log.info(m)),
     }));
   };
-  // Agents… and Default Agent…, as pick lists (agents/agentsMenu.ts): none, said, where the agents' code can't be loaded
-  const agentsMenuOf = (): AgentsMenu | undefined => {
-    const chats = actions.withAgents;
-    if (!chats) return undefined;
-    const { AgentsMenu: Menu } = require("./agents/agentsMenu") as typeof import("./agents/agentsMenu");
-    return new Menu({
-      host, page: agentsPageOf(), chats, claude: () => actions.claudeRows(true), makeDefaultAccount: async (group) => void (await account.switchTo(group)),
-      claudeStarts: () => actions.pickChatOptions(), accounts: () => accounts.manage(), addAgent: () => actions.addAgent(),
-    });
+  // Default Agent…, a pick list (agents/defaultAgent.ts): none, said, where the agents' code can't be loaded
+  const pickDefaultAgent = async (): Promise<void> => {
+    if (!actions.withAgents) return;
+    const { pickDefaultAgent: pick } = require("./agents/defaultAgent") as typeof import("./agents/defaultAgent");
+    return pick({ host, page: agentsPageOf(), claude: () => actions.claudeRows(true), makeDefaultAccount: async (group) => void (await account.switchTo(group)) });
   };
   const pages = new DashboardPages(host, viewSurfaces, dash, actions, window, options.settingsQuery, options.lock,
     { rows, accounts, ...(options.agents ? { agents: agentsPageOf } : {}) });
@@ -395,11 +388,11 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
         case "addAccount":
           return accounts.add();
         case "agents":
-          return host.environment.client === "app" ? host.openSettings("agents:") : agentsMenuOf()?.open();
+          return host.openSettings(AT_AGENTS);
         case "addAgent":
           return actions.addAgent();
         case "defaultAgent":
-          return agentsMenuOf()?.pickDefault();
+          return pickDefaultAgent();
         case "chatKey":
           panes.key(call.key);
           return;

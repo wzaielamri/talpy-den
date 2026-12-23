@@ -296,7 +296,7 @@ export class RemoteHost implements HostServices, Disposable {
     return Array.isArray(paths) ? paths : undefined;
   }
 
-  // (the app's: actions.ts asks it of the app's windows alone; a newer form goes as host.newChatForm while it's open)
+  // (a newer form goes as host.newChatForm while it's open)
   async newChatDialog(form: NewChatForm, later?: NewChatForms): Promise<NewChatAnswer | undefined> {
     const id = this.nextId++;
     const told = later?.onDidChange((f) => tell(this.conn, "host.newChatForm", { id, form: f }));

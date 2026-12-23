@@ -469,10 +469,6 @@ test("goose on this computer has its local Ollama's models in its list, once Oll
   assert.equal(t.said, "That request isn't valid.");
   t = lastAgents(await hear({ type: "agentsPage", act: "load", host: "lab" }));
   assert.deepEqual(row(t, "goose").options?.models, [], "this computer's alone");
-  // (VS Code's Agents…: Ollama alone asked, no key looked up)
-  models["http://127.0.0.1:11434/v1"] = ["gemma3"];
-  await page.askOllama();
-  assert.deepEqual(row(page.now().agents, "goose").options?.models.map((c) => c.label), ["gemma3"]);
 });
 
 test("an agent or a model server removed: what it last offered goes with it, on every machine; a server VS Code lists too keeps its models", async () => {

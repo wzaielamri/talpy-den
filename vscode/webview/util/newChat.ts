@@ -1,4 +1,4 @@
-// What the app's New chat dialog (components/NewChatDialog.tsx) works out, pure (tested under node): the choices as
+// What the New Chat dialog (components/NewChatDialog.tsx) works out, pure (tested under node): the choices as
 // they stand, what each control shows, whether Start can go and why not, and the answer it gives the core
 // (core/src/shared/newChat.ts). The core sent every choice and its words; this only keeps track of what's picked.
 
@@ -6,14 +6,14 @@ import { isAcp, type AgentId } from "../../../core/src/agents";
 import { choiceText, listOf, menuChoices, modelRows, OPTION_KINDS, SEARCH_FROM, type OptionKind } from "../../../core/src/shared/agentOptions";
 import { hostWhere } from "../../../core/src/shared/model";
 import {
-  defaultOf, otherFolder, type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace, type NewChatWhen,
+  defaultOf, otherFolder, type NewChatAccount, type NewChatAnswer, type NewChatChosen, type NewChatEntry, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace, type NewChatWhen,
   taskWho, tildePath, typedPath,
 } from "../../../core/src/shared/newChat";
 
 // What's picked: the machine and the entry there (its id; "": none can start there), the task, the folder, where it
 // opens (as picked: shown where the entry offers it, placeShown), the model, effort and mode; touched: you picked
 // something, or typed a task (a newer form's default changes nothing then); typed: what's typed in Type a Folder…, kept
-// while it's away; chosen: the folder Choose a Folder… picked last
+// while it's away; chosen: the folder Choose a Folder… picked last, and its machine
 export interface NewChatState {
   machine: string;
   entry: string;
@@ -21,7 +21,7 @@ export interface NewChatState {
   task: string;
   folder: NewChatFolderAnswer;
   typed: string;
-  chosen: string;
+  chosen: NewChatChosen | null;
   place: NewChatPlace;
   model: string; effort: string; mode: string;
 }
@@ -39,6 +39,8 @@ export const WORDS = {
   typedHint: "/home/you/project or ~/project",
   typedProblem: "The folder's full path, e.g. /home/you/project or ~/project",
   noFolder: "Choose the folder it starts in",
+  windowFolder: (name: string) => `${name} (this window's folder)`,
+  noWindowFolder: "This window (no folder is open)",
   startOther: "Other Ways to Start",
   agent: "Agent",
   machine: "Machine",
@@ -58,8 +60,8 @@ export const WORDS = {
   afterFirst: "Its models and modes show here after its first chat on this machine.",
   places: { talpy: "Talpy Chat", terminal: "Terminal", panel: "Claude Code" } as Record<NewChatPlace, string>,
   placeTitles: {
-    talpy: "A Talpy Chat window: the chat runs in the background",
-    terminal: "Claude in your terminal app",
+    talpy: "In Talpy Chat: the chat runs in the background",
+    terminal: "Claude in a terminal",
     panel: "Claude Code's chat tab in VS Code",
   } as Record<NewChatPlace, string>,
   later: {
@@ -92,7 +94,7 @@ export function defaultFolder(a: NewChatAccount): NewChatFolderAnswer {
 
 export function initialState(form: NewChatForm): NewChatState {
   const s: NewChatState = {
-    machine: form.machine, entry: "", touched: false, task: form.task, folder: { kind: "none" }, typed: "", chosen: "", place: form.place, model: "", effort: "", mode: "",
+    machine: form.machine, entry: "", touched: false, task: form.task, folder: { kind: "none" }, typed: "", chosen: null, place: form.place, model: "", effort: "", mode: "",
   };
   return on(form, s, form.entries.find((e) => e.id === form.entry), form.machine);
 }
@@ -168,7 +170,7 @@ export function followForm(form: NewChatForm, s: NewChatState, was: NewChatForm)
   if (f.kind !== "listed" || now.account.folders.some((x) => x.path === f.path)) return s;
   if (!s.touched) return { ...s, folder: defaultFolder(now.account) };
   const other = otherFolder(now.account, f.path);
-  return { ...s, folder: other, ...(other.kind === "chosen" ? { chosen: f.path } : { typed: f.path }) };
+  return { ...s, folder: other, ...(other.kind === "chosen" ? { chosen: { machine: s.machine, path: f.path } } : { typed: f.path }) };
 }
 
 // The Agent menu: what can start on the machine picked, the default one marked (and the one picked, also while it can't)
@@ -204,7 +206,7 @@ export function folderPicked(a: NewChatAccount, s: NewChatState): NewChatFolder 
     case "home":
       return a.home;
     case "chosen":
-      return { path: f.path, short: tildePath(f.path, a.homeDir), talpy: "", background: a.otherBackground };
+      return { path: f.path, short: tildePath(f.path, a.homeDir), talpy: a.otherTalpy, background: a.otherBackground };
     case "typed": {
       const path = typedPath(f.text, a.homeDir);
       return path ? { path, short: tildePath(path, a.homeDir), talpy: a.otherTalpy, background: false } : null;
@@ -212,6 +214,20 @@ export function folderPicked(a: NewChatAccount, s: NewChatState): NewChatFolder 
     default:
       return null;
   }
+}
+
+// Where it opens, the place's own folder (Claude Code's chat tab in the VS Code window itself, NewChatPlaceOffer), in
+// words; null: the one picked
+export function ownFolder(a: NewChatAccount, s: NewChatState): string | null {
+  const place = placeShown(a, s);
+  const folder = a.places.find((p) => p.place === place)?.folder;
+  return folder === undefined ? null : folder ? WORDS.windowFolder(folder) : WORDS.noWindowFolder;
+}
+
+// A folder chosen in the folder dialog (told by the core): the folder now, on the machine it's on; another machine
+// picked meanwhile stays, and the folder with it
+export function withChosen(s: NewChatState, chosen: NewChatChosen): NewChatState {
+  return picked(s, { chosen, ...(chosen.machine === s.machine ? { folder: { kind: "chosen" as const, path: chosen.path } } : {}) });
 }
 
 // What the folder control shows: the folder's short name and whether it's the home folder; null: none picked
@@ -243,6 +259,7 @@ export function startProblem(form: NewChatForm, s: NewChatState, when: NewChatWh
   const gone = OPTION_KINDS.find((k) => !offers(e, k, s[k]));
   if (gone) return WORDS.notOffered(WORDS[gone].toLowerCase(), s[gone]);
   const a = accountOf(form, s);
+  if (when === "now" && ownFolder(a, s) !== null) return !hasTask(form, s) && a.needsTask ? a.needsTask : "";
   if (s.folder.kind === "typed" && !folderPicked(a, s)) return WORDS.typedProblem;
   const f = folderPicked(a, s);
   if (!f) return WORDS.noFolder;

@@ -380,6 +380,11 @@ export function portsContract(label: string, make: MakePortsWorld): void {
       await settle();
       assert.deepEqual(opened.map(info), [{ id: tab.id, editorTab: true, visible: false, ready: false }]);
       assert.deepEqual(ports.pages.pages.map((p) => p.id), [first.id, tab.id]);
+      const agents = fakes.pages.open({ agents: true });
+      await settle();
+      assert.deepEqual(ports.pages.pages.map((p) => !!p.agents), [false, false, true], "the Agents page is said to be one");
+      agents.close();
+      opened.length = 1;
       const page = opened[0];
       const heard: unknown[] = [];
       const visibility: boolean[] = [];

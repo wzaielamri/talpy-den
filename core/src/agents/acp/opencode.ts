@@ -163,18 +163,15 @@ export interface ServerRun {
   program?: string; // (OpenCode to start in place of the launch's: Talpy Den's copy, host.ts)
 }
 
-/** Why a server's agent can't start, in Talpy Den's own words (the server's name, an HTTP status: never a key) */
-const APP_PAGE_TOO = / or in the app's Settings → Agents/g;
 const APP_PAGE = /in the app's Settings → Agents/g;
 
 /** A message of the agents' (a server's run, a start's yes to give: host.ts) as a window of this client says it: the
- * app's name its Settings → Agents, which VS Code doesn't have. There New Chat alone, where it does the same; else (your
- * model servers, their keys, Talpy Den's copy of OpenCode) VS Code's own Agents… (agentsMenu.ts) */
+ * app's name its Settings → Agents, which VS Code has as a tab of its own (Agents…) */
 export function forClient(text: string, client: ClientKind | undefined): string {
-  if (client !== "vscode") return text;
-  return text.replace(APP_PAGE_TOO, "").replace(APP_PAGE, "with Agents… in Talpy Den's ⋯ menu");
+  return client === "vscode" ? text.replace(APP_PAGE, "in Agents… (Talpy Den's ⋯ menu)") : text;
 }
 
+/** Why a server's agent can't start, in Talpy Den's own words (the server's name, an HTTP status: never a key) */
 export class ServerRunError extends Error {
   override name = "ServerRunError";
 }

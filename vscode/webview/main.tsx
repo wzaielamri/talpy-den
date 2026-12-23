@@ -39,12 +39,13 @@ import { gotMoveAsk } from "./components/MoveAsk";
 import { CommandMenu } from "./components/CommandMenu";
 import { dropLog, gotLog, LogPanel, logShown } from "./components/LogPanel";
 import { gotAgentsPage } from "./components/AgentsPage";
+import { AgentsTab, gotShowAgents } from "./components/AgentsTab";
 import { gotAccountsPage } from "./components/ClaudeCard";
 import { gotAgentServers } from "./components/ModelServers";
 import { gotSettingRow, SettingsPage, settingsShown, settingsTold, themeTold } from "./components/SettingsPage";
 import { TitleBar } from "./components/TitleBar";
 import { followWindow } from "./components/WindowControls";
-import { isDark, post, postApp, postTile, postWindow } from "./env";
+import { agentsTab, isDark, post, postApp, postTile, postWindow } from "./env";
 import { pets } from "./pets";
 import { beatShown } from "./pets/beat";
 import { commandsTold, openCommandMenu } from "./util/appCommands";
@@ -318,6 +319,19 @@ window.addEventListener("message", (event: MessageEvent) => {
     case "moveAsk":
       gotMoveAsk(msg.key, msg.ok, msg.answer, msg.message);
       break;
+    // (the Agents page: the app's settings page's section, VS Code's tab)
+    case "accountsPage":
+      gotAccountsPage(msg);
+      break;
+    case "agentsPage":
+      gotAgentsPage(msg);
+      break;
+    case "agentServers":
+      gotAgentServers(msg);
+      break;
+    case "showAgents": // (VS Code's asked for)
+      gotShowAgents(msg);
+      break;
     // (the app's own: its settings page, in place of VS Code's Settings editor; its log, in place of VS Code's Output
     // view; its commands, for its toolbar and its command menu)
     case "appSettings":
@@ -325,15 +339,6 @@ window.addEventListener("message", (event: MessageEvent) => {
       break;
     case "settingRow": // (a row of the settings page the core fills in: the session's)
       gotSettingRow(msg);
-      break;
-    case "accountsPage": // (the settings page's Accounts section: the session's)
-      gotAccountsPage(msg);
-      break;
-    case "agentsPage": // (the settings page's Agents section: the session's)
-      gotAgentsPage(msg);
-      break;
-    case "agentServers":
-      gotAgentServers(msg);
       break;
     case "appLog":
       gotLog(msg);
@@ -411,9 +416,16 @@ function start(): void {
   // drew it; then as it changes)
   narrowRules(root.getBoundingClientRect().width);
   new ResizeObserver((entries) => narrowRules(entries[entries.length - 1].contentRect.width)).observe(root);
-  render(<App />, root);
-  // (dialogs the page draws for a host with none of its own, over it: VS Code never sends one. Its capture listener
-  // for keys must stay the page's first: it is, registered as DialogLayer.tsx loads, not as this draws)
+  render(agentsTab ? <AgentsTab post={post} /> : <App />, root);
+  // (VS Code doesn't say which view has the keyboard: the page does, so a dialog shows on the one you're in,
+  // vscode/src/pageDialogs.ts)
+  if (shell === "vscode") {
+    const focused = () => post({ type: "focus", on: true });
+    addEventListener("focus", focused);
+    if (document.hasFocus()) focused();
+  }
+  // (dialogs the page draws, over it: every one of the app's; New Chat in VS Code, whose own boxes show the rest. Its
+  // capture listener for keys must stay the page's first: it is, registered as DialogLayer.tsx loads, not as this draws)
   const dialogs = document.createElement("div");
   dialogs.id = "dialogs";
   document.body.appendChild(dialogs);

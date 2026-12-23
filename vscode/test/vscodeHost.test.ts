@@ -3,9 +3,13 @@ import * as assert from "node:assert/strict";
 import * as vscode from "vscode";
 import * as stub from "./vscode-stub";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import type { PickItem } from "../../core/src/host";
+import type { DialogHostMessage } from "../../core/src/shared/dialogs";
+import type { NewChatForm } from "../../core/src/shared/newChat";
 import { comingBack } from "../../core/test/comingBack";
 import { settingNames } from "../src/legacySettings";
+import { PageDialogs } from "../src/pageDialogs";
 import { VsCodeHost } from "../src/vscodeHost";
 
 const logLines: string[] = [];
@@ -429,6 +433,49 @@ test("openFile, revealFile, openSettings and showView run their VS Code commands
   assert.deepEqual(last().args, ["workbench.action.openSettings", "talpyDen.chatTextScale"]);
   await host.showView();
   assert.deepEqual(last().args, ["talpyDen.view.focus"]);
+  // the Agents page: Talpy Den's own, in a tab
+  const asked: unknown[] = [];
+  host.shows({ dialogPage: async () => undefined, showAgents: (at) => void asked.push(at) });
+  const calls = stub.calls.length;
+  await host.openSettings("agents:");
+  await host.openSettings("addAgent:lab");
+  assert.deepEqual([asked, stub.calls.length], [[{}, { add: "lab" }], calls]);
+});
+
+// New Chat… on one of the window's pages (which one: pageDialogs.test.ts). Its Choose a Folder…: VS Code's folder dialog,
+// on the machine of the agent picked: a Remote-SSH window's host's own files for it, this computer's for this one
+test("New Chat… is drawn on a page; its folder dialog is on the machine picked, and keeps no other machine's folder", async () => {
+  const host = make();
+  const page = new PageDialogs("dashboard", { tab: () => false, visible: () => true, show() {}, send: (m) => void sent.push(m) });
+  const sent: DialogHostMessage[] = [];
+  page.take({ type: "ready" });
+  host.shows({ dialogPage: async () => page, showAgents() {} });
+  const entry = (id: string, machine: string, homeDir: string) => ({ id, machine, account: { other: "choose", homeDir } });
+  const form = { title: "New Chat", entries: [entry("a", "", "/home/me"), entry("b", "box", "/home/you")] } as unknown as NewChatForm;
+  const remote = (p: string) => vscode.Uri.from({ scheme: "vscode-remote", authority: "ssh-remote+box", path: p });
+  stub.setWorkspaceFolders([{ name: "proj", uri: remote("/srv/proj") }]);
+  const asking = host.newChatDialog(form);
+  await new Promise((r) => setTimeout(r, 0));
+  const id = sent.flatMap((m) => (m.type === "dialog" ? [m.dialog.id] : []))[0];
+  const chosen = async (from: string, picked: vscode.Uri) => {
+    stub.answers.set("showOpenDialog", [picked]);
+    const before = sent.length;
+    page.take({ type: "dialogChoose", id, entry: from });
+    await new Promise((r) => setTimeout(r, 0));
+    const at = (last().args[0] as { defaultUri: vscode.Uri }).defaultUri;
+    return [at.scheme, at.path, ...sent.slice(before).flatMap((m) => (m.type === "dialogUpdate" ? [m.chosen] : []))];
+  };
+  assert.deepEqual(await chosen("a", vscode.Uri.file("/home/me/app")), ["file", os.homedir(), { machine: "", path: "/home/me/app" }]);
+  assert.deepEqual(await chosen("a", remote("/srv/app")), ["file", os.homedir()], "a folder of the host isn't this computer's");
+  assert.deepEqual(await chosen("b", remote("/srv/app")), ["vscode-remote", "/home/you", { machine: "box", path: "/srv/app" }]);
+  assert.deepEqual(await chosen("b", vscode.Uri.file("/home/me/app")), ["vscode-remote", "/home/you"], "nor this computer's (Show Local) the host's");
+  // its core gone: dismissed, and the page's dialog closed; the next session's shows
+  host.closeDialogs();
+  assert.equal(await asking, undefined);
+  assert.equal(sent.at(-1)?.type, "dialogClose");
+  void host.newChatDialog(form);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(sent.filter((m) => m.type === "dialog").length, 2);
 });
 
 // (accountSwitch: Claude Code's panel takes the account it was switched to when the window starts again)

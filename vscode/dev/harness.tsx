@@ -6,13 +6,13 @@ import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoW
 import { withOthers } from "./weekMix";
 import { limitsAsked } from "../webview/util/stores";
 import type { AgentId } from "../../core/src/agents";
-import { CHAT_COLORS, type ChatColor, type HostMessage } from "../../core/src/shared/types";
+import { CHAT_COLORS, type ChatColor, type HostMessage, type WebviewMessage } from "../../core/src/shared/types";
 import { CHAT_STATES, machineKeyOf } from "../../core/src/shared/machine";
 import { projectKey, setFilter, setFocus, setTab, toggleAgentDetail, toggleAgents, toggleProject, toggleRecent, toggleStarred, toggleWorkflows, uiState, workflowRunKey } from "../webview/util/ui";
 import { rowKeyOf } from "../webview/util/chat";
 import { agentDetailKey } from "../../core/src/shared/model";
 import { askMove } from "../webview/components/MoveAsk";
-import { CHOSEN_FOLDER, newChatForm } from "./newChatForm";
+import { chosenFor, newChatForm } from "./newChatForm";
 import { tellStory } from "./story";
 import { runNote } from "../../core/src/shared/newChat";
 
@@ -373,8 +373,8 @@ if (params.get("dialog") === "newchat")
   setTimeout(() => {
     send({ type: "dialog", dialog: { kind: "newChat", id: 1, form: newChatForm(params) } } as never);
     window.addEventListener("harness-post", (event) => {
-      const m = (event as CustomEvent).detail as { type: string };
-      if (m.type === "dialogChoose") send({ type: "dialogUpdate", id: 1, chosen: CHOSEN_FOLDER } as never);
+      const m = (event as CustomEvent).detail as WebviewMessage;
+      if (m.type === "dialogChoose") send({ type: "dialogUpdate", id: 1, chosen: chosenFor(m.entry, params) } as never);
     });
     const menu = params.get("menu");
     if (menu) setTimeout(() => (document.querySelector(`.new-chat [data-menu="${menu}"]`) as HTMLElement | null)?.click(), 200);

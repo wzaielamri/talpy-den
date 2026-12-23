@@ -400,7 +400,7 @@ export const CHAT_EFFORTS: [string, string][] = [["low", "Low"], ["medium", "Med
 // and /effort's toggle here)
 export const ULTRACODE = "ultracode";
 export const ULTRACODE_DETAIL = "Extra high effort, with ultracode on";
-// The efforts a new chat can start with (New Chat…, the app's New Chat dialog, the ⚙ line, the
+// The efforts a new chat can start with (the New Chat dialog, the ⚙ line, the
 // newChatEffort setting): /effort's, and Ultracode right after Max
 export const NEW_CHAT_EFFORTS: [string, string][] = [...CHAT_EFFORTS.slice(0, -1), [ULTRACODE, "Ultracode"], ...CHAT_EFFORTS.slice(-1)];
 // An effort as a line of options says it: "Extra high effort", "Ultracode", "Default effort"

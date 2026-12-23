@@ -1,11 +1,15 @@
+import * as os from "node:os";
 import * as vscode from "vscode";
 import { Emitter, type Event } from "../../core/src/events";
+import { Dialogs, type DialogTarget } from "../../core/src/app/dialogs";
 import { safeExternal } from "../../core/src/app/links";
 import type {
-  ChooseOptions, HostServices, HostSettings, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPick,
+  ChooseOptions, HostServices, HostSettings, InputOptions, MessageLevel, MessageOptions, NewChatForms, PickButton, PickItem, PickOptions, QuickPick,
   QuickPickOptions, SaveOptions, WindowFolder,
 } from "../../core/src/host";
 import { noLinks } from "../../core/src/notify";
+import { type AgentsAt, agentsAt } from "../../core/src/shared/agentsAt";
+import type { NewChatAnswer, NewChatEntry, NewChatForm } from "../../core/src/shared/newChat";
 import { currentRemoteAuthority } from "./remoteHost";
 
 // What openExternal opens: a web link as the app opens one (safeExternal: as the URL parser writes it), and VS Code's
@@ -22,13 +26,23 @@ function inUse(state: vscode.WindowState): boolean {
   return (state as { active?: boolean }).active ?? state.focused;
 }
 
-// HostServices over the VS Code API: the one place paths and vscode.Uri turn into each other
+// What Talpy Den's own pages show for the host: the page a dialog is drawn on (pageDialogs.ts dialogPage), and the Agents
+// page in a tab
+export interface HostPages {
+  dialogPage(): Promise<DialogTarget | undefined>;
+  showAgents(at: AgentsAt): void;
+}
+
+// HostServices over the VS Code API: the one place paths and vscode.Uri turn into each other. Its message boxes, pick lists
+// and input boxes are VS Code's; New Chat… and the Agents page are Talpy Den's own pages, as in the app (pages)
 export class VsCodeHost implements HostServices {
   private settingsChanged = new Emitter<string[]>();
   private focusChanged = new Emitter<boolean>();
   private useChanged = new Emitter<boolean>();
   private foldersChanged = new Emitter<void>();
   private subscriptions: vscode.Disposable[];
+  private pages: HostPages | undefined;
+  private drawn: Dialogs | undefined; // (the dialogs a page draws: New Chat…)
 
   // settingKeys: the talpyDen.* settings the extension declares (without the prefix). VS Code says only whether
   // a section changed, so these are asked one by one which of them did. kept: where state is kept (the
@@ -48,7 +62,19 @@ export class VsCodeHost implements HostServices {
     ];
   }
 
+  // Its pages, once they're made (they need this host first)
+  shows(pages: HostPages): void {
+    this.pages = pages;
+  }
+
+  // The dialogs its pages draw closed, as dismissed: the core that asked is gone, and with it who'd hear the answer
+  closeDialogs(): void {
+    this.drawn?.dispose();
+    this.drawn = undefined;
+  }
+
   dispose(): void {
+    this.closeDialogs();
     for (const s of this.subscriptions) s.dispose();
     this.settingsChanged.dispose();
     this.focusChanged.dispose();
@@ -121,9 +147,23 @@ export class VsCodeHost implements HostServices {
       ...(options.filters ? { filters: options.filters } : {}),
     });
     if (!picked?.length) return undefined;
-    const kept = options.localOnly ? picked.filter((u) => u.scheme === "file") : picked;
+    // (a Remote window's dialog has Show Local: this computer's isn't kept where the host's is asked for)
+    const kept = options.localOnly ? picked.filter((u) => u.scheme === "file") : options.onRemote ? picked.filter((u) => u.scheme !== "file") : picked;
     if (!kept.length) return undefined;
     return kept.map((u) => (options.onRemote ? u.path : u.fsPath));
+  }
+
+  // New Chat…'s dialog, on the page you look at. Its Choose a Folder… is VS Code's folder dialog, on the machine picked (a
+  // host's only for the one this window is connected to), from the home folder there
+  newChatDialog(form: NewChatForm, later?: NewChatForms): Promise<NewChatAnswer | undefined> {
+    this.drawn ??= new Dialogs(async () => this.pages?.dialogPage());
+    return this.drawn.newChat(form, (entry) => this.chooseFolder(entry), later);
+  }
+  private async chooseFolder(entry: NewChatEntry): Promise<string | undefined> {
+    const onRemote = !!entry.machine;
+    const defaultPath = onRemote ? entry.account.homeDir : os.homedir();
+    const picked = await this.choose({ kind: "folder", ...(onRemote ? { onRemote } : { localOnly: true }), ...(defaultPath ? { defaultPath } : {}), openLabel: "Choose Folder", title: "Choose Folder" });
+    return picked?.[0];
   }
 
   // (this computer's file: a Remote window's dialog shows this computer's files for a file: default, and one it picks
@@ -202,7 +242,10 @@ export class VsCodeHost implements HostServices {
     await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(path));
   }
 
+  // (the Agents page: Talpy Den's own, in a tab; anything else: VS Code's Settings)
   async openSettings(query: string): Promise<void> {
+    const at = agentsAt(query);
+    if (at && this.pages) return this.pages.showAgents(at);
     await vscode.commands.executeCommand("workbench.action.openSettings", query);
   }
 

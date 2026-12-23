@@ -8,7 +8,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { host } from "./useHost";
-import { chatOptionsText } from "../../core/src/actions";
 import type { Backend } from "../../core/src/agents/claudeCode/backend";
 import { settingsOf } from "../../core/src/settings";
 import { Dashboard } from "../../core/src/dashboard";
@@ -124,9 +123,6 @@ test("new chats start with the model, effort and permission mode picked: Opus, e
     assert.deepEqual(settingsOf(host).chatOptionArgs(), ["--model", "sonnet"], "Claude's own default effort");
     overrides.set("newChatMode", "plan");
     assert.deepEqual(settingsOf(host).chatOptionArgs(), ["--model", "sonnet", "--permission-mode", "plan"]);
-    assert.equal(chatOptionsText("sonnet", ""), "Sonnet · Default effort · Default mode");
-    assert.equal(chatOptionsText("opus", "xhigh", "auto"), "Opus · Extra high effort · Auto mode");
-    assert.equal(chatOptionsText("opus", "ultracode", "auto"), "Opus · Ultracode · Auto mode", "Ultracode is an effort of its own");
   } finally {
     overrides.clear();
   }

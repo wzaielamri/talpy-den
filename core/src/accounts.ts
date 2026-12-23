@@ -5,8 +5,8 @@
 // command, and make one the default (accountSwitch.ts). The login is
 // Claude's: the extension never sees it.
 //
-// Two ways in: Claude Accounts… and Add Account… (quick picks: VS Code's, and the app's command menu), and the app's
-// settings page's Accounts section (listOn, act and addNamed, which page() runs for it), as the Plasma
+// Two ways in: Claude Accounts… and Add Account… (quick picks: VS Code's, and the app's command menu), and the
+// Agents page's Claude card (listOn, act and addNamed, which page() runs for it), as the Plasma
 // widget's Accounts page. Both run the same flows: Make Default (this computer's), Log Out… and Remove… ask first with
 // a modal message, and what accounts.py says is said the same way; Make Default on an SSH host or container the window
 // isn't on runs at once (accounts.py --default there), as the widget's does.
@@ -22,7 +22,7 @@ import { type Settings, settingsOf } from "./settings";
 import { accountCan, accountDetail, accountNameProblem, containerOf, hostLabel, hostWhere, machineStatus } from "./shared/model";
 import type { AccountAct, AccountAdd, AccountInfo, AccountsOn, Group, HostMessage, WebviewMessage } from "./shared/types";
 
-// (an account and its line moved where the app's settings page reads them too: shared/types.ts, shared/model.ts)
+// (an account and its line moved where the Agents page reads them too: shared/types.ts, shared/model.ts)
 export type { AccountInfo } from "./shared/types";
 export { accountDetail } from "./shared/model";
 
@@ -251,7 +251,7 @@ export class Accounts {
     if (pick?.run) await pick.run();
   }
 
-  // The settings page's buttons on an account (by its key, among the machine's accounts listed last), through the
+  // The Agents page's buttons on an account (by its key, among the machine's accounts listed last), through the
   // quick pick's flows: Make Default (the app's asks first), Log In… (Claude's login in a terminal), Log Out… and
   // Remove… (ask first, and say why not while chats run or accounts.py won't let it go), Hide and Show, and its
   // claude-NAME command. One the widget's page wouldn't offer now (shared/model.ts accountCan) does nothing
@@ -276,7 +276,7 @@ export class Accounts {
     }
   }
 
-  // What the app's settings page's Accounts section asks (DashboardPages, the app's session only), answered to it
+  // What the Agents page's Claude card asks (DashboardPages), answered to it
   // (tell): the machines it offers ("On:": this computer, and each SSH host and container the view shows that answered),
   // and the accounts on the one it shows, listed again for each load (as the section comes into view, a machine
   // picked, the window focused again after a login in the browser: never on a timer) and after each act or add, which
@@ -374,7 +374,7 @@ export class Accounts {
     await this.added(name, share.key, command.on, host);
   }
 
-  // The settings page's Add and Log In…: what Add Account… asks for, given at once (a name with no problem, an account
+  // The Agents page's Add and Log In…: what Add Account… asks for, given at once (a name with no problem, an account
   // of the machine's to share settings with, or "" for none), then added and its login opened, as add() does (its
   // message names the card's Make Default, not the quick pick's)
   async addNamed(add: AccountAdd, host?: string): Promise<void> {

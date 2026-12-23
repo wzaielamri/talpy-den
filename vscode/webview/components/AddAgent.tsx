@@ -1,4 +1,4 @@
-// The app's Add Agent… window, over Settings → Agents (AgentsPage.tsx): one list to pick from, a coding agent (the
+// The Add Agent… window, over the Agents page (AgentsPage.tsx): one list to pick from, a coding agent (the
 // featured ones first, a search box over them), a model server or one more Claude account; then what's left before a chat
 // can start with it on the machine shown, step by step (Install › Sign in › Ready), ending with New Chat or Done. An
 // agent is added as it's picked. Nothing is installed by Talpy Den itself: Install… opens a terminal with its maker's

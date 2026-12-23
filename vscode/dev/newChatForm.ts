@@ -6,18 +6,21 @@
 // carries out; limit=1: the account at its usage limit; effort=ultracode (or another): the effort Claude starts with
 // (Extra high); entry=N: it opens on that one of them; gone=1: that one can't start any more; checking=1: that one is
 // still looked for; none=1: nothing ready anywhere; more=1: Codex and Gemini CLI on this computer too; title=, task=:
-// its title and its task (Continue With…'s)
+// its title and its task (Continue With…'s); vscode=NAME: a VS Code window's, NAME the folder it has open (none: ""),
+// host=1: connected to gpu-lab, whose folders its own dialog shows
 
 import { CLAUDE_OPTIONS, NOTHING_SET, type AgentOptions, type Choice } from "../../core/src/shared/agentOptions";
-import { entryId, type NewChatAccount, type NewChatEntry, type NewChatFolder, type NewChatForm, type NewChatPlaceOffer } from "../../core/src/shared/newChat";
+import { entryId, type NewChatAccount, type NewChatChosen, type NewChatEntry, type NewChatFolder, type NewChatForm, type NewChatPlaceOffer } from "../../core/src/shared/newChat";
 
 export function newChatForm(params: URLSearchParams): NewChatForm {
   const folder = (path: string, extra: Partial<NewChatFolder> = {}): NewChatFolder =>
     ({ path, short: path.replace(/^\/home\/alice/, "~"), talpy: "", background: true, ...extra });
+  const code = params.get("vscode"); // (null: the app's)
+  const terminal = code === null ? "your terminal app" : "a terminal here";
   const places: NewChatPlaceOffer[] = [
     { place: "talpy", hint: "Your first message there starts it, in the background", task: "It starts in the background, Talpy Chat open on it" },
-    { place: "terminal", hint: "Claude in your terminal app", task: "It starts at once, in your terminal app" },
-    { place: "panel", hint: "Claude Code's chat tab in VS Code", task: "Claude Code's chat tab in VS Code, the task typed in for you to send" },
+    { place: "terminal", hint: `Claude in ${terminal}`, task: `It starts at once, in ${terminal}` },
+    { place: "panel", hint: "Claude Code's chat tab in VS Code", task: "Claude Code's chat tab in VS Code, the task typed in for you to send", ...(code === null ? {} : { folder: code }) },
   ];
   const here: NewChatAccount = {
     folders: params.get("folders") === "0" ? [] : [
@@ -31,7 +34,7 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
   };
   const lab: NewChatAccount = {
     folders: [], home: { path: "", short: "~", talpy: "Opens in a terminal: Claude may not trust this folder yet", background: false },
-    other: "type", homeDir: "/home/alice", otherTalpy: "Opens in a terminal: Claude may not trust this folder yet", otherBackground: false,
+    other: params.get("host") === "1" ? "choose" : "type", homeDir: "/home/alice", otherTalpy: "Opens in a terminal: Claude may not trust this folder yet", otherBackground: false,
     places: places.slice(0, 2), off: [], needsTask: "", limit: "", later: true,
   };
   // (a machine as another agent has it: its folders, Talpy Chat alone, nothing later)
@@ -74,5 +77,8 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
   };
 }
 
-// The folder Choose a Folder… picks (the app's folder dialog's, made up)
+// The folder Choose a Folder… picks (the app's or VS Code's folder dialog's, made up), on the machine of the entry it's
+// asked for
 export const CHOSEN_FOLDER = "/home/alice/projects/new-thing";
+export const chosenFor = (entry: string, params: URLSearchParams): NewChatChosen =>
+  ({ machine: newChatForm(params).entries.find((e) => e.id === entry)?.machine ?? "", path: CHOSEN_FOLDER });

@@ -125,7 +125,7 @@ test("the view's page and the editor tab's are the core's pages: open, loaded, s
 
 test("the page only runs its own script", () => {
   const host = new ViewHost(vscode.Uri.file("/ext") as never);
-  const html = (webview: unknown, editorTab = false) => (host as unknown as { html(webview: unknown, editorTab: boolean): string }).html(webview, editorTab);
+  const html = (webview: unknown, editorTab = false) => (host as unknown as { html(webview: unknown, start: object): string }).html(webview, { editorTab });
   const webview = {
     cspSource: "https://example.vscode-cdn.net",
     asWebviewUri: (uri: vscode.Uri) => ({ toString: () => "https://example.vscode-cdn.net" + uri.path }),

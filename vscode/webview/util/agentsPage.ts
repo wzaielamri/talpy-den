@@ -1,8 +1,7 @@
-// The app's settings page's Agents section (components/AgentsPage.tsx, ClaudeCard.tsx, ModelServers.tsx) and its Add Agent
-// window (AddAgent.tsx): their words, each agent's lines and buttons, the window's steps, and the model servers' lines.
-// What an agent can do on a machine is the core's (core/src/agents/agentsPage.ts, which checks each ask again); here are
-// only the words and which buttons show. VS Code's page never shows it (its Agents… is a pick list), so its words are
-// the app's.
+// The Agents page (components/AgentsPage.tsx, ClaudeCard.tsx, ModelServers.tsx: a section of the app's settings page, a tab
+// of its own in VS Code) and its Add Agent window (AddAgent.tsx): their words, each agent's lines and buttons, the window's
+// steps, and the model servers' lines. What an agent can do on a machine is the core's (core/src/agents/agentsPage.ts,
+// which checks each ask again); here are only the words and which buttons show, the same in the app and VS Code.
 
 import { dayText, hostLabel, hostWhere, limitUsed } from "../../../core/src/shared/model";
 import { commandQuestion, runNote } from "../../../core/src/shared/newChat";

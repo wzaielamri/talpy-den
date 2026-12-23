@@ -232,7 +232,7 @@ test("signInWays: an agent not run yet is started for its ways; one that ran giv
   assert.deepEqual(await h.signIn(HERE, GEMINI, { kind: "agent", methodId: "oauth", label: "Sign in with Google" }), { ok: true, message: "" });
   // a package runner's launch without your yes: not started
   const npx: Launch = { kind: "npx", argv: ["npx", "-y", "x"], env: {}, needsYes: true, shown: "npx -y x" };
-  assert.deepEqual(await h.signInWays(LAB, GEMINI, npx), { ok: false, message: "Allow this command first, with Run with npx in New Chat or in the app's Settings → Agents." });
+  assert.deepEqual(await h.signInWays(LAB, GEMINI, npx), { ok: false, message: "Allow this command first: Run with npx, in the app's Settings → Agents." });
 });
 
 test("Run with npx's check starts the agent once and says its version, or why it didn't start; Sign Out where the agent offers it, not while a chat of it works", async () => {

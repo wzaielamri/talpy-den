@@ -38,6 +38,8 @@ const ALLOWED: Record<string, "any" | readonly string[]> = {
   "app/commands": ["SESSION_COMMANDS", "USAGE_PAGE"],
   // (what opens outside: the app's one rule for a web link, VS Code's openExternal by it too)
   "app/links": ["safeExternal"],
+  // (the dialogs a page draws, New Chat…: the app's own)
+  "app/dialogs": ["Dialogs", "DialogTarget"],
   "platform/linux/*": "any",
   "remote/*": "any",
   "protocol/*": "any",

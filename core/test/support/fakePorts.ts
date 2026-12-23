@@ -307,7 +307,7 @@ export class FakePage implements ViewPage {
   readonly onDidChangeVisible = this.visibility.event;
   readonly onDidClose = this.gone.event;
 
-  constructor(readonly id: string, readonly editorTab: boolean, public visible: boolean, public ready: boolean) {}
+  constructor(readonly id: string, readonly editorTab: boolean, public visible: boolean, public ready: boolean, readonly agents = false) {}
 
   post(message: HostMessage): void {
     if (!this.closed) this.posts.push(message);
@@ -340,9 +340,10 @@ export class FakePages implements ViewSurfaces {
   readonly onDidOpen = this.opened.event;
   private made = 0;
 
-  open(opts: { editorTab?: boolean; ready?: boolean; visible?: boolean } = {}): FakePage {
-    const editorTab = opts.editorTab ?? false;
-    const page = new FakePage(`${editorTab ? "tab" : "view"}-${++this.made}`, editorTab, opts.visible ?? true, opts.ready ?? false);
+  // (agents: the Agents page, a tab)
+  open(opts: { editorTab?: boolean; ready?: boolean; visible?: boolean; agents?: boolean } = {}): FakePage {
+    const editorTab = opts.editorTab ?? opts.agents ?? false;
+    const page = new FakePage(`${editorTab ? "tab" : "view"}-${++this.made}`, editorTab, opts.visible ?? true, opts.ready ?? false, opts.agents);
     this.pages.push(page);
     page.onDidClose(() => void (this.pages = this.pages.filter((p) => p !== page)));
     this.opened.fire(page);

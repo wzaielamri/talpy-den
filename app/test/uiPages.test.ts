@@ -118,6 +118,22 @@ test("Add a Model Server: empty as it opens, Enter in any of its fields adds it,
   assert.deepEqual(await posts(), ["agentServers add"], "from Name");
 });
 
+// VS Code's Agents page (Agents…, Add Agent…): the same page alone in its tab, no Settings around it; Add Agent… asked
+// for on a machine opens its window there, again each time it's asked for
+test("VS Code's Agents page: the section alone; Add Agent… asked for opens its window, on the machine named, each time", skip, async () => {
+  await load("settings.html", "theme=dark-2026&added=gemini,goose&shell=vscode", ".agents-page .agent-card", 700, 800);
+  assert.deepEqual([await page.locator(".settings-page").count(), await page.locator(".settings-nav, .settings-search").count(), await page.locator(".agents-dialog").count()], [1, 0, 0]);
+  const asked = (add: string) => page.evaluate((m) => postMessage({ type: "showAgents", add: m }, "*"), add);
+  for (const add of ["build-server", "", ""]) {
+    await asked(add);
+    await page.locator(".agents-dialog").waitFor({ timeout: 5000 });
+    assert.equal(await page.locator(".agents-page .agents-on").inputValue(), add);
+    await page.keyboard.press("Escape");
+    await page.locator(".agents-dialog").waitFor({ state: "detached", timeout: 5000 });
+  }
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing wider than the tab");
+});
+
 test("Add a Claude Account: Enter in its name adds it", skip, async () => {
   await agentsPage();
   await addAgent();

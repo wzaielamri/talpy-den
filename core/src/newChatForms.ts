@@ -1,4 +1,4 @@
-// The app's New Chat dialog while it's open: its form (shared/newChat.ts), told again whenever what can start changes: a
+// The New Chat dialog while it's open: its form (shared/newChat.ts), told again whenever what can start changes: a
 // machine answers with its agents, an account comes in, a model is starred. What it listed and can't start any more
 // stays listed, with why (gone), till it can again: it may be the one picked. Claude's accounts are the caller's; the
 // other agents' entries are read as the search has them now (agents/newChat.ts entries), so this file needs none of

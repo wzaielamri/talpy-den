@@ -1,4 +1,4 @@
-// The app's Settings → Agents (DashboardPages, the app's session only), loaded as the section first asks: a core
+// The Agents page (the app's Settings → Agents, VS Code's Agents… tab: DashboardPages), loaded as the page first asks: a core
 // whose page never shows it loads none of this (nor the registry it reads).
 // - The agents, on this computer or a host or container shown ("On:"): the registry's, the featured first. What the
 //   last search there found shows at once; the machine is searched again as the section loads (find.ts keeps an
@@ -220,7 +220,7 @@ export class AgentsPage {
 
   // ---------------------------------------------------------------- the agents
 
-  /** The agents and the model servers as last known, nothing searched or asked for (VS Code's Agents…) */
+  /** The agents and the model servers as last known, nothing searched or asked for (Default Agent…: defaultAgent.ts) */
   now(host: string | null = null): { agents: AgentsTold; servers: ServersTold } {
     return { agents: this.agentsTold(host), servers: this.serversTold() };
   }
@@ -384,14 +384,6 @@ export class AgentsPage {
 
   private ollama(): string[] | null {
     return this.local.find((s) => s.local === "ollama")?.models ?? null;
-  }
-
-  /** The local Ollama alone asked for its models, where goose is added (VS Code's Agents…: no server's key looked up) */
-  async askOllama(): Promise<void> {
-    const settings = settingsOf(this.p.host);
-    if (!settings.agents()[GOOSE] || this.reading) return this.reading?.catch(() => undefined);
-    const [found] = await findLocalServers({ ...settings.localModels(), lmstudio: "", llamacpp: "" }, this.p.fetchJson()).catch(() => []);
-    this.local = [...(found ? [this.shown(found, "none", found.models, "", found.left)] : []), ...this.local.filter((s) => s.local !== "ollama")];
   }
 
   private options(): KeptOptions {

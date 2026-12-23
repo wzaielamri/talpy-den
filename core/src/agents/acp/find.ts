@@ -265,40 +265,6 @@ export function staleFound(m: Machine): void {
   kept.delete(machineKey(m));
 }
 
-/** One agent looked for again on m, and the runner of its package launch (npx, uvx), never a whole search: what's
- * found joins m's last answer (foundKept, runnersKept show it), what isn't is taken out of it. Its own command (with
- * OpenCode's, Talpy Den's copy too) as findAgents finds it; rejects as findAgents does where m can't be asked */
-export async function lookAgain(m: Machine, a: RegistryAgent, deps: MachineDeps): Promise<Found[]> {
-  const wanted = commandsOf([a]);
-  const bins = [...new Set([...wanted.map((w) => w.bin), ...runnersOf([a]).slice(0, 1)])].sort();
-  if (!bins.length) return [];
-  const paths = m.kind === "here" ? await searchHere(bins, deps.env) : await searchThere(m.ident, bins, deps);
-  const key = machineKey(m);
-  const into = (older: ReadonlyMap<string, string> | undefined) => {
-    const merged = new Map(older ?? []);
-    for (const bin of bins) {
-      const path = paths.get(bin);
-      if (path) merged.set(bin, path);
-      else merged.delete(bin);
-    }
-    return merged;
-  };
-  const last = answered.get(key);
-  answered.set(key, { bins: new Set([...(last?.bins ?? []), ...bins]), paths: into(last?.paths) });
-  const was = kept.get(key);
-  if (was) {
-    // (its answer, once it comes, with this one in it: a search still under way isn't dropped for the older answer)
-    const mine = { ...was, bins: new Set([...was.bins, ...bins]), found: was.found.then(into) };
-    kept.set(key, mine);
-    mine.found.then((found) => {
-      if (kept.get(key) === mine) answered.set(key, { bins: mine.bins, paths: found });
-    }, () => {
-      if (kept.get(key) === mine) kept.delete(key);
-    });
-  }
-  return foundIn(wanted, paths);
-}
-
 /** Where one command is on m, looked for as an agent's command is (PATH, then the folders agents are installed in; a
  * host's or a container's in one call there), kept nowhere; null: not found. Rejects where m can't be asked */
 export async function whichOn(m: Machine, bin: string, deps: MachineDeps): Promise<string | null> {

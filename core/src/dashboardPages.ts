@@ -1,5 +1,5 @@
-// The dashboard's pages, as the core runs them: the side bar's view and an editor tab of it (VS Code's
-// view.ts shows them: ViewSurfaces). Every page gets the same state and the same news; a page only talks to the
+// The dashboard's pages, as the core runs them: the side bar's view, an editor tab of it and the Agents page in one (VS
+// Code's view.ts shows them: ViewSurfaces). Every page gets the same state and the same news; a page only talks to the
 // core through messages (shared/types.ts), never to the network, and what it says is checked against the core's
 // own state (the chat, its commands, the host) before anything runs.
 
@@ -70,9 +70,9 @@ export function chatProfileOf(state: Pick<ViewState, "status" | "hosts">, host: 
   return /[/\\]/.test(profile) || profile === "." || profile === ".." ? null : "";
 }
 
-// What the app's settings page asks of the window's session, besides the settings themselves (the app's host's): its
-// rows the core fills in (settingRows.ts), the accounts, and its Agents section (agents: made, and its code loaded, as
-// the section first asks: agents/agentsPage.ts)
+// What the pages ask of the window's session besides the dashboard: the app's settings page's rows the core fills in
+// (settingRows.ts; the settings themselves are the app's host's), and the Agents page's accounts and agents (the app's
+// Settings → Agents, VS Code's Agents… tab; agents: made, and its code loaded, as the page first asks: agents/agentsPage.ts)
 export interface PageExtras { rows?: SettingRows; accounts?: Accounts; agents?: () => Pick<AgentsPage, "hear"> }
 
 export class DashboardPages implements Disposable {
@@ -100,7 +100,7 @@ export class DashboardPages implements Disposable {
 
   // host: the window (its settings, its state, its clipboard); surfaces: where it shows the pages; settingsQuery:
   // what the page's Settings button shows (VS Code: "@ext:<extension id>"); lock: whether the screen is locked
-  // (the core service's; none: never); extras: what the app's settings page asks of the session (none: nothing)
+  // (the core service's; none: never); extras: what the Agents page and the app's settings page ask of the session (none: nothing)
   constructor(
     private host: HostServices,
     surfaces: ViewSurfaces,
@@ -144,22 +144,24 @@ export class DashboardPages implements Disposable {
   }
 
   // A page that opened: it hears what the dashboard tells from now on, and counts while it's on screen (the
-  // dashboard checks faster while one is); one whose script was ready before gets all a ready page gets
+  // dashboard checks faster while one is; the Agents page shows no chat: it doesn't count); one whose script was ready
+  // before gets all a ready page gets
   private adopt(page: ViewPage): void {
     if (this.pages.has(page)) return;
     this.pages.add(page);
+    const counts = page.agents ? 0 : 1;
     let visible = page.visible;
-    if (visible) this.visibleCount++;
+    if (visible) this.visibleCount += counts;
     this.listening.set(page, [
       page.onDidReceive((m) => this.receive(page, m)),
       page.onDidChangeVisible((now) => {
         if (now === visible) return;
         visible = now;
-        this.visibleCount += visible ? 1 : -1;
+        this.visibleCount += visible ? counts : -counts;
         this.visibilityChanged(page, visible);
       }),
       page.onDidClose(() => {
-        if (visible) this.visibleCount--;
+        if (visible) this.visibleCount -= counts;
         this.pages.delete(page);
         this.projectsShown.delete(page);
         for (const d of this.listening.get(page) ?? []) d.dispose();
@@ -215,9 +217,10 @@ export class DashboardPages implements Disposable {
     return nextBest(this.memento?.get(BEST_KEYS[game]), 0);
   }
 
-  // Every page told (the session's settingRows too)
+  // Every page told (the session's settingRows too); the Agents page alone only the state (its Zoom): no tab, game or
+  // Talpy is on it
   broadcast(message: HostMessage): void {
-    for (const page of this.pages) page.post(message);
+    for (const page of this.pages) if (!page.agents || message.type === "state") page.post(message);
   }
 
   // A page that's ready (its script said so, or it was before this core began): the state, whether it's in
@@ -226,6 +229,7 @@ export class DashboardPages implements Disposable {
     this.ready.add(page);
     page.post({ type: "state", state: dashboardState(this.dash.state()) });
     page.post({ type: "visible", visible: this.inSight(page.visible) });
+    if (page.agents) return;
     if (this.shownTab) page.post({ type: "showTab", tab: this.shownTab });
     page.post({ type: "gameBest", game: "run", best: this.gameBest("run") });
     page.post({ type: "gameBest", game: "dig", best: this.gameBest("dig") });
@@ -783,17 +787,15 @@ export class DashboardPages implements Disposable {
         break;
       }
       case "accountsPage": {
-        // (the app's settings page's Accounts section: its session's alone, answered to the page that asked; one from
-        // VS Code's page is ignored)
-        const ask = this.host.environment.client === "app" ? accountsAsk(m) : null;
+        // (the Agents page's Claude accounts: answered to the page that asked)
+        const ask = accountsAsk(m);
         if (ask && this.extras.accounts) void this.extras.accounts.page(ask, (told) => page.post(told));
         break;
       }
       case "agentsPage":
       case "agentServers":
-        // (the app's settings page's Agents section: its session's alone, answered to the page that asked, each message
-        // checked there; one from VS Code's page is ignored)
-        if (this.host.environment.client === "app" && this.extras.agents) {
+        // (the Agents page: answered to the page that asked, each message checked there)
+        if (this.extras.agents) {
           // (a failure logged by its kind alone: what it says may hold a host's or an agent's words)
           const failed = (e: unknown) => this.host.log.warn(`agents page: ${e instanceof Error ? e.name : typeof e}`);
           try {

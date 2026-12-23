@@ -1,4 +1,4 @@
-// The app's New Chat dialog: what the core offers it (NewChatForm, built by actions.ts and agents/newChat.ts) and the one
+// The New Chat dialog, the app's and VS Code's: what the core offers it (NewChatForm, built by actions.ts and agents/newChat.ts) and the one
 // answer the page gives back (NewChatAnswer), which the core starts. One list of agents for every machine: each Claude
 // account an entry of its own, then every other agent you added, each only where a chat with it can start now (it's
 // installed there and signed in); Add Agent… gets another one ready. The page (vscode/webview/components/
@@ -6,9 +6,9 @@
 // bundles it.
 
 import { isAcp, type AgentId } from "../agents";
-import { type AgentOptions, type Choice, listOf, OPTION_KINDS, type StartsWith } from "./agentOptions";
+import { type AgentOptions, listOf, OPTION_KINDS, type StartsWith } from "./agentOptions";
 
-// Where the chat opens: a Talpy Chat window, a terminal, VS Code's Claude Code chat tab
+// Where the chat opens: Talpy Chat, a terminal, Claude Code's chat tab in VS Code
 export type NewChatPlace = "talpy" | "terminal" | "panel";
 export const NEW_CHAT_PLACES: readonly NewChatPlace[] = ["talpy", "terminal", "panel"];
 
@@ -22,8 +22,10 @@ export const NEW_CHAT_WHENS: readonly NewChatWhen[] = ["now", "background", "que
 // (Claude trusts it); note: what else it is ("the plan's")
 export interface NewChatFolder { path: string; short: string; talpy: string; background: boolean; note?: string }
 
-// A place an account's chat can open in, with what happens there: hint with no task, task with one
-export interface NewChatPlaceOffer { place: NewChatPlace; hint: string; task: string }
+// A place an account's chat can open in, with what happens there: hint with no task, task with one; folder: it always
+// opens in this one, whichever is picked (its name; "": none, a window with no folder open): VS Code's own Claude Code
+// chat tab, in the window's folder
+export interface NewChatPlaceOffer { place: NewChatPlace; hint: string; task: string; folder?: string }
 
 // Where an entry's chats can start: its folders on its machine, and the places they open in
 export interface NewChatAccount {
@@ -32,7 +34,8 @@ export interface NewChatAccount {
   // Home (~): this computer's home folder, or the host's (a chat there starts in it)
   home: NewChatFolder | null;
   opensHome?: true; // the folder it was asked for in is Home (never among folders): preselected
-  // A folder not listed: chosen in the folder dialog (this computer's), or typed (a host's or a container's)
+  // A folder not listed: chosen in the folder dialog (this computer's, or the host's a VS Code window is connected to), or
+  // typed (another host's or a container's)
   other: "choose" | "type";
   homeDir: string; // that machine's home folder, for ~ ("" when it isn't known: a typed ~/… is refused)
   otherTalpy: string; // a folder chosen or typed there: why it opens in a terminal instead of Talpy Chat ("": it doesn't)
@@ -43,21 +46,6 @@ export interface NewChatAccount {
   limit: string; // "in 1h 5m, at 14:00": when its usage limit resets ("": it isn't at one), for a task that waits
   later: boolean; // a task can start there at a time you pick
 }
-
-// An agent that isn't installed on a machine, and its ways in, as VS Code's Add Agent… lists them: text, a plain line
-// ("Gemini CLI isn't installed on this computer."); Install… (install "command": a terminal there with its maker's
-// install command, which runs when you press Enter) or Install Page ("page": its maker's page), else neither; Run with
-// npx or uvx (runner: your yes to its package launch, that runner found there), runNote saying what that starts; Check
-// Again (checking: it runs now; looked: where the last one looked, having found nothing)
-export interface NewChatSetup {
-  text: string;
-  install: "command" | "page" | null;
-  runner?: "npx" | "uvx";
-  runNote?: string;
-  checking?: boolean;
-  looked?: string;
-}
-export type NewChatSetupAct = "install" | "page" | "runner" | "check";
 
 /** What Run with npx (or uvx) would start, as Add Agent… says it before it's chosen: "Run with npx starts Gemini CLI
  * 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed." */
@@ -127,6 +115,9 @@ export interface NewChatForm {
 // typed); none: no folder yet
 export type NewChatFolderAnswer =
   | { kind: "listed"; path: string } | { kind: "home" } | { kind: "chosen"; path: string } | { kind: "typed"; text: string } | { kind: "none" };
+
+// A folder chosen in the folder dialog while the New Chat dialog is open, and the machine it's on (NewChatEntry.machine)
+export interface NewChatChosen { machine: string; path: string }
 
 // The page's answer. go: Start (false: cancelled, task kept for next time); add: Add Agent… on machine (go false);
 // entry: the entry it starts on. Another agent's chat opens in Talpy Chat, now

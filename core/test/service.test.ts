@@ -137,12 +137,12 @@ test("a window with Claude Code alone never loads the agents' code; New Chat… 
     await w.session.run({ call: "refresh" });
     assert.ok(await chatsListed(w));
     assert.deepEqual(loads(), [], "not loaded for Claude Code");
-    // (each New Chat… waits on its pick, which nothing answers here: the window's close ends them)
+    // (its dialog, closed at once here)
     void w.session.run({ call: "newChat" });
     assert.ok(await until(() => loads().length > 0, 10000), "New Chat… loads it");
-    assert.ok(await until(() => w.fake.recorded.quickPicks.length + w.fake.recorded.picks.length > 0, 10000), "and goes on to ask");
+    assert.ok(await until(() => w.fake.recorded.newChats.length > 0, 10000), "and goes on to ask");
     void w.session.run({ call: "newChat" });
-    assert.ok(await until(() => w.fake.recorded.quickPicks.length + w.fake.recorded.picks.length > 1, 10000), "again");
+    assert.ok(await until(() => w.fake.recorded.newChats.length > 1, 10000), "again");
     assert.equal(new Set(loads().map((l) => l.replace(/^MODULE \d+: /, ""))).size, 1, "once");
     assert.ok(!w.fake.recorded.messages.some((m) => /couldn't be loaded/.test(m.text)), JSON.stringify(w.fake.recorded.messages));
   } finally {

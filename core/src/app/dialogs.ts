@@ -25,7 +25,7 @@ import { type Disposable, Emitter, type Event } from "../events";
 import type { HostServices, InputOptions, MessageLevel, MessageOptions, NewChatForms, PickButton, PickItem, PickOptions, QuickPick, QuickPickOptions } from "../host";
 import { KEPT_VERSIONS } from "../remote/methods";
 import type { Dialog, DialogButton, DialogHostMessage, DialogItem, DialogPageMessage } from "../shared/dialogs";
-import type { NewChatAnswer, NewChatForm } from "../shared/newChat";
+import type { NewChatAnswer, NewChatEntry, NewChatForm } from "../shared/newChat";
 
 // A page a dialog shows in: the dashboard's, or a Talpy Chat window's
 export interface DialogTarget {
@@ -165,14 +165,17 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
   }
 
   // The New Chat dialog (shared/newChat.ts), over the page as a modal message is: its answer as the page gave it (the
-  // core checks it: newChat.ts answerOf), or undefined when its page went. Its Choose a Folder… asks choose (the app's
-  // folder dialog, while the dialog stays), and the folder picked is told back (dialogUpdate's chosen). later: the form
-  // shown is its last as the dialog shows, and each newer one is told (dialogUpdate's form)
-  async newChat(form: NewChatForm, choose: () => Promise<string | undefined>, later?: NewChatForms): Promise<NewChatAnswer | undefined> {
+  // core checks it: newChat.ts answerOf), or undefined when its page went. Its Choose a Folder… asks choose (the host's
+  // folder dialog, while the dialog stays) for the entry picked, where the form has its folders chosen, and the folder
+  // picked is told back (dialogUpdate's chosen). later: the form shown is its last as the dialog shows, and each newer
+  // one is told (dialogUpdate's form)
+  async newChat(form: NewChatForm, choose: (entry: NewChatEntry) => Promise<string | undefined>, later?: NewChatForms): Promise<NewChatAnswer | undefined> {
     const answer = await this.ask<NewChatAnswer>(true, (id) => ({ kind: "newChat", id, form: later?.last ?? form }), (m, done, page, open) => {
       if (m.type === "dialogChoose") {
-        void choose().then((chosen) => {
-          if (chosen && open()) page.post({ type: "dialogUpdate", id: m.id, chosen });
+        const entry = (later?.last ?? form).entries.find((e) => e.id === m.entry);
+        if (entry?.account.other !== "choose") return;
+        void choose(entry).then((path) => {
+          if (path && open()) page.post({ type: "dialogUpdate", id: m.id, chosen: { machine: entry.machine, path } });
         }, () => undefined);
       } else if (m.type === "dialogStar") later?.star?.(m.star);
       else if (m.type === "dialogAnswer") done(m.newChat && typeof m.newChat === "object" ? m.newChat : undefined);

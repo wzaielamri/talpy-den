@@ -422,6 +422,7 @@ class RemotePages implements ViewSurfaces, Disposable {
 class RemotePage implements ViewPage {
   readonly id: string;
   readonly editorTab: boolean;
+  readonly agents: boolean;
   private shown: boolean;
   private isReady: boolean;
   private closed = false;
@@ -435,6 +436,7 @@ class RemotePage implements ViewPage {
   constructor(page: WirePage, private readonly conn: Connection, private readonly forget: () => void) {
     this.id = page.id;
     this.editorTab = page.editorTab === true;
+    this.agents = page.agents === true;
     this.shown = page.visible === true;
     this.isReady = page.ready === true;
   }

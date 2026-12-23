@@ -1,4 +1,4 @@
-// Your model servers in the app's Settings → Agents (AgentsPage.tsx), each an agent of its own there: how many models it
+// Your model servers on the Agents page (AgentsPage.tsx), each an agent of its own there: how many models it
 // lists, whether its key is kept (never the key), what its new chats start with, Edit… (Add Agent…'s window, on it),
 // Refresh Models and Remove… (the core asks first); then what's about all of them: OpenCode on the machine shown, which
 // their chats run through, keys of servers no longer listed, and where the local servers answer. Their keys are looked up

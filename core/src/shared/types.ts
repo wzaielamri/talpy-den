@@ -1451,6 +1451,7 @@ export interface MoveAnswer {
 // webview -> extension
 export type WebviewMessage =
   | { type: "ready" }
+  | { type: "focus"; on: true } // VS Code's page got the keyboard (which page a dialog shows in: vscode/src/pageDialogs.ts; never the core's)
   | { type: "shareCard"; how: "save" | "copy"; name: string; png: string } // the Recap's card (base64 PNG)
   | { type: "open"; chat: ChatRef }
   | { type: "openPane"; chat: ChatRef; tab?: "chat" | "review"; tile?: boolean; restore?: boolean } // the chat's tab: its conversation, a reply box, its review (tile: in a tile of the app's chat area; restore: a tile the page keeps, asked for again, not brought up if it's there)
@@ -1654,6 +1655,7 @@ export type GameName = "peekaboo" | ScoredGame;
 export type HostMessage =
   | { type: "state"; state: ViewState }
   | { type: "closeTile"; key: string } // (the app's: Hide or Delete closed the chat: its tile in the chat area too, "<host>|<chat id>")
+  | { type: "showAgents"; add?: string } // (VS Code's Agents page asked for, by its window: add, with Add Agent… open on that machine, "" this computer)
   | { type: "showTab"; tab: "chats" | "week" | "perms" } // (the Monday recap's Open the Recap)
   | { type: "readAgain"; recap?: boolean } // (Refresh: the Recap, Permissions or Projects tab shown reads again; recap: only the Recap, as the plan usage Refresh fetched came in)
   | { type: "petEvent"; kind: PetEventKind; text: string; key: string }

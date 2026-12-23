@@ -24,12 +24,12 @@ import type { AgentChats, ClaudeRow } from "./agents/newChat";
 import type { AgentSearch } from "./agents/acp/offers";
 import { setStarred } from "./agents/choices";
 import { NewChatDialogForms, type OpensOn } from "./newChatForms";
-import { type Choice, choiceText, CLAUDE_OPTIONS } from "./shared/agentOptions";
+import { CLAUDE_OPTIONS } from "./shared/agentOptions";
 import { allShown, foundLines, showAll, wordsToFind } from "./agents/claudeCode/found";
 import { DEMO_ONLY, demoOnly, wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
-import { type Disposable, Emitter } from "./events";
-import type { HostServices, NewChatForms, PickButton, PickItem } from "./host";
+import type { Disposable } from "./events";
+import type { HostServices, PickButton, PickItem } from "./host";
 import { folderOf, tildeFolder, typedFolder, windowFolders } from "./folders";
 import { chatRef, noLinks } from "./notify";
 import { canRaiseWindows, isGnome } from "./platform/linux/desktop";
@@ -88,6 +88,7 @@ import {
   type NewChatPlace, type NewChatPlaceOffer,
 } from "./shared/newChat";
 import { continueBrief, editedFiles, type ContinuedChat } from "./shared/continueWith";
+import { ADD_AGENT_ON } from "./shared/agentsAt";
 import { asWords } from "./shared/dialogs";
 import { remoteControlPage, type ChatFind, type PaneItem } from "./shared/pane";
 import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, Memory, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
@@ -96,43 +97,33 @@ import { attachClients, localAncestors, type Place, terminalLine, typeInto } fro
 const CHAT_LINK = "vscode://anthropic.claude-code/open?session=";
 // (Find a Chat: the pause after a key before it searches; a key typed within it searches once, for all of it)
 export const FIND_PAUSE_MS = 150;
-// (where the app's New Chat dialog opened its last chat: it opens there again)
+// (where the New Chat dialog opened its last chat: it opens there again)
 const NEW_CHAT_PLACE = "talpyDen.newChat.place";
 
-// New Chat…'s choice: a quick pick's item, or the dialog's answer as one (Actions.dialogPick). start: where it starts
-// (task: asks one first; options: the model, effort and mode first); folder: where; choose: a folder picked next in
-// the folder dialog, typed next, or one whose trust is checked first
-type NewChatItem = PickItem & {
-  start?: "talpy" | "terminal" | "background" | "queue" | "schedule" | "panel" | "task" | "options"; folder?: Project; choose?: "dialog" | "type" | "check";
-};
+// Where a new chat starts, as the New Chat dialog's answer says it (Actions.dialogStart). start: how; folder: where
+// (none: VS Code's own Claude Code chat tab, which starts in the window's); check: whether Claude trusts it is asked first
+type NewChatStart = { start: "talpy" | "terminal" | "background" | "queue" | "schedule" | "panel"; folder?: Project; check?: true };
 
 // A project's folder a new chat starts in: from: the account (its group's id) it's known from, whose command it has
 export interface ProjectFolder extends Project { from?: string }
 
 // What New Chat… offers on an account (Actions.newChatOffer): whether a chat can start there (blocked) and without a
 // task (needsTask), its claude command (cli) and Claude Code chat tab (panel), its home folder's chat command (home)
-// and the plain chat command in it (chat), its folders and those of them the window has open (open) or whose trust
-// isn't known (unknown), how a folder is listed (label), whether its trust is checked when it's picked (check) and
-// whether Claude may trust it (canTrust), whether its folders can be browsed here (canBrowse), whether the folder asked
-// for is the home folder (opensHome), and whether its chats can open in Talpy Chat (talpy; talpyOff: why not)
+// and the plain chat command in it (chat), its folders and those of them the window has open (open), whether a folder's
+// trust isn't known, so it's checked when it's picked (check), and whether Claude may trust it (canTrust), whether its
+// folders can be browsed here (canBrowse), whether the folder asked for is the home folder (opensHome), and whether its
+// chats can open in Talpy Chat (talpy; talpyOff: why not)
 interface NewChatOffer {
-  group: Group; host: string | undefined; cli: boolean; panel: (PickItem & { panel?: true })[]; blocked: string; needsTask: string;
-  home: string; chat: string | null; folders: Project[]; open: string[]; unknown: Set<string>;
-  label: (f: Project) => string; check: (f: Project) => { choose?: "check" }; canTrust: (f: Project) => boolean; canBrowse: boolean;
+  group: Group; host: string | undefined; cli: boolean; panel: PanelOffer | null; blocked: string; needsTask: string;
+  home: string; chat: string | null; folders: Project[]; open: string[];
+  check: (f: Project) => { check?: true }; canTrust: (f: Project) => boolean; canBrowse: boolean;
   opensHome: boolean; talpy: boolean; talpyOff: { title: string; why: string } | null;
 }
+// The Claude Code extension's chat tab as an account's place to open in: what happens there (shared/newChat.ts)
+type PanelOffer = Omit<NewChatPlaceOffer, "place">;
 
 // Where claude was looked for (the status check's cached_find_claude), as New Chat… says it isn't there
 const CLAUDE_LOOKED = "it isn't on PATH, in ~/.local/bin, npm's or nvm's folders, on the login shell's PATH, nor in VS Code's Claude Code extension.";
-// Where a Check Again looked for claude, having found nothing: in the agents' words (agents/acp/setup.ts lookedText)
-function claudeLooked(host?: string): string {
-  return `Not found${host ? ` ${hostWhere(host)}` : ""}: Talpy Den looked for claude on PATH, in ~/.local/bin, npm's and nvm's folders, ` +
-    "on the login shell's PATH and in VS Code's Claude Code extension.";
-}
-
-// Add Agent… at the end of Claude's own picks, where New Chat… went straight to them
-const ADD_AGENT_ITEMS: readonly (PickItem & { add?: true })[] = [{ label: "", separator: true }, { label: "$(add) Add Agent…", add: true }];
-
 // Whether two of Claude's accounts are one (its id on its machine)
 const sameGroup = (a: Group | undefined, b: Group): boolean => !!a && a.id === b.id && (a.host ?? "") === (b.host ?? "");
 
@@ -179,11 +170,6 @@ function agentGroupShown(dash: Dashboard, groupId: string, agent: AcpAgentId, ho
 function listedFolders(o: NewChatOffer): Project[] {
   const seen = new Set<string>();
   return o.folders.filter((f) => f.short !== "~" && !seen.has(f.path) && (seen.add(f.path), true));
-}
-
-// "Opus · Extra high effort · Auto mode" (or "Opus · Ultracode · Auto mode"): what new chats start with
-export function chatOptionsText(model: string, effort: string, mode = ""): string {
-  return ([["model", model], ["effort", effort], ["mode", mode]] as const).map(([kind, value]) => choiceText(kind, CLAUDE_OPTIONS, value)).join(" · ");
 }
 
 // The plain chat command inside "cd FOLDER 2>/dev/null; COMMAND" (how the
@@ -248,9 +234,6 @@ export class Actions {
   agentOllama?: (url: string) => Promise<{ url: string; models: string[] } | null>; // (a test's own local Ollama)
   agentStateDir?: string; // (where your yeses to agent commands are kept: a test's own)
   agentChatsCode?: () => typeof import("./agents/newChat"); // (how New Chat…'s agent code is loaded: a test's own)
-  // Add Claude Account… (Accounts.add) and a model server added by its address and key, the session's
-  addAccount?: (host?: string) => Promise<void>;
-  addServer?: () => Promise<void>;
 
   // New Chat… with another coding agent (agents/newChat.ts), made as New Chat… first opens; none, said
   // (AGENTS_FAILED), when its code can't be loaded or made: asked again at the next New Chat…
@@ -280,18 +263,16 @@ export class Actions {
   }
 
   private madeAgentChats(): AgentChats {
-    const { AgentChats: Chats, lookHereMs } = (this.agentChatsCode ?? agentsNewChat)();
+    const { AgentChats: Chats } = (this.agentChatsCode ?? agentsNewChat)();
     return (this.agentChats = new Chats({
       host: this.host, dash: this.dash, backend: this.backend,
       agents: () => this.agents?.(), agentsIfMade: () => this.agentsIfMade?.(),
       env: () => this.agentEnv ?? helperEnv(process.env), find: () => this.agentFind, ...(this.agentOllama ? { ollama: this.agentOllama } : {}),
-      lookMs: () => this.agentLookMs ?? lookHereMs(process.env),
       stateDir: () => this.agentStateDir ?? stateDirOf(helperEnv(process.env)),
       disposed: () => this.disposed, talpyChat: () => !!this.panes, openChat: (chat, draft) => this.openAgentChat(chat, undefined, draft),
       fail: (message) => this.fail(message), failSaying: (message, logged) => this.failSaying(message, logged),
       signIn: (agent, methodId, host) => this.agentSignIn(agent, methodId, host),
-      install: (id, name, host) => this.agentInstall(id, name, host),
-      addAgent: (host) => this.addAgent(host), addAccount: (host) => this.addClaudeAccount(host), addServer: () => this.addServer?.() ?? Promise.resolve(),
+      addAgent: (host) => this.addAgent(host),
       task: { get: () => this.unsentTask, set: (text) => void (this.unsentTask = text) },
     }));
   }
@@ -1439,101 +1420,21 @@ export class Actions {
 
   // ---------------------------------------------------------------- new chat
 
-  // A new chat on an account, in one of its folders (or one you pick), in a
-  // Talpy Chat tab (in the background: its tab opens on it, and your first
-  // message there starts it; listed first), in a terminal, or in the Claude
-  // Code chat tab. "Start with a Task…" asks what
-  // Claude should do first: the chat starts with it (in a terminal at once,
-  // in a chat tab typed in for you to send), and can run in the background
-  // then (claude --bg: no window, listed right away; only in folders Claude
-  // trusts, since it can't ask there). plan: carry out that plan of the
-  // account (its text is the chat's first message, with what you add).
-  // The folders this window has open come first, listed by their account or
-  // not. here: one of them (newChatHere): the chat starts there at once, in
-  // Talpy Chat where it can (else a terminal), with no list to pick from.
-  // That's VS Code's quick pick; the app asks it all in one dialog (newChatInDialog), from the same offer
-  // (newChatOffer), its answer started as the quick pick's item for it is (startNewChat). With no account given, both
-  // first list who it can be with: each Claude account and each agent ready on each machine (agents/newChat.ts); an
-  // agent's group: a chat with that agent there. first: a project's folder on host, listed first; with no account given
-  // (a project's New Chat Here), who it can be with on that machine, the default one first, and VS Code starts it there
-  async newChat(groupId?: string, host?: string, plan?: PlanItem, task?: string, first?: ProjectFolder, here?: string): Promise<void> {
+  // A new chat: one dialog asks everything (newChatInDialog), the same one in the app and in VS Code. groupId, host: the
+  // account, or an agent's group, it opens on (none: the default); plan: carry out that plan of the account (its text is
+  // the chat's first message, with what you add); first: a project's folder on host, listed first there (with no
+  // account given, a project's New Chat Here: on that machine, the default agent first)
+  async newChat(groupId?: string, host?: string, plan?: PlanItem, task?: string, first?: ProjectFolder): Promise<void> {
     if (this.demoOnly()) return;
-    const agent = plan || here !== undefined ? null : groupAgent(groupId); // (only one the dashboard shows, on its machine)
+    const agent = plan ? null : groupAgent(groupId); // (only one the dashboard shows, on its machine)
     if (agent) {
       const shown = agentGroupShown(this.dash, groupId!, agent, host ?? ""); // (before its code is loaded)
       if (!shown.ok) return shown.message ? this.fail(shown.message) : undefined;
-      if (!this.withAgents) return; // (its code not loaded: said)
     }
-    if (this.app && this.host.newChatDialog && here === undefined) {
-      const given = this.claudeRows(true).find((c) => c.group.id === groupId && (c.group.host ?? "") === (host ?? ""))?.group;
-      const on: OpensOn = agent ? { entry: entryId(host ?? "", agent) } : given ? { entry: entryId(host ?? "", given.id) }
-        : host !== undefined || first ? { machine: host ?? "" } : {};
-      return this.newChatInDialog(on, plan, task, first, given, host);
-    }
-    if (agent) return this.withAgents?.onGroup(agent, host ?? "", task);
-    const all = this.claudeRows(true);
-    let group = groupId !== undefined ? all.find((c) => c.group.id === groupId && (c.group.host ?? "") === (host ?? ""))?.group : undefined;
-    let alone = false; // (Claude's own list at once: it ends with Add Agent…)
-    if (!group) {
-      const project = first && groupId === undefined ? { machine: host ?? "", folder: first } : undefined; // (New Chat Here)
-      const agents = plan || (first && !project) || task !== undefined || here !== undefined ? undefined : this.withAgents; // (none: said, and Claude's accounts alone)
-      const rows = project ? this.claudeRows().filter((c) => (c.group.host ?? "") === project.machine) : this.claudeRows();
-      if (project) here = project.folder.path;
-      if (agents) {
-        const who = await agents.who(rows, project);
-        if (!who) return;
-        group = who.claude.group;
-        alone = who.alone && !project;
-      } else if (rows.length < 2) group = rows[0]?.group;
-      else {
-        group = (await this.host.pick(rows.map((c) => ({ label: c.group.host ? `${hostLabel(c.group.host)}: ${c.name}` : c.name, description: c.group.plan ?? "", group: c.group })),
-          { placeHolder: "New chat with…" }))?.group;
-        if (!group) return;
-      }
-      if (!group) return this.addAgent(host);
-    }
-    host = group.host;
-    const where = host ? `${group.title} ${hostWhere(host)}` : group.title;
-    if (plan && task === undefined) {
-      task = await this.host.input({
-        title: `Carry out “${plan.title}” on ${where}`,
-        prompt: "The plan is the chat's first message. Anything to add? (optional)",
-        placeHolder: "e.g. Only steps 1 and 2 for now",
-      });
-      if (task === undefined) return;
-      task = task.trim();
-    }
-    const hasTask = !!task || !!plan;
-    const offer = await this.newChatOffer(group, plan, first);
-    if (offer.blocked) return this.claudeMissing(host, () => this.newChat(group.id, host, plan, task, first, here), alone);
-    const why = hasTask ? "" : offer.needsTask;
-    if (why) return this.fail(why);
-    const items: (NewChatItem & { add?: true })[] = [...this.newChatItems(offer, hasTask), ...(alone ? ADD_AGENT_ITEMS : [])];
-    const at = (start: NewChatItem["start"]) => (here ? items.find((i) => i.start === start && i.folder?.path === here) : undefined);
-    const pick = at("talpy") ?? at("terminal") ?? await this.host.pick(items, {
-      title: plan ? `Carry out “${plan.title}” on ${where}` : task ? `“${task.length > 60 ? task.slice(0, 59) + "…" : task}” on ${where}` : undefined,
-      placeHolder: plan || task ? "Start it in…" : `New chat on ${where} in…`,
-    });
-    if (pick?.add) return this.addAgent();
-    if (!pick?.start) return;
-    if (pick.start === "options") {
-      await this.pickChatOptions();
-      return this.newChat(group.id, host, plan, task, first);
-    }
-    if (pick.start === "task") {
-      // (kept when you click elsewhere, and offered again when a later question was cancelled)
-      const text = await this.host.input({
-        title: `New Chat on ${where}`,
-        prompt: "What should Claude do? The chat starts with it.",
-        placeHolder: "e.g. Fix the flaky test in tests/test_parser.py",
-        value: this.unsentTask,
-        ignoreFocusOut: true,
-      });
-      if (!text?.trim()) return;
-      this.unsentTask = text.trim();
-      return this.newChat(group.id, host, undefined, text.trim(), first);
-    }
-    return this.startNewChat(offer, pick, task, plan, this.settings.chatOptionArgs());
+    const given = this.claudeRows(true).find((c) => c.group.id === groupId && (c.group.host ?? "") === (host ?? ""))?.group;
+    const on: OpensOn = agent ? { entry: entryId(host ?? "", agent) } : given ? { entry: entryId(host ?? "", given.id) }
+      : host !== undefined || first ? { machine: host ?? "" } : {};
+    return this.newChatInDialog(on, plan, task, first, given, host);
   }
 
   // New Chat… with an agent just added (Add Agent…'s New Chat): opened on it, on its machine; account: the Claude account
@@ -1541,18 +1442,14 @@ export class Actions {
   async newChatWith(agent: AgentId, host: string, account?: string): Promise<void> {
     if (this.demoOnly()) return;
     const added = () => (account ? this.claudeRows(true).find((c) => (c.group.host ?? "") === host && (c.group.profileKeys ?? []).includes(account))?.group : undefined);
-    if (this.app && this.host.newChatDialog) {
-      if (isAcp(agent)) return this.newChatInDialog({ entry: entryId(host, agent), machine: host });
-      if (!account) return this.newChatInDialog({ machine: host });
-      return this.newChatInDialog({ entry: () => entryId(host, added()?.id ?? ""), machine: host }, undefined, undefined, undefined, added, host || undefined);
-    }
-    return isAcp(agent) ? this.withAgents?.onGroup(agent, host) : this.newChat(added()?.id, host || undefined);
+    if (isAcp(agent)) return this.newChatInDialog({ entry: entryId(host, agent), machine: host });
+    if (!account) return this.newChatInDialog({ machine: host });
+    return this.newChatInDialog({ entry: () => entryId(host, added()?.id ?? ""), machine: host }, undefined, undefined, undefined, added, host || undefined);
   }
 
   // Continue With… (the chat menu, every agent's): a new chat in the chat's folder on its machine, with the agent or
   // account you pick there, told what was asked, what's done and how it ended (shared/continueWith.ts: from the chat's
-  // own messages, no agent asked). You read it first: the app's dialog has it as the task, VS Code's new chat in its reply
-  // box. The old chat stays as it is
+  // own messages, no agent asked). You read it first: the dialog has it as the task. The old chat stays as it is
   async continueWith(chat: ChatRef): Promise<void> {
     if (this.demoOnly()) return;
     const agents = this.withAgents;
@@ -1573,16 +1470,7 @@ export class Actions {
     const folder: ProjectFolder = { path: read.cwd, short: session?.cwdShort || recent?.cwdShort || read.cwd };
     const title = `Continue “${shortLine(chat.name, 60)}” with…`;
     const on = { machine: host, ...(group ? { not: entryId(host, acp ? group.agent! : group.id) } : {}) }; // (another agent than its own, where one is ready)
-    if (this.app && this.host.newChatDialog) return this.newChatInDialog(on, undefined, text, folder, undefined, host, title);
-    const picked = await agents.who(this.claudeRows().filter((c) => (c.group.host ?? "") === host), { ...on, folder, draft: text, title });
-    if (!picked) return;
-    const offer = await this.newChatOffer(picked.claude.group, undefined, folder);
-    if (offer.blocked) return this.claudeMissing(host || undefined, () => this.continueWith(chat));
-    if (!offer.talpy) return this.fail(offer.talpyOff?.why || TALPY_CHAT_ONLY);
-    // (the folder as that account has it: one Claude may not trust there is checked first)
-    const there = offer.folders.find((f) => f.path === folder.path) ?? folder;
-    const trusted = offer.canTrust(there) && !offer.check(there).choose;
-    return this.startNewChat(offer, { label: "", start: "talpy", folder: there, ...(trusted ? {} : { choose: "check" as const }) }, undefined, undefined, this.settings.chatOptionArgs(), undefined, text);
+    return this.newChatInDialog(on, undefined, text, folder, undefined, host, title);
   }
 
   // A Claude chat as Continue With… sums it up, read from its transcript (pane.py --conversation); null: it couldn't be
@@ -1613,53 +1501,23 @@ export class Actions {
     });
   }
 
-  // Add Agent…, on a machine (none: this computer): the app's window for it, on its settings page's Agents; VS Code's
-  // quick pick
+  // Add Agent…, on a machine (none: this computer): its window, over the Agents page (HostServices.openSettings)
   async addAgent(host = ""): Promise<void> {
     if (this.demoOnly()) return;
-    if (this.app) return this.host.openSettings(`addAgent:${host}`);
-    return this.withAgents?.addAgent();
+    return this.host.openSettings(`${ADD_AGENT_ON}${host}`);
   }
 
-  // One more Claude account (Add Agent…'s Claude Account…), where Claude Code is installed; else its install first
-  private async addClaudeAccount(host?: string): Promise<void> {
-    if (!this.cliOn(host)) return this.claudeMissing(host, () => this.addClaudeAccount(host));
-    await this.addAccount?.(host);
-  }
-
-  // New Chat…'s pick where Claude Code's claude isn't found on a machine (host: an SSH host or a container; none: this
-  // computer) and there's no Claude Code panel here: its ways in, as Add Agent… has them: Install… (its maker's
-  // installer, in a terminal there) or Check Again (that machine's check, as the dashboard runs it): found, then() goes
-  // on (Claude's steps again); still not, it says where it looked. add: Add Agent…, its last item
-  private async claudeMissing(host: string | undefined, then: () => Promise<void>, add = false): Promise<void> {
-    const text = `Claude Code isn't installed ${host ? hostWhere(host) : "on this computer"}.`;
-    const pick = await this.host.pick<PickItem & { act?: "install" | "check"; add?: true }>([
-      { label: "$(terminal) Install…", description: "Opens a terminal with its maker's install command, which runs when you press Enter.", act: "install" },
-      { label: "$(refresh) Check Again", act: "check" },
-      ...(add ? ADD_AGENT_ITEMS : []),
-    ], { title: text, placeHolder: "Install it, or check again once it's installed" });
-    if (pick?.add) return this.addAgent();
-    if (pick?.act === "install") {
-      const why = await this.agentInstall(CLAUDE_CODE.id, "Claude Code", host);
-      return why ? this.fail(why) : undefined;
-    }
-    if (pick?.act !== "check") return;
-    await (host ? this.dash.pollHost(host) : this.dash.refresh());
-    if (!this.cliOn(host)) return void this.host.message("info", noLinks(`${text} ${claudeLooked(host)}`));
-    return then();
-  }
-
-  // What New Chat… offers on an account (the quick pick's items, newChatItems, and the app's dialog, newChatInDialog):
-  // whether it can start a chat there (blocked) and without a task (needsTask), and its folders. Here: the folders this
-  // window has open, recent folders, then any folder you pick. A host's folders can't be browsed unless this window is
-  // connected to it: its home folder is listed. plan: its folder first; first: a project's folder, first: with its own
-  // command and as Claude trusts it only on the account it's known from (from); on another, one whose trust isn't known
+  // What New Chat… offers on an account: whether it can start a chat there (blocked) and without a task (needsTask), and
+  // its folders. Here: the folders this window has open, recent folders, then any folder you pick. A host's folders can't
+  // be browsed unless this window is connected to it: its home folder is listed. plan: its folder first; first: a
+  // project's folder, first: with its own command and as Claude trusts it only on the account it's known from (from); on
+  // another, one whose trust isn't known
   private async newChatOffer(group: Group, plan?: PlanItem, first?: ProjectFolder): Promise<NewChatOffer> {
     const state = this.dash.state();
     const host = group.host;
     const cli = this.cliOn(host);
-    const panel = await this.panelChoice(group);
-    const blocked = !cli && !panel.length
+    const panel = await this.panelOffer(group);
+    const blocked = !cli && !panel
       ? `Can't start a chat in a terminal: Claude Code's claude command isn't installed ${host ? hostWhere(host) : "on this computer"}: ${CLAUDE_LOOKED}`
       : "";
     const home = group.homeChatCommand ?? "";
@@ -1686,82 +1544,21 @@ export class Actions {
       const own = folders.find((f) => f.path === first.path) ?? (from === group.id ? known : (unknown.add(first.path), { path: first.path, short: tildeFolder(first.path, homeDir) === "~" ? "~" : first.short }));
       folders = [own, ...folders.filter((f) => f.path !== first.path)];
     }
-    const label = (f: Project) =>
-      `$(${f.short === "~" ? "home" : "folder"}) ${f.short === "~" ? "Home (~)" : f.short}`
-      + (plan && f.path === plan.cwd ? "  (the plan's)" : open.includes(f.path) ? "  (open here)" : "");
     // (check: one whose trust isn't known, this computer's: asked when it's picked; a host's isn't offered where it's needed)
-    const check = (f: Project) => (unknown.has(f.path) ? { choose: "check" as const } : {});
+    const check = (f: Project) => (unknown.has(f.path) ? { check: true as const } : {});
     const canTrust = (f: Project) => f.trusted !== false && !!f.path && !(host && unknown.has(f.path));
     const place = talpyPlace(state, host);
     return {
-      group, host, cli, panel, blocked, needsTask, home, chat, folders, open, unknown, label, check, canTrust,
+      group, host, cli, panel, blocked, needsTask, home, chat, folders, open, check, canTrust,
       canBrowse: !host || host === this.dash.currentHost, opensHome: !!(plan?.cwd || first?.path) && folders[0].short === "~", talpy: talpyChatHere(place, host, false), talpyOff: talpyChatOff(place, host),
     };
   }
 
-  // The quick pick's items for an account (VS Code's New Chat…)
-  private newChatItems(o: NewChatOffer, hasTask: boolean): NewChatItem[] {
-    const { group, host, cli, folders, label, check, canTrust, canBrowse } = o;
-    const items: NewChatItem[] = [];
-    if (cli && !hasTask)
-      items.push({ label: "$(sparkle) Start with a Task…", description: "say what Claude should do: it starts right away, also in the background", start: "task" });
-    if (cli)
-      items.push({
-        label: `$(settings-gear) ${chatOptionsText(this.settings.newChatModel(), this.settings.newChatEffort(), this.settings.newChatMode())}`,
-        description: "the model, effort and permissions it starts with (not in a Claude Code panel): change…",
-        start: "options",
-      });
-    // In a Talpy Chat tab, first: where a hook given to one chat runs, here, on an SSH host or in a
-    // container (a folder Claude doesn't trust yet opens in a terminal: a background chat can't ask;
-    // a host's or a container's own folders only)
-    if (o.talpy) {
-      items.push({ label: "In Talpy Chat", separator: true });
-      for (const f of folders.filter((f) => f.path))
-        items.push(!canTrust(f)
-          ? { label: label(f), description: `in a terminal: Claude ${f.trusted === false ? "doesn't trust it" : "may not trust it"} yet`, start: "terminal", folder: f }
-          : { label: label(f), description: hasTask ? "in the background, Talpy Chat open on it" : "your first message there starts it, in the background",
-              start: "talpy", folder: f, ...check(f) });
-      if (!host) items.push({ label: "$(folder-opened) Choose a Folder…", start: "talpy", choose: "dialog" });
-      else if (!folders.some((f) => f.path))
-        items.push({ label: "$(info) No project folder there yet", description: "start a chat in one in a terminal once" });
-    } else {
-      // Not offered here (not connected, hooks off…): a line in its place says so and why
-      const off = o.talpyOff;
-      if (off)
-        items.push({ label: "In Talpy Chat", separator: true },
-                   { label: `$(info) Talpy Chat: ${off.title[0].toLowerCase()}${off.title.slice(1)}`, description: off.why });
-    }
-    if (cli) {
-      items.push({ label: "In a terminal", separator: true });
-      for (const f of folders) items.push({ label: label(f), start: "terminal", folder: f });
-      items.push(canBrowse ? { label: "$(folder-opened) Choose a Folder…", start: "terminal", choose: "dialog" } : { label: "$(edit) Type a Folder…", start: "terminal", choose: "type" });
-    }
-    if (cli && hasTask) {
-      items.push({ label: "In the background", separator: true });
-      const trusted = folders.filter(canTrust);
-      for (const f of trusted) items.push({ label: label(f), description: "no window: listed right away", start: "background", folder: f, ...check(f) });
-      if (!host) items.push({ label: "$(folder-opened) Choose a Folder…", description: "one Claude trusts already", start: "background", choose: "dialog" });
-      if (!trusted.length && host) items.push({ label: "$(info) No folder Claude trusts there yet", description: "start a chat in one in a terminal once" });
-      if (trusted.length || !host) items.push({ label: "$(clock) Later, at a Time You Pick…", description: "a day and a time, then the folder", start: "schedule" });
-      // The account is at a usage limit: the task can wait until it resets
-      const reset = limitReset(group, Date.now());
-      if (reset && (trusted.length || !host)) {
-        const at = clockText(reset.at);
-        items.push({ label: `After the limit resets (in ${duration(reset.at - Date.now())}, at ${at})`, separator: true });
-        for (const f of trusted) items.push({ label: label(f), description: "waits for the limit, then starts in the background", start: "queue", folder: f, ...check(f) });
-        if (!host) items.push({ label: "$(folder-opened) Choose a Folder…", description: "one Claude trusts already", start: "queue", choose: "dialog" });
-      }
-    }
-    if (!cli) items.push({ label: "In a terminal", separator: true }, { label: "$(warning) No claude command", description: host ? hostWhere(host) : "on this computer" });
-    items.push(...o.panel.map((p) => ({ ...p, start: p.panel ? ("panel" as const) : undefined })));
-    return items;
-  }
-
-  // The app's New Chat…: one dialog with every choice (shared/newChat.ts; its page draws it, NewChatDialog.tsx) instead
-  // of the quick pick: who it's with and on which machine (each Claude account that can start one: its offer, as the
-  // quick pick has it, newChatOffer; each other agent ready there: agents/newChat.ts), the task, the folder, where it
-  // opens and what it starts with. A Claude account's answer is the quick pick's item for it (dialogPick), started as
-  // that one is (startNewChat), with that model, effort and mode for this chat alone; an agent's starts its chat there.
+  // New Chat…: one dialog with every choice (shared/newChat.ts; a page of the window draws it, NewChatDialog.tsx): who
+  // it's with and on which machine (each Claude account that can start one: its offer, newChatOffer; each other agent
+  // ready there: agents/newChat.ts), the task, the folder, where it opens and what it starts with. A Claude account's
+  // answer (dialogStart) starts its chat (startNewChat) with that model, effort and mode for this chat alone; another
+  // agent's starts its own there.
   // A task typed and cancelled is offered again next time; where it opened, too. plan: its account's alone (given).
   // The agents are looked for as it opens: this computer's answer waited for briefly, each host's told to the dialog as
   // it comes. While it's open it follows the dashboard: an account that comes in, or can't start one any more, and a
@@ -1775,7 +1572,7 @@ export class Actions {
     const pinned = isAcp(wanted) ? wanted : undefined;
     if (pinned && !agents) return;
     const asked = pinned && { agent: pinned, machine: host ?? on.machine ?? "" };
-    const search = agents?.search(asked && { agent: asked.agent, host: asked.machine }, going ? on.machine : undefined); // (started now: while Claude's offers are read)
+    const search = agents?.search(asked, going ? on.machine : undefined); // (started now: while Claude's offers are read)
     const givenNow = () => (typeof given === "function" ? given() : given);
     // (Claude's accounts and what each offers, as the dashboard has them; blocked: why one can't start any)
     let offers: { id: string; row: ClaudeRow; offer: NewChatOffer }[] = [];
@@ -1820,7 +1617,7 @@ export class Actions {
     const followed = plan ? undefined : this.followDashboard(search, readClaude, () => open && forms.tell(), going ? on.machine : undefined);
     let raw: unknown;
     try {
-      raw = await this.host.newChatDialog?.(forms.last, forms);
+      raw = await this.host.newChatDialog(forms.last, forms);
     } finally {
       open = false;
       followed?.dispose();
@@ -1851,10 +1648,9 @@ export class Actions {
     const why = hasTask ? "" : o.needsTask;
     if (why) return this.fail(why);
     void this.host.state.update(NEW_CHAT_PLACE, answer.place);
-    const picked = this.dialogPick(o, answer, hasTask);
-    if (typeof picked === "string") return this.fail(picked);
-    const options = { model: answer.model, effort: answer.effort, mode: answer.mode };
-    return started(this.startNewChat(o, picked.pick, text || undefined, plan, chatOptionArgsOf(options), { options, vscodeFolder: picked.vscodeFolder }));
+    const start = this.dialogStart(o, answer, hasTask);
+    if (typeof start === "string") return this.fail(start);
+    return started(this.startNewChat(o, start, text || undefined, plan, { model: answer.model, effort: answer.effort, mode: answer.mode }));
   }
 
   // The dashboard's news while the dialog is open: Claude's accounts read again, one read at a time, then told; a host
@@ -1892,7 +1688,7 @@ export class Actions {
   }
 
   // An account as the dialog offers it: its folders (each once; a host's ~ is its Home), where its chats can open and
-  // what happens there, in the quick pick's words where it has them
+  // what happens there
   private dialogAccount(o: NewChatOffer): NewChatAccount {
     const { group, host } = o;
     const homeDir = (host ? folderOf(o.home) : os.homedir()) ?? "";
@@ -1907,11 +1703,9 @@ export class Actions {
       : { path: os.homedir(), short: "~", talpy: o.talpy ? "Opens in a terminal, where Claude asks whether to trust it" : "", background: false };
     const places: NewChatPlaceOffer[] = [];
     if (o.talpy) places.push({ place: "talpy", hint: "Your first message there starts it, in the background", task: "It starts in the background, Talpy Chat open on it" });
-    if (o.cli) places.push({ place: "terminal", hint: "Claude in your terminal app", task: "It starts at once, in your terminal app" });
-    if (o.panel.length) {
-      const there = this.panelThere(group);
-      places.push({ place: "panel", hint: `Claude Code's chat tab in VS Code${there}`, task: `Claude Code's chat tab in VS Code, the task typed in for you to send${there}` });
-    }
+    const terminal = this.settings.openIn() === "system" ? "your terminal app" : "a terminal here";
+    if (o.cli) places.push({ place: "terminal", hint: `Claude in ${terminal}`, task: `It starts at once, in ${terminal}` });
+    if (o.panel) places.push({ place: "panel", ...o.panel });
     const off: string[] = [];
     if (!o.talpy && o.talpyOff) off.push(`Talpy Chat isn't offered: ${o.talpyOff.why}`);
     if (!o.cli) off.push(`No terminal: there's no claude command ${host ? hostWhere(host) : "on this computer"}`);
@@ -1933,23 +1727,22 @@ export class Actions {
     };
   }
 
-  // The dialog's answer as the quick pick's item for it (with the folder VS Code's Claude Code chat tab opens in), as
-  // newChatItems offers it: in Talpy Chat where Claude trusts the folder (else in a terminal), a folder chosen in the
-  // folder dialog checked as the quick pick's Choose a Folder… is, one typed for a host in a terminal; with no window,
-  // only in a folder Claude trusts. Else why not
-  private dialogPick(o: NewChatOffer, a: NewChatAnswer, hasTask: boolean): { pick: NewChatItem; vscodeFolder?: string } | string {
+  // Where the dialog's answer starts its chat: in Talpy Chat where Claude trusts the folder (else in a terminal), a
+  // folder of this computer's chosen in the folder dialog checked first, a host's (typed, or chosen there) in a
+  // terminal; with no window, only in a folder Claude trusts. Else why not
+  private dialogStart(o: NewChatOffer, a: NewChatAnswer, hasTask: boolean): NewChatStart | string {
     const host = o.host;
+    if (a.when === "now" && a.place === "panel" && o.panel?.folder !== undefined) return { start: "panel" };
     const homeDir = host ? folderOf(o.home) : os.homedir();
-    const listed = listedFolders(o);
     let folder: Project | undefined;
     let other = false; // (not one of the account's: its trust isn't known)
     const f = a.folder;
-    if (f.kind === "listed") folder = listed.find((x) => x.path === f.path);
+    if (f.kind === "listed") folder = listedFolders(o).find((x) => x.path === f.path);
     else if (f.kind === "home") {
       folder = host ? o.folders.find((x) => x.short === "~") : { path: os.homedir(), short: "~" };
       other = !host; // (Claude never keeps your home folder's trust: asked, it opens in a terminal)
-    } else if (f.kind === "chosen" && !host) {
-      folder = { path: f.path, short: tildeFolder(f.path, os.homedir()) };
+    } else if (f.kind === "chosen" && o.canBrowse) {
+      folder = { path: f.path, short: tildeFolder(f.path, homeDir) };
       other = true;
     } else if (f.kind === "typed" && host) {
       const typed = typedFolder(f.text, homeDir);
@@ -1961,151 +1754,67 @@ export class Actions {
       if (!hasTask || !o.cli) return "Only a task starts in the background: say what Claude should do.";
       if (other ? host : !o.canTrust(folder))
         return `Claude doesn't trust ${folder.short} yet, and a background chat can't ask: start a chat there in a terminal once.`;
-      return { pick: { label: "", start: a.when, folder, ...(other ? { choose: "check" as const } : o.check(folder)) } };
+      return { start: a.when, folder, ...(other ? { check: true as const } : o.check(folder)) };
     }
-    if (a.place === "panel") return { pick: { label: "", start: "panel" }, vscodeFolder: folder.path };
-    if (a.place === "talpy") {
-      if (other) return { pick: host ? { label: "", start: "terminal", folder } : { label: "", start: "talpy", folder, choose: "check" } };
-      return { pick: o.canTrust(folder) ? { label: "", start: "talpy", folder, ...o.check(folder) } : { label: "", start: "terminal", folder } };
-    }
-    return { pick: { label: "", start: "terminal", folder } };
+    if (a.place === "talpy" && (other ? !host : o.canTrust(folder)))
+      return { start: "talpy", folder, ...(other ? { check: true as const } : o.check(folder)) };
+    return { start: a.place === "panel" ? "panel" : "terminal", folder };
   }
 
-  // A new chat started as New Chat…'s item picked says (the quick pick's, or the dialog's: dialogPick): opts, claude's
-  // options for its model, effort and mode; dialog: the model, effort and mode a Talpy Chat tab starts with, and the
-  // folder VS Code's Claude Code chat tab opens in (the dialog's: none asked next)
-  // draft: a text for the new chat's reply box, not sent (in a terminal, its task)
-  private async startNewChat(o: NewChatOffer, item: NewChatItem, task: string | undefined, plan: PlanItem | undefined, opts: string[],
-                             dialog?: { options: ChatStartOptions; vscodeFolder?: string }, draft?: string): Promise<void> {
-    const { group, host, folders, label, unknown, canTrust, home, chat } = o;
-    let pick = item;
-    if (pick.start === "talpy") {
-      let where = pick.folder ? { path: pick.folder.path, short: pick.folder.short } : null;
-      if (pick.choose === "dialog" || pick.choose === "check") {
-        let chosen = pick.folder?.path ?? "";
-        if (pick.choose === "dialog") {
-          const picked = await this.host.choose({ kind: "folder", defaultPath: os.homedir(), openLabel: "Start Chat Here" });
-          if (!picked?.length) return;
-          chosen = picked[0];
-        }
-        const checked = await this.checkTrust(group, chosen, "Trust It, Open in Talpy Chat");
-        if (!checked) return;
-        where = { path: checked.path, short: checked.short };
-        if (!checked.trusted) {
-          // (one whose trust Claude never keeps, your home folder, or Open in a Terminal: Claude asks there)
-          this.dash.setActionInfo(`Claude ${host ? "may not" : "doesn't"} trust ${where.short} yet: this chat opens in a terminal, where it asks.`);
-          pick = { label: "", start: "terminal", folder: { path: where.path, short: where.short, trusted: false } as Project };
-        }
-      }
-      if (pick.start === "talpy") {
-        if (!where || !this.panes) return;
-        if (task && task === this.unsentTask) this.unsentTask = "";
-        return this.panes.openNew(group, where, task ?? "", plan, draft ?? "", dialog?.options);
-      }
-    }
-    task ??= draft;
+  // A new chat started where the dialog's answer says (dialogStart), or in a folder this window has open (newChatHere).
+  // options: the model, effort and mode it starts with (none: those the settings say)
+  private async startNewChat(o: NewChatOffer, at: NewChatStart, task: string | undefined, plan: PlanItem | undefined, options?: ChatStartOptions): Promise<void> {
+    const { group, host, chat } = o;
+    const opts = options ? chatOptionArgsOf(options) : this.settings.chatOptionArgs();
     const hasTask = !!task || !!plan;
-    if (pick.start === "panel") {
-      if (this.app) return this.newChatInVscode(group, folders, label, task, plan, dialog ? { path: dialog.vscodeFolder ?? "" } : undefined);
+    // (every question answered: it goes)
+    const taken = () => {
+      if (task && task === this.unsentTask) this.unsentTask = "";
+    };
+    let { start, folder } = at;
+    if (start === "panel") {
+      taken();
+      if (folder) return this.newChatInVscode(group, folder.path, task, plan);
       return this.panelChat(group, hasTask ? await this.taskText(task ?? "", plan, host) : undefined);
     }
-    if (pick.start === "schedule") {
-      // when (a day, then a time), then where (a folder Claude trusts; the dialog's: picked already)
-      const day = await this.host.pick(
-        laterDays(new Date()).map((label, i) => ({ label, day: i })),
-        { title: "Start it later, on…", placeHolder: "the day it starts" },
-      );
-      if (!day) return;
-      const next = new Date();
-      next.setHours(next.getHours() + 1, 0, 0, 0);
-      const nine = new Date(next);
-      nine.setHours(9, 0, 0, 0);
-      const e = `e.g. ${clockText(new Date(2026, 0, 1, 14, 30).getTime())}`; // (on the Clock setting's clock)
-      const clock = await this.host.input({
-        title: `Start it later: ${day.label}, at…`,
-        prompt: `The time it starts, ${e}. It starts in the background then (or as soon as ${wordsFor(this.host).starters} runs again).`,
-        value: clockText((day.day === 0 && next.getDate() === new Date().getDate() ? next : nine).getTime()),
-        validateInput: (v) => (laterAt(day.day, v, new Date()) ? null : `A time still to come, ${e}`),
-      });
-      if (!clock) return;
-      let folder: string;
-      if (pick.folder) {
-        folder = pick.folder.path;
-        if (pick.choose === "check" && !(await this.trustedToQueue(group, folder))) return;
-      } else {
-        const trusted = folders.filter(canTrust);
-        type Where = PickItem & { folder?: Project; choose?: boolean };
-        const where = await this.host.pick<Where>(
-          [...trusted.map((f) => ({ label: label(f), folder: f })), ...(host ? [] : [{ label: "$(folder-opened) Choose a Folder…", description: "one Claude trusts already", choose: true }])],
-          { title: `Start it ${day.day === 0 ? "today" : day.day === 1 ? "tomorrow" : `on ${day.label}`} at ${clock.trim()}, in…`, placeHolder: "the folder it starts in (one Claude trusts already)" },
-        );
-        if (!where) return;
-        folder = where.folder?.path ?? "";
-        if (unknown.has(folder) && !(await this.trustedToQueue(group, folder))) return;
-        if (where.choose) {
-          const picked = await this.host.choose({ kind: "folder", defaultPath: os.homedir(), openLabel: "Queue It Here" });
-          if (!picked?.length) return;
-          folder = picked[0];
-        }
-      }
-      const at = laterAt(day.day, clock, new Date());
-      if (!at) return this.fail("That time has passed: pick one still to come.");
-      if (task && task === this.unsentTask) this.unsentTask = ""; // (every question answered: it goes)
-      const answer = await this.backend.action("jump.py", [
-        "--queue", group.chatProfile, "--cwd", folder || "~", "--at", String(at), "--scheduled",
-        ...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, "--plan-profile", plan.profileDir] : []),
-        ...(host ? ["--host", host] : []), "--account", group.title, ...opts, ...this.settings.configDirArgs(),
-      ]);
-      if (this.report(answer, "Couldn't queue it")) this.dash.setActionInfo(answer.message);
-      return this.refresh();
+    if (!folder) return;
+    if (start === "schedule") {
+      const time = await this.laterTime();
+      if (time === undefined || (at.check && !(await this.trustedToQueue(group, folder.path)))) return;
+      if (time <= Date.now()) return this.fail("That time has passed: pick one still to come.");
+      taken();
+      return this.queue(o, folder.path, ["--at", String(time), "--scheduled"], task, plan, opts);
     }
-    if (pick.choose === "check" && pick.folder) {
-      // (a folder this window has open whose trust isn't known, or the dialog's chosen one: a background chat can't ask)
-      if (pick.start === "queue" && !(await this.trustedToQueue(group, pick.folder.path))) return;
-      if (pick.start === "background") {
-        const checked = await this.checkTrust(group, pick.folder.path, "Trust It, Start in the Background");
-        if (!checked) return;
-        if (!checked.trusted) {
-          this.dash.setActionInfo(`Claude doesn't trust ${checked.short} yet: this chat opens in a terminal, where it asks.`);
-          pick = { label: "", start: "terminal", folder: { path: checked.path, short: checked.short, trusted: false } as Project };
-        }
-      }
-    }
-    let folder = pick.folder?.path ?? "";
-    if (pick.choose === "dialog") {
-      // (a host's is offered only for the window's own, canBrowse: the dialog browses the host from its home folder)
-      const defaultPath = host ? folderOf(home) : os.homedir();
-      const openLabel = pick.start === "queue" ? "Queue It Here" : "Start Chat Here";
-      const picked = await this.host.choose({ kind: "folder", onRemote: !!host, ...(defaultPath ? { defaultPath } : {}), openLabel });
-      if (!picked?.length) return;
-      folder = picked[0];
-    } else if (pick.choose === "type") {
-      const remoteHome = folderOf(home);
-      const typed = await this.host.input({
-        prompt: `Folder ${hostWhere(host ?? "")}`,
-        placeHolder: "/home/you/project",
-        validateInput: (v) => (!v.trim() || typedFolder(v, remoteHome) ? null : "The folder's full path, e.g. /home/you/project or ~/project"),
-      });
-      const typedPath = typedFolder(typed ?? "", remoteHome);
-      if (!typedPath) return;
-      folder = typedPath;
-    }
-    if (task && task === this.unsentTask) this.unsentTask = ""; // (every question answered: it goes)
-    const taskArgs = [...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, "--plan-profile", plan.profileDir] : [])];
-    if (pick.start === "queue") {
+    if (start === "queue") {
+      if (at.check && !(await this.trustedToQueue(group, folder.path))) return;
       const reset = limitReset(group, Date.now());
       if (!reset) return this.fail("The usage limit has reset already: start it now instead.");
-      const answer = await this.backend.action("jump.py", [
-        "--queue", group.chatProfile, "--cwd", folder || "~", "--at", String(Math.round(reset.at + 60000)), ...taskArgs,
-        ...(host ? ["--host", host] : []), "--account", group.title, ...opts, ...this.settings.configDirArgs(),
-      ]);
-      if (this.report(answer, "Couldn't queue it")) this.dash.setActionInfo(answer.message);
-      return this.refresh();
+      taken();
+      return this.queue(o, folder.path, ["--at", String(Math.round(reset.at + 60000))], task, plan, opts);
     }
-    if (pick.start === "background") {
+    if (at.check && start !== "terminal") {
+      // (one whose trust isn't known: a background chat can't ask)
+      const checked = await this.checkTrust(group, folder.path, start === "talpy" ? "Trust It, Open in Talpy Chat" : "Trust It, Start in the Background");
+      if (!checked) return;
+      folder = { path: checked.path, short: checked.short };
+      if (!checked.trusted) {
+        // (one whose trust Claude never keeps, your home folder, or Open in a Terminal: Claude asks there)
+        this.dash.setActionInfo(`Claude ${host ? "may not" : "doesn't"} trust ${checked.short} yet: this chat opens in a terminal, where it asks.`);
+        start = "terminal";
+      }
+    }
+    if (start === "talpy") {
+      if (!this.panes) return;
+      taken();
+      return this.panes.openNew(group, { path: folder.path, short: folder.short }, task ?? "", plan, "", options);
+    }
+    taken();
+    const taskArgs = [...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, "--plan-profile", plan.profileDir] : [])];
+    const hostTask = [...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, plan.profileDir] : []), ...opts];
+    if (start === "background") {
       const answer = host
-        ? await this.backend.action("remote.py", ["--task", host, group.chatProfile, folder || "~", ...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, plan.profileDir] : []), ...opts, "--bg"], 120000)
-        : await this.backend.action("jump.py", ["--new-chat", group.chatProfile, ...(folder ? ["--cwd", folder] : []), "--bg", ...taskArgs, ...opts, ...this.settings.configDirArgs()], 120000);
+        ? await this.backend.action("remote.py", ["--task", host, group.chatProfile, folder.path || "~", ...hostTask, "--bg"], 120000)
+        : await this.backend.action("jump.py", ["--new-chat", group.chatProfile, "--cwd", folder.path, "--bg", ...taskArgs, ...opts, ...this.settings.configDirArgs()], 120000);
       if (this.report(answer, "Couldn't start it in the background")) this.dash.setActionInfo(answer.message);
       return this.refresh(host);
     }
@@ -2113,35 +1822,74 @@ export class Actions {
     // chat in one running ssh there, as remote.py opens it), or VS Code's
     const system = this.settings.openIn() === "system";
     if (system && !host) {
-      const args = ["--new-chat", group.chatProfile, ...(folder ? ["--cwd", folder] : ["--choose-folder"]), ...taskArgs, ...opts, ...this.settings.configDirArgs()];
+      const args = ["--new-chat", group.chatProfile, "--cwd", folder.path, ...taskArgs, ...opts, ...this.settings.configDirArgs()];
       this.report(await this.backend.action("jump.py", args, 600000), "Couldn't open a new chat");
       return;
     }
     let command: string | undefined;
     if (hasTask) {
       const answer = host
-        ? await this.backend.action("remote.py", ["--task", host, group.chatProfile, folder || "~", ...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, plan.profileDir] : []), ...opts, ...(system ? [] : ["--print-command"])])
-        : await this.backend.action("talpy_den.py", ["--task-command", folder || os.homedir(), "--profile", group.chatProfile, ...taskArgs, ...opts, ...this.settings.configDirArgs()]);
+        ? await this.backend.action("remote.py", ["--task", host, group.chatProfile, folder.path || "~", ...hostTask, ...(system ? [] : ["--print-command"])])
+        : await this.backend.action("talpy_den.py", ["--task-command", folder.path, "--profile", group.chatProfile, ...taskArgs, ...opts, ...this.settings.configDirArgs()]);
       if (!this.report(answer, "Couldn't start it") || system) return;
       command = answer.command;
     } else {
       // (the backend's command ends with claude itself: its options go after it)
-      const plain = pick.folder?.newChatCommand ?? (chat ? inFolder(folder, chat) : undefined);
+      const plain = folder.newChatCommand ?? (chat ? inFolder(folder.path, chat) : undefined);
       command = plain ? plain + opts.map((w) => " " + shellQuote(w)).join("") : undefined;
     }
     if (command && host && system) return void this.report(await this.backend.action("remote.py", ["--open", host, command]), "Couldn't open a new chat");
     if (command) await this.inTerminal(`new|${Date.now()}`, plan ? plan.title : "new chat", command, this.place(host));
   }
 
+  // The day, then the time, a task starts at (Start Later…); undefined: cancelled
+  private async laterTime(): Promise<number | undefined> {
+    const day = await this.host.pick(
+      laterDays(new Date()).map((label, i) => ({ label, day: i })),
+      { title: "Start it later, on…", placeHolder: "the day it starts" },
+    );
+    if (!day) return undefined;
+    const next = new Date();
+    next.setHours(next.getHours() + 1, 0, 0, 0);
+    const nine = new Date(next);
+    nine.setHours(9, 0, 0, 0);
+    const e = `e.g. ${clockText(new Date(2026, 0, 1, 14, 30).getTime())}`; // (on the Clock setting's clock)
+    const clock = await this.host.input({
+      title: `Start it later: ${day.label}, at…`,
+      prompt: `The time it starts, ${e}. It starts in the background then (or as soon as ${wordsFor(this.host).starters} runs again).`,
+      value: clockText((day.day === 0 && next.getDate() === new Date().getDate() ? next : nine).getTime()),
+      validateInput: (v) => (laterAt(day.day, v, new Date()) ? null : `A time still to come, ${e}`),
+    });
+    return (clock && laterAt(day.day, clock, new Date())) || undefined;
+  }
+
+  // A task queued on an account, to start in folder in the background at its time (when: jump.py's words for it)
+  private async queue(o: NewChatOffer, folder: string, when: string[], task: string | undefined, plan: PlanItem | undefined, opts: string[]): Promise<void> {
+    const { group, host } = o;
+    const answer = await this.backend.action("jump.py", [
+      "--queue", group.chatProfile, "--cwd", folder || "~", ...when,
+      ...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, "--plan-profile", plan.profileDir] : []),
+      ...(host ? ["--host", host] : []), "--account", group.title, ...opts, ...this.settings.configDirArgs(),
+    ]);
+    if (this.report(answer, "Couldn't queue it")) this.dash.setActionInfo(answer.message);
+    return this.refresh();
+  }
+
   // A new chat in a folder this window has open (the empty Talpy Chat view's button, by the folder's URI; the
-  // first one without it): on the default account of the machine it's on, at once (newChat's here)
+  // first one without it): on the default account of the machine it's on, at once, in Talpy Chat where it can (else a
+  // terminal); where neither can, New Chat… on that account
   async newChatHere(uri?: string): Promise<void> {
+    if (this.demoOnly()) return;
     const host = this.dash.currentHost;
     const open = windowFolders(this.host.workspaceFolders(), host, host);
-    const folder = uri ? open.find((f) => f.uri === uri) : open[0];
+    const path = (uri ? open.find((f) => f.uri === uri) : open[0])?.path;
     const group = defaultGroup(claudeGroups(machineStatus(this.dash.state(), host)?.groups ?? []));
-    if (!folder || !group) return this.newChat();
-    return this.newChat(group.id, host, undefined, undefined, undefined, folder.path);
+    if (!path || !group) return this.newChat();
+    const offer = await this.newChatOffer(group);
+    const folder = offer.folders.find((f) => f.path === path);
+    if (!folder || offer.needsTask || !(offer.talpy || offer.cli)) return this.newChat(group.id, host);
+    const talpy = offer.talpy && offer.canTrust(folder);
+    return this.startNewChat(offer, talpy ? { start: "talpy", folder, ...offer.check(folder) } : { start: "terminal", folder }, undefined, undefined);
   }
 
   // Whether Claude trusts a folder, for a chat that starts in the background (picked in the dialog, or one
@@ -2176,30 +1924,6 @@ export class Actions {
     if (checked && !checked.trusted)
       this.fail(`Claude doesn't trust ${checked.short} yet, and a background chat can't ask: start a chat there in a terminal once.`);
     return !!checked?.trusted;
-  }
-
-  // The model, effort and permission mode new chats start with: picked, and kept for the next ones
-  async pickChatOptions(): Promise<void> {
-    const rows = (list: readonly Choice[], now: string) => list.map((c) => ({ ...c, description: c.value === now ? "now" : "" }));
-    const model = await this.host.pick(
-      rows(CLAUDE_OPTIONS.models, this.settings.newChatModel()),
-      { title: "New chats start with the model…", placeHolder: "the model (claude --model; /model changes it in the chat)" },
-    );
-    if (!model) return;
-    const effort = await this.host.pick(
-      rows(CLAUDE_OPTIONS.efforts, this.settings.newChatEffort()),
-      { title: `…${model.label}, with the reasoning effort…`, placeHolder: "how hard it thinks (claude --effort; /effort changes it in the chat)" },
-    );
-    if (!effort) return;
-    const mode = await this.host.pick(
-      rows(CLAUDE_OPTIONS.modes, this.settings.newChatMode()),
-      {
-        title: `…${model.label} and ${choiceText("effort", CLAUDE_OPTIONS, effort.value).toLowerCase()}, in the permission mode…`,
-        placeHolder: "how freely it may act (claude --permission-mode; Shift+Tab changes it in the chat)",
-      },
-    );
-    if (!mode) return;
-    await this.settings.setChatOptions(model.value, effort.value, mode.value);
   }
 
   // Remote Control on or off in a background chat (its row's remoteSwitch): pane.py
@@ -2482,74 +2206,43 @@ export class Actions {
 
   // The Claude Code extension's chat, offered for an account on this window's
   // machine: it starts in the window's folder, on the account its own
-  // settings give it, which the menu names when it isn't the one picked. The
+  // settings give it, which the dialog names when it isn't the one picked. The
   // app's is VS Code's (newChatInVscode), offered as Plasma offers it: VS Code
   // is on this computer and its Claude on the account (an SSH host's also on
-  // another one, which VS Code's Claude there switches to), in a folder you pick.
-  private async panelChoice(group: Group): Promise<(PickItem & { panel?: true })[]> {
+  // another one, which VS Code's Claude there switches to), in the folder picked.
+  private async panelOffer(group: Group): Promise<PanelOffer | null> {
     const host = group.host;
     if (this.app) {
       const info = this.dash.claudeCodeInfo();
       const switches = !!host && !group.vscodeHere && group.configDir !== undefined;
-      if (!info.available || !(claudeCodeHere(group, info) || switches)) return [];
-      return [
-        { label: "In VS Code", separator: true },
-        { label: "$(comment-discussion) Claude Code chat tab", description: `in VS Code, in a folder you pick${this.panelThere(group)}`, panel: true },
-      ];
+      if (!info.available || !(claudeCodeHere(group, info) || switches)) return null;
+      const there = !host ? "" : group.vscodeHere ? ` · the account Claude Code has ${hostWhere(host)}` : ` · switches Claude Code ${hostWhere(host)} to ${group.title}`;
+      return { hint: `Claude Code's chat tab in VS Code${there}`, task: `Claude Code's chat tab in VS Code, the task typed in for you to send${there}` };
     }
     const sameMachine = host ? host === this.dash.currentHost : !this.host.environment.remoteName;
-    if (!sameMachine || !(await this.editor.claudePanelAvailable())) return [];
-    const folder = this.host.workspaceFolders()[0]?.name;
-    let note = folder ? `in ${folder}` : "in this window";
+    if (!sameMachine || !(await this.editor.claudePanelAvailable())) return null;
+    const folder = this.host.workspaceFolders()[0]?.name ?? "";
+    let note = "";
     if (host) {
       // (its other account: Claude Code there switches to it, panelChat)
-      note += group.vscodeHere || group.configDir === undefined
+      note = group.vscodeHere || group.configDir === undefined
         ? ` · the account Claude Code has ${hostWhere(host)}`
         : ` · switches Claude Code ${hostWhere(host)} to ${group.title}`;
     } else {
       const key = this.editor.localPanelProfileKey();
       if (!group.profileKeys.includes(key)) {
         const other = (this.dash.state().status?.groups ?? []).find((g) => g.profileKeys.includes(key));
-        note += ` · it uses ${other ? other.title : key}, not ${group.title}`;
+        note = ` · it uses ${other ? other.title : key}, not ${group.title}`;
       }
     }
-    return [
-      { label: "In VS Code", separator: true },
-      { label: "$(comment-discussion) Claude Code chat tab", description: note, panel: true },
-    ];
+    return { hint: `Claude Code's chat tab${note}`, task: `Claude Code's chat tab, the task typed in for you to send${note}`, folder };
   }
 
-  // The app's Claude Code chat tab of an SSH host's account: which of its accounts VS Code's Claude Code there takes
-  // ("" for this computer's)
-  private panelThere(group: Group): string {
+  // The app's Claude Code chat tab: VS Code's, in the folder picked ("": the host's home folder), as Plasma starts a new
+  // chat in VS Code (jump.py --new-chat --vscode; an SSH host's --remote-new-vscode, its Claude first switched to the
+  // account when it's on another), the task typed in there for you to send
+  private async newChatInVscode(group: Group, folder: string, task?: string, plan?: PlanItem): Promise<void> {
     const host = group.host;
-    return !host ? "" : group.vscodeHere ? ` · the account Claude Code has ${hostWhere(host)}` : ` · switches Claude Code ${hostWhere(host)} to ${group.title}`;
-  }
-
-  // The app's Claude Code chat tab: VS Code's, in a folder picked here (one of the account's, or the dialog's on this
-  // computer: the app has none open), as Plasma starts a new chat in VS Code (jump.py --new-chat --vscode; an SSH
-  // host's --remote-new-vscode, its Claude first switched to the account when it's on another), the task typed in
-  // there for you to send. chosen: the folder the New Chat dialog picked (none asked here; its path "": the host's
-  // home folder)
-  private async newChatInVscode(group: Group, folders: Project[], label: (f: Project) => string, task?: string, plan?: PlanItem,
-                                chosen?: { path: string }): Promise<void> {
-    const host = group.host;
-    let folder = chosen?.path ?? "";
-    if (!chosen) {
-      type Where = PickItem & { folder?: Project; choose?: boolean };
-      const where = await this.host.pick<Where>(
-        [...folders.map((f) => ({ label: label(f), folder: f })), ...(host ? [] : [{ label: "$(folder-opened) Choose a Folder…", choose: true }])],
-        { title: `A Claude Code chat tab in VS Code, on ${host ? `${group.title} ${hostWhere(host)}` : group.title}, in…`, placeHolder: "The folder VS Code opens it in" },
-      );
-      if (!where) return;
-      folder = where.folder?.path ?? "";
-      if (where.choose) {
-        const picked = await this.host.choose({ kind: "folder", defaultPath: os.homedir(), openLabel: "Start Chat Here" });
-        if (!picked?.length) return;
-        folder = picked[0];
-      }
-    }
-    if (task && task === this.unsentTask) this.unsentTask = ""; // (every question answered: it goes)
     const taskArgs = [...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, "--plan-profile", plan.profileDir] : [])];
     const answer = host
       ? await this.backend.action("jump.py", ["--remote-new-vscode", host, ...(folder ? ["--cwd", folder] : []),

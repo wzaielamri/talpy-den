@@ -130,9 +130,8 @@ export function serveHost(conn: Connection, host: HostServices, settingKeys: rea
       return (await host.input(shown)) ?? null;
     }),
     handle(conn, "host.choose", async ({ options }) => (await host.choose(options)) ?? null),
-    // (the app's; a window without one: as if it went. id: its newer forms come as host.newChatForm)
+    // (id: its newer forms come as host.newChatForm)
     handle(conn, "host.newChat", async ({ form, id }) => {
-      if (!host.newChatDialog) return null;
       if (typeof id !== "number") return (await host.newChatDialog(form)) ?? null;
       const later = new Emitter<NewChatForm>();
       const forms = { last: form, onDidChange: later.event, star: (star: unknown) => void tellCore(conn, "newChat.star", { id, star }) };

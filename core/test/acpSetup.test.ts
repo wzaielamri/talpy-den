@@ -9,10 +9,10 @@ import { join } from "node:path";
 import { CLAUDE_CODE } from "../src/agents";
 import { findAgents, forgetFound, type Found } from "../src/agents/acp/find";
 import { INSTALL_COMMANDS, installCommandOf, installPageOf, ownFolderCommand } from "../src/agents/acp/installs";
-import { AGENT_PATH, HERE, machineKey, type Machine } from "../src/agents/acp/machine";
+import { AGENT_PATH, HERE, machineKey } from "../src/agents/acp/machine";
 import { AgentSearch, type SearchDeps } from "../src/agents/acp/offers";
-import { FEATURED, ownCommand, packageLaunches, registryAgent, registryAgents, type Launch, type RegistryAgent } from "../src/agents/acp/registry";
-import { installLine, installScript, lookedText, notInstalledText, openInstall } from "../src/agents/acp/setup";
+import { FEATURED, ownCommand, packageLaunches, registryAgent, registryAgents } from "../src/agents/acp/registry";
+import { installLine, installScript, openInstall } from "../src/agents/acp/setup";
 import { shellQuote } from "../src/shared/model";
 import { runNote } from "../src/shared/newChat";
 import { FakeTerminals } from "./support/fakePorts";
@@ -111,7 +111,7 @@ test("Install…'s terminal on this computer calls an agent installed only where
     await openInstall({ place: () => ({ kind: "local" }), sshLine: () => assert.fail("no ssh here"), terminals, path: () => path }, "gemini", "Gemini CLI");
     const r = spawnSync("sh", ["-c", terminals.runs[0].command], { input: "\n", encoding: "utf8", env: { PATH: path, HOME: home, SHELL: "/bin/cat" } });
     forgetFound();
-    const found = await findAgents(HERE, [gemini], { env: { PATH: path, HOME: home }, backendJson: async () => null });
+    const found = await findAgents(HERE, [registryAgent("gemini")!], { env: { PATH: path, HOME: home }, backendJson: async () => null });
     return { said: r.stdout.slice(r.stdout.indexOf(ASK) + ASK.length).replaceAll(home, "~"), found: found.map((f) => f.path.replace(home, "~")) };
   };
   assert.deepEqual(await install(join(home, ".npm-packages")), { found: [], said: "\nThe install command finished: ~/.npm-packages/bin/gemini\n" +
@@ -159,112 +159,34 @@ test("Install…'s terminal on a host goes over ssh without agent or X forwardin
   assert.ok(!terminals.runs[2].command.includes("This is a shell"), "here its terminal stays at yours");
 });
 
-test("the words of a missing agent's ways in", () => {
-  assert.equal(notInstalledText("Gemini CLI", ""), "Gemini CLI isn't installed on this computer.");
-  assert.equal(notInstalledText("Gemini CLI", "lab"), "Gemini CLI isn't installed on lab.");
-  assert.equal(notInstalledText("Goose", "docker:web@lab"), "Goose isn't installed in web on lab.");
+test("what Run with npx or uvx says", () => {
   assert.equal(runNote("Gemini CLI", "0.73.0", "npx"), "Run with npx starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed.");
   assert.equal(runNote("Mistral Vibe", "2.0.0", "uvx"), "Run with uvx starts Mistral Vibe 2.0.0 from PyPI when a chat starts. uvx keeps a copy in its cache; nothing else is installed.");
-  assert.equal(lookedText("gemini", ""), "Not found: Talpy Den looked for gemini on its PATH, in ~/.local/bin, ~/.npm-global/bin, ~/.bun/bin, " +
-    "~/.opencode/bin, ~/.volta/bin and the Node folders of fnm and nvm.");
-  assert.match(lookedText("gemini", "lab"), /^Not found on lab: Talpy Den looked for gemini on the PATH ~\/\.profile sets there, in ~\/\.local\/bin, /);
 });
 
 // ---------------------------------------------------------------- New chat's offers
 
-const gemini = registryAgent("gemini")!; // npx
-const cursor = registryAgent("cursor")!; // a binary alone, no command confirmed
-
-// A search of agents on machines, each answering found (none: nothing), runners found there, your yeses (allowed), and
-// what looking again for one agent finds (again: by machine key), each look noted
-const searchOf = (agents: string[], machines: string[], o: { found?: Record<string, Found[]>; runners?: Record<string, string[]>; again?: Record<string, Found[] | null> } = {}) => {
+// A search of agents on machines, each answering found (none: nothing); runners found there, your yeses (allowed)
+const searchOf = async (agents: string[], machines: string[], o: { found?: Record<string, Found[]>; runners?: Record<string, string[]>; allowed?: string[]; asked?: { agent: string; machine: string } } = {}) => {
   forgetFound();
-  const yes = new Set<string>();
-  const looks: string[] = [];
-  const searches: string[] = [];
   const deps: SearchDeps = {
-    env: { PATH: "", HOME: join(tmp, "nohome") }, backendJson: async () => null,
-    signedOut: () => false,
-    find: async (m) => (searches.push(machineKey(m)), o.found?.[machineKey(m)] ?? []),
-    runners: (m) => new Set(o.runners?.[machineKey(m)] ?? []),
-    allowed: (a, l) => yes.has(`${a.id}|${a.version}|${l.kind}`),
-    allow: (a, l) => void yes.add(`${a.id}|${a.version}|${l.kind}`),
-    lookAgain: async (m: Machine, a: RegistryAgent) => {
-      looks.push(`${machineKey(m)}|${a.id}`);
-      const f = o.again?.[machineKey(m)];
-      if (f === null) throw new Error("no answer");
-      return f ?? [];
-    },
+    env: { PATH: "", HOME: join(tmp, "nohome") }, backendJson: async () => null, signedOut: () => false,
+    find: async (m) => o.found?.[machineKey(m)] ?? [], runners: (m) => new Set(o.runners?.[machineKey(m)] ?? []),
+    allowed: (a, l) => !!o.allowed?.includes(`${a.id}|${l.kind}`),
   };
-  const search = new AgentSearch(agents.map((id) => `acp:${id}` as never), undefined, machines, deps);
-  return { search, yes, looks, searches };
+  const search = new AgentSearch(agents.map((id) => `acp:${id}` as never), o.asked as never, machines, deps);
+  while (search.busy) await new Promise((r) => setTimeout(r, 1));
+  return search;
 };
-const answered = async (s: AgentSearch) => {
-  while (s.busy) await new Promise((r) => setTimeout(r, 1));
-};
-const setupRows = (s: AgentSearch) => s.offers().map((o) => [o.id, o.machine, o.ready, o.setup && { ...o.setup, runner: o.setup.runner?.kind }]);
+const offered = (s: AgentSearch) => s.offers().map((o) => [o.id, o.machine, o.ready, o.launch?.kind]);
 
-test("a missing agent is offered on each machine that answered without it, with its ways in: Install… or Install Page, Run with npx where npx is found", async () => {
-  const { search } = searchOf(["gemini", "cursor", "goose"], ["", "lab", "box"], {
-    found: { lab: [{ agentId: "goose", bin: "goose", path: "/home/u/.local/bin/goose" }] }, runners: { "": ["npx"] },
-  });
-  await answered(search);
-  assert.deepEqual(setupRows(search), [
-    ["acp:gemini", "", false, { install: "command", page: installPageOf(gemini), runner: "npx", checking: false }],
-    ["acp:gemini", "lab", false, { install: "command", page: installPageOf(gemini), runner: undefined, checking: false }],
-    ["acp:gemini", "box", false, { install: "command", page: installPageOf(gemini), runner: undefined, checking: false }],
-    ["acp:cursor", "", false, { install: "page", page: installPageOf(cursor), runner: undefined, checking: false }],
-    ["acp:cursor", "lab", false, { install: "page", page: installPageOf(cursor), runner: undefined, checking: false }],
-    ["acp:cursor", "box", false, { install: "page", page: installPageOf(cursor), runner: undefined, checking: false }],
-    ["acp:goose", "", false, { install: "command", page: installPageOf(registryAgent("goose")!), runner: undefined, checking: false }],
-    ["acp:goose", "lab", true, undefined],
-    ["acp:goose", "box", false, { install: "command", page: installPageOf(registryAgent("goose")!), runner: undefined, checking: false }],
-  ]);
-  assert.equal(search.offers()[0].why, "Not installed on this computer");
-});
-
-test("Run with npx keeps your yes (the Agents page's own) and the agent can start at once; Check Again looks for that agent there alone", async () => {
-  const { search, yes, looks, searches } = searchOf(["gemini", "goose"], ["", "lab"], {
-    runners: { "": ["npx"] }, again: { lab: [{ agentId: "goose", bin: "goose", path: "/home/u/.local/bin/goose" }] },
-  });
-  await answered(search);
-  let told = 0;
-  search.onDidChange(() => told++);
-  assert.equal(await search.allowRunner("acp:gemini"), true);
-  assert.deepEqual([...yes], [`gemini|${gemini.version}|npx`]);
-  const g = search.offers().find((o) => o.id === "acp:gemini" && !o.machine)!;
-  assert.deepEqual([g.ready, g.setup, (g.launch as Launch).kind], [true, undefined, "npx"]);
-  assert.equal(told, 1);
-
-  const at = search.offers().findIndex((o) => o.id === "acp:goose" && o.machine === "lab");
-  await search.checkAgain("acp:goose", "lab", true);
-  assert.deepEqual(looks, ["lab|goose"], "one look, that agent there");
-  assert.deepEqual(searches.sort(), ["", "lab"], "never a whole search again");
-  const goose = search.offers()[at];
-  assert.deepEqual([goose.id, goose.machine, goose.ready, goose.command], ["acp:goose", "lab", true, "/home/u/.local/bin/goose"], "found: ready, in its place");
-});
-
-test("Check Again that finds nothing says where it looked (asked for); one as the window got the focus back says nothing; a machine that doesn't answer, said", async () => {
-  const { search, looks } = searchOf(["gemini"], ["", "lab"], { again: { lab: null } });
-  await answered(search);
-  await search.checkAgain("acp:gemini", "", false);
-  assert.equal(search.offers()[0].setup?.looked, undefined);
-  await search.checkAgain("acp:gemini", "", true);
-  assert.equal(search.offers()[0].setup?.looked, lookedText("gemini", ""));
-  await search.checkAgain("acp:gemini", "lab", true);
-  assert.equal(search.offers()[1].setup?.looked, "lab didn't answer.");
-  assert.deepEqual(looks, ["|gemini", "|gemini", "lab|gemini"]);
-  // a machine that didn't answer the search, or an agent not offered: nothing looked for
-  await search.checkAgain("acp:nobody", "", true);
-  assert.equal(looks.length, 3);
-});
-
-test("while Check Again runs, the offer says so, and a second one isn't started", async () => {
-  const { search, looks } = searchOf(["gemini"], [""]);
-  await answered(search);
-  const one = search.checkAgain("acp:gemini", "", true);
-  assert.equal(search.offers()[0].setup?.checking, true);
-  await search.checkAgain("acp:gemini", "", true);
-  await one;
-  assert.deepEqual([looks.length, search.offers()[0].setup?.checking], [1, false]);
+test("an agent is offered where it can start alone: found there, or its npx launch allowed where npx is; the one asked for there too, with why not", async () => {
+  const goose = { lab: [{ agentId: "goose", bin: "goose", path: "/home/u/.local/bin/goose" }] };
+  assert.deepEqual(offered(await searchOf(["gemini", "goose"], ["", "lab", "box"], { found: goose, runners: { "": ["npx"] } })), [["acp:goose", "lab", true, "own"]],
+    "not installed, and npx not allowed: the Agents page sets it up");
+  assert.deepEqual(offered(await searchOf(["gemini", "goose"], ["", "lab", "box"], { found: goose, runners: { "": ["npx"] }, allowed: ["gemini|npx"] })),
+    [["acp:gemini", "", true, "npx"], ["acp:goose", "lab", true, "own"]]);
+  const asked = await searchOf(["gemini", "goose"], ["", "lab"], { found: goose, asked: { agent: "acp:gemini", machine: "lab" } });
+  assert.deepEqual(offered(asked), [["acp:gemini", "lab", false, undefined], ["acp:goose", "lab", true, "own"]]);
+  assert.equal(asked.whyNotOn("acp:gemini", "lab"), "Gemini CLI isn't installed on lab.");
 });

@@ -1,14 +1,14 @@
 // Dialogs a page draws for a host that has none of its own (the app: no VS Code to show a quick pick, an input box,
 // a message box or a toast), as the core's Dialogs asks them (app/dialogs.ts) and a page's DialogLayer shows and
 // answers them (vscode/webview/components/DialogLayer.tsx). They look and work as VS Code's own; in VS Code a page
-// never gets one.
+// gets the New Chat dialog alone (vscode/src/pageDialogs.ts), the rest being VS Code's.
 //
 // What crosses is JSON, as across the connection (remote/methods.ts): items, actions and buttons go as data and come
 // back as indices, which Dialogs turns into the caller's own. A pick list's indices name a version of its items (each
 // set of items is one), and each of its buttons has a number for good (index), so a row or a button clicked just as
 // new ones come still names the one clicked.
 
-import type { NewChatAnswer, NewChatForm } from "./newChat";
+import type { NewChatAnswer, NewChatChosen, NewChatForm } from "./newChat";
 
 // A row of a pick list (host.ts PickItem as it shows): separator, a heading line, not a choice; icon, a codicon id;
 // heading, a choice drawn as a heading (1 a machine's, 2 a kind of thing under it); indent, how many steps in
@@ -44,7 +44,7 @@ export type Dialog =
   | { kind: "status"; id: number; text: string; ms: number }
   // a task running in the core, until dialogClose; where: VS Code's status bar ("window") or a toast ("notification")
   | { kind: "progress"; id: number; title: string; where?: "window" | "notification" }
-  // the app's New Chat dialog (shared/newChat.ts), over the dimmed page as a modal message is; VS Code has its quick pick
+  // the New Chat dialog (shared/newChat.ts), over the dimmed page as a modal message is
   | { kind: "newChat"; id: number; form: NewChatForm };
 
 // core -> page
@@ -52,9 +52,9 @@ export type DialogHostMessage =
   | { type: "dialog"; dialog: Dialog }
   // a pick list's caller changed it (version comes with items, and with active and selected, which index that
   // version's items); an input's problem with the value typed last (null: none); the folder a New Chat dialog's
-  // Choose a Folder… picked (dialogChoose)
+  // Choose a Folder… picked (dialogChoose), and the machine it's on
   | { type: "dialogUpdate"; id: number; version?: number; items?: DialogItem[]; active?: number[]; selected?: number[];
-      buttons?: DialogButton[]; busy?: boolean; keepScrollPosition?: boolean; problem?: string | null; chosen?: string;
+      buttons?: DialogButton[]; busy?: boolean; keepScrollPosition?: boolean; problem?: string | null; chosen?: NewChatChosen;
       form?: NewChatForm } // (form: a New Chat dialog's, newer: its other agents found)
   | { type: "dialogClose"; id: number };
 
@@ -71,8 +71,9 @@ export type DialogPageMessage =
   | { type: "dialogSelection"; id: number; version: number; indices: number[] }
   // a title bar button pressed: its index
   | { type: "dialogButton"; id: number; index: number }
-  // a New Chat dialog's Choose a Folder…: the folder dialog shown, the folder picked told back (dialogUpdate's chosen)
-  | { type: "dialogChoose"; id: number }
+  // a New Chat dialog's Choose a Folder…: the folder dialog shown for the entry picked (its id: on its machine), the
+  // folder picked told back (dialogUpdate's chosen)
+  | { type: "dialogChoose"; id: number; entry: string }
   // a model starred in a New Chat dialog's list, or not any more (shared/newChat.ts NewChatStar), checked by the core;
   // told back as a newer form
   | { type: "dialogStar"; id: number; star: unknown };

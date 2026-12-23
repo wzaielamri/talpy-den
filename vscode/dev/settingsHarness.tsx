@@ -15,11 +15,12 @@
 // for, Ollama found here; OpenCode not installed here, so Install Talpy Den's Copy… shows, which is told running, then
 // Talpy Den's copy found; ?servers=0: none; ?orphans=N: keys of servers no longer listed; ?own=old|new: your own
 // OpenCode here too, its version read at a chat's start: 1.1.1, which
-// can't run them, or 2.6.3, which can). What the page posts is kept in window.hostPosts.
+// can't run them, or 2.6.3, which can). ?shell=vscode: VS Code's Agents page (settings.html). What the page posts is kept in window.hostPosts.
 
 import "../webview/styles.css";
 import "../webview/main";
 import { SETTINGS } from "../../core/src/app/schema";
+import { ADD_AGENT_ON } from "../../core/src/shared/agentsAt";
 import type { AppHostMessage } from "../../core/src/shared/app";
 import type { AppTheme } from "../../core/src/shared/theme";
 import { NOTHING_SET, type AgentOptions, type OptionKind, type StartsWith } from "../../core/src/shared/agentOptions";
@@ -190,10 +191,12 @@ posts.push = (...ms: unknown[]) => {
   return posts.length;
 };
 
-setTimeout(() => {
+const query = params.get("q");
+if (params.get("shell") === "vscode") setTimeout(() => send({ type: "showAgents", ...(query?.startsWith(ADD_AGENT_ON) ? { add: query.slice(ADD_AGENT_ON.length) } : {}) }), 50);
+else setTimeout(() => {
   send({ type: "appSettings", settings: [...SETTINGS], values, set: Object.keys(values), broken: null, problems: {} });
   send({ type: "appTheme", theme });
-  send({ type: "appShow", what: "settings", ...(params.get("q") ? { key: params.get("q")! } : {}) });
+  send({ type: "appShow", what: "settings", ...(query ? { key: query } : {}) });
   const scroll = Number(params.get("scroll"));
   if (scroll) setTimeout(() => window.scrollTo(0, scroll), 100);
 }, 50);

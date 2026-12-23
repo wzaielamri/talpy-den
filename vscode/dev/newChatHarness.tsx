@@ -10,7 +10,7 @@ import "../webview/styles.css";
 import { render } from "preact";
 import type { DialogPageMessage } from "../../core/src/shared/dialogs";
 import { DialogLayer } from "../webview/components/DialogLayer";
-import { CHOSEN_FOLDER, newChatForm } from "./newChatForm";
+import { chosenFor, newChatForm } from "./newChatForm";
 
 // (window's own, apart from the other dev pages' window.seen)
 const page = window as unknown as { seen: { posts: DialogPageMessage[]; keys: string[] }; showNewChat(): void; tellForm(query: string): void };
@@ -20,7 +20,7 @@ window.addEventListener("keydown", (e) => page.seen.keys.push(e.key));
 let id = 0;
 const post = (m: DialogPageMessage) => {
   page.seen.posts.push(m);
-  if (m.type === "dialogChoose") setTimeout(() => window.postMessage({ type: "dialogUpdate", id: m.id, chosen: CHOSEN_FOLDER }, "*"), 0);
+  if (m.type === "dialogChoose") setTimeout(() => window.postMessage({ type: "dialogUpdate", id: m.id, chosen: chosenFor(m.entry, new URLSearchParams(location.search)) }, "*"), 0);
 };
 page.showNewChat = () =>
   window.postMessage({ type: "dialog", dialog: { kind: "newChat", id: ++id, form: newChatForm(new URLSearchParams(location.search)) } }, "*");

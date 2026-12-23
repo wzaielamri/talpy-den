@@ -1,9 +1,9 @@
-// Claude's accounts in the app's Settings → Agents (components/ClaudeCard.tsx) and Add Agent…'s Claude Account… (AddAgent.tsx),
+// Claude's accounts on the Agents page (components/ClaudeCard.tsx) and Add Agent…'s Claude Account… (AddAgent.tsx),
 // as the Plasma widget's Accounts page (package/contents/ui/configAccounts.qml) has them, in the app's words: a line per
 // account (its name, its Default tag, its plan and folder, its login), Sign In… or Sign Out…, a menu with the rest, and
 // the Add an account form. What each may do now is the core's (shared/model.ts accountCan, which the core checks
-// again); here are only its words, its tooltip (the widget's) and whether it's off while an act runs. VS Code's page
-// never shows it (its Claude Accounts… is a quick pick), so its words are the app's.
+// again); here are only its words, its tooltip (the widget's) and whether it's off while an act runs. The words are
+// the same in the app and VS Code.
 
 import { accountCan, accountLogin, accountMore, accountNameProblem, accountRuns, claudeCommandHint } from "../../../core/src/shared/model";
 import type { AccountAct, AccountInfo, HostMessage, SettingChoice } from "../../../core/src/shared/types";
