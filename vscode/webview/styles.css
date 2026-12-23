@@ -4386,8 +4386,8 @@ span.cv-unmarked {
 
 /* A Talpy Chat view (chat/ChatView.tsx): the chat page's one, or a tile of the chat area. Its parts go by its size,
    not the window's (a size container: cqw and cqh are its width's and height's hundredths); its layout containment
-   makes it the containing block of its fixed panels and menus (the side questions, the bookmarks, the big picture,
-   the keys, the right-click menus, Reply to this), so a tile's sit in their tile (scope.ts point() places them). Its
+   makes it the containing block of its fixed panels (the side questions, the bookmarks, the big picture, the keys,
+   Reply to this), so a tile's sit in their tile (scope.ts point() places them). Its
    own ground, opaque (as .pane-list's) */
 .chat-view {
   container-type: size;

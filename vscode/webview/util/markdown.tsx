@@ -10,7 +10,6 @@ import { useEffect, useState } from "preact/hooks";
 import { fenceLanguage, highlight } from "../../vendor/codeview.mjs";
 import { fenceEnds, fenceOf, QUOTES_MAX, tableRule } from "../../vendor/find.mjs";
 import { countingBudget, escapedWith, frameBudget, REORDERS, unmarkedNote, unseenAt, withEscapes, type FrameBudget } from "./escapes";
-import { I, Icon } from "./icons";
 
 // A code block's Copy: framed thin while the pointer is on it (.md-copy:hover),
 // and Copied for a moment after a click, as in the Plasma pane
@@ -35,6 +34,13 @@ function CopyButton({ onClick }: { onClick: () => void }) {
     </button>
   );
 }
+
+// A done task's check: icons.tsx's (check), drawn here: the doc tab's page has this file, and none of the icons
+const Check = () => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3 8.5l3 3 7-7" />
+  </svg>
+);
 
 // A code block's text in its language's colors (.cv-kw…; as written for one without), what reorders or hides its text
 // framed from budget, the reply's (util/escapes.tsx; copied as it is: onCopy has the block's own text)
@@ -194,7 +200,7 @@ function lists(items: Item[], key: string, budget: FrameBudget): JSX.Element[] {
       lis.push(
         <li key={k} class={task ? "md-task" : undefined}>
           {task ? (
-            <span class="md-check" role="img" aria-label={task[1] === " " ? "To do" : "Done"}>{task[1] === " " ? null : <Icon name={I.picked} />}</span>
+            <span class="md-check" role="img" aria-label={task[1] === " " ? "To do" : "Done"}>{task[1] === " " ? null : <Check />}</span>
           ) : null}
           {inline(task ? text.slice(task[0].length) : text, k, budget)}
           {j > i + 1 ? lists(items.slice(i + 1, j), k, budget) : null}

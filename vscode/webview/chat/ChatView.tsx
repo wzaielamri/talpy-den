@@ -10,8 +10,8 @@
 // its chat area (place "tile"). Each has its own channel (what it says and is
 // told), config, state, keys (they act only while it has the keyboard), find
 // bar, menus and panels, and size (its root's, .chat-view, which holds its
-// fixed panels); the page's dialogs and command menu are the page's. A tile's
-// menus draw in a layer over the page, in the window (Popup); in the app, what's
+// fixed panels); the page's dialogs and command menu are the page's. Its
+// menus draw in a layer over the page, in the window (ViewMenu.tsx); in the app, what's
 // in its box is its chat's other place's too (draftChanged: its window, its tile).
 //
 // A tile is either form of one view, its frame (area/Frame.tsx) over it: full, the whole Talpy Chat but

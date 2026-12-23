@@ -652,7 +652,7 @@ describe("a picture's Open and Save as…", () => {
     await line.hover();
     const save = acts("w1/made/1").getByRole("button", { name: "Save as…" });
     assert.ok(await until(async () => (await save.getAttribute("aria-disabled")) === "true", 3000), "once its unfolding says it's too big");
-    assert.equal(await save.getAttribute("title"), "It's too big to bring here from the SSH host");
+    assert.equal(await save.getAttribute("title"), "It's too big to bring here from lab");
     await save.dispatchEvent("click");   // (Playwright clicks no aria-disabled button: as a click would come)
     await act("w1/made/0", "Open");   // (a small one of the host's: brought here, then opened)
     assert.ok(await until(async () => (await asked()).length === 1, 2000));
