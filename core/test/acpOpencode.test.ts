@@ -718,8 +718,9 @@ test("a server's chat with your own OpenCode on a host: its version and Talpy De
   assert.equal(versionLines(), 2);
   assert.equal(own.asked().length, 1, "the same file there: not asked again");
   assert.deepEqual(ownKept(lab, own.path), { version: "1.1.1", usable: false, why: "your OpenCode 1.1.1 is older than 2.5.1" });
-  // (updated to one that may run it: yours)
+  // (updated to one that may run it: yours; its time a minute on, as a host's stamp counts whole seconds and all else is the same)
   ownOpenCodeIn(s.home, "2.6.3\n");
+  utimesSync(own.path, new Date(), new Date(Date.now() + 60_000));
   const mine = await ownStart(h, own.path, lab, "/srv/app");
   assert.ok(mine.r.ok, mine.r.ok ? "" : mine.r.message);
   await until(() => !!mine.which());

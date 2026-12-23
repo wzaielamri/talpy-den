@@ -263,7 +263,7 @@ describe("a key does what you'd mean by it", () => {
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("Enter");
     await key("allow");
-    await awhile(100);
+    await awhile(300);   // (the next Alt+Y is a press of its own, not this one held down)
     assert.deepEqual(await posted("answer"), []);
     await page.keyboard.press("Escape");
     assert.ok(await until(async () => (await page.locator(".pane-keys").count()) === 0, 2000));
