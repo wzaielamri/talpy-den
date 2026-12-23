@@ -309,6 +309,23 @@ describe("what you attach to your reply", () => {
     assert.ok(await until(async () => (await posted("picture")).length === 2, 3000));
   });
 
+  test("a file dropped in the app is named by its path, in its place among the pictures", skip, async () => {
+    await show("idle=1&where=background&picture=wait");
+    await page.evaluate(() => {
+      (window as unknown as { TALPY_FILES: object }).TALPY_FILES = { pathOf: (f: File) => (f.name === "made.txt" ? "" : `/home/alice/${f.name}`) };
+    });
+    await listen();
+    await give("drop", ["notes.txt", "red.png", "spec.md", "made.txt"]);
+    assert.ok(await until(async () => (await posted("picture")).length === 1, 3000));
+    const [notes, spec] = await posted("attach"), [red] = await posted("picture");
+    assert.deepEqual([notes.path, spec.path, (await posted("attach")).length], ["/home/alice/notes.txt", "/home/alice/spec.md", 2]);
+    assert.match(await page.locator(".pane-info").first().innerText(), /^Not added: made\.txt\. /);
+    for (const [m, type, at] of [[spec, "file", "/home/alice/spec.md"], [red, "picture", "/x/red.png"], [notes, "file", "/home/alice/notes.txt"]] as const)
+      await say({ type, id: m.id, path: at, error: "" });
+    assert.ok(await until(async () => (await reply().inputValue()).includes("notes.txt"), 3000));
+    assert.equal(await reply().inputValue(), "@/home/alice/notes.txt [Image: /x/red.png] @/home/alice/spec.md ");
+  });
+
   test("words dragged onto the box are the text box's own: no drop frame, nothing taken from it", skip, async () => {
     await show("idle=1&where=background&picture=wait");
     assert.deepEqual(await page.evaluate(() => {

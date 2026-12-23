@@ -70,6 +70,23 @@ test("the dashboard window opens and draws the state", skip, async () => {
                   bothSize: { width: 1200, height: 860 }, titleBar: { focused: true, maximized: false } },
     api: "function", require: "undefined", process: "undefined" },
     "and the chat area as the app keeps it, with both's window size, and the window as it is: it draws its own title bar");
+  // a file you give the page has its path (to name it in a chat it's dropped on); one the page makes has none
+  await page.evaluate(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.id = "a-file";
+    document.body.appendChild(input);
+  });
+  const notes = path.join(world!.root, "notes.txt");
+  fs.writeFileSync(notes, "week 53\n");
+  await page.locator("#a-file").setInputFiles(notes);
+  assert.deepEqual(await page.evaluate(() => {
+    const { pathOf } = (window as unknown as { TALPY_FILES: { pathOf(f: File): string } }).TALPY_FILES;
+    const input = document.querySelector<HTMLInputElement>("#a-file")!;
+    const given = pathOf(input.files![0]);
+    input.remove();
+    return [given, pathOf(new File(["x"], "made.txt"))];
+  }), [notes, ""]);
   // the content security policy is the page's: an inline script doesn't run (a script the page adds, as an injection
   // would), and the refusal is said
   assert.equal(await page.evaluate(() => {

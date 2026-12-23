@@ -73,6 +73,8 @@ declare global {
     // (kept: where its page was, a chat moved to another place: read by chat.tsx, checked)
     CLAUDE_CHAT: { tab: "chat" | "review"; local: boolean; scale?: number; split?: boolean; font?: string; suggest?: boolean;
                    side?: { open: boolean; pick: string; width?: number }; fresh?: boolean; column?: boolean; still?: boolean; hour12?: boolean; kept?: unknown };
+    // (the app's: where a file you drop is, "" for one that's no file on this computer; VS Code gives its pages none)
+    TALPY_FILES?: { pathOf(file: File): string };
   }
 }
 
@@ -1476,19 +1478,26 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     for (const path of paths) post({ type: "attach", id: pendingAt(), path });
   };
   const savePicture = (id: string, p: { url: string; mime: string }) => post({ type: "picture", id, mime: p.mime, data: p.url.slice(p.url.indexOf(",") + 1) });
-  // Files pasted or dropped, as the page has them (what's in them, not where they are): each picture in turn, on an SSH
-  // host once you say so; the others can't be named from here: the line says which were left out, and why
-  const attachFiles = async (files: File[]) => {
+  // Files pasted or dropped, as the page has them (what's in them): each picture in turn, on an SSH host once you say
+  // so; another file by its path, as one picked with +, where the page can tell it (pathOf: the app's, of one you
+  // dropped). The others can't be named from here: the line says which were left out, and why
+  const attachFiles = async (files: File[], pathOf?: (f: File) => string) => {
     const at = reply.current?.selectionStart ?? text.length;
     const takes = files.filter((f) => can.pictures && PICTURE_TYPES.includes(f.type));
-    const left = files.filter((f) => !takes.includes(f));
+    const paths = files.map((f) => (PICTURE_TYPES.includes(f.type) ? "" : pathOf?.(f) ?? ""));
+    const left = files.filter((f, i) => !takes.includes(f) && !paths[i]);
     if (left.length) {
       const why = !left.some((f) => f.type.startsWith("image/")) ? words(shell).dropFiles
         : can.pictures ? `${who} takes PNG, JPEG, WebP and GIF pictures` : `${who} doesn't take pictures`;
-      setInfo({ ok: false, message: takes.length ? `Not added: ${left.map((f) => f.name).join(", ")}. ${why}` : why });
+      setInfo({ ok: false, message: left.length < files.length ? `Not added: ${left.map((f) => f.name).join(", ")}. ${why}` : why });
     }
     const asks = !!chat?.host;
-    const ids = asks ? [] : takes.map(() => pendingAt(at));   // (their places now, while they're read: Enter waits for them)
+    // (their places now, all in the order they came, while the pictures are read: Enter waits for them)
+    const ids: string[] = [];
+    files.forEach((f, i) => {
+      if (paths[i]) post({ type: "attach", id: pendingAt(at), path: paths[i] });
+      else if (!asks && takes.includes(f)) ids.push(pendingAt(at));
+    });
     const read = await Promise.all(takes.map((f) => new Promise<string>((done) => {
       const reader = new FileReader();
       reader.onloadend = () => done(typeof reader.result === "string" ? reader.result : "");
@@ -1514,7 +1523,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (!dt || (!paths.length && !dragsFiles(e))) return;
     e.preventDefault();
     if (paths.length) attachPaths(paths);
-    else void attachFiles(Array.from(dt.files ?? []));
+    else void attachFiles(Array.from(dt.files ?? []), window.TALPY_FILES?.pathOf);
   };
   const screenshot = () => {
     post({ type: "screenshot", id: pendingAt() });
