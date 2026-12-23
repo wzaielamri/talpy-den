@@ -52,8 +52,7 @@
 - An agent on this computer ends with the programs it started in its process group, such as the one npx or uvx runs,
   when it's idle or Talpy Den's core ends.
 - A host or container that isn't answering keeps its agents' chats listed, and says so on them.
-- An agent without an icon of its own shows a plain agent icon on the dashboard, in New chat and in its chat's title
-  bar.
+- Every agent has the same plain icon, Claude too, on the dashboard, in New chat and in its chat's title bar.
 - The extension ships `THIRD-PARTY-NOTICES.txt`: each package it bundles (Preact, the ACP SDK, zod and jsdiff) with its
   licence and its NOTICE file, and where and when the agent registry's snapshot was taken.
 - Docs: Other coding agents (docs/agents.md) gives each featured agent's command, sign-in and settings, how to give
@@ -65,6 +64,8 @@
 - The view has one list per machine, every agent's chats together: the chats that need you first, each row with whose
   it is (*Claude (work)*, *GitHub Copilot*) where you have more than one agent or account. Recent chats, starred chats
   and plans and the instructions of a machine are one list each too.
+- The first tab is **Chats**, and **New Chat…** is one button at the top of every tab: it asks with whom, in place of a
+  button on each account. Pets show per machine, at most `talpyDen.chatPets` of them.
 - **Filter**, the funnel in the view, shows chats by agent, machine, state and color, in Focus too. It says how many
   hidden chats need you, and takes the place of Filter by Color.
 - **Instructions** lists every agent's file, not only Claude's: GitHub Copilot's `copilot-instructions.md`, OpenCode's

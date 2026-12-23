@@ -23,7 +23,7 @@ const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "core", "src", "
 // (core/src/agents/acp/registry.ts's FEATURED, in its order: core/test/acpRegistry.test.ts keeps the two equal)
 const FEATURED = ["gemini", "codex-acp", "opencode", "goose", "github-copilot-cli", "qwen-code", "mistral-vibe", "kimi-code", "pi-acp"];
 const DROPPED = new Set(["opencode-v2"]);
-// The agents whose icon Talpy Den ships, by id: none. An icon is its maker's logo, their mark: the registry's licence
+// The agents whose icon Talpy Den ships, by id: none. An icon is its maker's logo, their mark: the registry's license
 // (Apache-2.0) grants no right to it (its section 6), and neither the registry nor the makers say it may be shipped. An
 // agent goes here once its maker's terms allow it; until then the pages draw no icon for it (core/src/shared/pane.ts
 // agentIconSrc: none)

@@ -1,4 +1,5 @@
 #!/bin/sh
 # Refuse a commit that would publish secrets or personal data.
-# Enable once per clone: git config core.hooksPath .githooks
+# Turned on by copying these files into the clone's own hooks folder
+# (docs/development.md, "Nothing private"), so no branch brings its own.
 exec "$(dirname "$0")/check-public" --staged
