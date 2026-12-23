@@ -10635,6 +10635,11 @@ body.vscode-high-contrast-light [data-chat-color="white"] {
   --chat-color-edge: var(--vscode-foreground);
 }
 
+/* (High Contrast Dark's Blue, #0000ee, is 2.2:1 on its black: its bright one, 4.4:1, for a dot and a stripe) */
+body.vscode-high-contrast:not(.vscode-high-contrast-light) :is([data-chat-color="blue"], [data-chat-stripe="blue"]) {
+  --vscode-terminal-ansiBlue: var(--vscode-terminal-ansiBrightBlue, #5c5cff);
+}
+
 /* A chat's colour by its name (ChatMenu.tsx ChatDot: its row's, its line's; Talpy Chat's bar has it as its ground): the
    same dot, 8 px across (the circle, r 4.5 with its 1.3 edge, is 10.3 of the icon's 16: the icon is drawn that much
    bigger, its room kept to the dot's), after the name */
