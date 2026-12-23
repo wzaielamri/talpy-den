@@ -181,6 +181,14 @@ def note_logged_out(cache_root, profile, out):
     td.write_json_atomic(path, data)
 
 
+def forget_hidden(key, home):
+    """An account that was removed, or is added now, isn't hidden: a new one of that name shows."""
+    try:
+        td.change_hidden(td.cache_dir(home), "accounts", forget=[key])
+    except OSError:
+        pass
+
+
 # ---------------------------------------------------------------- claude-NAME commands
 
 
@@ -614,6 +622,7 @@ def add_account(home, extra, name, share_from=None, with_command=False):
             return False, f"No Claude profile called {share_from} to share settings with", None
     folder = home / f".claude-{name}"
     folder.mkdir(mode=0o700)
+    forget_hidden(folder.name, home)
     (folder / ".profile-name").write_text(name + "\n", encoding="utf-8")
     shared = share_into(source, folder, home) if source is not None else []
     profile = td.Profile(folder, home)
@@ -808,6 +817,7 @@ def remove_account(home, extra, key):
         notes.append(said)
     name = move_to_trash(profile.path, home)
     note_logged_out(td.cache_dir(home), profile, False)
+    forget_hidden(profile.key, home)
     message = f"Removed {profile.label}: {short(profile.path, home)} is in the Trash ({name}), without its login"
     if handed:
         notes.insert(0, hand_over_text(handed, True))

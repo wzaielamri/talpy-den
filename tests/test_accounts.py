@@ -769,6 +769,19 @@ class HideTests(LinkedHome):
         self.assertEqual((ok, message), (True, "work shows again"))
         self.assertEqual(self.status()[:2], (["personal", "work"], []))
 
+    def test_a_new_account_of_a_hidden_ones_name_shows(self):
+        hide = lambda: self.assertTrue(accounts.hide_account(self.home, [], ".claude-side", True)[0])
+        self.assertTrue(self.add("side")[0])
+        hide()
+        ok, message = accounts.remove_account(self.home, [], ".claude-side")
+        self.assertTrue(ok, message)
+        self.assertEqual(td.load_hidden(td.cache_dir(self.home))["accounts"], {})
+        self.assertTrue(self.add("side")[0])
+        hide()
+        os.rename(self.home / ".claude-side", self.home / "elsewhere")   # (or removed by hand)
+        self.assertTrue(self.add("side")[0])
+        self.assertFalse(self.listed()[".claude-side"]["hidden"])
+
     def test_not_the_default_nor_the_last_one_shown(self):
         ok, message = accounts.hide_account(self.home, [], ".claude-personal", True)
         self.assertFalse(ok)
