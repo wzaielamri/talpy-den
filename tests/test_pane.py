@@ -150,6 +150,9 @@ class CompleteTests(PaneFixture):
         write(self.home / ".claude-own/history.jsonl", lines({"display": "second", "project": str(self.folder), "timestamp": 2000}))
         with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}):
             self.assertEqual(self.cli("--complete", "-", "--cwd", str(self.folder))["history"], ["third", "second", "first"])
+            # (none of an account you hide)
+            td.change_hidden(self.cache, "accounts", add=".claude-own")
+            self.assertEqual(self.cli("--complete", "-", "--cwd", str(self.folder))["history"], ["third", "first"])
 
     def test_a_projects_commands_from_a_subfolder(self):
         # (Claude's cd moves the chat's folder: those of the folders above it, up to the repository's, are Claude's too)

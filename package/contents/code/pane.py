@@ -1548,13 +1548,14 @@ def chat_place(home, extra_dirs, chat_id, profile_key=None, cwd=None):
     return profile, cwd or td.chat_folder(path) or ""
 
 
-def completions(home, extra_dirs, chat_id, profile_key=None, cwd=None):
+def completions(home, extra_dirs, cache_root, chat_id, profile_key=None, cwd=None):
     """What the reply box offers (--complete: commands.completions). chat_id "-"
-    with cwd and no profile named: any agent's chat in that folder
-    (folder_completions)."""
+    with cwd and no profile named: any agent's chat in that folder, your
+    prompts there from the accounts you don't hide (folder_completions)."""
     import commands   # (a module of its own, as replies.py: compiled once and kept)
     if chat_id == "-" and cwd and not profile_key:
-        return commands.folder_completions(td.discover_profiles(home, extra_dirs), os.path.expanduser(cwd))
+        profiles = td.discover_profiles(home, extra_dirs)
+        return commands.folder_completions(td.shown_profiles(profiles, cache_root) if profiles else [], os.path.expanduser(cwd))
     profile, place = chat_place(home, extra_dirs, chat_id, profile_key, cwd)
     if profile is None:
         return place
@@ -3963,7 +3964,7 @@ def main(argv=None):
             result = {"ok": ok, "message": said,
                       **({"changed": True} if not ok and said in (NOT_ASKING, ASKS_ELSE, ANSWERED_ELSEWHERE) else {})}
         elif action == "--complete":
-            result = completions(home, config_dirs, target, profile, cwd)
+            result = completions(home, config_dirs, cache_root, target, profile, cwd)
         elif action == "--replies":
             result = chat_replies(home, config_dirs, cache_root, target, profile, cwd)
         elif action == "--asks":
