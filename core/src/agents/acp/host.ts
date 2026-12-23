@@ -375,10 +375,11 @@ function exited(p: AcpProcess): Promise<void> {
   });
 }
 
-/** A process's key: the machine, the agent and a hash of the environment's overrides (sorted), never their values */
-export function processKeyOf(machine: Machine, agent: AcpAgentId, env: Record<string, string>): string {
+/** A process's key: the machine, the agent and a hash of its command and of the environment's overrides (sorted), never
+ * their values */
+export function processKeyOf(machine: Machine, agent: AcpAgentId, argv: readonly string[], env: Record<string, string>): string {
   const sorted = Object.entries(env).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return `${machineKey(machine)}|${agent}|${createHash("sha256").update(JSON.stringify(sorted), "utf8").digest("hex")}`;
+  return `${machineKey(machine)}|${agent}|${createHash("sha256").update(JSON.stringify([argv, sorted]), "utf8").digest("hex")}`;
 }
 
 export class AcpHost implements Disposable {
@@ -991,7 +992,7 @@ export class AcpHost implements Disposable {
       } catch (error) {
         return { ok: false, message: startFailed(error, name) };
       }
-      if (this.atWorkOn(proc)) return { ok: false, message: `A chat with ${name} is at work there. Stop it first, or wait until it's done.` };
+      if (this.atWorkThere(machine, agent).length) return { ok: false, message: `A chat with ${name} is at work there. Stop it first, or wait until it's done.` };
       const late = new Promise<false>((done) => {
         timer = setTimeout(() => done(false), SIGN_OUT_TIMEOUT_MS);
         timer.unref?.();
@@ -1117,11 +1118,11 @@ export class AcpHost implements Disposable {
     return launch.kind === "npx" || launch.kind === "uvx" ? `Allow this command and ${risky} first` : `Allow ${risky} for this agent first`;
   }
 
-  // The process for (machine, agent, env): the one starting or running, else one started; in use (not idle) till
-  // unclaim
+  // The process for (machine, agent, its command, env): the one starting or running, else one started; in use (not idle)
+  // till unclaim
   private claim(machine: Machine, agent: AcpAgentId, launch: Launch, env: Record<string, string>, servers?: readonly ModelServer[]): Proc {
     const all = { ...launch.env, ...env };
-    const key = processKeyOf(machine, agent, all);
+    const key = processKeyOf(machine, agent, launch.argv, all);
     const there = this.thereOf(machine, agent);
     there.launch = launch;
     there.env = env;

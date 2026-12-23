@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { acpId } from "../src/agents";
+import type { AuthAction } from "../src/agents/acp/auth";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "../src/agents/acp/consent";
 import { ID_CHARS, LINE_CHARS, MODE_OPTION, shownOptions } from "../src/agents/acp/chat";
 import { AcpDriver } from "../src/agents/acp/driver";
@@ -134,6 +135,7 @@ async function started(h: AcpHost, w: Written, more: Partial<Parameters<AcpHost[
   return r.key;
 }
 
+const TERMINAL: AuthAction = { kind: "terminal", methodId: "login", label: "Sign in", argv: ["fake", "login"], env: {}, shown: "fake login" };
 const ALLOW = { optionId: "allow", name: "Allow", kind: "allow_once" };
 const ALWAYS = { optionId: "always", name: "Always allow", kind: "allow_always" };
 const REJECT = { optionId: "reject", name: "Reject", kind: "reject_once" };
@@ -166,12 +168,32 @@ test("a chat starts, takes a message and its reply; a second chat of the agent s
   assert.deepEqual(log, ["acp:gemini on this computer: started"]);
 });
 
-test("one process per machine, agent and environment; the environment's values never in its key", () => {
-  const a = processKeyOf(HERE, GEMINI, { MODEL_KEY: "sk-very-secret", OLLAMA_HOST: "127.0.0.1" });
-  assert.equal(a, processKeyOf(HERE, GEMINI, { OLLAMA_HOST: "127.0.0.1", MODEL_KEY: "sk-very-secret" }));
-  assert.notEqual(a, processKeyOf(HERE, GEMINI, { MODEL_KEY: "sk-other", OLLAMA_HOST: "127.0.0.1" }));
-  assert.notEqual(a, processKeyOf(machineOf("lab"), GEMINI, { MODEL_KEY: "sk-very-secret", OLLAMA_HOST: "127.0.0.1" }));
-  assert.notEqual(a, processKeyOf(HERE, acpId("goose"), { MODEL_KEY: "sk-very-secret", OLLAMA_HOST: "127.0.0.1" }));
+// The command an agent starts with was changed: a new chat starts with it, in a process of its own; one open stays with
+// the old command's till that ends. A sign-in reaches both
+test("a new chat starts with its agent's command as it is now, a chat open before stays with its own", async () => {
+  const w = scenario({ loadSession: true, turns: [[{ say: "ok" }]] });
+  const { h } = hostOf();
+  const old = await started(h, w);
+  const launch = launchOf(w);
+  const mine = await started(h, w, { launch: { ...launch, argv: [...launch.argv, "--excluded-tools", "shell"] } });
+  const { pids } = recordOf(w.record);
+  assert.equal(pids.length, 2);
+  assert.deepEqual(pids.map((pid) => readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("--excluded-tools")), [false, true]);
+  for (const key of [old, mine]) await h.send(key, "go");
+  await until(() => [old, mine].every((key) => replies(h, key).length === 1 && stateOf(h, key) === "idle"));
+  assert.equal(recordOf(w.record).pids.length, 2, "each in its own");
+  assert.equal(h.namesThere(HERE, GEMINI).length, 2);
+  await h.signIn(HERE, GEMINI, TERMINAL);
+  await until(() => !pids.some(alive));
+});
+
+test("one process per machine, agent, command and environment; the environment's values never in its key", () => {
+  const a = processKeyOf(HERE, GEMINI, ["gemini", "--acp"], { MODEL_KEY: "sk-very-secret", OLLAMA_HOST: "127.0.0.1" });
+  assert.equal(a, processKeyOf(HERE, GEMINI, ["gemini", "--acp"], { OLLAMA_HOST: "127.0.0.1", MODEL_KEY: "sk-very-secret" }));
+  assert.notEqual(a, processKeyOf(HERE, GEMINI, ["gemini", "--acp"], { MODEL_KEY: "sk-other", OLLAMA_HOST: "127.0.0.1" }));
+  assert.notEqual(a, processKeyOf(machineOf("lab"), GEMINI, ["gemini", "--acp"], { MODEL_KEY: "sk-very-secret", OLLAMA_HOST: "127.0.0.1" }));
+  assert.notEqual(a, processKeyOf(HERE, acpId("goose"), ["gemini", "--acp"], { MODEL_KEY: "sk-very-secret", OLLAMA_HOST: "127.0.0.1" }));
+  assert.notEqual(a, processKeyOf(HERE, GEMINI, ["gemini", "--acp", "--debug"], { MODEL_KEY: "sk-very-secret", OLLAMA_HOST: "127.0.0.1" }));
   assert.ok(!a.includes("sk-very-secret") && !a.includes("127.0.0.1"), a);
 });
 
