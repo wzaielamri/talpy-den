@@ -27,9 +27,32 @@ export function agentsBusyOf(host: Pick<AcpHost, "chats"> | undefined): AgentsBu
   const { working, waiting } = atWork(host);
   return { working: working.length, waiting: waiting.length };
 }
-export async function stopAgentsOf(host: Pick<AcpHost, "chats" | "cancel"> | undefined): Promise<void> {
+// (endMs: done only once each one's turn ended, at most this long: the agents end with the app, killed as its process
+// exits, before one on a busy computer has even read its stop)
+export async function stopAgentsOf(host: Pick<AcpHost, "chats" | "chat" | "cancel" | "events"> | undefined, endMs = 0): Promise<void> {
+  if (!host) return;
   const { working, waiting } = atWork(host);
-  await Promise.all([...working, ...waiting].map((key) => host!.cancel(key).catch(() => undefined)));
+  const left = new Set([...working, ...waiting]);
+  await Promise.all([...left].map((key) => host.cancel(key).catch(() => undefined)));
+  if (endMs <= 0) return;
+  await new Promise<void>((done) => {
+    const check = () => {
+      for (const key of left) {
+        const c = host.chat(key);
+        if (!c || !atWorkAs(c)) left.delete(key);
+      }
+      if (left.size) return;
+      over();
+    };
+    const over = () => {
+      clearTimeout(timer);
+      listener.dispose();
+      done();
+    };
+    const timer = setTimeout(over, endMs);
+    const listener = host.events(check);
+    check();
+  });
 }
 
 // Quit's check (the view's agentsAtWork) as the agents' host tells each chat's change: a chat that begins or ends being

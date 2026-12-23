@@ -896,6 +896,30 @@ test("an open that fails leaves the chat as it was: its messages, nothing asked;
   }
 });
 
+// The app that runs its agents itself takes them along as it quits, killed as its process exits: Stop and Quit goes on
+// once their turns ended, so each agent has read its stop and ended its turn as it means to; one that doesn't, or not
+// yet, holds it up only so long
+test("Stop and Quit of a window's own agents is done once their turns ended, or after its limit", async () => {
+  const { h } = hostOf();
+  const end = join(root, `end-${made + 1}`);
+  const w = scenario({ turns: [[{ say: "one" }, { untilCancel: true }, { untilFile: end }, { stop: "cancelled" }]] });
+  const key = await started(h, w);
+  await h.send(key, "fix it");
+  await until(() => replies(h, key).includes("one"));
+  const at = Date.now();
+  await stopAgentsOf(h, 100);
+  assert.ok(Date.now() - at >= 90, "its limit");
+  assert.equal(stateOf(h, key), "working");
+  let done = false;
+  const stopping = stopAgentsOf(h, 20000).then(() => void (done = true));
+  await until(() => recordOf(w.record).got.some((m) => m.method === "session/cancel"));
+  await sleep(50);
+  assert.equal(done, false, "its turn hasn't ended");
+  writeFileSync(end, "");
+  await stopping;
+  assert.equal(stateOf(h, key), "idle");
+});
+
 // An agent that asks as it opens the chat for your message, and Stop and Quit then: that message doesn't go once the
 // open is done
 test("Stop and Quit while a chat opens with an ask of its agent's open: the ask is cancelled, no turn starts", async () => {

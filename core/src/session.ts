@@ -91,7 +91,8 @@ export interface SessionOptions {
 //   --default); setTalpyLevel, how lively Talpy is (the setting talpyLevel; also the … menu's Playful, Quiet and Still
 //   Talpy, in VS Code and the app);
 //   openUsagePage, claude.ai's usage page in the browser (as the app's Open Usage Page on claude.ai);
-// - stopAgents: each coding agent's chat at work (agentsBusy's) stopped as its Stop stops it (Quit's Stop and Quit).
+// - stopAgents: each coding agent's chat at work (agentsBusy's) stopped as its Stop stops it (Quit's Stop and Quit);
+//   where the agents end with the window (agentsOwn), done once their turns ended, or after STOP_WAIT_MS.
 export type SessionCall =
   | { call: "openChat"; chat: ChatRef } | { call: "nextChat"; needsYou?: boolean } | { call: "switchAccount" } | { call: "accounts" } | { call: "addAccount" }
   | { call: "agents" } | { call: "addAgent" } | { call: "defaultAgent" }
@@ -139,6 +140,8 @@ export interface StartedSession extends Session { dispose(end?: SessionEnd): Pro
 // once a week, for whichever window asks first)
 const MONDAY_FIRST_MS = 60000;
 const MONDAY_EVERY_MS = 30 * 60000;
+// (Quit's Stop and Quit, of agents that end with the window: within its own wait, trayHost.ts QUIT_WAIT_MS)
+const STOP_WAIT_MS = 1500;
 // (a chat tab VS Code brings back as the window starts: how long its chat's first check is waited for, chatById)
 const CHAT_TAB_WAIT_MS = 30000;
 
@@ -465,7 +468,8 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
         case "stopAgents":
         {
           const agents = options.agentsIfMade?.(); // (none made: nothing to stop, and none made for it)
-          return agents && atWorkCode().stopAgentsOf(agents);
+          // (its own agents end with the app: their turns' ends waited for)
+          return agents && atWorkCode().stopAgentsOf(agents, options.agentsOwn ? STOP_WAIT_MS : 0);
         }
       }
     },
