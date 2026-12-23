@@ -298,7 +298,8 @@ export function chipsOf(form: NewChatForm, s: NewChatState): { chips: { kind: Op
 export interface OptionRow { value: string; label: string; detail: string; checked: boolean; section?: string; starred?: boolean; gone?: true }
 
 /** The rows of the model, effort or mode menu of an agent's options: the models with the starred ones first (section
- * headings where there are), what new chats start with marked (the agent's own default says so by its name); query: what's typed in its search box */
+ * headings where there are), what new chats start with marked (the agent's own default says so by its name); query:
+ * what's typed in its search box */
 export function optionRows(kind: OptionKind, e: Pick<NewChatEntry, "options" | "starts" | "starred">, value: string, query = ""): OptionRow[] {
   const starred = kind === "model" ? e.starred : [];
   const rows = modelRows(menuChoices(kind, e.options, value, starred), starred, e.starts[kind], query);
