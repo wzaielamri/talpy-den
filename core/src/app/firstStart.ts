@@ -54,6 +54,7 @@ import type { Disposable, Event } from "../events";
 import type { HostServices, HostSettings } from "../host";
 import { BUILD } from "../protocol/version";
 import { askToKeep, cleaningText, KEEP_ALL_QUESTION, KEPT_ALL, keepAll, keepAllDetail, keepAsk, keepAsked, type SelfCleaning } from "../oldChats";
+import { saidBy } from "../shared/oldChats";
 import { homeOf, type Settings, xdgDir } from "../settings";
 import { AT_AGENTS } from "../shared/agentsAt";
 import { shortLine, showControls, wordList } from "../shared/model";
@@ -417,7 +418,9 @@ async function oldChatsStep(d: SetupDeps, cleaning: SelfCleaning | null): Promis
   const r = await keepAll(backend, d.settings.configDirArgs());
   if (r?.ok) return { result: "done", line: KEPT_ALL };
   d.host.log.warn(`First start: old chats: ${r?.message || "the helper gave no answer"}`);
-  return { result: "failed", line: `The Old chats setting couldn't be changed: ${showControls(String(r?.message || "the helper gave no answer"))}.` };
+  const why = showControls(saidBy(r, "the helper gave no answer")).replace(/\.$/, "");
+  // (the choice is kept first: an agent's own settings may still have it delete chats)
+  return { result: "failed", line: r?.mode === "talpy" ? `Old chats is set to Keep all, but ${why}.` : `The Old chats setting couldn't be changed: ${why}.` };
 }
 
 // ---------------------------------------------------------------- Claude Code's steps

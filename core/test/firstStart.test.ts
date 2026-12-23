@@ -679,7 +679,7 @@ test("Not Now changes nothing and asks again next time", async () => {
 });
 
 // cleanup.py's stand-in: an agent here deletes chats by itself, whether to keep every chat not asked yet, nothing set
-function cleaningIn(w: World, agents: { name: string; days: number }[]): { calls(): string[]; fails(): void } {
+function cleaningIn(w: World, agents: { name: string; days: number }[]): { calls(): string[]; fails(answer?: object): void } {
   const code = w.deps.codeDir, log = path.join(code, "cleanup.log");
   write(log, "");
   write(path.join(code, "cleanup.py"), [
@@ -691,12 +691,12 @@ function cleaningIn(w: World, agents: { name: string; days: number }[]): { calls
     "if args[0] == '--ask':",
     `    print(json.dumps({'ok': True, 'ask': not was('asked') and not was('set'), 'set': was('set'), 'agents': ${JSON.stringify(agents)}}))`,
     "elif args[0] == '--set' and was('set-fails'):",
-    "    print(json.dumps({'ok': False, 'message': 'the setting could not be written'}))",
+    "    print(open(os.path.join(here, 'set-fails')).read())",
     "else:",
     "    open(os.path.join(here, args[0][2:]), 'w').close()",
     "    print(json.dumps({'ok': True}))",
   ].join("\n") + "\n");
-  return { calls: () => fs.readFileSync(log, "utf8").split("\n").filter(Boolean), fails: () => write(path.join(code, "set-fails"), "") };
+  return { calls: () => fs.readFileSync(log, "utf8").split("\n").filter(Boolean), fails: (answer = {}) => write(path.join(code, "set-fails"), JSON.stringify({ ok: false, message: "OSError: the setting could not be written", ...answer })) };
 }
 
 test("whether to keep every chat: asked once, only where an agent here deletes chats by itself", async () => {
@@ -726,6 +726,11 @@ test("whether to keep every chat: asked once, only where an agent here deletes c
   no.answer(setUpAnd({ [KEEP]: "Yes" }));
   assert.equal((await firstStart(no.deps, true))?.oldChats, "failed");
   assert.ok(no.last()?.detail?.includes("• The Old chats setting couldn't be changed: the setting could not be written."));
+  // (kept, but for an agent whose own settings it couldn't change)
+  c.fails({ mode: "talpy", message: "~/.gemini/settings.json can't be changed: Gemini CLI keeps deleting old chats there" });
+  no.answer(setUpAnd({ [KEEP]: "Yes" }));
+  await firstStart(no.deps, true);
+  assert.ok(no.last()?.detail?.includes("• Old chats is set to Keep all, but ~/.gemini/settings.json can't be changed: Gemini CLI keeps deleting old chats there."), no.last()?.detail);
 
   // None deletes any: not asked, not listed, no line
   const none = world();
