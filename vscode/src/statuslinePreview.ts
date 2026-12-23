@@ -12,9 +12,20 @@ import { setUpUsageBars as setUp } from "../../core/src/usageBars";
 
 class Preview implements vscode.TextDocumentContentProvider {
   static scheme = "talpy-den-preview";
-  texts = new Map<string, string>();
+  private texts = new Map<string, string>();
+  private changed = new vscode.EventEmitter<vscode.Uri>();
+  // (VS Code keeps a document that's open, or was till now: told, it asks for the text anew)
+  readonly onDidChange = this.changed.event;
   provideTextDocumentContent(uri: vscode.Uri): string {
     return this.texts.get(uri.path) ?? "";
+  }
+
+  // A document's text at this path; its address
+  set(at: string, text: string): vscode.Uri {
+    const uri = vscode.Uri.from({ scheme: Preview.scheme, path: at });
+    this.texts.set(at, text);
+    this.changed.fire(uri);
+    return uri;
   }
 }
 
@@ -24,15 +35,14 @@ export function registerPreview(): vscode.Disposable {
   return vscode.workspace.registerTextDocumentContentProvider(Preview.scheme, preview);
 }
 
-async function showChanges(changes: Change[]): Promise<void> {
+// (exported for its test)
+export async function showChanges(changes: Change[]): Promise<void> {
   for (const c of changes) {
     const name = path.basename(c.file);
-    preview.texts.set(`/before/${c.file}`, c.before);
-    preview.texts.set(`/after/${c.file}`, c.after);
     await vscode.commands.executeCommand(
       "vscode.diff",
-      vscode.Uri.from({ scheme: Preview.scheme, path: `/before/${c.file}` }),
-      vscode.Uri.from({ scheme: Preview.scheme, path: `/after/${c.file}` }),
+      preview.set(`/before/${c.file}`, c.before),
+      preview.set(`/after/${c.file}`, c.after),
       `${name} (proposed)`,
       { preview: false },
     );
