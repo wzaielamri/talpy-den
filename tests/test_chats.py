@@ -745,6 +745,14 @@ class PlacementTests(World):
         work = next(g for g in r["groups"] if g["name"] == "work")
         self.assertTrue(work["sharedHere"][0]["stoppedHere"])
 
+    def test_what_the_other_accounts_status_line_said_stays_there(self):
+        self.snapshot(".claude-work", "T", age=7200, model={"display_name": "Opus 5.5"}, effort={"level": "xhigh"},
+                      context_window={"used_percentage": 40}, cost={"total_cost_usd": 2})
+        told = lambda s: (s["model"], s["effort"], s["context"], s["costUsd"])
+        self.assertEqual(told(self.row(self.collect(), "T")), ("Opus 5.5", "xhigh", 40, 2))
+        self.prompt("personal", "T", age=600)
+        self.assertEqual(told(self.row(self.collect(), "T")), (None, None, None, None))
+
     def test_snapshot_evidence(self):
         self.snapshot(".claude-personal", "T", age=600, context_window={"used_percentage": 61})
         r = self.collect()

@@ -5818,7 +5818,7 @@ def place_chats(groups, ctx):
             "sessionId": chat, "chatId": chat, "pid": None, "kind": "chat", "entrypoint": "",
             "state": "done", "reason": "", "waitingFor": "", "detail": "", "since": seen[home],
             "startedAt": None, "jobId": None, "jobSessionId": None,
-            "context": None, "contextLeft": None, "contextNear": False, "model": None, "costUsd": None,
+            "context": None, "contextLeft": None, "contextNear": False, "model": None, "effort": None, "costUsd": None,
             "formerIds": [i for _, s in entries for i in (s["sessionId"], s.get("jobSessionId")) if i],
             **({"movedAt": noted[1]} if noted is not None else {}),
         })
