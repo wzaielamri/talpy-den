@@ -5934,14 +5934,15 @@ def list_kept(groups, ctx, kept):
 def kept_turns(home, extra_dirs, kept, moves):
     """How each chat here that keeps going from the computer that asks
     stands (an SSH host's or a container's run, --kept-chats): {its id (as
-    it goes on now, moves): {"turn": last_turn} or {"gone": True}}."""
+    it goes on now, moves): {"turn": last_turn}, {"gone": True} or, with its
+    account not found here now, {"away": True}}."""
     profiles = discover_profiles(home, extra_dirs)
     out = {}
     for k in kept:
         chat = moved_chat(k["chat"], moves)
         mine = [p for p in profiles if matches_profile(p, k["profile"])]
         path = next((t for t in (transcript_path(p, chat) for p in mine + profiles) if t is not None), None)
-        out[chat] = {"turn": last_turn(path)} if path is not None else {"gone": True}
+        out[chat] = {"turn": last_turn(path)} if path is not None else {"gone" if mine else "away": True}
     return out
 
 
@@ -6850,6 +6851,7 @@ RETRY_PROMPT = "Your last turn broke off (an API error): go on where you stopped
 HOST_IDENT = re.compile(r"^[A-Za-z0-9_.@][A-Za-z0-9_.@:-]*$")
 # A host's last answer older than this says too little about its chats that keep going
 KEEP_HOST_STALE_MS = 15 * 60_000
+ACCOUNT_AWAY = "Its account can't be found here now (its folder isn't there, or isn't in the settings): it can go on once it is"
 
 
 def load_keep(cache_root):
@@ -7434,7 +7436,9 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
             turn, row, task = last_turn(path) if path is not None else None, rows.get(k["chat"]), queued.get(("", k["chat"]))
             step = None if path is None else kept_step(
                 k, turn, row, task is not None, (g.get("limits") or g.get("accountLimits")) if g else None, now_ms)
-            if path is None:  # (its transcript is gone: the chat was deleted)
+            if profile is None:  # (not mounted now, or a folder only another front end has in its settings)
+                k["note"] = ACCOUNT_AWAY
+            elif path is None:  # (its transcript is gone: the chat was deleted)
                 data["chats"].remove(k)
                 changed = True
             elif step is not None:
@@ -7699,6 +7703,9 @@ def look_after_host_kept(data, k, seen, queued, adds, now_ms, sooner=None, follo
     if turns[chat].get("gone"):  # (its transcript is gone there)
         data["chats"].remove(k)
         return True
+    if turns[chat].get("away"):
+        k["note"] = ACCOUNT_AWAY
+        return k != before
     groups = [g for g in result["groups"] if isinstance(g, dict)]
     rows, open_on = {}, []
     for s in (s for g in groups for s in g.get("sessions") or [] if isinstance(s, dict)):

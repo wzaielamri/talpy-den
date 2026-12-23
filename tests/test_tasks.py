@@ -2706,6 +2706,25 @@ class KeepGoingTests(TaskFixture):
         self.assertEqual(self.queue("--start-queued", task["id"])["message"], "Went on in the background on work (1a2b3c4d)")
         self.assertEqual(self.calls()[0]["argv"], ["--bg", "--resume", self.SID, td.RETRY_PROMPT])
 
+    def test_a_look_that_doesnt_know_its_account_leaves_it(self):
+        # (an extra Claude folder only VS Code's settings name, looked after by the widget, or one not mounted now)
+        extra, sid = self.home / "accounts/client", "7e6f7a8b-1111-4222-8333-944455556666"
+        write(extra / ".claude.json", {"oauthAccount": {"accountUuid": "x"}})
+        (extra / "sessions").mkdir()
+        chat = extra / f"projects/-repos-app/{sid}.jsonl"
+        write(chat, lines(prompt("fix", self.now - 600, cwd=str(self.folder)), self.limit(self.now - 60)))
+        key = next(p.key for p in td.discover_profiles(self.home, [str(extra)]) if p.path == extra)
+        td.keep_chat(self.cache_root(), key, sid, "Client chat", str(self.folder))
+        look = lambda *extra: td.look_after_kept(self.home, self.cache_root(), [str(e) for e in extra], [], self.now_ms)
+        look()
+        self.assertEqual([(k["name"], k["note"]) for k in self.kept()], [("Client chat", td.ACCOUNT_AWAY)])
+        look(extra)
+        self.assertEqual([k["note"] for k in self.kept()], [""])
+        self.assertEqual([t["chat"] for t in td.load_queue(self.cache_root())], [sid], "it goes on where its account is known")
+        chat.unlink()  # (deleted: its account is there, without it)
+        look(extra)
+        self.assertEqual(self.kept(), [])
+
     def test_when_it_waits(self):
         at = self.now_ms - 60_000
         k = {"chat": self.SID, "profile": ".claude-work", "since": at - 60_000, "wentOnAt": None, "tries": 0}
@@ -3062,7 +3081,7 @@ class KeepGoingOnHostsTests(TaskFixture):
         self.now_ms = int(self.now * 1000)
         self.reset = self.now_ms + 3600_000
 
-    def answer(self, turn=None, at=None, offset=0, rows=(), host=None, kept=True, gone=False, moved=None, chat=None):
+    def answer(self, turn=None, at=None, offset=0, rows=(), host=None, kept=True, gone=False, away=False, moved=None, chat=None):
         """host's last answer, saved as remote.py saves it: its times on its
         own clock, offset ms behind this computer's."""
         at = self.now_ms if at is None else at
@@ -3070,7 +3089,7 @@ class KeepGoingOnHostsTests(TaskFixture):
                   "groups": [{"title": "lab · Max", "profileKeys": [".claude"], "sessions": list(rows),
                               "limits": {"windows": [{"key": "five_hour", "pct": 100, "resetsAt": self.reset - offset}]}}]}
         if kept:
-            result["keptTurns"] = {chat or self.SID: {"gone": True} if gone else {"turn": turn}}
+            result["keptTurns"] = {chat or self.SID: {"gone": True} if gone else {"away": True} if away else {"turn": turn}}
         write(self.cache_root() / "hosts" / f"{host or self.HOST}.json",
               {"at": at, "offset": offset, "answer": {"ok": True, "host": host or self.HOST, "result": result}})
 
@@ -3177,6 +3196,8 @@ class KeepGoingOnHostsTests(TaskFixture):
         self.keep()
         self.answer(kept=False)  # (asked before it was kept: no word on it)
         self.assertEqual((self.look(self.now_ms), len(self.kept())), ([], 1))
+        self.answer(away=True)  # (its account's folder isn't there now, a disk not mounted, say)
+        self.assertEqual((self.look(self.now_ms), self.kept()[0]["note"]), ([], td.ACCOUNT_AWAY))
         self.answer(gone=True)  # (its transcript is gone there)
         self.assertEqual((self.look(self.now_ms), self.kept()), ([], []))
 
@@ -3468,11 +3489,11 @@ class KeepGoingOnHostsTests(TaskFixture):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), mock.patch.object(td.Path, "home", return_value=self.home), \
                 mock.patch.object(td, "cache_dir", return_value=self.cache_root()):
-            td.main(["--remote", "--no-tokens", "--kept-chats", f"{self.SID}/.claude-work,{self.NEW}/.claude-work"])
+            td.main(["--remote", "--no-tokens", "--kept-chats", f"{self.SID}/.claude-work,{self.NEW}/.claude-work,0a1b2c3d/client"])
         there = json.loads(out.getvalue().split(td.REMOTE_MARK)[1])
         turn = there["keptTurns"][self.SID]["turn"]
         self.assertEqual((turn["kind"], turn["ended"]), ("limit", True))
-        self.assertEqual(there["keptTurns"][self.NEW], {"gone": True})
+        self.assertEqual((there["keptTurns"][self.NEW], there["keptTurns"]["0a1b2c3d"]), ({"gone": True}, {"away": True}))
         # listed while it keeps going, with no process (its terminal closed): a chat to reopen
         (row,) = [s for g in there["groups"] for s in g["sessions"] if s["chatId"] == self.SID]
         self.assertEqual((row["kind"], row["state"]), ("chat", "done"))
