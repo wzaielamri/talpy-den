@@ -122,6 +122,7 @@
 - **Talpy Chat keeps your place:** what you unfold at the end of a working chat stays where you clicked it, and switching between Chat, Steps and Review leaves you at the same part of the conversation.
 - **Replies are drawn as written:** tables with one dash per column and their alignment, task lists, line breaks, code and lists in a quote, and a line that starts with code in three backticks, which turned the rest into one code block. Paragraphs, lists and what follows code stand apart. Find finds words a reply breaks over two lines.
 - **Hebrew, Arabic and other right-to-left text reads in its own order in Talpy Chat,** in messages, in what's asked and in every box you type in; code and addresses stay left to right.
+- **The app uses less power with the chat area alone:** opened that way, the hidden dashboard kept a spinner turning, about 4% of a core.
 - **Talpy Chat in a narrow or short window** keeps every tag, the context and the folder in its header, its working line on one line, and a prompt's buttons, Send and the whole find bar in reach. A picture or video a chat made shows its whole name there.
 - **Talpy Chat's menus work with the keyboard,** and a screen reader is told whose each message is, what the chat asks and what couldn't be sent. The keyboard's focus can be seen on every button.
 - **Pictures, plans and videos far back in a long chat open and are saved,** and a chat whose command printed a long run of base64 no longer makes Talpy Chat lag.

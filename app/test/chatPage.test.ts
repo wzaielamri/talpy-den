@@ -1973,7 +1973,7 @@ describe("a spinner on the dashboard's page", () => {
   // eighth of a turn four times a second: it stuttered, and stood still while the page was busy (a tab's answer drawn).
   // The compositor turns it, every spinner on the same frames; smoothly, at every frame of the screen (in VS Code's
   // steps, 20 moves a second, it looked slow). Bounds a CI machine holds.
-  test("it turns smoothly while the page is busy, and stands still while nobody sees it", skip, async (t) => {
+  test("it turns smoothly while the page is busy, and stands still while nobody sees it, or the dashboard is hidden", skip, async (t) => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 800));
     await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=700&theme=dark&banner=0&loading=1`);
     await page.locator(".spinner[role=status]").first().waitFor({ timeout: 20000 });
@@ -1995,6 +1995,12 @@ describe("a spinner on the dashboard's page", () => {
     const unseen = await paintsFor(2000);
     await page.evaluate(() => window.postMessage({ type: "visible", visible: true }, "*"));
     assert.ok((await turning()).every((n) => n === 1), "seen again, it turns");
+    // the dashboard hidden, the chat area alone or a panel in its place: it doesn't turn there either
+    const hide = (hidden: boolean) => page.evaluate((h) => { document.getElementById("root")!.hidden = h; }, hidden);
+    await hide(true);
+    assert.ok(await until(async () => (await turning()).every((n) => n === 0), 2000), "not drawn, it stands still");
+    await hide(false);
+    assert.ok(await until(async () => (await turning()).every((n) => n === 1), 2000), "drawn again, it turns");
     t.diagnostic(`frames in 2 s: busy ${busy}, unseen ${unseen}`);
     assert.ok(busy >= 70, `${busy} frames in 2 s while the page was busy (120 at 60 Hz: every frame; 40 in VS Code's steps)`);
     assert.equal(unseen, 0);

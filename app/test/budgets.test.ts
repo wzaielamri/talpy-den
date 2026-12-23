@@ -90,7 +90,8 @@ describe("the chat area's numbers, ten tiles", skip, () => {
 
   before(async () => {
     if ("skip" in shown) return;
-    world = await makeWorld(shown.kind, { chats: true, extra: 10 });
+    // (a click opens its chat in its own window, as the tests of that window have it: the chat area is the default)
+    world = await makeWorld(shown.kind, { chats: true, extra: 10, settings: { chatOpensIn: "window" } });
     const file = path.join(world.env.XDG_STATE_HOME!, "talpy-den", "app-state.json");
     const state = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
     fs.writeFileSync(file, JSON.stringify({ ...state, "ui.area": tenTiles(), "ui.viewSizes": { area: AREA_SIZE, both: BOTH_SIZE } }) + "\n", { mode: 0o600 });
@@ -243,7 +244,7 @@ describe("the chat area's numbers, ten tiles", skip, () => {
     await still();
     const paints = await paintsIn(2000);
     const used = await cpu();
-    t.diagnostic(`ten idle tiles, the area alone: ${paints} paints in 2 s; CPU ${round(used, 2)}% of a core over 60 s`);
+    t.diagnostic(`ten idle tiles, the area alone: ${paints} paints in 2 s; CPU ${round(used, 2)}% of a core over 60 s: ${JSON.stringify(byType)}`);
     assert.equal(paints, 0);
     assert.ok(used < 5, `${round(used, 2)}%`);
   });

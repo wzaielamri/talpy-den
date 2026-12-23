@@ -4005,7 +4005,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       {infoLine}
       {goneNote}
       {/* (what it asks, said by a screen reader as it comes, on any tab: there before it, so it's heard) */}
-      <div class="dialog-unseen pane-asks" aria-live="polite">{chat?.permission ? askLine(chat.permission, who) : ""}</div>
+      <div class="dialog-unseen pane-asks" aria-live="polite">{chat?.permission ? askLine(chat.permission, who) : null}</div>
 
       {conversation ? (
         <>
