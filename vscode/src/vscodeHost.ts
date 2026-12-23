@@ -5,6 +5,7 @@ import type {
   ChooseOptions, HostServices, HostSettings, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPick,
   QuickPickOptions, SaveOptions, WindowFolder,
 } from "../../core/src/host";
+import { noLinks } from "../../core/src/notify";
 import { currentRemoteAuthority } from "./remoteHost";
 
 // What openExternal opens: a web link as the app opens one (safeExternal: as the URL parser writes it), and VS Code's
@@ -87,8 +88,19 @@ export class VsCodeHost implements HostServices {
     return new VsCodeQuickPick<T>(qp);
   }
 
+  // (the line under the box, the prompt or what's wrong with what's typed, is drawn as a notification's text: what a
+  // chat said there, its question, is no link)
   input(options?: InputOptions): Promise<string | undefined> {
-    return Promise.resolve(vscode.window.showInputBox(options));
+    if (!options) return Promise.resolve(vscode.window.showInputBox());
+    const { prompt, validateInput, ...rest } = options;
+    return Promise.resolve(vscode.window.showInputBox({
+      ...rest,
+      ...(prompt !== undefined ? { prompt: noLinks(prompt) } : {}),
+      ...(validateInput ? { validateInput: async (value: string) => {
+        const problem = await validateInput(value);
+        return problem && noLinks(problem);
+      } } : {}),
+    }));
   }
 
   async choose(options: ChooseOptions): Promise<string[] | undefined> {
@@ -171,7 +183,10 @@ export class VsCodeHost implements HostServices {
 
   async openExternal(url: string): Promise<boolean> {
     const shown = externalOf(url);
-    return shown !== null && vscode.env.openExternal(vscode.Uri.parse(shown));
+    if (shown === null) return false;
+    // (a web link as the string: VS Code opens it as it's written, though its types say a Uri, which decodes the query:
+    // a %26, %2B or %23 in a value, a sign-in's return address, would be opened as a bare &, + or #)
+    return vscode.env.openExternal(/^https?:/.test(shown) ? (shown as unknown as vscode.Uri) : vscode.Uri.parse(shown));
   }
 
   async openFile(path: string): Promise<void> {

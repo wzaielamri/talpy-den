@@ -87,7 +87,23 @@ test("input passes its options, validateInput included", async () => {
   stub.answers.set("showInputBox", "typed");
   const got = await make().input({ title: "T", prompt: "P", placeHolder: "H", value: "V", password: true, ignoreFocusOut: true, validateInput });
   assert.equal(got, "typed");
-  assert.deepEqual(last().args[0], { title: "T", prompt: "P", placeHolder: "H", value: "V", password: true, ignoreFocusOut: true, validateInput });
+  const { validateInput: check, ...rest } = last().args[0] as vscode.InputBoxOptions;
+  assert.deepEqual(rest, { title: "T", prompt: "P", placeHolder: "H", value: "V", password: true, ignoreFocusOut: true });
+  assert.deepEqual([await check!("x"), await check!("")], [undefined, "empty"]);
+  await make().input({ title: "T" });
+  assert.deepEqual(last().args[0], { title: "T" });
+});
+
+// VS Code draws the line under an input box as a notification's text: a chat's question there (Other…, Answer…), or
+// what's wrong with what you typed, never becomes a link that runs a command
+test("a chat's words in an input box's prompt are no link", async () => {
+  const words = "Which one? See [the notes](command:workbench.action.terminal.sendSequence?x)";
+  await make().input({ prompt: words, validateInput: async () => words });
+  const { prompt, validateInput } = last().args[0] as vscode.InputBoxOptions;
+  for (const said of [prompt, await validateInput!("x")]) {
+    assert.ok(!String(said).includes("]("), String(said));
+    assert.equal(String(said).replaceAll("\u200b", ""), words, "it reads the same");
+  }
 });
 
 test("choose a folder: canSelectFolders, the default path and the open label", async () => {
@@ -428,19 +444,19 @@ test("clipboard reads and writes", async () => {
   assert.equal(await host.clipboard.read(), "copied");
 });
 
-test("openExternal parses the URL", async () => {
-  const host = make();
-  assert.equal(await host.openExternal("https://example.com/x"), true);
-  const uri = last().args[0] as vscode.Uri;
-  assert.equal(uri.scheme, "https");
-  assert.match(uri.toString(), /example\.com\/x/);
+// A Uri's query is decoded, and VS Code opens it with its &, + and # bare: a sign-in's state or return address would
+// arrive changed. A string VS Code opens as it's written
+test("openExternal opens a web link as it was shown, its escapes kept", async () => {
+  const link = "https://login.example/authorize?state=a%2Bb&return=https%3A%2F%2Fx.example%2F%3Fp%3D1%26q%3D2";
+  assert.equal(await make().openExternal(link), true);
+  assert.equal(last().args[0], link);
 });
 
 // What the app opens outside (safeExternal: a web link as written, as the URL parser writes it), and VS Code's own two:
 // Claude Code's link to a chat in its panel, and a file here by its file: URL (a page or PDF Claude made); nothing else
 test("openExternal opens a web link as the app does, and VS Code's own links; nothing else", async () => {
   const host = make();
-  const opened = () => stub.calls.filter((c) => c.method === "openExternal").map((c) => (c.args[0] as { path: string }).path);
+  const opened = () => stub.calls.filter((c) => c.method === "openExternal").map((c) => (typeof c.args[0] === "string" ? c.args[0] : (c.args[0] as { path: string }).path));
   const before = opened().length;
   for (const url of ["HTTPS://Example.com/a", "vscode://anthropic.claude-code/open?session=c1", "file:///home/me/report.pdf"]) assert.equal(await host.openExternal(url), true, url);
   for (const url of ["javascript:alert(1)", "http:/example.com", " https://example.com", "vscode://other.ext/run", "file://lab/share/x", "command:workbench.action.terminal.new", "data:text/html,x"])
