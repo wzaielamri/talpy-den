@@ -13,7 +13,8 @@
 //   matched by another address made for it, which would then be sent that server's key).
 // - The model list: GET {url}/models, with "Authorization: Bearer <key>" when there's a key, its data[].id; Ollama's
 //   own {root}/api/tags (models[].name) when /v1/models answered with no list (404, or none in a 2xx), never after a
-//   timeout or no answer. Asked only of an address as checkUrl keeps it. A redirect is followed only within the same
+//   timeout or no answer. Asked only of an address as checkUrl keeps it, and never where another user of this
+//   computer listens at a loopback one (listener.ts). A redirect is followed only within the same
 //   scheme, host and port, 3 at most: one elsewhere is never asked (it could take the key), and is said with its
 //   status, as is a 4th within the origin (too many). A failure says the server's name and the HTTP status alone,
 //   never the key or what the server answered (an answer may echo the key). A model id is the server's own words:
@@ -23,6 +24,7 @@
 
 import { createHash } from "node:crypto";
 import { type Fetch, readAtMost } from "../../http";
+import { anotherUsers } from "./listener";
 
 export type LocalKind = "ollama" | "lmstudio" | "llamacpp";
 
@@ -180,30 +182,34 @@ function sameOrigin(from: string, location: string | null): string | null {
   }
 }
 
-/** The server's models (5 s at most) */
-export function listModels(s: ModelServer, key: string | null, fetchJson: FetchJson): Promise<ModelList> {
-  return modelList(s, key, fetchJson, LIST_MS);
+/** The server's models (5 s at most); theirs: whether another user's program listens there (a test's own) */
+export function listModels(s: ModelServer, key: string | null, fetchJson: FetchJson, theirs = anotherUsers): Promise<ModelList> {
+  return modelList(s, key, fetchJson, LIST_MS, theirs);
 }
 
 /** The local servers that answer at the addresses given (each on this computer: one elsewhere is never asked), each
  * with its models, 1500 ms each, all at once */
-export async function findLocalServers(urls: Readonly<Record<LocalKind, string>>, fetchJson: FetchJson): Promise<(ModelServer & { models: string[]; left?: number })[]> {
+export async function findLocalServers(urls: Readonly<Record<LocalKind, string>>, fetchJson: FetchJson, theirs = anotherUsers): Promise<(ModelServer & { models: string[]; left?: number })[]> {
   const found = await Promise.all(LOCAL_KINDS.map(async (local) => {
     const checked = checkUrl(urls[local] ?? "");
     if (!checked.ok || !isLoopback(new URL(checked.url).hostname)) return null;
     const s: ModelServer = { id: serverId(checked.url), name: LOCAL_NAMES[local], url: checked.url, local };
-    const r = await modelList(s, null, fetchJson, LOCAL_MS);
+    const r = await modelList(s, null, fetchJson, LOCAL_MS, theirs);
     return r.ok ? { ...s, models: r.models, ...(r.left ? { left: r.left } : {}) } : null;
   }));
   return found.filter((s): s is ModelServer & { models: string[]; left?: number } => s !== null);
 }
 
-async function modelList(s: ModelServer, key: string | null, fetchJson: FetchJson, timeoutMs: number): Promise<ModelList> {
+async function modelList(s: ModelServer, key: string | null, fetchJson: FetchJson, timeoutMs: number, theirs: typeof anotherUsers): Promise<ModelList> {
   // (only an address as checkUrl keeps it is asked: a ModelServer made by hand never takes a key over plain http
   // off this computer)
   const checked = checkUrl(s.url);
   if (!checked.ok) return { ok: false, message: `${s.name}: ${checked.message}` };
   if (checked.url !== s.url) return { ok: false, message: `${s.name}'s address isn't one Talpy Den has checked.` };
+  const { hostname, port, protocol } = new URL(s.url);
+  if (isLoopback(hostname) && (await theirs(hostname, Number(port) || (protocol === "https:" ? 443 : 80)))) {
+    return { ok: false, message: `Another user's program answers at ${s.name}'s address on this computer, so it wasn't asked.` };
+  }
   const headers: Record<string, string> = { Accept: "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) };
   let failure: unknown = null;
   try {
