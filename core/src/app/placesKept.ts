@@ -5,7 +5,8 @@
 // it, core/src/platform/linux/windowPlaces.ts, as the window goes or as a move ends), or Electron's bounds on X11
 // (app/src/main/chats.ts), with when it was kept (at).
 // - At most PLACES_MAX chats: the one kept longest ago goes first. The dashboard's is never dropped. Nothing else drops
-//   a chat's place: the app's main process has no list of chats to tell a gone chat by.
+//   a chat's place: the app's main process has no list of chats to tell a gone chat by. A new chat's (its window's key
+//   till it starts, UNSTARTED) is kept in memory only: no chat has that key after a restart.
 // - One PlacesKept per state file (placesOf): the app's windows and KWin's word (app/src/main/kwin.ts) share it. It
 //   reads the state once, then holds the places; each change is written at once (a move's end, a window that goes:
 //   never more often than you move windows).
@@ -31,6 +32,9 @@ export type PlaceKey = "dashboard" | `chat:${string}`; // (chat:<host>|<chat id 
 // another agent's chat chat:<host>|<profile>|<chat id>: shared/model.ts placeKeyOf)
 
 export const chatPlaceKey = (chatKey: string): PlaceKey => `chat:${chatKey}`;
+
+// (a new chat nothing started yet: the id ChatPanes.openNew gives it, "new-<ms>-<n>")
+const UNSTARTED = /\|new-\d{10,}-\d+$/;
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 const LIMIT = 1e6; // (a coordinate past this is no screen's)
@@ -84,9 +88,10 @@ export class PlacesKept {
   // At most PLACES_MAX chats, the one kept longest ago dropped first; the dashboard's is never dropped. Written
   prune(): void {
     const all = this.all();
-    const chats = Object.keys(all).filter((k) => k !== "dashboard").sort((a, b) => all[b].at - all[a].at);
+    const chats = Object.keys(all).filter((k) => k !== "dashboard" && !UNSTARTED.test(k)).sort((a, b) => all[b].at - all[a].at);
     for (const key of chats.slice(PLACES_MAX)) delete all[key];
-    void this.state.update(PLACES_KEY, { ...all }).catch(() => undefined); // (a write that fails: the state says so)
+    const kept = Object.fromEntries(Object.entries(all).filter(([k]) => !UNSTARTED.test(k)));
+    void this.state.update(PLACES_KEY, kept).catch(() => undefined); // (a write that fails: the state says so)
   }
 
   private all(): Record<string, KeptPlace> {
@@ -96,7 +101,7 @@ export class PlacesKept {
     if (saved && typeof saved === "object" && !Array.isArray(saved)) {
       for (const [key, value] of Object.entries(saved as Record<string, unknown>)) {
         const p = keptPlace(value);
-        if (p && (key === "dashboard" || (key.startsWith("chat:") && key.length > 5))) places[key] = p;
+        if (p && (key === "dashboard" || (key.startsWith("chat:") && key.length > 5 && !UNSTARTED.test(key)))) places[key] = p;
       }
     }
     this.places = places;

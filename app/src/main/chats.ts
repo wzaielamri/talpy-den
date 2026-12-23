@@ -92,6 +92,7 @@ interface ChatWindowOptions {
   log(m: string): void;
   loaded(page: AppPage): void; // a page began loading in it (its target)
   keep(state: unknown): void; // the page set its state
+  rekeyed(key: string): void; // its chat goes on under a new id (the core's Pane says: PaneSurface.rekeyed)
   held(): boolean; // a modal box of the app's host is open on its page, and the app isn't quitting
   resized(win: BrowserWindow): void;
   key(event: { preventDefault(): void }, input: Input): void; // a key pressed in it, before its page has it
@@ -102,7 +103,7 @@ interface ChatWindowOptions {
 // One chat's window, as the core's ChatPanes uses it
 class ChatWindow implements PaneSurface {
   inFrontAt = 0; // (when it last came in front, in fronts' order)
-  chatKey: string; // (its chat's: as it opened, or the id its tile followed it to, AppChats.rekeyed)
+  chatKey: string; // (its chat's: as it opened, or the id the chat goes on under, AppChats.rekeyed)
   private readonly window: PageWindow<PageLoad>;
   private name: string;
   private early: unknown[] | undefined = []; // (posted before its first document began; undefined once it has)
@@ -224,6 +225,10 @@ class ChatWindow implements PaneSurface {
     return `${SCHEME}://pictures/${encodeURIComponent(path)}`;
   }
 
+  rekeyed(key: string): void {
+    if (!this.closed) this.o.rekeyed(key);
+  }
+
   dispose(): void {
     this.letGo = true;
     this.window.close();
@@ -285,12 +290,16 @@ export class AppChats implements PaneSurfaces, Disposable {
   private readonly drafting: { dispose(): void } | undefined;
   private readonly rekeying: { dispose(): void } | undefined;
 
-  // A tile followed its chat to a new id (a new chat that started, one Claude moved): its draft, and its window's key
-  // if it has one, follow it (the core's Pane did: ChatPanes.moved)
+  // A chat's window or tile followed it to a new id (a new chat that started, one Claude moved): its draft, its page's
+  // state and its window's key follow it (the core's Pane did: ChatPanes.moved)
   private rekeyed(from: string, to: string): void {
+    if (from === to) return;
     const draft = this.drafts.get(from);
     this.drafts.delete(from);
     if (draft !== undefined && !this.drafts.has(to)) this.drafts.set(to, draft);
+    const state = this.states.get(from);
+    this.states.delete(from);
+    if (state !== undefined && !this.states.has(to)) this.states.set(to, state);
     for (const w of this.windows) if (w.chatKey === from) w.chatKey = to;
     // (its window's kept place too, unless the new id has one)
     const place = this.places.get(chatPlaceKey(from));
@@ -346,11 +355,12 @@ export class AppChats implements PaneSurfaces, Disposable {
       loaded: (page) => {
         if (!this.disposed) this.pageLoaded.fire(page);
       },
-      keep: (s) => void this.states.set(key, s),
+      keep: (s) => void this.states.set(chat.chatKey, s),
+      rekeyed: (to) => this.rekeyed(chat.chatKey, to),
       held: () => !this.ending && this.held(chat),
       resized: (win) => this.resized(win),
       key: (event, input) => this.key(chat, event, input),
-      draft: (text) => this.share(key, text, chat),
+      draft: (text) => this.share(chat.chatKey, text, chat),
       closed: () => this.closed(chat),
     });
     chat.onDidChangeView(() => this.focusMaybeChanged());

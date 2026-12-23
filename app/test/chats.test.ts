@@ -624,3 +624,67 @@ test("a draft typed in a tile reaches the chat's window, and back; never the ses
   tiles.dispose();
   pages.dispose();
 });
+
+// A chat's key changes as it starts (a new chat's "new-…" id) and as Claude moves it to the background: its window's
+// place, its page's state and its draft are the chat's by its new id from then on
+test("a chat window whose chat goes on under a new id keeps its place, its state and its draft under that one", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const NEW = "|new-1800000000000-1";
+    const c = chats();
+    const one = c.open(NEW, "New chat in ~/app");
+    one.begin();
+    one.win.setBounds({ x: 300, y: 120, width: 700, height: 800 });
+    one.win.emit("move");
+    mock.timers.tick(1000);
+    const places = () => Object.keys((c.state.writes.filter((w) => w.key === "ui.places").at(-1)?.value ?? {}) as object);
+    assert.deepEqual(places(), [], "not started: no place kept across a restart");
+    one.win.webContents.fromPage("talpy:state", { at: 12 });
+    one.surface.rekeyed!("|c-1");
+    one.win.webContents.fromPage("talpy:state", { at: 13 });
+    one.win.close();
+    assert.deepEqual(places(), ["chat:|c-1"]);
+    const again = c.open("|c-1");
+    assert.deepEqual([again.win.options.x, again.win.options.y, again.win.options.width, again.win.options.height], [300, 120, 700, 800]);
+    assert.deepEqual(again.begin().state, { at: 13 });
+    // moved again before its page said more: its state follows
+    again.surface.rekeyed!("|c-2");
+    again.win.close();
+    assert.deepEqual(c.open("|c-2").begin().state, { at: 13 });
+    c.app.dispose();
+  } finally {
+    mock.timers.reset();
+  }
+  const state = stateFile();
+  const pages = new AppPages(state as never, () => undefined, () => undefined);
+  await pages.show();
+  const dashboard = BrowserWindow.made.at(-1)!;
+  dashboard.webContents.fromPage("talpy:config");
+  dashboard.webContents.fromPage("talpy:post", { type: "ready" });
+  const lock = { locked: false, onDidChange: new Emitter<boolean>().event };
+  const tiles = new AppTiles(pages, lock, () => undefined);
+  const app = new AppChats(state as never, () => undefined, lock, { tiles });
+  const surface = app.open("|new-1800000000000-2", "New chat in ~/app", PAGE);
+  const win = BrowserWindow.made.at(-1)!;
+  win.webContents.fromPage("talpy:config");
+  win.webContents.fromPage("talpy:post", { type: "ready" });
+  const drafts = (w: BrowserWindow) => w.webContents.of("talpy:message").filter((m) => (m as { type: string }).type === "draftChanged");
+  const tileDrafts = () => dashboard.webContents.of("talpy:message").filter((m) => (m as { m?: { type: string } }).m?.type === "draftChanged");
+  win.webContents.fromPage("talpy:post", { type: "draftChanged", text: "First" });
+  surface.rekeyed!("|c-3");
+  // its tile, opened now: the window's draft in it; what's typed in either is in the other
+  app.open("|c-3", "Fix it", { ...PAGE, tile: true });
+  assert.deepEqual(tileDrafts(), [{ type: "tile", key: "|c-3", m: { type: "draftChanged", text: "First" } }]);
+  win.webContents.fromPage("talpy:post", { type: "draftChanged", text: "Second" });
+  assert.deepEqual(tileDrafts().at(-1), { type: "tile", key: "|c-3", m: { type: "draftChanged", text: "Second" } });
+  dashboard.webContents.fromPage("talpy:post", { type: "tile", key: "|c-3", m: { type: "draftChanged", text: "Third" } });
+  assert.deepEqual(drafts(win).at(-1), { type: "draftChanged", text: "Third" });
+  // both follow it to another id, the tile's page first: still one draft
+  dashboard.webContents.fromPage("talpy:post", { type: "tileKey", key: "|c-3", to: "|c-4" });
+  surface.rekeyed!("|c-4");
+  win.webContents.fromPage("talpy:post", { type: "draftChanged", text: "Fourth" });
+  assert.deepEqual(tileDrafts().at(-1), { type: "tile", key: "|c-4", m: { type: "draftChanged", text: "Fourth" } });
+  app.dispose();
+  tiles.dispose();
+  pages.dispose();
+});

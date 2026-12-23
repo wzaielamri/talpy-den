@@ -74,6 +74,16 @@ test("kept per chat, at most 50, the oldest dropped", () => {
   assert.equal(keptPlace(where), undefined);
 });
 
+test("a new chat that hasn't started has its place while the app runs, never in the file", () => {
+  const NEW = chatPlaceKey("|new-1800000000000-3");
+  const state = stateFile({ [PLACES_KEY]: { [NEW]: place(5), "chat:|a": place(6) } });
+  const places = new PlacesKept(state);
+  assert.deepEqual([places.get(NEW), places.get(chatPlaceKey("|a"))], [undefined, place(6)], "one an earlier version wrote is dropped");
+  places.set(NEW, place(7));
+  assert.deepEqual(places.get(NEW), place(7));
+  assert.deepEqual(Object.keys(state.writes.at(-1)!.value as object), ["chat:|a"]);
+});
+
 test("the dashboard's place is never dropped", () => {
   const places = new PlacesKept(stateFile());
   places.set("dashboard", place(1, 1234));
