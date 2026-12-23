@@ -330,7 +330,8 @@ class ChatSurface implements PaneSurface {
   }
 
   private load(): void {
-    const page = this.kept ? { ...this.page, kept: this.kept } : this.page;
+    // (its chat's key: the page takes the place its webview's state kept only when it's this chat's, webview/util/keptPlace.ts)
+    const page = { ...this.page, chat: this.key, ...(this.kept ? { kept: this.kept } : {}) };
     this.panel.webview.html = chatHtml(this.panel.webview, this.extensionUri, page);
   }
 
@@ -393,7 +394,7 @@ class ChatSurface implements PaneSurface {
 
 // A chat's page: its script and style from the extension's dist/, what it starts with (page, as
 // window.CLAUDE_CHAT), nothing loaded from anywhere else
-function chatHtml(webview: vscode.Webview, root: vscode.Uri, page: ChatPage): string {
+function chatHtml(webview: vscode.Webview, root: vscode.Uri, page: ChatPage & { chat: string }): string {
   const nonce = crypto.randomBytes(16).toString("base64");
   const asset = (...p: string[]) => webview.asWebviewUri(vscode.Uri.joinPath(root, ...p)).toString();
   const config = JSON.stringify(page);

@@ -18,7 +18,7 @@ import { ViewHost } from "../src/view";
 import { VsCodeWindow } from "../src/vscodeWindow";
 import { emptyHtml, emptyView, sideBarSupported, ViewSurface } from "../src/chatSurface";
 import { demoState } from "../../core/src/shared/demo";
-import { chatRefOf } from "../../core/src/shared/model";
+import { chatRefOf, placeKeyOf } from "../../core/src/shared/model";
 import { answers, calls, changeSettings, overrides, recorded, setVersion } from "./vscode-stub";
 
 const NOW = 1_800_000_000_000;
@@ -247,6 +247,7 @@ test("Open in Editor Tab and Move to Side Bar move a chat between the view and a
     assert.equal(recorded.panels.length, before + 1, "a tab of its own");
     const tab = recorded.panels.at(-1)! as unknown as { webview: { html: string }; title: string } & (typeof recorded.panels)[number];
     assert.deepEqual(configOf(tab.webview.html).kept, { draft: "and the docs", tab: "steps", top: { key: "k1", at: 12 } });
+    assert.equal(configOf(tab.webview.html).chat, placeKeyOf("", rows[0].profileDir, rows[0].chatId), "and whose page it is: another chat's place is never taken (keptPlace.test.ts)");
     assert.equal(tab.title, rows[0].name);
     assert.match(made.view.webview.html, /No chat here yet/);
     assert.deepEqual([made.view.description, hasChat()], [undefined, false]);

@@ -67,9 +67,9 @@ import { reuseItems } from "./sameItems";
 declare global {
   interface Window {
     // (side: the side questions panel's pick, whether it was open and its width beside the chat, kept; fresh: a new chat, which has none)
-    // (kept: where its page was, a chat moved to another place: read by chat.tsx, checked)
+    // (kept: where its page was, a chat moved to another place, checked; chat: its chat's key: both util/keptPlace.ts's)
     CLAUDE_CHAT: { tab: "chat" | "review"; local: boolean; scale?: number; split?: boolean; font?: string; suggest?: boolean;
-                   side?: { open: boolean; pick: string; width?: number }; fresh?: boolean; column?: boolean; still?: boolean; hour12?: boolean; kept?: unknown };
+                   side?: { open: boolean; pick: string; width?: number }; fresh?: boolean; column?: boolean; still?: boolean; hour12?: boolean; kept?: unknown; chat?: string };
   }
 }
 
