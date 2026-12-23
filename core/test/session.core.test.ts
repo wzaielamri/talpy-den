@@ -586,7 +586,8 @@ for (const mode of MODES) {
     fs.writeFileSync(python, [
       "#!/bin/sh",
       `printf '%s\\n' "$*" >> "$TALPY_ASKED"`,
-      `case "$2 $3" in */week.py\\ --monday-recap) echo '${JSON.stringify(recap)}'; exit ;; */cleanup.py\\ --ask) echo '{"ok": true, "ask": false}'; exit ;; esac`, // (Keep all your chats?: not here)
+      // (whether to keep all chats: asked before, so the recap is all that's said)
+      `case "$2 $3" in */week.py\\ --monday-recap) echo '${JSON.stringify(recap)}'; exit ;; */cleanup.py\\ --ask) echo '{"ok": true, "ask": false}'; exit ;; esac`,
       'exec python3 "$@"',
     ].join("\n") + "\n", { mode: 0o755 });
     const [a, b] = [newWorld(), newWorld()];

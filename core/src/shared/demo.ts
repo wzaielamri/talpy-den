@@ -5,6 +5,7 @@
 // talpy_den.py lists them, the others' as agents/acp/status.ts does.
 
 import { NOTHING_SET, type AgentOptions } from "./agentOptions";
+import { cantDeleteText } from "./oldChats";
 import type { HostProjects, Limits, LimitAccount, LimitHistory, LimitPeriod, ProjectsData, WeekLane, WeekNumbers, WeekProject, Agent, AgentRow, ChatStats, Group, HostState, PermsData, ServerRow, Session, Status, ViewState, WeekChat, WeekGrant, WorkflowAgent, WeekDay, WeekRecap, WeekSpan, WeekTipChat } from "./types";
 
 const MIN = 60000;
@@ -312,6 +313,7 @@ function group(now: number, agent: Other, host: string, sessions: Session[], mor
     instructions: more.instructions ? [{
       key: `${agent}|/instructions`, name: more.instructions.split("/").pop()!, description: `Your instructions for every chat with ${name}`, type: "account", path: HOME + more.instructions,
       folder: "", folderShort: "", folderGone: false, profileDir: agent, profile: name, updatedAt: now - 6 * 24 * HOUR }] : [],
+    ...(agent === "acp:github-copilot-cli" ? { cantDelete: cantDeleteText("github-copilot-cli", name) } : {}),
   };
 }
 
