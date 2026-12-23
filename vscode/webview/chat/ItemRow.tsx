@@ -50,6 +50,7 @@ export interface RowActs {
   takeBack(id: number, edit: boolean): void;   // its Edit (back in the box) and Cancel
   copyCode(code: string): void;   // a code block's Copy
   sideBySide(split: boolean): void;   // an edit's change side by side or one after the other
+  grew(): void;   // what it unfolded has come, or its picture is there: the row is longer than as you clicked
   post(m: PaneMessage): void;   // (a made file's: read it, open it, save it)
 }
 
@@ -129,6 +130,7 @@ export function rowActsOf(latest: { readonly current: RowActs }): RowActs {
     takeBack: (id, edit) => latest.current.takeBack(id, edit),
     copyCode: (code) => latest.current.copyCode(code),
     sideBySide: (split) => latest.current.sideBySide(split),
+    grew: () => latest.current.grew(),
     post: (m) => latest.current.post(m),
   };
 }
@@ -214,7 +216,7 @@ export class ItemRow extends Component<ItemRowProps> {
       );
     }
     if (it.kind === "made" && it.made)
-      return <MadeLine item={it} gap={v.gap} open={v.open} local={v.local} post={act.post} onToggle={() => act.toggle(it.key)} />;
+      return <MadeLine item={it} gap={v.gap} open={v.open} local={v.local} post={act.post} onToggle={() => act.toggle(it.key)} onGrew={act.grew} />;
     if (it.kind === "tool" && askedShows(it, v.answering))
       return <AskedCard item={it} gap={v.gap} open={v.open} onToggle={() => act.toggleAsked(it.key)} copyCode={act.copyCode} />;
     if (it.kind === "tool")

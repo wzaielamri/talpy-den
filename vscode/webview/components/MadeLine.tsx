@@ -8,7 +8,7 @@
 // hover or focus (and in its right-click menu: ChatView's EditMenu), folded or not: an SSH host's,
 // or a picture Claude saw that isn't here any more, is brought here first (the core's madeHere);
 // one that can't be, they say why
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { madeAsk, madeLine, type Made, type PaneHostMessage, type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
 import { I, Icon } from "../util/icons";
 import { Markdown } from "../util/markdown";
@@ -53,8 +53,8 @@ export function pictureCant(m: Made, local: boolean, shown: Shown | null): strin
 export const openMade = (post: (m: PaneMessage) => void, m: Made) => post({ type: "openMade", path: m.path, ...(m.step ? { step: m.step } : {}) });
 export const saveMade = (post: (m: PaneMessage) => void, m: Made) => post({ type: "saveMade", path: m.path, ...(m.step ? { step: m.step } : {}) });
 
-export function MadeLine({ item, open, onToggle, gap, local, post }: {
-  item: PaneItem; open: boolean; onToggle: () => void; gap: string; local: boolean; post: (m: PaneMessage) => void;
+export function MadeLine({ item, open, onToggle, onGrew, gap, local, post }: {
+  item: PaneItem; open: boolean; onToggle: () => void; onGrew?: () => void; gap: string; local: boolean; post: (m: PaneMessage) => void;
 }) {
   const m = item.made!;
   const what = madeAsk(m);
@@ -75,6 +75,10 @@ export function MadeLine({ item, open, onToggle, gap, local, post }: {
       asked.current = 0;
     };
   }, [wanted, m.path, m.step]);
+  // (what it shows came, or its picture's height is known: longer than as you unfolded it)
+  useLayoutEffect(() => {
+    if (open && shown) onGrew?.();
+  }, [shown]);
   const video = !!m.video;
   const picture = m.type === "picture" || video;   // (either has Open and Save as…)
   const cant = picture ? pictureCant(m, local, shown) : "";
@@ -105,13 +109,16 @@ export function MadeLine({ item, open, onToggle, gap, local, post }: {
         {open ? (
           <div class="pane-made-shown">
             {m.type === "picture" && shown?.ok && shown.src ? (
-              <img class="pane-made-pic" src={shown.src} alt={m.name} decoding="async" onClick={cant ? undefined : openIt} />
+              <img class="pane-made-pic" src={shown.src} alt={m.name} decoding="async" onLoad={onGrew} onClick={cant ? undefined : openIt} />
             ) : null}
             {video && shown?.ok && shown.src && !cantPlay ? (
               // (its sound without its picture, a format the player has only half of, isn't shown as if it played)
               <video key={shown.src} class="pane-made-video" src={shown.src} controls preload="metadata" playsInline disablePictureInPicture
                 controlsList="nodownload nofullscreen noremoteplayback" aria-label={m.name} onError={() => setUnplayed(shown.src!)}
-                onLoadedMetadata={(e) => { if (!e.currentTarget.videoWidth) setUnplayed(shown.src!); }} />
+                onLoadedMetadata={(e) => {
+                  if (!e.currentTarget.videoWidth) setUnplayed(shown.src!);
+                  onGrew?.();
+                }} />
             ) : null}
             {cantPlay ? <div class="pane-made-note">{CANT_PLAY}</div>
               : video && shown?.ok && shown.sound && words(shell).videoSound ? <div class="pane-made-note">{words(shell).videoSound}</div> : null}

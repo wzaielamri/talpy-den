@@ -20,7 +20,7 @@ import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AGENT_CLOSE, AGENT_EARLIER, AGENT_FROM_MAIN, AGENT_MARKDOWN, AGENT_MARKDOWN_TIP, AGENT_PLACEHOLDER, AGENT_RELAY_NOTE, AGENT_RELAY_WAITS,
          AGENT_REPORT, AGENT_REPORT_TIP, AGENT_TASK, AGENT_TASK_TIP, agentEndedText, agentFoot, agentHead, agentRelayNote, type AgentConversation,
-         type AgentRelayNote, type PaneChat, type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
+         boxAfterSend, type AgentRelayNote, type PaneChat, type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
 import type { Agent } from "../../../core/src/shared/types";
 import { IconButton } from "../components/IconButton";
 import { I } from "../util/icons";
@@ -43,7 +43,7 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
   local: boolean; // the chat is on this computer
   drafts: { current: Map<string, string> }; // the box's words, each agent's, kept while it's closed or on another
   sending: boolean; // your words on their way to the main chat
-  sent: number; // (counts your words that went: the box empties)
+  sent: { n: number; text: string }; // your words that went, and how many did: they leave the box, what you typed since stays
   note: AgentRelayNote | null; // what became of them (one saying they wait: only while they're what waits, agentRelayNote)
   style: Record<string, string>;
   onRelay: (text: string) => void;
@@ -77,7 +77,7 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
     atEnd.current = true;
   }, [agentId]);
   useEffect(() => {
-    if (sent) typed("");
+    if (sent.n) typed(boxAfterSend(text.trimStart(), sent.text));
   }, [sent]);
   // (over the chat: from under its tabs, placed before it's drawn and again as the view changes size, as SidePanel)
   const place = () => {
@@ -97,6 +97,16 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
     const el = list.current;
     if (el && atEnd.current) el.scrollTop = el.scrollHeight;
   }, [items]);
+  // (one unfolded there: the list is longer under what you read, not at its end any more)
+  const grew = () => {
+    const el = list.current;
+    if (el) atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  };
+  const unfolded = useRef(false);
+  useLayoutEffect(() => {
+    if (unfolded.current) grew();
+    unfolded.current = false;
+  }, [open, folds]);
   useEffect(() => {
     const el = list.current;
     if (!el || typeof ResizeObserver === "undefined") return undefined;
@@ -111,9 +121,10 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
   // message folded (its report whole), a step's details on a click
   const rowDo = useRef<RowActs>(null!);
   rowDo.current = {
-    fold: (key, whole) => setFolds((was) => ({ ...was, [key]: !whole })),
-    toggle: (key) => setOpen((was) => ({ ...was, [key]: !was[key] })),
-    toggleAsked: (key) => setOpen((was) => ({ ...was, [key]: !was[key] })),
+    fold: (key, whole) => { unfolded.current = true; setFolds((was) => ({ ...was, [key]: !whole })); },
+    toggle: (key) => { unfolded.current = true; setOpen((was) => ({ ...was, [key]: !was[key] })); },
+    toggleAsked: (key) => { unfolded.current = true; setOpen((was) => ({ ...was, [key]: !was[key] })); },
+    grew,
     big: onBig,
     release: () => undefined,
     takeBack: () => undefined,
@@ -166,7 +177,7 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
         <IconButton icon={I.close} label={AGENT_CLOSE} title={`${AGENT_CLOSE} (Esc)`} onClick={onClose} />
       </div>
       <div class="pane-side-list pane-agent-list" ref={list}
-        onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+        onScroll={grew}>
         {answer?.ok && answer.more ? (
           <div class="pane-agent-earlier">
             <span>{AGENT_EARLIER}</span>{" "}

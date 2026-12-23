@@ -362,6 +362,9 @@ const AGENT_ASK_KEYS: [string, string][] = [
   ["Enter", "Its first Allow Once choice, if it offers one (outside the reply box)"],
   ["Esc", "Its first Deny choice, if it offers one (outside the reply box)"],
 ];
+// (no words of yours gone to an agent yet: its panel's box, agentRelay)
+const NONE_SENT = { n: 0, text: "" };
+
 // A command's name, of what was typed: "/compact" of "/compact keep the notes"
 const commandName = (typed: string) => typed.trim().split(/\s/)[0];
 
@@ -1081,11 +1084,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const agentIdNow = useRef(agentId);
   agentIdNow.current = agentId;
   const agentAnswer = useMemo(() => createStore<AgentConversation | null>(null), []);
-  const [agentRelay, setAgentRelay] = useState<{ sending: boolean; sent: number; note: AgentRelayNote | null }>({ sending: false, sent: 0, note: null });
+  const [agentRelay, setAgentRelay] = useState<{ sending: boolean; sent: { n: number; text: string }; note: AgentRelayNote | null }>({ sending: false, sent: NONE_SENT, note: null });
   // (its box's words, each agent's, kept while the panel is closed or on another agent, as sideDraft keeps the side
   // questions'; your words on their way, each one's agent by its id: an answer is the panel's only while it shows that one)
   const agentDrafts = useRef(new Map<string, string>());
-  const relaysOut = useRef(new Map<number, string>());
+  const relaysOut = useRef(new Map<number, { agentId: string; text: string }>());
   const relaySeq = useRef(0);
   const agentShows =!!agentId && !!chat && !chat.fresh && !chat.starting && !card;
   const panelBeside = (sideShows || agentShows) && sideWide;
@@ -1141,7 +1144,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (!wide) setMarksOn(false);   // (over the chat: their card would be under it)
     if (id !== agentIdNow.current) {
       agentAnswer.set(null);
-      setAgentRelay({ sending: false, sent: 0, note: null });
+      setAgentRelay({ sending: false, sent: NONE_SENT, note: null });
     }
     agentIdNow.current = id;
     setAgentId(id);
@@ -1184,7 +1187,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const relayAgent = (text: string) => {
     if (!agentId || agentRelay.sending) return;
     const id = ++relaySeq.current;
-    relaysOut.current.set(id, agentId);
+    relaysOut.current.set(id, { agentId, text });
     setAgentRelay((was) => ({ ...was, sending: true, note: null }));
     post({ type: "agentRelay", agentId, text, id });
   };
@@ -1750,7 +1753,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         setReviewError(m.error);
       } else if (m.type === "result") {
         if (m.kind.startsWith("tab:")) {
-          showTab(m.kind.slice(4) as Tab);
+          showTabNow.current(m.kind.slice(4) as Tab);
           if (m.kind === "tab:review") setReviewAsked((n) => n + 1); // (compared again, also when it showed already)
           return;
         }
@@ -1762,15 +1765,18 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         if (m.kind === "agentRelay") {   // (the agent panel's words: gone to the main chat, the box empty; else why not)
           // (for the agent the panel shows now, by its id; another's, closed or switched from meanwhile: its kept words went
           // with it, nothing shown)
-          const of = typeof m.id === "number" ? relaysOut.current.get(m.id) : agentIdNow.current;
+          // (what you typed in the box since stays in it)
+          const out = typeof m.id === "number" ? relaysOut.current.get(m.id) : undefined;
           if (typeof m.id === "number") relaysOut.current.delete(m.id);
-          if (of === undefined) return;
-          if (of !== agentIdNow.current) {
-            if (m.ok) agentDrafts.current.delete(of);
+          if (!out) return;
+          if (out.agentId !== agentIdNow.current) {
+            const left = m.ok ? boxAfterSend(agentDrafts.current.get(out.agentId) ?? "", out.text) : "";
+            if (left) agentDrafts.current.set(out.agentId, left);
+            else if (m.ok) agentDrafts.current.delete(out.agentId);
             return;
           }
           // (waits: for its turn's end, said while they're what waits: agentRelayNote)
-          setAgentRelay((was) => ({ sending: false, sent: was.sent + (m.ok ? 1 : 0),
+          setAgentRelay((was) => ({ sending: false, sent: m.ok ? { n: was.sent.n + 1, text: out.text } : was.sent,
                                     note: m.message || !m.ok ? { ok: !!m.ok, text: m.message || "That didn't go", ...(m.ok && m.how === "later" ? { waits: true } : {}) } : null }));
           return;
         }
@@ -1999,6 +2005,15 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const el = list.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
   }, [items, outgoing, chat?.activity]);
+  // Whether the list is at its end (follow), as it stands: as you scroll, and as something you unfolded makes it longer
+  // under what you read (no scroll says so: it would be gone to the end with the next step). Left the end: what's there
+  // now is what you saw; back at it, nothing is new
+  const measure = (el: HTMLElement) => {
+    follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    if (follow.current !== !!seenNow.current) return;
+    seenNow.current = follow.current ? null : new Set(shownNow.current.map((it) => String(it.key)));
+    setSeen(seenNow.current);
+  };
   // The list made shorter (a prompt to answer under it, the queued reply,
   // what the reply box offers) or taller: still at its end if it was
   useEffect(() => {
@@ -2014,15 +2029,23 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // the other: at its end, following it, if it was when you left, else on the
   // message that was at its top (Steps has tool calls between them, so the
   // same place in pixels is another part of the chat), else where you were
+  // (row: the one at its top, for this tab again; message: that one if both tabs have it, else the next one both have,
+  // for the other; kept while Review shows, which has no list)
   const listTop = useRef(0);
-  const topItem = useRef<{ key: string; at: number } | null>(null);
+  const leftAt = useRef<{ tab: Tab; row: { key: string; at: number } | null; message: { key: string; at: number } | null } | null>(null);
   const showTab = (t: Tab) => {
     const el = list.current;
-    topItem.current = null;
     if (el) {
-      const top = el.getBoundingClientRect().top;
-      const it = [...el.querySelectorAll<HTMLElement>("[data-key]")].find((m) => m.getBoundingClientRect().bottom > top);
-      if (it) topItem.current = { key: it.dataset.key ?? "", at: it.getBoundingClientRect().top - top };
+      const row = placeIn(el), both = new Set(shownItems.filter((it) => rowShown(it, false, answeringFor)).map((it) => String(it.key)));
+      let message = row && both.has(row.key) ? row : null, below = false;
+      for (const m of message || !row ? [] : [...el.children] as HTMLElement[]) {
+        if (m.dataset.key === row!.key) below = true;
+        else if (m.dataset.key !== undefined && both.has(m.dataset.key)) {   // (none further down: the last one above)
+          message = { key: m.dataset.key, at: 0 };
+          if (below) break;
+        }
+      }
+      leftAt.current = { tab, row, message };
     }
     setTab(t);
     if (scope.width() < SIDE_WIDE) {   // (side questions or an agent's chat over the chat: the tab you went to shows)
@@ -2030,18 +2053,21 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       closeAgent(false);
     }
   };
+  const showTabNow = useRef(showTab);   // (the message handler's: this render's)
+  showTabNow.current = showTab;
   useLayoutEffect(() => {
     const el = list.current;
     if (!conversation || !el) return;
-    const was = topItem.current;
-    const it = was && !follow.current ? [...el.querySelectorAll<HTMLElement>("[data-key]")].find((m) => m.dataset.key === was.key) : undefined;
+    const left = leftAt.current;
+    const was = left && (left.tab === tab ? left.row : left.message);
+    const it = was && !follow.current ? ([...el.children] as HTMLElement[]).find((m) => m.dataset.key === was.key) : undefined;
     el.scrollTop = follow.current ? el.scrollHeight
       : it && was ? el.scrollTop + it.getBoundingClientRect().top - el.getBoundingClientRect().top - was.at
       : listTop.current;
   }, [tab, card]);
   // (a tile shown as its card has no list: back in full, at its end if it was, else where you were)
   useLayoutEffect(() => {
-    if (card) topItem.current = null;
+    if (card) leftAt.current = null;
   }, [card]);
   // Full and card draw their own box (its place differs): the caret and the selection go into the new one, and the
   // keyboard too where the old one had it (read from the old box as the form changes, before it goes; its own undo
@@ -2645,6 +2671,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     keepFold.current = null;
     const b = k && el ? el.querySelector<HTMLElement>(`[data-fold="${CSS.escape(k.key)}"]`) : null;
     if (k && el && b) el.scrollTop += b.getBoundingClientRect().top - k.top;
+    if (el) measure(el);
   }, [open]);
   // (Ctrl+O: every long text and answered question or plan unfolded, not a step's details; again,
   // each back as it was)
@@ -2884,6 +2911,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     fold: (key, now, e) => toggleFold(key, now)(e),
     toggle: (key) => setOpen((was) => ({ ...was, [key]: !was[key] })),
     toggleAsked: (key) => setOpen((was) => ({ ...was, [key]: !(was[key] ?? allOpen) })),
+    grew: () => { if (list.current) measure(list.current); },
     big: setBig,
     release,
     takeBack: (id, edit) => void takeBack(id, edit),
@@ -3967,18 +3995,15 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
 
       {conversation ? (
         <>
+          {/* (its key: never the element Review's list then is, which the chat's own scrolling would move) */}
           <div
+            key="conversation"
             class="pane-list"
             ref={list}
             onScroll={(e) => {
               const el = e.currentTarget;
               listTop.current = el.scrollTop;
-              follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-              // (left the end: what's there now is what you saw; back at it, nothing is new)
-              if (follow.current === !!seenNow.current) {
-                seenNow.current = follow.current ? null : new Set(shownNow.current.map((it) => String(it.key)));
-                setSeen(seenNow.current);
-              }
+              measure(el);
               if (find.open && find.query) {
                 window.clearTimeout(markTimer.current);
                 markTimer.current = window.setTimeout(() => setMarkAgain((n) => n + 1), 120);
@@ -4266,7 +4291,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         </>
       ) : (
         <>
-          <div class="pane-list">
+          <div key="review" class="pane-list">
             {!review ? (
               <div class={`muted${reviewError ? " bad" : ""}`}>
                 {reviewLoading ? "Comparing its files with how they were before the chat…" : reviewError || "Nothing to review yet"}

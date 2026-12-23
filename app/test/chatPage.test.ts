@@ -324,6 +324,75 @@ describe("what you attach to your reply", () => {
   });
 });
 
+describe("where you read stays put", () => {
+  // (a list of the test's own: a message, its reply and four steps to each turn, and the last step's output long)
+  const turns = (n: number) => page.evaluate((count) => {
+    const items: object[] = [], now = Date.now();
+    for (let i = 0; i < count; i++) {
+      items.push({ kind: i % 2 ? "claude" : "you", key: `k${i}`, text: `Message ${i} about the parser.\n\nMore words here.`, at: now - 900_000 + i * 1000 });
+      for (let j = 0; j < 4; j++) items.push({ kind: "tool", key: `t${i}_${j}`, name: "Bash", line: `Bash: step ${i}.${j}`, status: "ok", summary: "80 lines", input: "$ npm test",
+                                               output: Array.from({ length: 80 }, (_, l) => `line ${l}`).join("\n"), at: now - 900_000 + i * 1000 + j });
+    }
+    window.postMessage({ type: "conversation", answer: { ok: true, items, more: false, stamp: "turns" } }, "*");
+  }, n);
+  const tab = (name: string) => page.locator(".pane-tabs [role=tab]", { hasText: name }).click();
+  const topRow = () => page.evaluate(() => {
+    const l = document.querySelector<HTMLElement>(".pane-list")!, top = l.getBoundingClientRect().top;
+    return [...l.children].find((m) => (m as HTMLElement).dataset.key !== undefined && m.getBoundingClientRect().bottom > top + 1)?.getAttribute("data-key") ?? "";
+  });
+
+  test("a step unfolded at the end of a working chat stays where you clicked it as the chat goes on", skip, async () => {
+    await show("where=background&tab=steps");
+    // (the chat as the harness has it, said again)
+    const chat = await page.evaluate(() => new Promise<unknown>((done) => {
+      addEventListener("message", (e) => { if ((e.data as { type?: string }).type === "chat") done((e.data as { chat: unknown }).chat); });
+      dispatchEvent(new CustomEvent("harness-post", { detail: { type: "ready" } }));
+    }));
+    await awhile(100);
+    await turns(8);
+    await page.locator('.pane-list > [data-key="t7_3"]').waitFor();
+    await awhile(80);
+    const line = page.locator('.pane-list > [data-key="t7_3"] .pane-tool-line').first();
+    const topOf = () => line.evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    const was = await topOf();
+    await line.click();
+    assert.ok(await until(() => page.evaluate(() => {
+      const l = document.querySelector(".pane-list")!;
+      return l.scrollHeight - l.scrollTop - l.clientHeight > 100;
+    }), 3000), "unfolded under it");
+    // (its next step: the list isn't at its end any more)
+    await page.evaluate((c) => window.postMessage({ type: "chat", chat: { ...(c as object), activity: "Editing src/parse.ts" } }, "*"), chat);
+    await page.getByText("Editing src/parse.ts").first().waitFor({ timeout: 3000 });   // (its working line)
+    await awhile(150);
+    assert.ok(Math.abs((await topOf()) - was) < 2, `the line stays (${was}, now ${await topOf()})`);
+    await page.locator(".pane-below").waitFor({ timeout: 2000 });
+  });
+
+  test("from Steps to Chat, by Review or not, and back: the same part of the conversation", skip, async () => {
+    await show("idle=1&where=background&review=1", 720, 800, ".review-file");
+    await tab("Steps");
+    await turns(30);
+    await page.locator('.pane-list > [data-key="t29_3"]').waitFor();
+    await page.locator('.pane-list > [data-key="t6_2"]').evaluate((e) => { e.parentElement!.scrollTop = (e as HTMLElement).offsetTop + 4; });
+    await awhile(80);
+    assert.equal(await topRow(), "t6_2");
+    await tab("Chat");
+    await awhile(80);
+    assert.equal(await topRow(), "k7", "the message after it");
+    await page.locator('.pane-list > [data-key="k11"]').evaluate((e) => { e.parentElement!.scrollTop = (e as HTMLElement).offsetTop + 10; });
+    await awhile(80);
+    const message = await topRow();
+    await tab("Review");
+    await tab("Steps");
+    await awhile(80);
+    assert.equal(await topRow(), message, "by Review");
+    await tab("Review");
+    await tab("Steps");
+    await awhile(80);
+    assert.equal(await topRow(), message, "the same tab again");
+  });
+});
+
 describe("a picture's Open and Save as…", () => {
   // (what the page asked the core for: Open and Save as)
   const listen = () => page.evaluate(() => {
@@ -786,6 +855,11 @@ describe("an agent's own chat", () => {
     await say({ type: "agentShow", agentId: "a2" });
     await box.waitFor();
     assert.equal(await box.inputValue(), "", "they went");
+    // (typed on while they're on their way: only what went leaves the box)
+    await box.fill("Look at calendar.ts too");
+    await box.press("Enter");
+    await box.pressSequentially(" and the tests");
+    assert.ok(await until(async () => (await box.inputValue()) === "and the tests", 3000), await box.inputValue());
   });
 });
 

@@ -90,7 +90,9 @@ export function SidePanel({ items, wide, anchor, scope, shown, still, loaded, as
   // At the newest: when it opens, when you ask, and as answers come in while you're at the end
   useLayoutEffect(() => {
     const el = list.current;
-    if (el && atEnd.current) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (atEnd.current) el.scrollTop = el.scrollHeight;
+    else atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   }, [items]);
   useLayoutEffect(() => {
     const el = list.current;
@@ -155,7 +157,10 @@ export function SidePanel({ items, wide, anchor, scope, shown, still, loaded, as
             {/* (its chevron, an icon: a click folds it to its question, or unfolds it; turned down while it's open, as the
                 view's other chevrons, never a text turned) */}
             <button type="button" class="pane-gutter pane-side-fold" aria-expanded={!s.folded} title={s.folded ? SIDE_UNFOLD_TIP : SIDE_FOLD_TIP}
-              onClick={() => on.current.onFold(s, !s.folded)}>
+              onClick={() => {
+                if (s.folded) atEnd.current = false;   // (unfolded: it stays where it is, its answer under it)
+                on.current.onFold(s, !s.folded);
+              }}>
               <Icon name={I.folded} class={s.folded ? "" : "open"} />
             </button>
             {s.folded
