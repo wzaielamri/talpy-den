@@ -758,7 +758,7 @@
         },
         {
           "command": "talpyDen.openUsagePage",
-          "when": "view == talpyDen.view",
+          "when": "view == talpyDen.view && !talpyDen.noClaude",
           "group": "2_usage@2"
         },
         {

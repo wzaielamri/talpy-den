@@ -532,8 +532,8 @@ export class AppTray implements WindowPort, Disposable {
       return { ...item(`${c.name.replace(/\s+/g, " ").trim()} — ${c.state}`, { call: "openChat", chat: c.ref }),
                label: `${c.color && !icons ? "● " : ""}${said}`, ...(c.color && icons ? { icon: this.dot(c.color) } : {}) };
     };
-    // More: the games (a Games submenu, as the … menu's) and Talpy's level (with the pets shown), then the usage page,
-    // always
+    // More: the games (a Games submenu, as the … menu's) and Talpy's level (with the pets shown), then the usage page
+    // (while a machine shown has Claude, as the … menu has it); left out with nothing in it
     const level = menu.level;
     const pets: MenuItemConstructorOptions[] = [
       ...(menu.games.length ? [{ label: "Games", submenu: menu.games.map((game) => item(GAME_TITLES[game], { call: "play", game })) }] : []),
@@ -542,7 +542,8 @@ export class AppTray implements WindowPort, Disposable {
         ...TALPY_LEVELS.map((l) => ({ label: LEVEL_TITLES[l], type: "radio" as const, checked: l === level,
                                       click: marked(LEVEL_TITLES[l], { call: "setTalpyLevel", level: l }) }))]),
     ];
-    const more = [...pets, ...(pets.length ? [separator] : []), quiet("Open Usage Page on claude.ai", { call: "openUsagePage" })];
+    const usage = view?.context["talpyDen.noClaude"] === true ? [] : [quiet("Open Usage Page on claude.ai", { call: "openUsagePage" })];
+    const more = [...pets, ...(pets.length && usage.length ? [separator] : []), ...usage];
     // Default Account: a heading, then each account (its & doubled, as a chat's name), the default one checked
     const accounts: MenuItemConstructorOptions[] = menu.accounts.length
       ? [separator, { label: "Default Account", enabled: false },
@@ -560,8 +561,7 @@ export class AppTray implements WindowPort, Disposable {
       // (on one computer it brings up no window; on several, a pick list in the focused page, or the dashboard brought
       // up for it, which takes the click's token: focusedTakesToken leaves it to that show)
       ...menu.hidden.map((h) => quiet(`Show Hidden ${HIDDEN_NOUNS[h.kind][2]} Again (${h.count})`, { call: "showHidden", kind: h.kind })),
-      separator,
-      { label: "More", submenu: more },
+      ...(more.length ? [separator, { label: "More", submenu: more }] : []),
       ...accounts,
       separator,
       { label: "Open Settings", click: () => this.o.openSettings() },

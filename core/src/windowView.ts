@@ -19,7 +19,7 @@ import type { WindowFolder } from "./host";
 import type { StatusBarView, TrayChat, TrayMenuView, WindowView } from "./ports";
 import type { Settings } from "./settings";
 import { allGroups, chatMark, chatRefOf, markIdOf, claudeCodeGroup, claudeGroups, type FocusItem, focusLists, countStates, defaultGroup, type HiddenKind, hereChecked, hiddenCount, machineStatus, overallState, panelWindow, planAccount, tooltipLines, usageBarsWanted } from "./shared/model";
-import type { GameName, ViewState } from "./shared/types";
+import type { GameName, Status, ViewState } from "./shared/types";
 
 const HIDDEN_KINDS: HiddenKind[] = ["chats", "plans", "memories", "projects"];
 const GAMES: GameName[] = ["peekaboo", "run", "dig"]; // (the widget's menu's order)
@@ -81,6 +81,11 @@ export function trayChats(state: ViewState, max = 10): TrayChat[] {
   return [...focus.needs.map((i) => chat(i, "waiting")), ...focus.working.map((i) => chat(i, "working"))].slice(0, max);
 }
 
+// Whether a machine has Claude at all: an account, one you hid too, or its command, not signed in yet
+function hasClaude(machine: Status): boolean {
+  return claudeGroups(machine.groups).length > 0 || (machine.hiddenGroups?.length ?? 0) > 0 || machine.cli?.installed === true;
+}
+
 // The window's view. unseen: the chats that finished since you last looked (Dashboard.unseenCount), those that
 // began to need you since then (Dashboard.unseenWaitingCount), and how many turns finished unseen so far
 // (Dashboard.unseenFinishes; none given: 0); account:
@@ -110,10 +115,12 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
   if (machine && !machine.agentsOnly && !state.demo) {
     context["talpyDen.usageBarsWanted"] = usageBarsWanted(machine.groups, machine.generatedAt, settings.usageRefreshMinutes());
     context["talpyDen.planAccount"] = planAccount(machine.groups); // (the app's first start: why the bars aren't wanted)
-    // (whether it has Claude at all, an account, one you hid too, or its command, not signed in yet: with none, the first
-    // start asks nothing about Claude's)
-    context["talpyDen.claudeHere"] = claudeGroups(machine.groups).length > 0 || (machine.hiddenGroups?.length ?? 0) > 0 || machine.cli?.installed === true;
+    // (whether it has Claude at all: with none, the first start asks nothing about Claude's)
+    context["talpyDen.claudeHere"] = hasClaude(machine);
   }
+  // (Open Usage Page on claude.ai isn't in the menus while no machine shown has Claude, as far as their checks said)
+  const known = [state.status, ...state.hosts.map((h) => h.result)].filter((s): s is Status => !!s && !s.agentsOnly);
+  context["talpyDen.noClaude"] = known.length > 0 && !known.some(hasClaude);
   // Talpy Chat's empty view: a new chat in each folder this window has open, on the default account of their
   // machine (named when it has more), or any other
   const groups = claudeGroups(machine?.groups ?? []);

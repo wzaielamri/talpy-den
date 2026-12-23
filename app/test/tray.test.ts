@@ -338,7 +338,7 @@ test("the default account is the checked radio, a click on another switches", as
   t.pages.dispose();
 });
 
-// More is never empty: with no pets (showPet off) it holds the usage page alone, as the widget's menu has only that
+// With no pets (showPet off) More holds the usage page alone, as the widget's menu has only that; empty, it isn't there
 test("with no pets: More holds only the usage page", () => {
   const t = tray();
   // (no view yet: no pets known)
@@ -351,6 +351,12 @@ test("with no pets: More holds only the usage page", () => {
   t.icon.menu!.click("Refresh");
   submenu(t.icon.menu!, "More").click("Open Usage Page on claude.ai");
   assert.deepEqual(t.ran, [{ call: "refresh" }, { call: "openUsagePage" }]);
+  // no Claude on any machine shown: no usage page of claude.ai's, and no More with nothing in it
+  const none = { context: { "talpyDen.noClaude": true } };
+  t.tray.show({ ...view(withStates("working"), { menu: { ...NO_MENU, level: "quiet" } }), ...none });
+  assert.deepEqual(submenu(t.icon.menu!, "More").labels(), ["Talpy", "Playful", "Quiet", "Still"]);
+  t.tray.show({ ...view(withStates("working"), { menu: NO_MENU }), ...none });
+  assert.deepEqual(t.icon.menu!.labels(), ["Open Talpy Den", "New Chat…", "Find a Chat…", "-", "Refresh", "-", "Open Settings", "Quit Talpy Den"]);
   t.tray.dispose();
   t.pages.dispose();
 });

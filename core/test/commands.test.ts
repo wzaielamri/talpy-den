@@ -204,14 +204,16 @@ test("when follows the context keys and settings as VS Code's menus do", () => {
   // palette has it, and Remove …, always
   assert.deepEqual(menu({ "talpyDen.usageBarsWanted": true }, settingsOf({ showPet: false }))[0], ["Set Up Plan Usage Bars…", "Open Usage Page on claude.ai"]);
   assert.deepEqual(menu({ "talpyDen.usageBarsWanted": false }, settingsOf({ showPet: false }))[0], ["Open Usage Page on claude.ai"]);
+  // no Claude on any machine shown (windowView's noClaude): the menu has nothing of claude.ai's, the palette all the same
+  assert.deepEqual(menu({ "talpyDen.noClaude": true }, settingsOf({ showPet: false })), [[["Agents", ["Agents…", "Add Agent…", "Default Agent…"]]]]);
   // the palette: a hidden kind's Show … Again only while something is hidden, as its commandPalette entry says; Go to
   // the Chat That Needs You and the games always, as VS Code's palette has them (no entry of theirs)
   const shown = (context: Record<string, unknown>) => shownCommands(context, settingsOf({ showPet: false }), false).map((c) => c.id);
   assert.ok(!shown({}).includes("talpyDen.showRemoved"));
   assert.ok(shown({ "talpyDen.hidden.chats": true }).includes("talpyDen.showRemoved"));
   for (const id of ["talpyDen.nextChat", "talpyDen.playPeekaboo", "talpyDen.talpyPlayful", "talpyDen.talpyQuiet", "talpyDen.talpyStill",
-                    "talpyDen.setupUsageBars", "talpyDen.removeUsageBars"]) {
-    assert.ok(shown({}).includes(id), id);
+                    "talpyDen.setupUsageBars", "talpyDen.removeUsageBars", "talpyDen.openUsagePage"]) {
+    assert.ok(shown({ "talpyDen.noClaude": true }).includes(id), id);
   }
 });
 

@@ -166,7 +166,7 @@ export const APP_COMMANDS: readonly AppCommand[] = [
     { when: "talpyDen.thisComputerHidden", menuWhen: "talpyDen.thisComputerHidden", menu: "1_view@6" }),
   app("talpyDen.setupUsageBars", "Set Up Plan Usage Bars…", "setUpUsageBars", { menuWhen: "talpyDen.usageBarsWanted", menu: "2_usage@1" }),
   app("talpyDen.removeUsageBars", "Remove the Plan Usage Status-Line Snippet…", "removeUsageBars"),
-  app("talpyDen.openUsagePage", "Open Usage Page on claude.ai", "openUsagePage", { menu: "2_usage@2" }),
+  app("talpyDen.openUsagePage", "Open Usage Page on claude.ai", "openUsagePage", { menuWhen: "!talpyDen.noClaude", menu: "2_usage@2" }),
   session("talpyDen.playPeekaboo", "Play Peekaboo with Talpy"),
   session("talpyDen.runWithTalpy", "Run with Talpy"),
   session("talpyDen.digWithTalpy", "Dig with Talpy"),
