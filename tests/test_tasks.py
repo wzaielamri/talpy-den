@@ -900,9 +900,7 @@ class FindRepliesTests(Fixture):
     def test_one_search_reads_at_a_time(self):
         # a search still reading (an older one on a host, till it sees nobody waits): the next one waits for it,
         # and out of time, searches what's kept
-        folder = self.cache / "find-replies"
-        folder.mkdir(parents=True)
-        fd = os.open(str(folder / ".lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+        fd = os.open(str(td.state_dir(self.cache) / "find-replies.lock"), os.O_WRONLY | os.O_CREAT, 0o600)
         try:
             td.fcntl.flock(fd, td.fcntl.LOCK_EX)
             found = td.find_replies(self.home, self.cache, [], "linker", budget=0.2)
@@ -3167,7 +3165,7 @@ class KeepGoingOnHostsTests(TaskFixture):
                               "limits": {"windows": [{"key": "five_hour", "pct": 100, "resetsAt": self.reset - offset}]}}]}
         if kept:
             result["keptTurns"] = {chat or self.SID: {"gone": True} if gone else {"away": True} if away else {"turn": turn}}
-        write(self.cache_root() / "hosts" / f"{host or self.HOST}.json",
+        write(td.host_answers(self.cache_root()) / f"{host or self.HOST}.json",
               {"at": at, "offset": offset, "answer": {"ok": True, "host": host or self.HOST, "result": result}})
 
     def limit(self, at, offset=0):
@@ -3707,7 +3705,7 @@ class GoOnSoonerTests(TaskFixture):
                   "groups": [{"title": "lab · Max", "profileKeys": [".claude"], "sessions": [],
                               "limits": self.limits(read_ms, week_pct, five_pct, self.OFF)}],
                   "keptTurns": {self.SID: {"turn": dict(turn, at=turn["at"] - self.OFF, resets=turn["resets"] - self.OFF)}}}
-        write(self.cache_root() / "hosts/lab.json",
+        write(td.host_answers(self.cache_root()) / "lab.json",
               {"at": at or self.now_ms, "offset": self.OFF, "answer": {"ok": True, "host": "lab", "result": result}})
 
     def test_a_hosts_chat_that_keeps_going_too(self):

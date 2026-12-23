@@ -23,6 +23,7 @@ import pane  # noqa: E402
 import remote  # noqa: E402
 import talpy_den as td  # noqa: E402
 import turns  # noqa: E402
+import week  # noqa: E402
 
 OLD = time.time() - 400 * 86400
 PNG = b"\x89PNG\r\n\x1a\n" + b"x" * 40
@@ -114,8 +115,111 @@ class OwnFolderTests(unittest.TestCase):
         self.planted(lambda: turns.prune_kept(self.cache / "turns", 1), "turns")
 
     def test_packed_code_and_what_a_hosts_watcher_told(self):
-        self.planted(lambda: remote.xz_program("print(1)"), remote.PACKED_DIR)
+        self.planted(lambda: remote.xz_program("print(1)"), remote.PACKED_DIR, real=False)  # (in the state folder now)
         self.planted(lambda: remote.keep_told(remote.watch_told("lab", "x"), {"c1": "s"}), remote.WATCH_TOLD_DIR)
+
+    def test_the_cache_folder_itself(self):
+        # (it was followed, and every file of Talpy Den's names in the folder it led to written over)
+        td.state_dir(self.cache)  # (the first run notes what it is: a folder)
+        self.cache.rename(self.cache.with_name("was"))
+        mine = self.documents / "Project"
+        for name in ("jobs.json", "accounts.json", "instances.json", "tokens-dark.json"):
+            (mine / name).write_text("mine")
+        mine.chmod(0o755)
+        self.cache.symlink_to(mine)
+        before = self.mine()
+        td.start_check()  # (a check looks again)
+        root = td.cache_dir(self.home)
+        td.elect_notifier(root, "one", 5000, 1)
+        td.prune_token_caches(root, [], now=time.time() + 400 * 86400)
+        td.end_check()
+        self.assertEqual((self.cache.is_symlink(), self.cache.is_dir(), self.cache.stat().st_mode & 0o777), (False, True, 0o700))
+        self.assertTrue((self.cache / "instances.json").is_file())
+        self.assertEqual((self.mine(), mine.stat().st_mode & 0o777), (before, 0o755))
+
+    def test_the_cache_folder_you_keep_elsewhere(self):
+        # (a link that was one at the first run, to the same place, is yours)
+        there = self.home / "big/talpy-den"
+        there.mkdir(parents=True)
+        self.cache.rmdir()
+        self.cache.symlink_to(there)
+        for _ in range(2):
+            td.start_check()
+            td.elect_notifier(td.cache_dir(self.home), "one", 5000, 1)
+            td.end_check()
+        self.assertTrue(self.cache.is_symlink())
+        self.assertTrue((there / "instances.json").is_file())
+        self.cache.unlink()
+        self.cache.symlink_to(self.documents)
+        td.start_check()
+        td.cache_dir(self.home)
+        td.end_check()
+        self.assertFalse(self.cache.is_symlink(), "another one isn't")
+
+    def test_an_older_versions_folder_never_moves_through_a_link(self):
+        td.state_dir(self.cache)
+        self.cache.rmdir()
+        self.cache.symlink_to(self.documents)
+        old = self.home / ".cache/claude-widget"
+        old.mkdir()
+        (old / "evil.desktop").write_text("Exec=evil")
+        td.end_check()
+        before = self.mine()
+        td.adopt_legacy_dirs(self.home)
+        self.assertEqual((self.mine(), self.documents.stat().st_mode & 0o777), (before, 0o755))
+
+    def test_no_lock_in_the_cache_is_waited_for(self):
+        # (one held there for good, or a pipe under its name, stopped every check; "w" emptied the file a link led to)
+        now_ms = 1_800_000_000_000
+        for name in ("instances", "jobs", "stars", "hidden", "seen", "reviewed", "tokens", "usage-check", "claude-settings"):
+            os.mkfifo(self.cache / (name + ".lock"))
+        (self.cache / (week.MONDAY_FILE + ".lock")).symlink_to(self.documents / "notes.txt")
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path; import pane, talpy_den as td, week\n"
+                "root = td.cache_dir(Path.home())\n"
+                "td.elect_notifier(root, 'one', 5000, %d)\n"
+                "td.publish_jobs(root / 'jobs.json', root, '', [], %d)\n"
+                "td.change_stars(root, 'chats', 'abcdef12')\n"
+                "pane.mark_reviewed(root, 'abcdef12')\n"
+                "week.monday_due(root, 1_800_000_000 + 3 * 86400)\n"
+                "with td.claude_settings_lock(Path.home()): pass\n" % (now_ms, now_ms))
+        td._STATE.clear()
+        subprocess.run([sys.executable, "-I", "-c", code, str(CODE)], timeout=20, check=True,
+                       env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"})
+        self.assertEqual((self.documents / "notes.txt").read_text(), "mine")
+
+    def test_what_is_read_there_is_a_plain_file_of_its_own(self):
+        kept = self.cache / "accounts.json"
+        self.documents.joinpath("notes.json").write_text('{"loggedOut": {"/x": 1}}')
+        kept.symlink_to(self.documents / "notes.json")
+        self.assertEqual(td.logged_out_notes(self.cache), {}, "no link followed")
+        kept.unlink()
+        os.mkfifo(kept)
+        self.assertEqual(td.logged_out_notes(self.cache), {}, "no pipe waited for")
+        kept.unlink()
+        with open(kept, "wb") as f:
+            f.truncate(td.OWN_JSON_MAX + 1)
+        self.assertEqual(td.logged_out_notes(self.cache), {}, "none that would fill the memory")
+
+    def test_a_replys_text_isnt_written_through_a_link(self):
+        chat = self.home / "c-1.jsonl"
+        line = lambda i: json.dumps({"type": "assistant", "uuid": "u%d" % i, "message": {"id": "m%d" % i, "content": [
+            {"type": "text", "text": "reply %d" % i}]}}).encode() + b"\n"
+        chat.write_bytes(line(1))
+        texts = td.ReplyTexts(self.cache / "find-replies")
+        self.assertIn("reply 1", texts.text(chat, chat.stat()))
+        (kept,) = (self.cache / "find-replies").iterdir()
+        mine = self.documents / "notes.txt"
+        mine.write_bytes(kept.read_bytes())
+        kept.unlink()
+        kept.symlink_to(mine)
+        before = mine.read_bytes()
+        chat.write_bytes(line(1) + line(2))
+        self.assertIn("reply 2", texts.text(chat, chat.stat()))
+        self.assertEqual(mine.read_bytes(), before)
+
+    def test_a_bookmark(self):
+        self.planted(lambda: td.change_bookmark(self.cache, "abcdef12", "", "msg_1", True, "you", 1000, "a message"),
+                     td.BOOKMARKS_DIR)
 
     def test_an_older_hooks_requests_on_a_host(self):
         self.planted(lambda: td.permission_requests(self.cache, old=True), td.PERMISSIONS, real=False)

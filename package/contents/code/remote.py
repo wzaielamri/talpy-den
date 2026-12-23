@@ -336,16 +336,20 @@ def packed(script):
 
 def xz_program(script):
     """script packed with xz, as PYTHON takes it too: kept here by its hash
-    (in the cache folder, 0600), since xz takes ~0.4 s for a chat's read's
-    ~1 MB, once per version of it; a copy that isn't whole is packed again."""
+    (in the state folder, 0600: it runs on the hosts, so never in the cache),
+    since xz takes ~0.4 s for a chat's read's ~1 MB, once per version of it; a
+    copy that isn't whole, or has more after it (python3 there would run that
+    too), is packed again."""
     data = script.encode("utf-8")
     key = hashlib.sha256(data).hexdigest()
-    folder = td.cache_dir(Path.home()) / PACKED_DIR
+    folder = packed_folder()
     path = folder / (key + ".xz")
     try:
         blob = path.read_bytes()
         # (unpacked no further than the script's size: a copy that would unpack to more isn't it)
-        if hashlib.sha256(lzma.LZMADecompressor().decompress(blob, max_length=len(data) + 1)).hexdigest() == key:
+        unpacked = lzma.LZMADecompressor()
+        whole = hashlib.sha256(unpacked.decompress(blob, max_length=len(data) + 1)).hexdigest() == key
+        if whole and unpacked.eof and not unpacked.unused_data:
             if time.time() - path.stat().st_mtime > 86400:
                 os.utime(str(path))   # (in use: kept)
             return blob
@@ -361,8 +365,12 @@ def xz_program(script):
     return blob
 
 
+def packed_folder():
+    return td.state_dir(td.cache_dir(Path.home())) / PACKED_DIR
+
+
 def no_lzma_file(host):
-    return td.cache_dir(Path.home()) / PACKED_DIR / ("no-lzma-" + hashlib.sha1(host.encode()).hexdigest()[:16])
+    return packed_folder() / ("no-lzma-" + hashlib.sha1(host.encode()).hexdigest()[:16])
 
 
 def lzma_there(host):
@@ -1731,7 +1739,7 @@ def publish_host_jobs(out):
 # renews goes after a year).
 NOTE_ID_FILE = "computer-id"  # (state folder: a random word, this computer's own; it never leaves it)
 NOTE_ID = re.compile(r"^[0-9a-f]{32}$")
-NOTED_DIR = "cleanup-noted"  # (cache: what each host has noted of this computer)
+NOTED_DIR = "cleanup-noted"  # (state folder: what each host has noted of this computer)
 NOTE_AGAIN_S = 30 * 86400
 
 
@@ -1747,7 +1755,7 @@ def note_by(host):
 
 
 def noted_file(host):
-    return td.cache_dir(Path.home()) / NOTED_DIR / (check_host(host) + ".json")
+    return td.state_dir(td.cache_dir(Path.home())) / NOTED_DIR / (check_host(host) + ".json")
 
 
 def cleanup_note(host, always=False):
@@ -1866,12 +1874,12 @@ def chats_with_ids(result):
 
 # Each host's and container's last answer, kept for the next start: the
 # widget shows it at once (dimmed, "updated 3 min ago") while its first check
-# runs. In Talpy Den's cache folder, private to you (its chats are in it).
-ANSWERS_DIR = "hosts"
+# runs. In Talpy Den's state folder (td.host_answers), private to you (its
+# chats are in it), never the cache: a click runs its commands there.
 
 
 def answer_file(host):
-    return td.cache_dir(Path.home()) / ANSWERS_DIR / (check_host(host) + ".json")
+    return td.host_answers(td.cache_dir(Path.home())) / (check_host(host) + ".json")
 
 
 def remember_answer(host, out):
@@ -2114,7 +2122,7 @@ def watch(host, name, timeout=WATCH_S, chats=()):
     kept = watch_told(host, name)
     if chats:
         try:
-            told = td.read_json(kept)
+            told = td.own_json(kept)
         except (OSError, ValueError):
             told = None
         told = told if isinstance(told, dict) else {}
@@ -2135,7 +2143,7 @@ def watch(host, name, timeout=WATCH_S, chats=()):
                 # one started; this run's own chats first, a few hundred at most)
                 now = {c: stamps[c] for c in chats if isinstance(stamps.get(c), str)}
                 try:
-                    before = td.read_json(kept)
+                    before = td.own_json(kept)
                 except (OSError, ValueError):
                     before = None
                 before = {c: v for c, v in before.items() if c not in now and isinstance(v, str)} \

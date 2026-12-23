@@ -232,7 +232,6 @@ Python 3.7+ and the standard library only.
 """
 import base64
 import difflib
-import fcntl
 import itertools
 import json
 import os
@@ -3056,8 +3055,7 @@ def mark_reviewed(cache_root, chat_id, host="", on=True, now_ms=None):
     changed its files before td.reviewed_since)."""
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
     td.private_dir(cache_root)
-    with open(cache_root / "reviewed.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with td.own_lock(cache_root, "reviewed"):
         since = td.reviewed_since(cache_root, now_ms)
         chats = {k: v for k, v in td.load_reviewed(cache_root).items() if v == 0 or now_ms - v < td.REVIEWED_KEEP_MS}
         chats[td.review_key(chat_id, host)] = now_ms if on else 0

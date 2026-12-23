@@ -981,7 +981,7 @@ class SentWhereItsAskedTests(SharedFixture):
         plan = lambda pct: {"windows": [{"key": "five_hour", "label": "5h", "pct": pct, "resetsAt": now + 3 * 3_600_000}], "updatedAt": now - 30_000}
 
         def answers(at, on_work, on_personal=()):
-            write(root / "hosts/box.json", {"at": at, "offset": 0, "answer": {"ok": True, "result": {"keptTurns": {self.CHAT: {"turn": turn}}, "groups": [
+            write(td.host_answers(root) / "box.json", {"at": at, "offset": 0, "answer": {"ok": True, "result": {"keptTurns": {self.CHAT: {"turn": turn}}, "groups": [
                 {"title": "work · Max", "profileKeys": [WORK], "sessions": list(on_work), "limits": plan(100)},
                 {"title": "personal · Pro", "profileKeys": [PERSONAL], "sessions": list(on_personal), "limits": plan(5)}]}}})
 

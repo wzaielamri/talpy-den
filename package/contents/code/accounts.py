@@ -169,7 +169,7 @@ def chats_text(n):
 def note_logged_out(cache_root, profile, out):
     """Remember (out) or forget that this profile was logged out here."""
     path = cache_root / "accounts.json"
-    data = td.read_json(path)
+    data = td.own_json(path)
     data = data if isinstance(data, dict) else {}
     notes = data.get("loggedOut") if isinstance(data.get("loggedOut"), dict) else {}
     if out:

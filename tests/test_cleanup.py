@@ -249,7 +249,7 @@ class ChatTests(Home):
         # Claude Code cleans up (30 days), never asked otherwise: the store of shared chats is looked at all the same
         store = self.home / ".local/share/claude-status/shared-chats/-w"
         self.assertFalse(td.cleanup_due(self.cache, self.now))   # (nothing shared: nothing to do)
-        os.unlink(str(self.cache / td.CLEANUP_STAMP))
+        os.unlink(str(td.state_dir(self.cache) / td.CLEANUP_STAMP))
         for chat, days in ((A, 40), (B, 10)):
             (store / chat).mkdir(parents=True)
             (store / (chat + ".jsonl")).write_text("{}\n")
@@ -496,7 +496,7 @@ class ClaudeSettingTests(Home):
 
 class DueTests(Home):
     def test_due_once_a_day_and_when_the_setting_changes(self):
-        stamp = self.cache / td.CLEANUP_STAMP
+        stamp = td.state_dir(self.cache) / td.CLEANUP_STAMP
         self.assertFalse(td.cleanup_due(self.cache, time.time()))  # (never set: Claude Code's own cleanup)
         self.talpy()
         now = time.time()  # (as the status check asks: after the setting was written)
@@ -536,7 +536,7 @@ class DueTests(Home):
 
     def test_the_run_is_one_at_a_time(self):
         self.talpy()
-        with open(str(self.cache / cleanup.LOCK_FILE), "a") as held:
+        with open(str(td.state_dir(self.cache) / "cleanup.lock"), "a") as held:
             import fcntl
             fcntl.flock(held, fcntl.LOCK_EX)
             self.assertEqual(cleanup.run(self.home, self.cache)["message"], "A cleanup is running already")
@@ -544,11 +544,13 @@ class DueTests(Home):
 
 class HostsTests(Home):
     def test_the_hosts_a_run_goes_to(self):
-        answers = self.cache / "hosts"
+        answers = td.host_answers(self.cache)
         answers.mkdir()
         for host, days in (("lab", 0.2), ("old-box", 3), ("docker:web", 0.1)):
-            (answers / (host + ".json")).write_text("{}")
+            (answers / (host + ".json")).write_text(json.dumps({"answer": {"ok": True, "result": {"groups": []}}}))
             aged(answers / (host + ".json"), days, self.now)
+        for host, text in (("never-shown", "{}"), ("cut-off", '{"answer": {"ok'), ("empty", "")):
+            (answers / (host + ".json")).write_text(text)  # (a file's name alone sends the cleanup nowhere)
         self.assertEqual(cleanup.hosts_to_visit(self.cache, "talpy", self.now), ["docker:web", "lab"])
         # (Claude Code's cleanup: those with chats shared between their accounts, for their store)
         (answers / "lab.json").write_text(json.dumps({"answer": {"ok": True, "result": {"sharedStore": True}}}))
@@ -557,6 +559,31 @@ class HostsTests(Home):
         aged(answers / "lab.json", 3, self.now)
         cleanup.save_raised_hosts(self.cache, {"old-box"})  # (in the state folder: a cache cleared keeps it)
         self.assertEqual(cleanup.hosts_to_visit(self.cache, "claude", self.now), ["old-box"])
+
+    def test_nothing_goes_while_what_you_keep_cant_be_read(self):
+        import remote
+        self.talpy()
+        root = self.home / ".claude/projects/-w"
+        root.mkdir(parents=True, exist_ok=True)
+        old = root / (A + ".jsonl")
+        old.write_text("{}\n")
+        aged(old, 200, self.now)
+        td.change_stars(self.cache, "chats", A)
+        for name in ("stars.json", "keep.json", "hidden.json"):
+            path = td.state_dir(self.cache) / name
+            before = path.read_bytes() if path.exists() else None
+            path.write_text('{"cha')
+            with mock.patch.object(cleanup, "hosts_to_visit", return_value=["lab"]), \
+                    mock.patch.object(remote, "host_answer", side_effect=AssertionError("asked")):
+                runs = cleanup.run(self.home, self.cache, now=self.now)["runs"]
+            self.assertIn("can't be read", runs[""]["message"])
+            self.assertFalse(runs[""]["ok"])
+            self.assertTrue(old.exists())
+            self.assertIn("can't be read", json.dumps(cleanup.status(self.home, self.cache, now=self.now)["preview"]))
+            self.assertEqual(remote.cleanup_note("lab"), "", "nor is a note that says you keep nothing sent")
+            path.unlink() if before is None else path.write_bytes(before)
+        self.assertEqual(cleanup.run(self.home, self.cache, now=self.now)["runs"][""]["ok"], True)
+        self.assertTrue(old.exists(), "starred")
 
     def test_a_hosts_stars_go_with_its_run(self):
         import remote

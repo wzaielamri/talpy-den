@@ -79,7 +79,7 @@ RUNS_FILE = "cleanup-runs.json"  # (cache: each place's last run, "" this comput
 HOSTS_FILE = "cleanup-hosts.json"  # (state folder: the SSH hosts and containers it kept Claude's from cleaning on)
 HOST_MODULES = ("accounts.py", "sharing.py")  # (loaded before this file on a host: the Trash, the shared chats' store)
 HOST_TIMEOUT = 600  # s a host's run may take (a first one with much to delete: not cut off halfway at the usual 60)
-LOCK_FILE = "cleanup.lock"
+LOCK_NAME = "cleanup"
 HOST_FRESH_S = 86400  # a host is cleaned when it answered a check in the last day
 KEPT_NOTE_DAYS = 365  # a computer's note of what it keeps here (td.note_kept) goes when it wasn't written anew for so long
 ERRORS_KEPT = 5
@@ -359,7 +359,7 @@ def kept_notes(cache_root, now):
 def kept_by_all(cache_root, now):
     """(chat ids, plan slugs) that stay on this computer, whoever keeps them:
     kept_here, and what each computer that shows this one noted here. OSError
-    when such a note can't be read: what it says stays isn't known then."""
+    when any of it can't be read: what it says stays isn't known then."""
     chats, plans = kept_here(cache_root)
     for path, note in kept_notes(cache_root, now)[0]:
         if note is None:
@@ -720,8 +720,9 @@ def sweep_aged(root, cutoff, stays, gone, t, dry):
 def made_by_living(cache_root, profiles, gone, wanted):
     """Of the plans wanted (their names), those that a chat that stays (not
     one of gone) made: its transcript carries the name (td.transcript_slug,
-    kept as the status keeps it). The status notes the chat of the newest
-    plans only, those it lists: an older one's may be in use all the same."""
+    kept as the status keeps it, and as it is now: what's kept is in the
+    cache). The status notes the chat of the newest plans only, those it
+    lists: an older one's may be in use all the same."""
     slugs, found = td.SlugCache(Path(cache_root) / "plans.json"), set()
     for p in profiles:
         for f in p.real.glob("projects/*/*.jsonl"):
@@ -730,11 +731,10 @@ def made_by_living(cache_root, profiles, gone, wanted):
             if f.stem in gone or td.side_copy(f.name):
                 continue
             try:
-                slug = slugs.slug(f, f.stat())
+                st = f.stat()
+                found |= {slugs.slug(f, st), td.transcript_slug(f, st.st_size)} & wanted
             except OSError:
                 continue
-            if slug in wanted:
-                found.add(slug)
     slugs.save()
     return found
 
@@ -829,7 +829,7 @@ def place(home, cache_root, profiles, mode, days, keep_chats, keep_plans, now, d
 # ---------------------------------------------------------------- the run: here, then the hosts
 
 def load_runs(cache_root):
-    data = td.read_json(Path(cache_root) / RUNS_FILE)
+    data = td.own_json(Path(cache_root) / RUNS_FILE)
     return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, dict)} if isinstance(data, dict) else {}
 
 
@@ -851,16 +851,26 @@ def hosts_to_visit(cache_root, mode, now):
     """The SSH hosts and containers a run goes to: those that answered a
     check in the last day (Talpy Den's cleanup; Claude's: of those, the ones
     with chats shared between their accounts), and those Talpy Den kept
-    Claude's from cleaning on (Claude's: to put it back)."""
+    Claude's from cleaning on (Claude's: to put it back). Talpy Den's goes
+    nowhere on the word of a file's name alone: one whose answer can't be
+    read isn't visited."""
     import remote
     hosts = [] if mode == "talpy" else [h for h in raised_hosts(cache_root) if remote.HOST_NAME.match(h)]
-    for f in entries(os.path.join(str(cache_root), remote.ANSWERS_DIR)):
+    for f in entries(str(td.host_answers(cache_root))):
         host = f.name[:-5] if f.name.endswith(".json") else ""
         when = mtime_of(f)
         if host and host not in hosts and remote.HOST_NAME.match(host) and when is not None and now - when < HOST_FRESH_S \
-                and (mode == "talpy" or has_store(f.path)):
+                and (answered(f.path) if mode == "talpy" else has_store(f.path)):
             hosts.append(host)
     return sorted(hosts)
+
+
+def answered(path):
+    """Whether path holds a host's answer to a status check (remote.remember_answer)."""
+    found = td.read_json(Path(path))
+    answer = found.get("answer") if isinstance(found, dict) else None
+    return isinstance(answer, dict) and answer.get("ok") is True and isinstance(answer.get("result"), dict) \
+        and isinstance(answer["result"].get("groups"), list)
 
 
 def has_store(path):
@@ -875,7 +885,12 @@ def on_host(host, cache_root, mode, days, dry=False):
     """A host's run, over ssh (its starred chats and plans are kept here:
     they go with it, and stay noted there for the other computers' runs)."""
     import remote
-    chats, plans = kept_here(cache_root, host)
+    try:
+        chats, plans = kept_here(cache_root, host)
+    except OSError as exc:
+        if mode != "claude":  # (Claude Code's put back deletes none of them)
+            return {"ok": False, "message": str(exc)}
+        chats, plans = set(), set()
     args = ["--place", "claude" if mode == "claude" else str(days)]
     if chats:
         args += ["--keep-chats", ",".join(sorted(chats))]
@@ -907,25 +922,30 @@ def run(home, cache_root, extra_dirs=(), now=None, wait=False):
     """The run (one at a time: another that's running says so, unless wait):
     this computer, then the hosts; again when the setting changed meanwhile."""
     td.private_dir(Path(cache_root))
-    with open(str(Path(cache_root) / LOCK_FILE), "a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
-        except OSError:
+    with td.own_lock(cache_root, LOCK_NAME, wait) as held:
+        if not held:
             return {"ok": False, "message": "A cleanup is running already"}
         for _again in range(3):
             setting = load_setting(cache_root)
             at = now if now is not None else time.time()
             runs = load_runs(cache_root)
             profiles = td.discover_profiles(home, extra_dirs)
-            chats, plans = kept_here(cache_root)
+            unread = ""
             try:
+                try:
+                    chats, plans = kept_here(cache_root)
+                except OSError as exc:
+                    if setting["mode"] == "talpy":  # (Claude Code's put back deletes nothing)
+                        unread = str(exc)
+                        raise
+                    chats, plans = set(), set()
                 runs[""] = place(home, cache_root, profiles, setting["mode"], setting["days"], chats, plans, at)
                 forget_bookmarks(cache_root, runs[""].pop("goneChats", None))
             except Exception as exc:  # (written down: the settings say why)
-                runs[""] = {"ok": False, "at": int(at * 1000), "message": f"{type(exc).__name__}: {exc}",
+                runs[""] = {"ok": False, "at": int(at * 1000), "message": unread or f"{type(exc).__name__}: {exc}",
                             "raised": bool(load_changed(cache_root))}
             raised = raised_hosts(cache_root)
-            for host in hosts_to_visit(cache_root, setting["mode"], at):
+            for host in [] if unread else hosts_to_visit(cache_root, setting["mode"], at):
                 before = runs.get(host) or {}
                 if setting["mode"] == "talpy" and host not in raised:
                     raised.add(host)  # (noted first: an answer lost on its way still gets it put back)
@@ -982,7 +1002,10 @@ def status(home, cache_root, extra_dirs=(), now=None, days=None):
     now = now if now is not None else time.time()
     setting = load_setting(cache_root)
     profiles = td.discover_profiles(home, extra_dirs)
-    chats, plans = kept_here(cache_root)
+    try:
+        chats, plans = kept_here(cache_root)
+    except OSError:
+        chats, plans = set(), set()  # (the preview says it: kept_by_all)
     days = days if days is not None else setting["days"]
     preview = sweep(home, cache_root, profiles, days, chats, plans, now, dry=True).out()
     risk = None  # (Talpy Den's: what Claude Code's own cleanup would delete of what it keeps, if chosen again)
@@ -991,7 +1014,7 @@ def status(home, cache_root, extra_dirs=(), now=None, days=None):
         at = preview if back == days else sweep(home, cache_root, profiles, back, chats, plans, now, dry=True).out()
         risk = {"days": back, "chats": at["keptChats"], "plans": at["keptPlans"]}
     try:
-        ran = os.stat(str(Path(cache_root) / td.CLEANUP_STAMP)).st_mtime
+        ran = os.stat(str(td.state_dir(cache_root) / td.CLEANUP_STAMP)).st_mtime
     except OSError:
         ran = None
     return {"ok": True, "mode": setting["mode"], "days": setting["days"], "defaultDays": DEFAULT_DAYS,

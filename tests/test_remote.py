@@ -1095,7 +1095,7 @@ class XzProgramTests(FakeSSH):
         self.assertLess(seen[1]["up"], zlibbed * 0.9, "smaller than zlib's")
         # (the script packed once, kept here by its hash; each call packs only its own head: PYTHON_CHECK, the packer)
         self.assertEqual([len(c[0][0]) > 100000 for c in xz.call_args_list], [False, True, False])   # (c[0]: .args is 3.8's)
-        kept = list((Path(self.env["XDG_CACHE_HOME"]) / "talpy-den/packed").iterdir())
+        kept = list(remote.packed_folder().iterdir())
         self.assertEqual(len(kept), 1)
         self.assertEqual(oct(kept[0].stat().st_mode & 0o777), "0o600")
         # (a copy kept here that isn't whole is packed again, never sent)
@@ -1109,7 +1109,7 @@ class XzProgramTests(FakeSSH):
                                             "--profile", ".claude"], name="pane.py")
         self.assertTrue(answer["ok"], answer)
         self.assertEqual(td.load_queue(self.fake_home / ".cache/talpy-den")[0]["prompt"], "the secret plan")
-        folder = Path(self.env["XDG_CACHE_HOME"]) / "talpy-den/packed"
+        folder = remote.packed_folder()
         self.assertEqual(oct(folder.stat().st_mode & 0o777), "0o700")
         for kept in folder.iterdir():
             self.assertFalse(b"the secret plan" in remote.lzma.decompress(kept.read_bytes()), kept.name)
@@ -1163,13 +1163,29 @@ class XzProgramTests(FakeSSH):
         # (one that unpacks to far more, a bomb, was unpacked whole to be checked)
         body = remote.host_script()[len(remote.PYTHON_CHECK):]
         key = __import__("hashlib").sha256(body.encode()).hexdigest()
-        folder = Path(self.env["XDG_CACHE_HOME"]) / "talpy-den/packed"
+        folder = remote.packed_folder()
         folder.mkdir(parents=True)
         (folder / (key + ".xz")).write_bytes(remote.lzma.compress(b"\0" * (64 << 20)))
         with mock.patch.object(remote.lzma, "decompress", side_effect=AssertionError("unpacked without a bound")):
             blob = remote.xz_program(body)
         self.assertTrue(remote.lzma.LZMADecompressor().decompress(blob) == body.encode())
         self.assertTrue((folder / (key + ".xz")).read_bytes() == blob, "packed again")
+
+    def test_a_copy_kept_here_with_more_after_it_is_never_sent(self):
+        # (python3 on a host reads every xz stream it gets: one put after the script's would have run there)
+        body = remote.host_script()[len(remote.PYTHON_CHECK):]
+        blob = remote.xz_program(body)
+        kept = remote.packed_folder() / (__import__("hashlib").sha256(body.encode()).hexdigest() + ".xz")
+        for more in (remote.lzma.compress(b"\nopen('ran', 'w')\n"), b"\0\0\0\0"):
+            kept.write_bytes(blob + more)
+            self.assertTrue(remote.xz_program(body) == blob, "packed again")
+            self.assertTrue(kept.read_bytes() == blob)
+
+    def test_nothing_in_the_cache_is_sent_to_a_host(self):
+        # (~/.cache is sometimes given to other programs, a container say: what's packed there isn't ours to run)
+        self.assertEqual(remote.packed_folder().parent, td.state_dir(td.cache_dir(Path.home())))
+        self.assertTrue(remote.status("lab", tokens=False)["ok"])
+        self.assertFalse((td.cache_dir(Path.home()) / "packed").exists())
 
     def test_the_command_line_takes_zlib_and_xz(self):
         command = [sys.executable, *shlex.split(remote.python_there(["--remote", "it's"]))[1:]]

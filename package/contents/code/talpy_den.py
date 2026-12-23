@@ -103,11 +103,20 @@ SETTINGS_MAX = 4 << 20  # bytes of a settings file read at most (a project's is 
 # ---------------------------------------------------------------- helpers
 
 
-def read_json(path, limit=None):
+OWN_JSON_MAX = 128 << 20  # bytes of a file of Talpy Den's own in the cache read at most (the biggest, a Recap's, has a few MB)
+
+
+def own_json(path, limit=OWN_JSON_MAX):
+    """read_json of a file of Talpy Den's own in the cache, which other programs may be given: a plain file itself, no
+    link to one, of a size that can't fill the memory."""
+    return read_json(path, limit, link=False)
+
+
+def read_json(path, limit=None, link=True):
     """path's JSON, or None: not there, not JSON (or nested deeper than json
     reads), or not a plain file of at most limit bytes (read_plain: a link
-    to a device or a pipe is never read)."""
-    data = read_plain(path, limit)
+    to a device or a pipe is never read; link: a link to a plain file is)."""
+    data = read_plain(path, limit, link=link)
     if data is None:
         return None
     try:
@@ -129,9 +138,9 @@ RACY_NS = 2_000_000_000
 _KEPT_JSON = {}
 
 
-def kept_json(path):
-    """read_json(path), parsed once per change of the file (_KEPT_JSON). The same object each time: only to
-    be read."""
+def kept_json(path, own=False):
+    """read_json(path) (own: own_json), parsed once per change of the file (_KEPT_JSON). The same object each time:
+    only to be read."""
     key = str(path)
     try:
         st = os.stat(key)
@@ -142,7 +151,7 @@ def kept_json(path):
     kept = _KEPT_JSON.get(key)
     if kept is not None and kept[0] == stamp:
         return kept[1]
-    data = read_json(path)
+    data = own_json(path) if own else read_json(path)
     if time.time() * 1e9 - st.st_mtime_ns >= RACY_NS:
         _KEPT_JSON[key] = (stamp, data)
     else:
@@ -160,11 +169,13 @@ def start_check():
     """A status check begins: what once_a_check works out is kept till end_check."""
     global _ONE_CHECK
     _ONE_CHECK = {}
+    _ROOTS.clear()
 
 
 def end_check():
     global _ONE_CHECK
     _ONE_CHECK = None
+    _ROOTS.clear()
 
 
 def once_a_check(key, work):
@@ -226,7 +237,7 @@ def write_json_atomic(path, data, private=False):
     encoder in small chunks, about 7 times slower (158 ms against 22 for a 2.7 MB token cache), and a status check
     writes several caches of that size while a chat works."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp = path.with_name(f".{path.name}.{os.urandom(8).hex()}.tmp")  # (a name nobody can put a link at before)
     text = json.dumps(data, separators=(",", ":"))
     try:
         with os.fdopen(open_new(tmp, 0o600 if private else 0o666), "w", encoding="utf-8") as f:
@@ -278,6 +289,22 @@ def own_folder(root, *names):
         os.close(folder)
 
 
+def own_dir(root, *names):
+    """own_folder, made for what's written into it by its path next (no file is ever written through a link's folder)."""
+    with own_folder(root, *names):
+        pass
+
+
+def touch_own(path, now=None):
+    """Note a time as path's own (an empty file of Talpy Den's: made where it isn't there), never through a link nor
+    waiting for a pipe. OSError when it can't be."""
+    fd = os.open(str(path), os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)
+    try:
+        os.utime(fd, None if now is None else (now, now))
+    finally:
+        os.close(fd)
+
+
 def let_go(folder, names, keep_s, since="st_mtime", now=None):
     """What's older than keep_s goes from folder (own_folder's), a folder in it with all that's in it: only names Talpy
     Den gives there (names, a pattern for the whole of one). since: st_ctime for what keeps a time of its own."""
@@ -320,24 +347,11 @@ def claude_settings_files(home, profiles):
     return out
 
 
-class claude_settings_lock:
+def claude_settings_lock(home):
     """Held while a helper reads, changes and writes Claude's settings
     (with): a hook turned on while the cleanup writes cleanupPeriodDays
     mustn't lose either change."""
-
-    def __init__(self, home):
-        self.path = cache_dir(Path(home)) / "claude-settings.lock"
-        self.file = None
-
-    def __enter__(self):
-        private_dir(self.path.parent)
-        self.file = open(str(self.path), "a")
-        fcntl.flock(self.file, fcntl.LOCK_EX)
-        return self
-
-    def __exit__(self, *exc):
-        self.file.close()  # (the lock goes with it)
-        return False
+    return own_lock(cache_dir(Path(home)), "claude-settings")
 
 
 def file_stamp(path):
@@ -627,7 +641,7 @@ def is_dir(path):
 
 def logged_out_notes(cache_root):
     """Real folders of the profiles accounts.py logged out of: {path: ms}."""
-    data = read_json(cache_root / "accounts.json")
+    data = own_json(cache_root / "accounts.json")
     notes = data.get("loggedOut") if isinstance(data, dict) else None
     return notes if isinstance(notes, dict) else {}
 
@@ -1001,7 +1015,7 @@ def snapshot_paths(snapshot_root, profile, ids):
                 continue
             path = snapshot_root / name / f"{sid}.json"
             t = mtime(path)
-            if t is not None and t >= since and snapshot_of(read_json(path), [profile.real]):
+            if t is not None and t >= since and snapshot_of(own_json(path), [profile.real]):
                 found.append((t, path))
     found.sort(reverse=True)
     return found
@@ -1216,7 +1230,7 @@ def snapshot_window(snapshot_root, profile, ids, model, setting=None):
     compacts the chat by (counted_window, with setting, the auto-compact window you set, as its hint; else setting);
     else (None, setting). A snapshot of any run: the window a chat has doesn't change with its run."""
     for _, path in snapshot_paths(snapshot_root, profile, ids):
-        snap = read_json(path)
+        snap = own_json(path)
         part = lambda key: snap.get(key) if isinstance(snap, dict) and isinstance(snap.get(key), dict) else {}
         named, size = part("model").get("id"), part("context_window").get("context_window_size")
         if not isinstance(named, str) or not isinstance(model, str) or named.split("[")[0] != model.split("[")[0]:
@@ -1254,7 +1268,7 @@ def attach_snapshot(session, snapshot_root, profile, ids=None, since=None):
     for t, path in snapshot_paths(snapshot_root, profile, ids):
         if since is not None and t * 1000 < since:
             return
-        snap = read_json(path)
+        snap = own_json(path)
         if isinstance(snap, dict):
             part = lambda key: snap.get(key) if isinstance(snap.get(key), dict) else {}
             session["context"] = number(part("context_window").get("used_percentage"))
@@ -1999,7 +2013,7 @@ def read_open_shells(path, kept=None):
     except OSError:
         return {}, None
     if not isinstance(kept, dict) or kept.get("v") != SHELLS_KEPT_VERSION or kept.get("ino") != st.st_ino \
-            or not isinstance(kept.get("at"), int) or kept["at"] > st.st_size or not isinstance(kept.get("open"), dict):
+            or not isinstance(kept.get("at"), int) or not 0 <= kept["at"] <= st.st_size or not isinstance(kept.get("open"), dict):
         kept = {"v": SHELLS_KEPT_VERSION, "ino": st.st_ino, "at": 0, "open": {}}   # (new, or another file now: from its start)
     shells, at = dict(kept["open"]), kept["at"]
     if st.st_size <= at:
@@ -2029,10 +2043,11 @@ def open_shells(path, kept_path=None):
     """{id: {"command", "description", "started"}} of the shells the
     transcript at path leaves open, read from where kept_path says the last
     read ended (None: all of it, nothing kept)."""
-    kept = read_json(kept_path) if kept_path is not None else None
+    kept = own_json(kept_path) if kept_path is not None else None
     shells, now = read_open_shells(path, kept)
     if kept_path is not None and now is not None and now != kept:
         try:
+            own_dir(kept_path.parent.parent, kept_path.parent.name)
             write_json_atomic(kept_path, now, private=True)
         except OSError:
             pass
@@ -2046,9 +2061,9 @@ def shell_ends(path, kept_path):
         st = os.stat(path)
     except OSError:
         return set()
-    kept = read_json(kept_path)   # ({"v", "ino", "at": where the whole lines read end, "ended"}; else from its start)
+    kept = own_json(kept_path)   # ({"v", "ino", "at": where the whole lines read end, "ended"}; else from its start)
     if not isinstance(kept, dict) or kept.get("v") != SHELLS_KEPT_VERSION or kept.get("ino") != st.st_ino \
-            or not isinstance(kept.get("at"), int) or kept["at"] > st.st_size or not isinstance(kept.get("ended"), list):
+            or not isinstance(kept.get("at"), int) or not 0 <= kept["at"] <= st.st_size or not isinstance(kept.get("ended"), list):
         kept = {"v": SHELLS_KEPT_VERSION, "ino": st.st_ino, "at": 0, "ended": []}
     ended, at = [e for e in kept["ended"] if isinstance(e, str)], kept["at"]
     if st.st_size <= at:
@@ -2070,6 +2085,7 @@ def shell_ends(path, kept_path):
         return set(ended)
     ended = ended[-SHELL_ENDS_KEPT:]
     try:
+        own_dir(kept_path.parent.parent, kept_path.parent.name)
         write_json_atomic(kept_path, {"v": SHELLS_KEPT_VERSION, "ino": st.st_ino, "at": end, "ended": ended}, private=True)
     except OSError:
         pass
@@ -2308,7 +2324,7 @@ class AgentCache:
 
     def __init__(self, path):
         self.path = path
-        data = read_json(path)
+        data = own_json(path)
         ok = isinstance(data, dict) and data.get("version") == AGENT_CACHE_VERSION
         self.old = data if ok else {}
         self.old_files = data.get("files", {}) if ok else {}
@@ -2322,7 +2338,7 @@ class AgentCache:
         # kept in a file of its own: older copies of this script (a VS Code
         # extension not updated yet) rewrite agents.json without it.
         self.details_path = path.with_name("agent-details.json")
-        details = read_json(self.details_path)
+        details = own_json(self.details_path)
         ok = isinstance(details, dict) and details.get("version") == 1
         self.old_details_data = details if ok else {}
         self.old_details = details.get("files", {}) if ok else {}
@@ -2773,7 +2789,7 @@ class WorkflowCache:
 
     def __init__(self, path):
         self.path = path
-        data = read_json(path)
+        data = own_json(path)
         ok = isinstance(data, dict) and data.get("version") == WORKFLOW_CACHE_VERSION
         self.old = data if ok else {}
         self.old_runs = data["runs"] if ok and isinstance(data.get("runs"), dict) else {}
@@ -3966,7 +3982,7 @@ class ChatCache:
 
     def __init__(self, path):
         self.path = path
-        data = read_json(path)
+        data = own_json(path)
         ok = isinstance(data, dict) and data.get("version") == CHAT_CACHE_VERSION
         self.old = data if ok else {}
         self.data = {"version": CHAT_CACHE_VERSION, "peeks": {}, "edits": {}}
@@ -4105,14 +4121,16 @@ def file_size(path):
 NOT_PLAIN = "something that isn't a plain file"
 
 
-def bytes_to_compare(path, limit, head=False):
+def bytes_to_compare(path, limit, head=False, link=True):
     """A file a change is shown against: (its content, "") when it's a
     plain file of at most limit bytes (None: any size; head: a bigger one's
     first limit bytes), else (None, what it is: "a file of 18 MB",
     "something that isn't a plain file"); (None, "") when there's none.
-    (Opened without waiting, so a pipe put there is never read.)"""
+    (Opened without waiting, so a pipe put there is never read. link: a link
+    to a plain file is read as one; else it counts as nothing there.)"""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOCTTY", 0))
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOCTTY", 0)
+                     | (0 if link else os.O_NOFOLLOW))
     except (OSError, ValueError):  # (ValueError: a NUL in the path)
         return None, ""
     try:
@@ -4138,13 +4156,13 @@ def bytes_to_compare(path, limit, head=False):
         return data, ""
 
 
-def read_plain(path, limit=None, head=False):
-    """path's content when it's a plain file (or a link to one) of at most
+def read_plain(path, limit=None, head=False, link=True):
+    """path's content when it's a plain file (or, with link, a link to one) of at most
     limit bytes (None: any size; head: a bigger one's first limit bytes),
     else None: the reader of every file a repository, a chat or a host can
     name, so a link to a device, a pipe or a socket is never read nor
     waited for (bytes_to_compare)."""
-    return bytes_to_compare(path, limit, head)[0]
+    return bytes_to_compare(path, limit, head, link)[0]
 
 
 def text_to_compare(path):
@@ -4803,7 +4821,7 @@ def live_view(cache_root, sid, pid):
     another process's: the chat went on in another one)."""
     if not valid_id(sid or "") or not pid:
         return None
-    view = read_json(cache_root / LIVE / (sid + ".json"))
+    view = own_json(cache_root / LIVE / (sid + ".json"))
     if not isinstance(view, dict) or view.get("state") == "ended" or view.get("pid") not in (None, pid):
         return None
     return {k: view.get(k) for k in LIVE_FIELDS}
@@ -4874,7 +4892,7 @@ def review_key(chat_id, host=""):
 def load_reviewed(cache_root):
     """{review_key: when} of the chats marked reviewed (0: marked not
     reviewed, also if their last edit came before reviewed_since)."""
-    data = read_json(cache_root / REVIEWED)
+    data = own_json(cache_root / REVIEWED)
     chats = data.get("chats") if isinstance(data, dict) else None
     return {k: v for k, v in chats.items() if isinstance(v, (int, float))} if isinstance(chats, dict) else {}
 
@@ -4882,7 +4900,7 @@ def load_reviewed(cache_root):
 def reviewed_since(cache_root, now_ms):
     """Since when chats are to review: what they changed before the widget
     first looked isn't (else every chat that ever changed a file would be)."""
-    data = read_json(cache_root / REVIEWED)
+    data = own_json(cache_root / REVIEWED)
     if isinstance(data, dict) and isinstance(data.get("since"), (int, float)):
         return data["since"]
     try:
@@ -5030,7 +5048,7 @@ class TestsCache:
 
     def __init__(self, path):
         self.path = path
-        data = read_json(path)
+        data = own_json(path)
         ok = isinstance(data, dict) and data.get("version") == TESTS_CACHE_VERSION
         self.old = data if ok and isinstance(data.get("files"), dict) else {}
         self.data = {"version": TESTS_CACHE_VERSION, "files": {}}
@@ -5205,7 +5223,7 @@ class LinkCache:
 
     def __init__(self, path):
         self.path = path
-        data = kept_json(path)  # (old is only read: what changes is copied into data first)
+        data = kept_json(path, own=True)  # (old is only read: what changes is copied into data first)
         ok = isinstance(data, dict) and data.get("version") == self.VERSION
         self.old = data if ok else {}
         self.data = {"version": self.VERSION, "transcripts": {}, "firstUuid": {}, "holds": {}, "chats": {}, "moved": {}}
@@ -7702,15 +7720,21 @@ def requeue_reached(cache_root):
     change_queue(cache_root, edit=edit)
 
 
+def host_answers(cache_root):
+    """The folder of each host's and container's last answer (remote.py remember_answer), <host>.json: with what Talpy
+    Den acts on (state_dir), as a click runs the commands in it there."""
+    return state_dir(cache_root) / "hosts"
+
+
 def host_answer_for_keep(cache_root, host):
-    """host's last status answer, as remote.py keeps it (hosts/<host>.json,
+    """host's last status answer, as remote.py keeps it (host_answers,
     whichever copy of the widget asked): {"at": when it came, on this
     computer's clock; "offset": what to add to the host's times for this
     computer's; "result": the status there}, or None."""
     if not HOST_IDENT.match(host or ""):
         return None
     try:
-        saved = read_json(cache_root / "hosts" / (host + ".json"))
+        saved = own_json(host_answers(cache_root) / (host + ".json"))
     except (OSError, ValueError):
         return None
     answer = saved.get("answer") if isinstance(saved, dict) else None
@@ -7929,7 +7953,7 @@ class SlugCache:
 
     def __init__(self, path):
         self.path = path
-        data = read_json(path)
+        data = own_json(path)
         ok = isinstance(data, dict) and data.get("version") == self.VERSION
         self.old = data if ok else {}
         self.data = {"version": self.VERSION, "slugs": {}}
@@ -8111,7 +8135,7 @@ class PlanWrites:
 
     def __init__(self, path, home):
         self.path, self.home = path, os.fsencode(str(home))
-        data = read_json(path)
+        data = own_json(path)
         ok = isinstance(data, dict) and data.get("version") == self.VERSION and isinstance(data.get("files"), dict)
         self.old = data if ok else {}
         self.data = {"version": self.VERSION, "files": {}}
@@ -8582,7 +8606,7 @@ class PlanDirs:
 
     def __init__(self, path, save=True):
         self.path, self.saving = path, save
-        data = read_json(path)
+        data = own_json(path)
         ok = isinstance(data, dict) and data.get("version") == self.VERSION \
             and all(isinstance(data.get(s), dict) for s in self.SECTIONS)
         self.old = data if ok else {}
@@ -8945,7 +8969,7 @@ def plan_projects_of(ctx):
 
 
 def load_plan_projects(cache_root):
-    data = read_json(cache_root / PlanProjects.FILE)
+    data = own_json(cache_root / PlanProjects.FILE)
     plans = data.get("plans") if isinstance(data, dict) else None
     if not isinstance(plans, dict):
         return {}
@@ -8957,8 +8981,7 @@ def change_plan_projects(cache_root, put=None, forget=(), rename=None):
     """Note plans' projects (put: {slug: entry}), forget some, or carry one
     over to another name (rename: (old, new)), under a lock."""
     private_dir(cache_root)
-    with open(cache_root / "plan-projects.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with own_lock(cache_root, "plan-projects"):
         plans = load_plan_projects(cache_root)
         before = dict(plans)
         plans.update(put or {})
@@ -9556,7 +9579,7 @@ def find_chats(home, cache_root, extra_dirs, query, limit=FIND_LIMIT):
 # (ReplyTexts), so only the first search reads the transcripts, and later ones only what was appended since.
 REPLIES_SEP = "\x1e"  # after each reply in a chat's reply text
 REPLY_KEY_SEP = "\x1f"  # between a reply's key and its text
-REPLY_FILES, REPLY_PARTS = re.compile(r".+_\d+\.txt"), re.compile(r"\..+\.part")  # (ReplyTexts' files, and those on their way)
+REPLY_FILES, REPLY_PARTS = re.compile(r".+_\d+\.txt"), re.compile(r"\..+\.(part|tmp)")  # (ReplyTexts' files, and those on their way)
 REPLY_HEAD = 21  # a reply text file's first line: how much of its transcript it has read (b"%020d\n")
 # (a search of Claude's replies answers with what it read by then, "partial": the core waits 180 s for this computer's,
 # 170 s for an SSH host's, and the next search goes on from where this one stopped)
@@ -9609,13 +9632,10 @@ class ReplyTexts:
         """(how much of the transcript it has read, the text kept) of cache; (0, b"") for none, or for a transcript
         that got shorter since."""
         done, body = 0, b""
-        try:
-            with open(cache, "rb") as f:
-                head = f.read(REPLY_HEAD)
-                if len(head) == REPLY_HEAD and head.endswith(b"\n") and head[:-1].isdigit():
-                    done, body = int(head), f.read()
-        except OSError:
-            pass
+        data = read_plain(cache, 2 * st.st_size + 4096, link=False) or b""  # (a transcript's replies are no longer than it)
+        head = data[:REPLY_HEAD]
+        if len(head) == REPLY_HEAD and head.endswith(b"\n") and head[:-1].isdigit():
+            done, body = int(head), data[REPLY_HEAD:]
         return (0, b"") if done > st.st_size else (done, body)
 
     def cached(self, path, st):
@@ -9653,14 +9673,12 @@ class ReplyTexts:
     def _save(self, cache, done, text, fresh):
         head = b"%020d\n" % done
         try:
-            private_dir(self.folder)
+            own_dir(self.folder.parent, self.folder.name)
             if fresh or not cache.exists():
-                part = cache.with_name(f".{cache.name}.{os.getpid()}.part")
-                with open(open_new(part, 0o600), "wb") as f:
-                    f.write(head + text)
-                os.replace(part, cache)
+                write_atomic(cache, head + text, 0o600)
             else:  # (killed between the two writes: the text is read again next time, which only repeats it)
-                with open(cache, "r+b") as f:
+                # (never through a link another program put at its name, nor into a pipe)
+                with open(os.open(str(cache), os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC), "r+b") as f:
                     end = f.seek(0, os.SEEK_END)
                     try:
                         f.write(text)
@@ -9703,8 +9721,8 @@ def replies_lock(folder, deadline):
     stops as nobody reads its answer any more: reader_gone); yields whether it got the lock before deadline."""
     fd = None
     try:
-        with own_folder(folder.parent, folder.name) as own:
-            fd = os.open(".lock", os.O_WRONLY | os.O_CREAT | os.O_CLOEXEC, 0o600, dir_fd=own)
+        with own_folder(folder.parent, folder.name):
+            fd = os.open(str(state_dir(folder.parent) / "find-replies.lock"), os.O_WRONLY | os.O_CREAT | os.O_CLOEXEC, 0o600)
     except OSError:
         yield True   # (no lock to be had: as before)
         return
@@ -10266,8 +10284,7 @@ def tidy_due(home, now):
         pass
     try:
         private_dir(cache_dir(home))
-        os.close(os.open(str(stamp), os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600))
-        os.utime(str(stamp), (now, now))
+        touch_own(stamp, now)
     except OSError:
         return False  # (it would be asked every check)
     return any(os.path.lexists(str(p)) for p in (images_dir(home), videos_dir(home), cache_dir(home) / "shells"))
@@ -10711,7 +10728,7 @@ def chat_model(home, profile, chat_id, path=None):
         if named and (model is None or named.split("[")[0] == model):
             model = named
     for _, snap_path in snaps:
-        snap = read_json(snap_path)
+        snap = own_json(snap_path)
         if isinstance(snap, dict):
             part = lambda key: snap.get(key) if isinstance(snap.get(key), dict) else {}
             named, effort = part("model").get("id"), part("effort").get("level")
@@ -11935,19 +11952,11 @@ def stop_turn(job_id, now=None, forget=False):
     last few, locked while read and written); True where it can't be kept.
     forget: one that typed nothing after all is forgotten."""
     now = time.time() if now is None else now
-    path = cache_dir(Path.home()) / "stops.json"
+    root = cache_dir(Path.home())
+    path = root / "stops.json"
     try:
-        private_dir(path.parent)
-        f = os.fdopen(os.open(str(path), os.O_RDWR | os.O_CREAT, 0o600), "r+", encoding="utf-8")
-    except OSError:
-        return True
-    with f:
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX)
-            try:
-                seen = json.loads(f.read() or "{}")
-            except ValueError:
-                seen = {}
+        with own_lock(root, "stops"):
+            seen = own_json(path)
             seen = {k: t for k, t in (seen.items() if isinstance(seen, dict) else ())
                     if isinstance(t, (int, float)) and 0 <= now - t < BG_STOP_GAP}
             if forget:
@@ -11956,11 +11965,10 @@ def stop_turn(job_id, now=None, forget=False):
                 return False
             else:
                 seen[job_id] = now
-            f.seek(0)
-            f.truncate()
-            f.write(json.dumps(seen))
-        except OSError:
-            return True
+            private_dir(root)
+            write_json_atomic(path, seen, private=True)
+    except OSError:
+        pass
     return True
 
 
@@ -12694,11 +12702,7 @@ def log_go_on(cache_root, text, now=None):
     stamp = datetime.fromtimestamp(time.time() if now is None else now).strftime("%Y-%m-%d %H:%M:%S")
     path = cache_root / "go-on.log"
     private_dir(cache_root)
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            old = f.read().splitlines()
-    except OSError:
-        old = []
+    old = (read_plain(path, 4 << 20, link=False) or b"").decode("utf-8", "replace").splitlines()
     keep = old[-(GO_ON_LOG_LINES - 1):] + [f"{stamp}  {' '.join(text.split())}"]
     try:
         write_atomic(path, ("\n".join(keep) + "\n").encode("utf-8", "replace"), 0o600)
@@ -12722,9 +12726,8 @@ def elect_notifier(cache_root, instance, interval_ms, now_ms):
     """Note that this copy of the widget is running; is it the one that notifies?"""
     path = cache_root / "instances.json"
     private_dir(cache_root)
-    with open(cache_root / "instances.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        data = read_json(path)
+    with own_lock(cache_root, "instances"):
+        data = own_json(path)
         seen = {}
         for key, v in (data.items() if isinstance(data, dict) else []):
             # (a copy noted "in the future" was noted before the clock was set back: it counts as gone, too,
@@ -12830,7 +12833,7 @@ def place_fresh(cache_root, host, now_ms):
     if not isinstance(host, str) or "/" in host or host.startswith("."):
         return False
     try:
-        return now_ms - (cache_root / "hosts" / (host + ".json")).stat().st_mtime * 1000 <= JOBS_HOST_FRESH_MS
+        return now_ms - (host_answers(cache_root) / (host + ".json")).stat().st_mtime * 1000 <= JOBS_HOST_FRESH_MS
     except OSError:
         return False
 
@@ -12841,9 +12844,8 @@ def publish_jobs(path, cache_root, host, jobs, now_ms, accounts=None):
     fresh, and write it if anything changed; True when it wrote. This computer's come first, then each
     place's by its name."""
     private_dir(cache_root)
-    with open(cache_root / "jobs.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        old = read_json(path)
+    with own_lock(cache_root, "jobs"):
+        old = own_json(path)
         old = old if isinstance(old, dict) and old.get("version") == JOBS_FILE_VERSION else None
 
         def merged(key, mine):
@@ -12912,14 +12914,22 @@ def save_shared_settings(cache_root, by, values, now_ms, unless_default=False):
 
 CLEANUP_SETTING_FILE = "cleanup.json"  # (in the state folder: what's deleted is decided there, never in the cache)
 CLEANUP_CHANGED_FILE = "cleanup-claude.json"  # (there too: what each settings.json said before it, cleanup.load_changed)
-CLEANUP_STAMP = "cleanup-ran"  # (in the cache: touched as a run starts)
+CLEANUP_STAMP = "cleanup-ran"  # (in the state folder: touched as a run starts)
 CLEANUP_EVERY_S = 86400
+
+
+KEPT_FILES = ("stars.json", "keep.json", "queue.json", "hidden.json")  # (in the state folder: what the cleanup spares by)
 
 
 def kept_on(cache_root, host=""):
     """(chat ids, plan slugs) that stay on host ("": this computer) whoever
     cleans up, as kept on this computer: starred, keeping going, a queued
-    go-on or plan."""
+    go-on or plan. OSError when one of KEPT_FILES is there but can't be read:
+    what stays isn't known then, and nothing may go."""
+    for name in KEPT_FILES:
+        path = state_dir(cache_root) / name
+        if not isinstance(read_json(path), dict) and os.path.lexists(str(path)):
+            raise OSError(f"what you starred, hid or keep going can't be read ({path}): nothing was deleted")
     stars = starred_of(load_stars(cache_root), host)
     chats, plans = set(stars["chats"]), set(stars["plans"])
     chats |= {k["chat"] for k in load_keep(cache_root)["chats"] if k["host"] == host}
@@ -12978,7 +12988,7 @@ def cleanup_due(cache_root, now):
         changed = os.stat(str(state_dir(cache_root) / CLEANUP_SETTING_FILE)).st_mtime
     except OSError:
         changed = 0.0  # (never set: Claude Code's own cleanup)
-    stamp = Path(cache_root) / CLEANUP_STAMP
+    stamp = state_dir(cache_root) / CLEANUP_STAMP
     try:
         ran = os.stat(str(stamp)).st_mtime
     except OSError:
@@ -12987,11 +12997,10 @@ def cleanup_due(cache_root, now):
         return False
     data = read_json(state_dir(cache_root) / CLEANUP_SETTING_FILE)
     due = isinstance(data, dict) and (data.get("mode") == "talpy" or data.get("pending") is True) \
-        or shares_chats(Path.home()) or bool(names_in(Path(cache_root) / "hosts"))  # (a host may: cleanup.has_store)
+        or shares_chats(Path.home()) or bool(names_in(host_answers(cache_root)))  # (a host may: cleanup.has_store)
     try:  # (asked again in a day, or once the setting changes)
-        private_dir(Path(cache_root))
-        os.close(os.open(str(stamp), os.O_CREAT | os.O_WRONLY, 0o600))
-        os.utime(str(stamp), (now, now))
+        private_dir(stamp.parent)
+        touch_own(stamp, now)
     except OSError:
         return False  # (it would be asked every check)
     return due
@@ -13011,11 +13020,10 @@ def start_cleanup(cache_root, extra_dirs=()):
     script = os.path.join(os.path.dirname(os.path.abspath(here)), "cleanup.py") if here else ""
     if not script or not os.path.isfile(script):
         return False
-    stamp = Path(cache_root) / CLEANUP_STAMP
+    stamp = state_dir(cache_root) / CLEANUP_STAMP
     try:
-        private_dir(Path(cache_root))
-        os.close(os.open(str(stamp), os.O_CREAT | os.O_WRONLY, 0o600))
-        os.utime(str(stamp), None)
+        private_dir(stamp.parent)
+        touch_own(stamp)
     except OSError:
         pass
     import subprocess
@@ -13227,7 +13235,7 @@ def plan_limits(snapshot_root, profiles, now_ms):
             break  # (the cache's are newer than all the rest)
         if newest is not None and t <= newest and len(readings) > ENDED_WINDOWS_LOOKBACK:
             break  # (none of the rest is newer, and with_ended_windows has enough)
-        snap = read_json(path)
+        snap = own_json(path)
         limits = snap.get("rate_limits") if isinstance(snap, dict) else None
         if not isinstance(limits, dict) or not limits or not snapshot_of(snap, [p.real for p in profiles]):
             continue  # (no plan usage in it, or another account's folder of the same name)
@@ -13368,7 +13376,7 @@ def save_usage_past(cache_root, ended, now_ms, history=None):
         except OSError:
             pass
         return
-    data = read_json(path)
+    data = own_json(path)
     past = data.get("windows") if isinstance(data, dict) and data.get("version") == USAGE_PAST_VERSION else None
     past = [w for w in past if isinstance(w, dict) and isinstance(w.get("resetsAt"), (int, float))] \
         if isinstance(past, list) else []
@@ -13408,7 +13416,7 @@ class UsageHistory:
 
     def __init__(self, path):
         self.path = path
-        data = read_json(path)
+        data = own_json(path)
         ok = isinstance(data, dict) and data.get("version") == USAGE_HISTORY_VERSION and isinstance(data.get("groups"), dict)
         self.groups = data["groups"] if ok else {}
         self.changed = False
@@ -13612,7 +13620,7 @@ def fetch_usage_now(home, cache_root, extra_dirs=(), now=None):
 
 def usage_fetches(cache_root):
     """{profile key (its real folder): when a fetch of its plan usage started}."""
-    data = read_json(cache_root / "usage-check.json")
+    data = own_json(cache_root / "usage-check.json")
     started = data.get("started") if isinstance(data, dict) else None
     return {k: t for k, t in started.items() if number(t) is not None} if isinstance(started, dict) else {}
 
@@ -13623,12 +13631,10 @@ def claim_usage_refresh(cache_root, key, now_ms, every_ms):
     (the interval), or when another one is deciding right now; when it is,
     it's noted."""
     private_dir(cache_root)
-    with open(cache_root / "usage-check.lock", "a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+    with own_lock(cache_root, "usage-check", wait=False) as held:
+        if not held:
             return False
-        data = read_json(cache_root / "usage-check.json")
+        data = own_json(cache_root / "usage-check.json")
         started = data.get("started") if isinstance(data, dict) else None
         started = {k: t for k, t in (started.items() if isinstance(started, dict) else ())
                    if number(t) is not None and now_ms - t < 86400_000}  # (a day on, forgotten)
@@ -13684,7 +13690,7 @@ def refresh_usage(home, cache_root, due, now_ms, every_ms):
     if claude is None:
         return []
     folder = cache_root / USAGE_CHECK_DIR
-    private_dir(folder)
+    own_dir(cache_root, USAGE_CHECK_DIR)
     started = []
     for p in due:
         if not claim_usage_refresh(cache_root, str(p.real), now_ms, every_ms):
@@ -13736,14 +13742,15 @@ def token_cache_path(cache_root, profile):
 
 
 TOKEN_CACHE_KEEP_S = 7 * 86400  # another profile's token cache, not updated for this long, goes
-TOKEN_CACHE_NAME = re.compile(r"^tokens-.+-[0-9a-f]{8}\.json$")  # token_cache_path's names
+TOKEN_CACHE_NAME = re.compile(r"^tokens-.+-[0-9a-f]{8}\.json$")  # token_cache_path's names, an older version's too
+OLDEST_TOKEN_CACHE_NAME = re.compile(r"^tokens-\.claude[A-Za-z0-9_.-]*\.json$")  # (the first ones': no hash at the end)
 
 
 def prune_token_caches(cache_root, profiles, now=None):
-    """Delete token caches of profiles that are gone (or of an older format).
+    """Delete token caches of profiles that are gone (or of an older version).
     Another copy of this script may watch other profiles (its own extra
     config dirs), so a cache this copy doesn't know is only deleted once no
-    copy has updated it for a while."""
+    copy has updated it for a while. Nothing but what has such a name."""
     keep = {token_cache_path(cache_root, p).name for p in profiles}
     now = time.time() if now is None else now
     try:
@@ -13751,8 +13758,10 @@ def prune_token_caches(cache_root, profiles, now=None):
     except OSError:
         return
     for f in files:
-        older_format = not TOKEN_CACHE_NAME.match(f.name)
-        if f.name not in keep and (older_format or now - (mtime(f) or now) > TOKEN_CACHE_KEEP_S):
+        ours = TOKEN_CACHE_NAME.match(f.name)
+        if f.name in keep or not (ours or OLDEST_TOKEN_CACHE_NAME.match(f.name)):
+            continue
+        if not ours or now - (mtime(f) or now) > TOKEN_CACHE_KEEP_S:
             try:
                 f.unlink()
             except OSError:
@@ -14044,11 +14053,11 @@ def load_token_cache(cache_root, profile, now, lock_held):
 
     def valid(cache):
         return cache if isinstance(cache, dict) and cache.get("version") == CACHE_VERSION else empty_token_cache()
-    cache = valid(kept_json(path))
+    cache = valid(kept_json(path, own=True))
     since = now - (number(cache.get("scannedAt")) or 0)
     # a scan "from the future" (the clock was set back since) is due too
     if lock_held and (since >= TOKEN_SCAN_INTERVAL or since < -TOKEN_SCAN_INTERVAL):
-        cache = scan_transcripts(profile, valid(read_json(path)), now)
+        cache = scan_transcripts(profile, valid(own_json(path)), now)
         try:
             write_json_atomic(path, cache)
         except OSError:
@@ -14131,8 +14140,31 @@ class ScanLock:
 # ---------------------------------------------------------------- dismissed sessions
 
 
+_ROOTS = set()  # (the cache folders own_root looked at in this run, or this status check: start_check)
+
+
 def cache_dir(home):
-    return Path(os.environ.get("XDG_CACHE_HOME") or home / ".cache") / "talpy-den"
+    return own_root(Path(os.environ.get("XDG_CACHE_HOME") or home / ".cache") / "talpy-den")
+
+
+def own_root(root):
+    """root, Talpy Den's cache folder, looked at once a run (and once a status check): a link there is followed only
+    when the folder was one, to the same place, at the first run that noted it (note_root). Else another program put
+    it there (it may be given ~/.cache alone, and names a folder of yours it can't write in itself): it goes, and a
+    folder of our own takes its place."""
+    key = str(root)
+    if key in _ROOTS:
+        return root
+    _ROOTS.add(key)
+    try:
+        if stat.S_ISLNK(os.lstat(key).st_mode):
+            note = read_json(state_dir(root) / ROOT_NOTE, 65536)
+            if not isinstance(note, dict) or note.get("link") != os.path.realpath(key):
+                os.unlink(key)
+                os.mkdir(key, 0o700)
+    except OSError:
+        pass
+    return root
 
 
 # What Talpy Den acts on by itself is kept apart from the cache: other
@@ -14141,10 +14173,21 @@ def cache_dir(home):
 # the settings every copy takes over, the rules the Permissions tab undoes,
 # which user Talpy Den works as in a container or the containers VS Code may
 # attach to, nor answer a permission prompt, nor silence a chat's
-# notifications (marks.json: Notify me). STATE_FILES are those an older
-# version kept in the cache, which the first check moves (move_to_state);
-# marks.json was always kept in state, so it's never taken from the cache.
+# notifications (marks.json: Notify me), name the claude command to run
+# (claude.json) or what a click runs on a host (hosts/), change the code sent
+# there (packed/), nor take away what keeps a chat from the cleanup (stars.json,
+# hidden.json, cleanup-noted/). STATE_FILES are those an older version kept in the cache, which
+# the first check moves (move_to_state), STATE_LISTS those moved since 2.0;
+# marks.json was always kept in state, so it's never taken from the cache, and
+# LEFT_BEHIND, what names something to run or is worked out again anyway, is
+# deleted there, never taken either.
+# Every lock is in state too (own_lock): one held for good, or a pipe under
+# its name, would stop every check.
 STATE_FILES = ("queue.json", "keep.json", "settings.json", "rules.json", "containers.json")
+STATE_LISTS = ("stars.json", "hidden.json")
+LEFT_BEHIND = ("claude.json", "hosts", "packed", "cleanup-noted", "cleanup-ran")
+STATE_MOVED, STATE_MOVED_LISTS = ".moved", ".moved-lists"  # (once each: the marks that they were)
+ROOT_NOTE = "cache-folder.json"  # (what the cache folder was then: {"link": where the link to it leads, or null})
 _STATE = {}  # (state_dir's answers)
 
 
@@ -14168,18 +14211,21 @@ def state_dir(cache_root):
         else:
             state = cache_root.parent / "state" / cache_root.name
         _STATE[key] = state
-        if not os.path.exists(state / ".moved"):
+        if not os.path.exists(state / STATE_MOVED_LISTS):
             move_to_state(cache_root, state)
     return state
 
 
 def move_to_state(cache_root, state):
-    """STATE_FILES an older version kept in the cache move to state, at the
-    first check (.moved notes it, so one put in the cache later is never
-    taken): under a lock, so two checks starting at once move them once and
-    anything else needing them waits until they're there. A file already in
-    state stays; the cache's copy goes either way."""
-    there = [n for n in STATE_FILES if os.path.lexists(cache_root / n)]
+    """What an older version kept in the cache moves to state, at the first
+    check (STATE_FILES: STATE_MOVED notes it; STATE_LISTS: STATE_MOVED_LISTS;
+    so one put in the cache later is never taken): under a lock, so two checks
+    starting at once move them once and anything else needing them waits until
+    they're there. A file already in state stays; the cache's copy goes either
+    way, but for STATE_LISTS': an older version still in use beside this one
+    (a desktop widget's) cleans up by the stars it finds there."""
+    names = (() if os.path.exists(state / STATE_MOVED) else STATE_FILES) + STATE_LISTS
+    there = [n for n in names if os.path.lexists(cache_root / n)]
     try:  # (made now, with nothing to move too: only what an older version left is ever taken)
         private_dir(state)
         fd = os.open(str(state / ".moved.lock"), os.O_CREAT | os.O_RDWR | getattr(os, "O_CLOEXEC", 0), 0o600)
@@ -14187,32 +14233,68 @@ def move_to_state(cache_root, state):
         return
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
-        if os.path.exists(state / ".moved"):
+        if os.path.exists(state / STATE_MOVED_LISTS):
             return
         for name in there:
+            if name in STATE_FILES and os.path.exists(state / STATE_MOVED):  # (moved while this one waited)
+                continue
             old, new = cache_root / name, state / name
             try:
                 if not os.path.lexists(new):
-                    data = read_plain(old)  # (a plain file only, as one of ours is)
+                    data = read_plain(old, OWN_JSON_MAX, link=False)  # (a plain file only, as one of ours is)
                     if data is not None:
-                        try:
-                            os.rename(old, new)  # (in one go; another disk: a copy)
-                            continue
-                        except OSError:
-                            write_atomic(new, data, 0o600, new=True)
-                os.unlink(old)
+                        write_atomic(new, data, 0o600, new=True)
+                if name not in STATE_LISTS:
+                    os.unlink(old)
             except OSError:
                 pass
-        for name in ("queue.lock", "keep.lock", ".containers.lock"):  # (theirs: unused now)
-            try:
-                os.unlink(cache_root / name)
-            except OSError:
-                pass
-        os.close(os.open(str(state / ".moved"), os.O_CREAT | os.O_WRONLY, 0o600))
+        note_root(cache_root, state)
+        leave_behind(cache_root)
+        for mark in (STATE_MOVED, STATE_MOVED_LISTS):
+            os.close(os.open(str(state / mark), os.O_CREAT | os.O_WRONLY, 0o600))
     except OSError:
         pass
     finally:
         os.close(fd)
+
+
+def note_root(cache_root, state):
+    """Note what the cache folder is now, for own_root: a folder (or nothing yet), or a link and where it leads (you
+    may keep it on another disk)."""
+    link = os.path.realpath(str(cache_root)) if os.path.islink(str(cache_root)) else None
+    write_atomic(state / ROOT_NOTE, json.dumps({"link": link}).encode(), 0o600)
+
+
+def leave_behind(cache_root):
+    """LEFT_BEHIND and the locks kept in the cache until now go from there."""
+    try:
+        with own_folder(cache_root) as folder:
+            for name in os.listdir(folder):
+                if name in LEFT_BEHIND or name.endswith(".lock"):
+                    try:
+                        take_out(folder, name)
+                    except (OSError, RecursionError):
+                        pass
+    except OSError:
+        pass
+
+
+@contextlib.contextmanager
+def own_lock(cache_root, name, wait=True):
+    """Held (with) while name's file is read, changed and written: every copy of Talpy Den does. In the state folder,
+    never the cache. wait: for the one that holds it; else whether it's held now is what with gives."""
+    state = state_dir(cache_root)
+    private_dir(state)
+    fd = os.open(str(state / (name + ".lock")), os.O_CREAT | os.O_RDWR | getattr(os, "O_CLOEXEC", 0), 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+            held = True
+        except BlockingIOError:
+            held = False
+        yield held
+    finally:
+        os.close(fd)  # (the lock goes with it)
 
 
 def adopt_legacy_dirs(home):
@@ -14220,6 +14302,7 @@ def adopt_legacy_dirs(home):
     (in the cache and in ~/.local/share), move to talpy-den. A link stays under
     the old name: Claude's settings (the hooks) and the status-line snippet
     still name it until the next ./install.sh brings them up to date."""
+    cache_dir(home)  # (looked at first: nothing moves through a link another program put in its place)
     for base in (Path(os.environ.get("XDG_CACHE_HOME") or home / ".cache"),
                  Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share")):
         old, new = base / "claude-widget", base / "talpy-den"
@@ -14241,8 +14324,8 @@ def adopt_legacy_dirs(home):
 #
 # Chats and plans you starred stay at hand: each account lists its starred
 # ones however old they are (group["starred"], group["starredPlans"]). The
-# stars are this computer's (stars.json in the widget's cache, an SSH host's
-# under its name): the status run on a host gets that host's from here
+# stars are this computer's (stars.json in the state folder, as Talpy Den's
+# cleanup keeps what's in it; an SSH host's under its name): the status run on a host gets that host's from here
 # (remote.status: --starred-chats, --starred-plans).
 
 STAR_KINDS = ("chats", "plans")
@@ -14251,7 +14334,7 @@ STAR_KINDS = ("chats", "plans")
 def load_stars(cache_root):
     """{"chats": [{"id", "host"}], "plans": [{"id", "host"}]}: what you
     starred, in the order you did ("host": "" for this computer's)."""
-    data = read_json(cache_root / "stars.json")
+    data = read_json(state_dir(cache_root) / "stars.json")
     data = data if isinstance(data, dict) else {}
     valid = {"chats": valid_id, "plans": lambda v: isinstance(v, str) and bool(PLAN_SLUG.match(v))}
     out = {}
@@ -14266,15 +14349,14 @@ def change_stars(cache_root, kind, item_id, host="", on=True):
     """Star a chat or a plan (kind "chats" or "plans"), or (not on) not any
     more, under a lock: every copy of the widget writes stars.json."""
     private_dir(cache_root)
-    with open(cache_root / "stars.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with own_lock(cache_root, "stars"):
         stars = load_stars(cache_root)
         items = [i for i in stars[kind] if (i["id"], i["host"]) != (item_id, host or "")]
         if on:
             items.append({"id": item_id, "host": host or ""})
         if items != stars[kind]:
             stars[kind] = items
-            write_json_atomic(cache_root / "stars.json", stars)
+            write_json_atomic(state_dir(cache_root) / "stars.json", stars, private=True)
 
 
 def starred_of(stars, host=""):
@@ -14592,7 +14674,7 @@ def load_bookmarks(cache_root, chat, host=""):
     from, which has the message too: bookmarks_moved), and its file's version; ([], 0)
     when it has none (no file: one failed open). Malformed ones are left out."""
     path = bookmarks_path(cache_root, chat, host)
-    data = read_json(path, BOOKMARKS_READ) if path is not None else None
+    data = own_json(path, BOOKMARKS_READ) if path is not None else None
     if not isinstance(data, dict):
         return [], 0
     marks, seen, key_ok = [], set(), BOOKMARK_KEY.fullmatch
@@ -14616,7 +14698,7 @@ def load_bookmarks(cache_root, chat, host=""):
 
 def copied_to(path):
     """The chat a bookmark (or side-question) file's entries were copied to (bookmarks_moved), or ""."""
-    data = read_json(path, max(BOOKMARKS_READ, SIDES_READ))
+    data = own_json(path, max(BOOKMARKS_READ, SIDES_READ))
     to = data.get("to") if isinstance(data, dict) else None
     return to if valid_id(to) else ""
 
@@ -14625,9 +14707,7 @@ def save_bookmarks(cache_root, chat, host, marks, v, to=None):
     """Write a chat's bookmark file (in folders only you can open, a file only you can read; in one go).
     to: the chat they were copied to (copied_to; None: as the file says)."""
     to = copied_to(bookmarks_path(cache_root, chat, host)) if to is None else to
-    private_dir(Path(cache_root) / BOOKMARKS_DIR)
-    if host:
-        private_dir(bookmarks_folder(cache_root, host))
+    own_dir(cache_root, *bookmarks_folder(cache_root, host).relative_to(cache_root).parts)
     data = {"chat": chat, "host": host or "", "v": v, "marks": marks, **({"to": to} if to else {})}
     write_json_atomic(bookmarks_path(cache_root, chat, host), data, private=True)
 
@@ -14636,8 +14716,7 @@ def save_bookmarks(cache_root, chat, host, marks, v, to=None):
 def bookmarks_lock(cache_root):
     """Every copy of pane.py and of the status check changes bookmark files under it."""
     private_dir(Path(cache_root))
-    with open(Path(cache_root) / "bookmarks.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with own_lock(cache_root, "bookmarks"):
         yield
 
 
@@ -14855,7 +14934,7 @@ def load_sides(cache_root, chat, host="", now_ms=None):
     """(items, v): a chat's side questions, oldest first, and its file's
     version; ([], 0) when it has none. Malformed ones are left out."""
     path = sides_path(cache_root, chat, host)
-    data = read_json(path, SIDES_READ) if path is not None else None
+    data = own_json(path, SIDES_READ) if path is not None else None
     if not isinstance(data, dict):
         return [], 0
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
@@ -14873,9 +14952,7 @@ def save_sides(cache_root, chat, host, items, v, to=None):
     """Write a chat's side-question file (in folders only you can open, a file only you can read; in one go).
     to: as save_bookmarks'."""
     to = copied_to(sides_path(cache_root, chat, host)) if to is None else to
-    private_dir(Path(cache_root) / SIDES_DIR)
-    if host:
-        private_dir(sides_folder(cache_root, host))
+    own_dir(cache_root, *sides_folder(cache_root, host).relative_to(cache_root).parts)
     kept = [{k: val for k, val in s.items() if k != "pending"} for s in items]
     write_json_atomic(sides_path(cache_root, chat, host), {"chat": chat, "host": host or "", "v": v, "items": kept,
                                                              **({"to": to} if to else {})}, private=True)
@@ -14885,8 +14962,7 @@ def save_sides(cache_root, chat, host, items, v, to=None):
 def sides_lock(cache_root):
     """Every copy of pane.py (a question on its way, one removed) changes side-question files under it."""
     private_dir(Path(cache_root))
-    with open(Path(cache_root) / "side-questions.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with own_lock(cache_root, "side-questions"):
         yield
 
 
@@ -15085,7 +15161,7 @@ SEEN_MAX = 500
 
 def load_seen(cache_root):
     """{review_key: ms} of the chats a Talpy Chat window showed."""
-    data = read_json(Path(cache_root) / SEEN)
+    data = own_json(Path(cache_root) / SEEN)
     chats = data.get("chats") if isinstance(data, dict) else None
     return {k: v for k, v in chats.items() if type(v) is int and v > 0} if isinstance(chats, dict) else {}
 
@@ -15098,8 +15174,7 @@ def seen_mark(cache_root, chat, host=""):
 @contextlib.contextmanager
 def seen_lock(cache_root):
     private_dir(Path(cache_root))
-    with open(Path(cache_root) / "seen.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with own_lock(cache_root, "seen"):
         yield
 
 
@@ -15163,7 +15238,7 @@ def seen_moved(cache_root, moves, host=""):
 
 def load_dismissed(cache_root):
     """Finished sessions the user removed from the widget's list: {session id: when}."""
-    data = read_json(cache_root / "dismissed.json")
+    data = own_json(cache_root / "dismissed.json")
     sessions = data.get("sessions") if isinstance(data, dict) else None
     return dict(sessions) if isinstance(sessions, dict) else {}
 
@@ -15180,8 +15255,7 @@ def change_dismissed(cache_root, add=None, forget=(), now_ms=None):
     under a lock: every copy of this script and jump.py write it. The
     sessions removed now."""
     private_dir(cache_root)
-    with open(cache_root / "dismissed.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with own_lock(cache_root, "dismissed"):
         sessions = load_dismissed(cache_root)
         before = dict(sessions)
         for i in forget:
@@ -15233,7 +15307,7 @@ def hidden_id_ok(kind, item_id):
 def load_hidden(cache_root):
     """{"plans": {slug: when}, "memories": {key: when}, "projects": {folder: when},
     "accounts": {folder name: when}}: what you hid."""
-    data = read_json(cache_root / "hidden.json")
+    data = read_json(state_dir(cache_root) / "hidden.json")
     data = data if isinstance(data, dict) else {}
     out = {}
     for kind in HIDDEN_KINDS:
@@ -15247,8 +15321,7 @@ def change_hidden(cache_root, kind, add=None, forget=(), clear=False, now_ms=Non
     "accounts") under a lock: every copy of Talpy Den writes hidden.json.
     What's hidden of it now."""
     private_dir(cache_root)
-    with open(cache_root / "hidden.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with own_lock(cache_root, "hidden"):
         hidden = load_hidden(cache_root)
         before = dict(hidden[kind])
         if clear:
@@ -15258,7 +15331,7 @@ def change_hidden(cache_root, kind, add=None, forget=(), clear=False, now_ms=Non
         if add is not None:
             hidden[kind][add] = int(time.time() * 1000) if now_ms is None else now_ms
         if hidden[kind] != before:
-            write_json_atomic(cache_root / "hidden.json", hidden)
+            write_json_atomic(state_dir(cache_root) / "hidden.json", hidden, private=True)
         return hidden[kind]
 
 
@@ -15493,7 +15566,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         moved_accounts=load_moved_accounts(cache_root),
     )
     due = []  # the profiles whose plan usage Claude Code fetches now (refresh_usage)
-    with ScanLock(cache_root / "tokens.lock") as lock:
+    with ScanLock(state_dir(cache_root) / "tokens.lock") as lock:
         # read with the lock: the check holding it is the one that writes it
         usage = UsageHistory(cache_root / "usage.json")
         usage.history = history
@@ -16167,7 +16240,7 @@ def cached_vscode_lookup(home, cache_root, now):
     place = "\0".join(os.environ.get(name) or "" for name in ("PATH", "XDG_CONFIG_HOME"))
     key = hashlib.sha256(os.fsencode(place)).hexdigest()[:12]
     fresh = lambda e: isinstance(e, dict) and 0 <= now - (number(e.get("at")) or 0) < VSCODE_CHECK_INTERVAL
-    saved = read_json(path)
+    saved = own_json(path)
     saved = {k: e for k, e in saved.items() if fresh(e)} if isinstance(saved, dict) else {}
     if key in saved and saved[key].get("stamp") == stamp:
         value = saved[key].get("value")
@@ -16830,7 +16903,8 @@ def cached_find_claude(home, cache_root, now):
     found = find_claude(home, bundled=False)
     if found != "claude":
         return found
-    path = cache_root / "claude.json"
+    state = state_dir(cache_root)  # (never the cache: it names a program to run)
+    path = state / "claude.json"
     saved = read_json(path)
     saved = saved if isinstance(saved, dict) else {}
     kept = dict(saved)
@@ -16851,8 +16925,8 @@ def cached_find_claude(home, cache_root, now):
             kept.update(stamp=stamp, bundled=bundled)
     if kept != saved:
         try:
-            private_dir(cache_root)
-            write_json_atomic(path, kept)
+            private_dir(state)
+            write_json_atomic(path, kept, private=True)
         except OSError:
             pass
     return found or (bundled if isinstance(bundled, str) else None)

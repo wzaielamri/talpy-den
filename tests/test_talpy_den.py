@@ -2024,6 +2024,36 @@ class StateTests(Fixture):
         td._STATE.clear()
         self.assertEqual(td.load_keep(fresh)["chats"], [])
 
+    def test_your_stars_and_hidden_accounts_move_once_too(self):
+        # (gone or forged in the cache, they'd no longer keep a chat from the cleanup)
+        state = Path(self.tmp.name) / "state/cache"
+        write(state / ".moved", "")  # (as an update from a version that moved the others already finds it)
+        write(self.cache / "queue.json", {"tasks": [{"id": "task2", "prompt": "planted"}]})
+        write(self.cache / "stars.json", {"chats": [{"id": "abcdef12", "host": "lab"}], "plans": []})
+        write(self.cache / "hidden.json", {"accounts": {".claude-work": 1}})
+        self.assertEqual(td.starred_of(td.load_stars(self.cache), "lab")["chats"], {"abcdef12"})
+        self.assertEqual(td.load_hidden(self.cache)["accounts"], {".claude-work": 1})
+        self.assertEqual(td.load_queue(self.cache), [], "the queue was moved before: never again")
+        for name in ("stars.json", "hidden.json"):
+            self.assertEqual(oct((state / name).stat().st_mode & 0o777), "0o600")
+            os.unlink(self.cache / name)  # (an older version beside this one reads it, this one doesn't)
+        td._STATE.clear()
+        write(self.cache / "hidden.json", {"accounts": {}})
+        td.change_stars(self.cache, "chats", "beef0123")
+        self.assertEqual([s["id"] for s in td.load_stars(self.cache)["chats"]], ["abcdef12", "beef0123"])
+        self.assertEqual(td.load_hidden(self.cache)["accounts"], {".claude-work": 1})
+
+    def test_nothing_in_the_cache_names_a_program_or_a_hosts_command(self):
+        planted = self.cache / "x"
+        write(planted, "#!/bin/sh\n")
+        planted.chmod(0o755)
+        write(self.cache / "claude.json", {"at": self.now, "path": str(planted), "bundled": str(planted), "stamp": []})
+        write(self.cache / "hosts/lab.json", {"at": 1, "answer": {"ok": True, "result": {"groups": []}}})
+        with mock.patch.object(td, "find_claude", return_value="claude"), mock.patch.object(td, "bundled_claude", return_value=None):
+            self.assertIsNone(td.cached_find_claude(self.home, self.cache, self.now))
+        self.assertIsNone(td.host_answer_for_keep(self.cache, "lab"))
+        self.assertFalse((self.cache / "claude.json").exists() or (self.cache / "hosts").exists(), "gone from there")
+
 
 class MarkTests(Fixture):
     """A chat's colour and Notify me (marks.json): kept as its star and keep going are, every client of the core
@@ -3766,10 +3796,10 @@ class JobsFileTests(unittest.TestCase):
         self.assertFalse(self.here(9500))
 
     def test_each_machines_chats(self):
-        (self.cache / "hosts").mkdir(parents=True)
+        td.host_answers(self.cache).mkdir(parents=True)
 
         def answered(host, at_ms):   # (remote.py keeps each place's last answer there)
-            kept = self.cache / "hosts" / (host + ".json")
+            kept = td.host_answers(self.cache) / (host + ".json")
             kept.write_text("{}")
             os.utime(str(kept), (at_ms / 1000, at_ms / 1000))
         now = 10_000_000
@@ -4594,7 +4624,7 @@ class UsageRefreshTests(UsageFetchFixture):
         self.assertEqual(len(self.check(now=self.now + 301)), 1)
         # another copy deciding right now: this one leaves it
         import fcntl
-        with open(self.cache / "usage-check.lock", "a") as lock:
+        with open(td.state_dir(self.cache) / "usage-check.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             self.assertEqual(self.check(now=self.now + 700), [])
         self.assertEqual(len(self.check(now=self.now + 700)), 1)

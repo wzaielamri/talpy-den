@@ -1335,7 +1335,7 @@ def listed_host_session(job_id):
     answers (only files whose name is a host name); None if none lists it."""
     import remote
     try:
-        names = [f.stem for f in (td.cache_dir(Path.home()) / remote.ANSWERS_DIR).glob("*.json")]
+        names = [f.stem for f in td.host_answers(td.cache_dir(Path.home())).glob("*.json")]
     except OSError:
         return None
     hosts = []
@@ -1388,12 +1388,12 @@ def taker_alive(home):
     """Whether a Talpy Den front end that takes open requests runs: a widget that checked lately (instances.json),
     or the VS Code window that speaks for all (its leader file names a running process)."""
     cache, now = td.cache_dir(home), time.time() * 1000
-    widgets = td.read_json(cache / "instances.json")
+    widgets = td.own_json(cache / "instances.json")
     for w in widgets.values() if isinstance(widgets, dict) else []:
         seen, every = (td.number(w.get("seen")), td.number(w.get("interval"))) if isinstance(w, dict) else (None, None)
         if seen is not None and now - seen <= max(TAKER_FRESH_MS, 3 * (every or 0)):
             return True
-    leader = td.read_json(cache / "vscode-notify.json")
+    leader = td.own_json(cache / "vscode-notify.json")
     pid = leader.get("pid") if isinstance(leader, dict) else None
     if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
         try:
