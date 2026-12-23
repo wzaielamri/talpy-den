@@ -195,3 +195,25 @@ test("a project you clicked keeps its buttons no longer than the pointer is on i
   await page.keyboard.press("Tab");
   assert.equal(await shown(), 1);
 });
+
+test("a chat's right-click menu stays clear of the page's scroll bar, its submenus too", skip, async () => {
+  await dashboard("", ".session", 440, 700);
+  const room = await page.evaluate(() => document.documentElement.clientWidth);
+  assert.ok(room < 440, "the page scrolls");
+  for (const x of [170, 178, 400]) {
+    await page.locator(".session").first().evaluate((row, at) => {
+      row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: at, clientY: row.getBoundingClientRect().top + 20 }));
+    }, x);
+    const menu = page.locator(".toolbar-menu");
+    await menu.first().waitFor({ timeout: 5000 });
+    await menu.getByRole("menuitem", { name: /^Open in/ }).focus();
+    await page.keyboard.press("ArrowRight");
+    for (const box of await page.locator(".toolbar-menu, .toolbar-menu [role=menu]").all()) {
+      const b = (await box.boundingBox())!;
+      assert.ok(b.x >= 0 && b.x + b.width <= room + 0.5, `at ${x}: ${b.x} to ${b.x + b.width} of ${room}`);
+    }
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await menu.first().waitFor({ state: "detached", timeout: 5000 });
+  }
+});
