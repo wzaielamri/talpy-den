@@ -8,7 +8,7 @@
 
 import { Component, type ComponentChildren } from "preact";
 import { useMemo } from "preact/hooks";
-import { askedShows, foldOf, numberedPictures, THINKING_TIP, type Fold, type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
+import { askedShows, foldOf, numberedPictures, thinkingTip, type Fold, type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
 import { BlinkDot } from "../components/BlinkDot";
 import { Diff, ToolDetail } from "../components/CodeView";
 import { MadeLine } from "../components/MadeLine";
@@ -203,7 +203,7 @@ export class ItemRow extends Component<ItemRowProps> {
       return (
         <div data-key={it.key} role="article" aria-label={it.thinking ? `${v.who}, thinking` : v.who} class={`pane-item pane-claude${it.thinking ? " pane-thinking" : ""} ${v.gap}`}>
           {it.thinking ? (
-            <span class="pane-gutter pane-thought" title={THINKING_TIP}>∴</span>
+            <span class="pane-gutter pane-thought" title={thinkingTip(v.who)}>∴</span>
           ) : (
             <span class="pane-gutter" aria-hidden="true">
               <span class="pane-dot" />

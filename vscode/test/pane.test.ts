@@ -24,7 +24,7 @@ import { demoState } from "../../core/src/shared/demo";
 import { chatRefOf, clockText, recentRef, UNSEEN_CHARS } from "../../core/src/shared/model";
 import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, turnWaits, typedLater, type PaneChat, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, canReach, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
 import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw, sideWidth, sideWidthOf } from "../../core/src/shared/pane";
-import { askKeyOf, boxAfterSend } from "../../core/src/shared/pane";
+import { askKeyOf, boxAfterSend, thinkingTip } from "../../core/src/shared/pane";
 import { AGENT_NOT_RUNNING, agentEndedText, agentFoot, agentHead, agentOf, agentRelayNote, agentRelayText, agentRelayWaits, isAgentRelay } from "../../core/src/shared/pane";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../core/src/shared/pane";
 import type { ChatRef, ViewState } from "../../core/src/shared/types";
@@ -2978,6 +2978,11 @@ test("Copy copies all of it: a reply shown cut is read whole first, and Copied i
 });
 
 // A card's last lines (the last few lines of the chat, usually Claude's latest reply):
+test("a thinking line says whose thinking it is", () => {
+  assert.equal(thinkingTip("Claude"), "Claude's thinking, as Claude Code sums it up while Claude works: not its reply. It can tell what Claude means to do as if it were done.");
+  assert.equal(thinkingTip("Codex"), "Codex's thinking while it works: not its reply. It can tell what Codex means to do as if it were done.");
+});
+
 // Claude's last reply, as plain text (its Markdown's marks and fences out: find.mjs plainOf), its last four lines
 // with words in them, "…" before them when there were more; none before Claude has replied
 test("a card's last lines: Claude's last reply, its last four lines as text, cut with …", () => {

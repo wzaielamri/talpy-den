@@ -7,14 +7,15 @@
 // - An agent's words in a row (a title, a reply's line, a step's title, an ask's line and choices) are one line of at
 //   most ROW_CHARS, their unseen characters (UNSEEN_CHARS) left out; an ask's command and arguments keep their lines,
 //   each with them written out (showLines), as a command to confirm is shown. A form's questions stay as forms.ts made them (its
-//   words one line each, the same characters left out): your answers go back keyed by their words.
+//   words one line each, the same characters left out): your answers go back keyed by their words. Its last reply, which
+//   the row unfolds to, keeps its lines, each such character written out (showUnseen).
 
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, type AcpAgentId } from "../../agents";
-import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showControls, showLines } from "../../shared/model";
-import { linkLine } from "../../shared/pane";
-import type { Group, PermissionAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
+import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showControls, showLines, showUnseen } from "../../shared/model";
+import { linkLine, plainOf } from "../../shared/pane";
+import type { Group, Peek, PermissionAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
 import { agentInfo, serverAgentNameIn } from "../info";
 import type { AcpAsk, AcpChatView } from "./host";
 import { chatIdOf, chatKeyOf, profileDirOf, toolKey } from "./ids";
@@ -23,6 +24,8 @@ import type { ChatRecord } from "./records";
 import { FEATURED } from "./registry";
 
 export const ROW_CHARS = 120; // of an agent's words in a row
+const PROMPT_CHARS = 300; // of your last message and of the last reply, as the row unfolds to them (talpy_den.py's PEEK_…_CHARS)
+const REPLY_CHARS = 1500;
 const LABEL_CHARS = 40; // of an ask's choice, a button
 const WHOLE_CHARS = 600; // of a longer one's words, beside its button (what an "always" lets through stands at their end)
 const MODEL_CHARS = 60;
@@ -154,6 +157,7 @@ export function sessionOf(c: AcpChatView, now: number): Session {
     costUsd: st.usage?.cost?.currency === "USD" && Number.isFinite(st.usage.cost.amount) ? st.usage.cost.amount : null,
     agents: null,
     tasks: tasksOf(st),
+    peek: peekOf(st, state === "working"),
     shared: null,
     jobId: null,
     jobSessionId: null,
@@ -207,6 +211,29 @@ function detailOf(st: State): string {
   }
   return "";
 }
+
+// The last exchange, as a Claude chat's: your last message, the last reply since it (its Markdown's marks out) and that
+// one's first line, and at work its newest step; null while nothing was said
+function peekOf(st: State, working: boolean): Peek | null {
+  let activity = "", said: { text: string; at: number } | null = null;
+  for (let i = st.entries.length - 1; i >= 0; i--) {
+    const e = st.entries[i];
+    if (e.kind === "you") return peek(rowText(e.text, PROMPT_CHARS));
+    if (e.kind === "tool" && working && !activity) activity = rowText(st.tools.get(e.id)?.title);
+    else if (e.kind === "reply" && !said && /\S/.test(e.text)) said = e;
+  }
+  return said || activity ? peek("") : null;
+
+  function peek(prompt: string): Peek {
+    // (only the reply's start is read: a long one is drawn whole in Talpy Chat alone)
+    const plain = said ? showUnseen(plainOf(whole(said.text, 4 * REPLY_CHARS))).replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim() : "";
+    const reply = plain.length > REPLY_CHARS || (said && said.text.length > 4 * REPLY_CHARS) ? whole(plain, REPLY_CHARS - 1).trimEnd() + "…" : plain;
+    return { activity, prompt, reply, replyLine: firstLine(reply), at: said?.at ?? null };
+  }
+}
+
+// text's first max characters, never half of one
+const whole = (text: string, max: number): string => text.slice(0, max).replace(/[\ud800-\udbff]$/, "");
 
 // Why its last turn failed: the agent's error, as the turn's end noted it (chat.ts turnEnded), as a row's words
 function errorOf(st: State): string {

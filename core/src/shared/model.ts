@@ -1135,7 +1135,7 @@ export function stateText(s: Pick<Session, "state" | "reason" | "since"> & { sto
     case "done":
       return (s.reason === "failed" ? "Failed" : s.reason === "stopped" ? "Stopped" : "Done") + since;
     default:
-      return "Idle" + since;
+      return (s.reason === "failed" ? "Failed" : "Idle") + since;   // (another agent's: its turn broke off)
   }
 }
 
@@ -1472,11 +1472,11 @@ export class TickerTurns {
 // ---------------------------------------------------------------- a peek at a chat
 
 // The line under a chat's folder: what it's doing (working), what it needs
-// (waiting), its result (a finished background session) or what Claude said
+// (waiting), why its turn failed, its result (a finished background session) or what its agent said
 // last (your turn, done); live: its live view (live mode). One you put aside
 // as it shows (shownState): what it asked, then, as what it said last
 export function peekLine(
-  s: Pick<Session, "state" | "detail" | "reason" | "peek" | "tasks"> & { stopped?: Stop | null; held?: ChatHold | null },
+  s: Pick<Session, "state" | "detail" | "reason" | "peek" | "tasks"> & Partial<Pick<Session, "agent" | "agentName">> & { stopped?: Stop | null; held?: ChatHold | null },
   live: LiveView | null = null,
 ): { kind: "activity" | "needs" | "result" | "reply" | "recap" | "stopped"; text: string } | null {
   const peek = s.peek;
@@ -1486,12 +1486,13 @@ export function peekLine(
     return what ? { kind: "activity", text: `▸ ${what}` } : null;
   }
   if (state === "waiting") return { kind: "needs", text: s.detail || peek?.activity || reasonText(s.reason) };
-  // what stopped it (a usage limit), then a background session's result,
-  // Claude's recap of the chat, what Claude said last
+  // what stopped it (a usage limit, an agent's error), then a background session's result,
+  // Claude's recap of the chat, what was said last
   if (s.stopped) return { kind: "stopped", text: stopText(s.stopped) };
+  if (state === "idle" && s.reason === "failed" && s.detail) return { kind: "stopped", text: s.detail };
   if ((state === "done" || s.held) && s.detail) return { kind: "result", text: s.detail };
   if (peek?.recap?.text) return { kind: "recap", text: `Recap: ${peek.recap.text.split("\n")[0]}` };
-  return peek?.replyLine ? { kind: "reply", text: `Claude: ${peek.replyLine}` } : null;
+  return peek?.replyLine ? { kind: "reply", text: `${agentNameOf(s)}: ${peek.replyLine}` } : null;
 }
 
 // Something to unfold under the row: the last exchange, tasks or changed files
@@ -1997,8 +1998,11 @@ export function pageSizeOf(recentChats: number): number {
 
 export const NOT_RUNNING = "Not running";
 // (its state's tooltip, and its place tag's: where it's open)
-export const NOT_RUNNING_TIP = "Claude isn't running this chat. It's listed while Talpy Chat has it open: your next message there continues it in the background. Closing it in Talpy Chat takes it off this list.";
-export const NOT_RUNNING_WHERE = { tag: "Talpy Chat", title: `Open in Talpy Chat\n${NOT_RUNNING_TIP}` };
+export function notRunningTip(s: Pick<Session, "agent" | "agentName">): string {
+  return `${agentNameOf(s)} isn't running this chat. It's listed while Talpy Chat has it open: your next message there continues it${isAcp(s.agent) ? "" : " in the background"}. ` +
+    "Closing it in Talpy Chat takes it off this list.";
+}
+export const notRunningWhere = (s: Pick<Session, "agent" | "agentName">) => ({ tag: "Talpy Chat", title: `Open in Talpy Chat\n${notRunningTip(s)}` });
 
 // The chats Talpy Chat has open on host (an SSH host or a container; none: this computer) that no row of groups (its
 // machine's accounts) lists, each with the account that lists it: the one whose Recent or ★ Starred chats have it,
@@ -2027,10 +2031,10 @@ function openUnlisted(open: readonly OpenChat[] | undefined, groups: readonly Gr
 export function openRows(open: readonly OpenChat[] | undefined, groups: readonly Group[], group: Group, host: string | undefined): Session[] {
   return openUnlisted(open, groups, host).filter((x) => x.g.id === group.id).map(openRow);
 }
-function openRow({ o, line: c }: { o: OpenChat; line: RecentChat | undefined }): Session {
+function openRow({ o, g, line: c }: { o: OpenChat; g: Group; line: RecentChat | undefined }): Session {
   return {
     key: c?.key ?? o.key, profileDir: c?.profileDir ?? o.profileDir, sessionId: o.chatId, chatId: o.chatId,
-    ...(isAcp(o.profileDir as AgentId) ? { agent: o.profileDir as AgentId } : {}),
+    ...(isAcp(o.profileDir as AgentId) ? { agent: o.profileDir as AgentId, ...(g.agentName ? { agentName: g.agentName } : {}) } : {}),
     ...(c?.starred ? { starred: true } : {}),
     pid: null, name: c?.name || o.name || o.chatId.slice(0, 8), cwd: c?.cwd ?? o.cwd, cwdShort: c?.cwdShort ?? o.cwdShort,
     profile: c?.profile ?? "", kind: "chat", entrypoint: "", state: "idle", reason: "", waitingFor: "", detail: "",

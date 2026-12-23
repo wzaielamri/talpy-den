@@ -20,8 +20,8 @@ import {
   peekLine,
   peekTitle,
   movedText,
-  NOT_RUNNING_TIP,
-  NOT_RUNNING_WHERE,
+  notRunningTip,
+  notRunningWhere,
   petKeyOf,
   queuedChat,
   opensInTalpyChat,
@@ -122,7 +122,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   // Chat's header does)
   const agent = isAcp(s.agent) ? agentNameOf(s) : "";
   const where = agent ? (place === "row" ? null : agentTag(agent))
-    : s.notRunning ? NOT_RUNNING_WHERE : whereTag(chatWhere(s, false), s.terminalApp ?? "");
+    : s.notRunning ? notRunningWhere(s) : whereTag(chatWhere(s, false), s.terminalApp ?? "");
   const line = peekLine(s, liveMatch(s, useLiveView(s.sessionId, !host && !!s.pid)));
   const canPeek = hasPeek(s);
   const showPeek = canPeek && !!ui.peek[rowKey];
@@ -284,7 +284,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
               onClick={() => post({ type: "openPane", chat, tab: "review" })}
             />
           ) : null}
-          <span class="state-text" title={stateText(s, now) + (resetsAt ? `\n${resetAtText(resetsAt, now)}` : "") + heldTitle + (s.notRunning ? `\n${NOT_RUNNING_TIP}` : "")}>
+          <span class="state-text" title={stateText(s, now) + (resetsAt ? `\n${resetAtText(resetsAt, now)}` : "") + heldTitle + (s.notRunning ? `\n${notRunningTip(s)}` : "")}>
             {stateText(s, now)}
           </span>
         </div>
@@ -329,7 +329,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
               type="button"
               class={`session-detail small peek-line pk-${line ? line.kind : "tasks"}`}
               aria-expanded={showPeek}
-              title={`${line ? lineTitle(line.kind) + line.text + "\n\n" : ""}${tasks ? tasksTitle(tasks) + "\n\n" : ""}${peekTitle(s, agent || "Claude", showPeek)}`}
+              title={`${line ? lineTitle(line.kind) + line.text + "\n\n" : ""}${tasks ? tasksTitle(tasks) + "\n\n" : ""}${peekTitle(s, agentNameOf(s), showPeek)}`}
               onClick={() => togglePeek(rowKey)}
             >
               {tasks ? <TaskProgress done={tasks.done} total={tasks.total} /> : null}

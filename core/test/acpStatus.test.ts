@@ -16,7 +16,7 @@ import { HERE, machineOf, type Machine } from "../src/agents/acp/machine";
 import type { ChatRecord } from "../src/agents/acp/records";
 import type { Launch } from "../src/agents/acp/registry";
 import { acpGroups, agentMarksOn, keptName, LISTED_MAX, listedChats, permissionOf, sessionOf } from "../src/agents/acp/status";
-import { chatIdKey, openRows } from "../src/shared/model";
+import { chatIdKey, hasPeek, notRunningTip, openRows, peekLine } from "../src/shared/model";
 import { askChoices, askChoiceTip } from "../src/shared/pane";
 import { groupOfLine } from "../src/shared/projects";
 import type { OpenChat, Session } from "../src/shared/types";
@@ -103,6 +103,46 @@ test("a chat's row: its key, ids, agent, folder, words and numbers", () => {
   c.state.usage = { used: 1, size: 0, cost: { amount: 3, currency: "EUR" } };
   const later = sessionOf(c, NOW);
   assert.deepEqual([later.detail, later.context, later.costUsd], ["Read src/parse.ts", null, null]);
+});
+
+test("a chat's row has its last exchange, as Claude's: your message, the reply since it, and its newest step at work", () => {
+  const c = chatOf({
+    build: (st) => {
+      turnStarted(st, "fix it", NOW - 60_000);
+      applyUpdate(st, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "An older reply" } }, NOW - 50_000);
+      turnStarted(st, "Add a test\nfor week 53", NOW - 40_000);
+      applyUpdate(st, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "I'll read it first." } }, NOW - 30_000);
+      applyUpdate(st, { sessionUpdate: "tool_call", toolCallId: "t1", title: "Read src/parse.ts", kind: "read", status: "completed" }, NOW - 20_000);
+    },
+    state: "working",
+  });
+  const working = sessionOf(c, NOW);
+  assert.deepEqual([working.peek?.activity, working.peek?.prompt, working.peek?.reply], ["Read src/parse.ts", "Add a test for week 53", "I'll read it first."]);
+  assert.deepEqual(peekLine(working), { kind: "activity", text: "▸ Read src/parse.ts" });
+  applyUpdate(c.state, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "### Done\n\n**All 41 tests** pass\u202e now." } }, NOW - 10_000);
+  c.state.state = "idle";
+  const idle = sessionOf(c, NOW);
+  assert.deepEqual([idle.peek?.activity, idle.peek?.reply, idle.peek?.replyLine], ["", "Done\n\nAll 41 tests pass\\u202e now.", "Done"]);
+  assert.deepEqual(peekLine(idle), { kind: "reply", text: "Gemini CLI: Done" });
+  assert.ok(hasPeek(idle), "a click unfolds it");
+  // a long one is cut, and a chat with nothing said has none
+  applyUpdate(c.state, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: " more".repeat(5000) } }, NOW - 5000);
+  assert.equal(sessionOf(c, NOW).peek?.reply.length, 1500);
+  assert.equal(sessionOf(chatOf({ state: "idle" }), NOW).peek, null);
+});
+
+test("a chat Talpy Chat has open that nothing runs says whose it is", () => {
+  assert.match(notRunningTip({ agent: GEMINI, agentName: "Gemini CLI" }), /^Gemini CLI isn't running this chat\. .* your next message there continues it\. Closing/);
+  assert.match(notRunningTip({}), /^Claude isn't running this chat\. .* continues it in the background\. Closing/);
+});
+
+test("a turn that failed says why on its row, before what was said last", () => {
+  const c = chatOf({ build: (st) => {
+    turnStarted(st, "fix it", NOW - 60_000);
+    applyUpdate(st, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "On it." } }, NOW - 50_000);
+    st.stoppedWhy = "Gemini CLI's process ended.";
+  }, state: "stopped" });
+  assert.deepEqual(peekLine(sessionOf(c, NOW)), { kind: "stopped", text: "Gemini CLI's process ended." });
 });
 
 test("an agent's words in a row: one line, its unseen characters left out, at most 120 characters", () => {

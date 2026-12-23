@@ -4,7 +4,7 @@ import type { ChatRef, Session } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { useView } from "./context";
 
-// Unfolded under a chat (click its peek line): your last prompt, Claude's
+// Unfolded under a chat (click its peek line): your last prompt, its agent's
 // last reply, its task list, its changed files to compare side by side, and
 // its numbers (prompts, time worked, tool calls, tokens)
 export function PeekPanel({ session: s, host, chat }: { session: Session; host?: string; chat: ChatRef }) {

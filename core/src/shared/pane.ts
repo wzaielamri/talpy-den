@@ -1483,8 +1483,10 @@ export function copyText(it: PaneItem): string {
 export function copyCut(text: string): boolean {
   return text.endsWith("\n…");
 }
-// A thinking line's mark (∴, as in Claude Code's terminal), on hover (Plasma ChatPane: the same words)
-export const THINKING_TIP = "Claude's thinking, as Claude Code sums it up while Claude works: not its reply. It can tell what Claude means to do as if it were done.";
+// A thinking line's mark (∴, as in Claude Code's terminal), on hover (Plasma ChatPane: Claude's, the same words)
+export function thinkingTip(who: string): string {
+  return `${who}'s thinking${who === "Claude" ? ", as Claude Code sums it up" : ""} while ${who === "Claude" ? who : "it"} works: not its reply. It can tell what ${who} means to do as if it were done.`;
+}
 
 // Claude's last reply (Ctrl+Shift+C copies it; not a thinking line)
 export function lastReply(items: readonly PaneItem[]): PaneItem | null {

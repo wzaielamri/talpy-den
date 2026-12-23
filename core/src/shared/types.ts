@@ -86,7 +86,7 @@ export interface SharedInfo {
 export interface Peek {
   activity: string; // its newest step in words, e.g. "Running the tests"; "" once its reply is finished
   prompt: string; // your last prompt
-  reply: string; // Claude's last reply (up to 1500 characters, several lines)
+  reply: string; // its agent's last reply (up to 1500 characters, several lines)
   replyLine: string; // its first line
   at: number | null;
   // Claude's recap of the chat, while nothing was said after it (Claude Code
