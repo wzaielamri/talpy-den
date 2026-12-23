@@ -228,6 +228,7 @@ TOOL_CALL_LINE = rb'"type":\s*"tool_use"'
 TURN_CHUNK = 1 << 20
 TURN_BACK_MAX = 64 << 20   # (as far back as Talpy Chat reads a chat: pane.py PANE_TAIL_MAX)
 KEPT_TURN_DAYS = 30
+KEPT_NAMES = re.compile(r"[A-Za-z0-9_-]+\.json|\..+\.tmp")
 
 
 def turn_prompt_at(line):
@@ -337,11 +338,8 @@ def turn_before(path, end, kept=None):
 
 def prune_kept(folder, days):
     """Remove the files in folder not written for days (what's kept of chats long done)."""
-    cut = time.time() - days * 86400
     try:
-        with os.scandir(str(folder)) as it:
-            for f in it:
-                if f.is_file(follow_symlinks=False) and f.stat(follow_symlinks=False).st_mtime < cut:
-                    os.unlink(f.path)
+        with td.own_folder(folder.parent, folder.name) as own:
+            td.let_go(own, KEPT_NAMES, days * 86400)
     except OSError:
         pass

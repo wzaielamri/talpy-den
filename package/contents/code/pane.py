@@ -618,12 +618,8 @@ def prompt_pictures(text, blocks, uid, folder):
         if not path.exists():
             try:
                 picture = base64.b64decode(data, validate=True)
-                Path(folder).mkdir(parents=True, exist_ok=True)
-                os.chmod(folder, 0o700)  # (a screenshot can show anything)
-                part = path.with_name(path.name + ".part")
-                with open(os.open(str(part), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
-                    f.write(picture)
-                os.replace(part, path)
+                with td.own_folder(path.parent.parent, path.parent.name):  # (yours alone: a screenshot can show anything)
+                    td.write_atomic(path, picture, 0o600)
             except (ValueError, OSError):
                 continue
         out.append(str(path))

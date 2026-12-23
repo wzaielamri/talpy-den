@@ -26,13 +26,14 @@ import time
 VERSION = 1  # (of the live files it writes)
 # This file's version: a status check brings an older copy of it in
 # ~/.local/share/talpy-den up to date (talpy_den.refresh_hooks)
-HOOK_REVISION = 5  # (4: the chat's line in words, a step's intent; 5: in words while it asks too)
+HOOK_REVISION = 6  # (4: the chat's line in words, a step's intent; 5: in words while it asks too; 6: no link followed)
 STEPS = 8  # the last steps a live file keeps
 AGENTS = 20
 TEXT = 70  # characters of a step's words
 SAID = 200  # of what Claude said last
 KEEP_S = 3 * 86400  # live files of chats not heard from for this long go
 SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+LIVE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,80}\.(json|lock|json\.[0-9a-f]+\.tmp)$")
 # tools that ask you something (their permission request is the question)
 ASKS = {"AskUserQuestion": "question", "ExitPlanMode": "plan"}
 # Shells that may stand between Claude and the hook: Claude runs a hook's
@@ -282,20 +283,29 @@ def fold(view, event, now):
 def tidy(where, now):
     """Live files of chats not heard from for days go (once per new session).
     A lock goes with its live file only: it's never written, so its age is
-    the chat's, and a hook of a chat running for days may hold it."""
+    the chat's, and a hook of a chat running for days may hold it. Through
+    the folder itself, and only names given here: another program may write
+    in ~/.cache, and mustn't lead this to other files."""
     try:
-        names = os.listdir(where)
+        folder = os.open(where, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError:
         return
-    for name in sorted(names, key=lambda n: n.endswith(".lock")):  # (live files first)
-        path = os.path.join(where, name)
-        if name.endswith(".lock") and os.path.exists(path[:-5] + ".json"):
-            continue
-        try:
-            if now - os.stat(path).st_mtime > KEEP_S:
-                os.unlink(path)
-        except OSError:
-            pass
+    try:
+        names = [n for n in os.listdir(folder) if LIVE_NAME.match(n)]
+        there = set(names)
+        for name in sorted(names, key=lambda n: n.endswith(".lock")):  # (live files first)
+            if name.endswith(".lock") and name[:-5] + ".json" in there:
+                continue
+            try:
+                if now - os.stat(name, dir_fd=folder, follow_symlinks=False).st_mtime > KEEP_S:
+                    os.unlink(name, dir_fd=folder)
+                    there.discard(name)
+            except OSError:
+                pass
+    except OSError:
+        pass
+    finally:
+        os.close(folder)
 
 
 def main():
@@ -309,6 +319,8 @@ def main():
     now = int(time.time() * 1000)
     where = folder()
     try:
+        if os.path.islink(where):  # (put there by another program: tidy)
+            os.unlink(where)
         os.makedirs(where, mode=0o700, exist_ok=True)
     except OSError:
         return 0
@@ -332,8 +344,8 @@ def main():
             for key in ("cwd", "transcript_path"):
                 if isinstance(event.get(key), str):
                     view["transcript" if key == "transcript_path" else key] = event[key]
-            tmp = "%s.%d.tmp" % (path, os.getpid())
-            with open(tmp, "w", encoding="utf-8") as f:
+            tmp = "%s.%s.tmp" % (path, os.urandom(4).hex())  # (a new file, never one a link was put at)
+            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
                 json.dump(view, f, ensure_ascii=True, separators=(",", ":"))
             os.replace(tmp, path)
     except OSError:

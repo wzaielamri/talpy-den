@@ -613,12 +613,8 @@ def keep_copy(folder, key, answer):
         return {"ok": False, "message": "The picture didn't come whole"}
     target = os.path.join(folder, "made-" + hashlib.sha256(key.encode("utf-8", "replace")).hexdigest()[:24] + ext)
     try:
-        os.makedirs(folder, exist_ok=True)
-        os.chmod(folder, 0o700)
-        part = target + ".part"
-        with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
-            f.write(data)
-        os.replace(part, target)
+        with td.own_folder(*os.path.split(folder)):
+            td.write_atomic(target, data, 0o600)
     except OSError as exc:
         return {"ok": False, "message": f"Couldn't keep a copy of it here: {exc.strerror or exc}"}
     out = {k: v for k, v in answer.items() if k != "data"}

@@ -38,12 +38,14 @@ import os
 import re
 import select
 import shlex
+import stat
 import sys
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 SNAPSHOT_MAX_AGE = 8 * 86400  # seconds a status-line snapshot is kept
+SNAPSHOT_NAMES = re.compile(r"\.?[A-Za-z0-9_-]+\.(json|tmp)")  # (statusline-snippet.sh's)
 TOKEN_SCAN_INTERVAL = 60  # seconds between transcript scans
 TOKEN_DAYS = 8  # days of per-message token records kept in the cache
 STATS_DAYS = 30  # days of per-day sums kept for the stats (token_stats)
@@ -207,6 +209,17 @@ def private_dir(path):
         os.chmod(str(path), 0o700)
 
 
+def open_new(path, mode):
+    """path as a new file, to write: its descriptor. What's there under that name goes first, a link too: nothing is
+    written through one (in ~/.cache another program can have put it there, to a file of yours)."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC
+    try:
+        return os.open(str(path), flags, mode)
+    except FileExistsError:
+        os.unlink(str(path))
+        return os.open(str(path), flags, mode)
+
+
 def write_json_atomic(path, data, private=False):
     """Write path in one go (a new file, renamed over it); private: only you can read it, whatever the umask.
     The text is made whole first (json.dumps, the C encoder in one pass): json.dump into the file goes through the
@@ -216,8 +229,7 @@ def write_json_atomic(path, data, private=False):
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     text = json.dumps(data, separators=(",", ":"))
     try:
-        with (os.fdopen(os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8")
-              if private else open(tmp, "w", encoding="utf-8")) as f:
+        with os.fdopen(open_new(tmp, 0o600 if private else 0o666), "w", encoding="utf-8") as f:
             f.write(text)
         os.replace(tmp, path)
     except BaseException:
@@ -227,6 +239,69 @@ def write_json_atomic(path, data, private=False):
         except OSError:
             pass
         raise
+
+
+# Talpy Den's folders in its cache folder that it empties of what's old. Other programs are sometimes given ~/.cache
+# (a container sharing pip's downloads), and a link one of them puts there must not lead to your other files: below the
+# cache folder none is followed, one found is replaced by a real folder, and what goes, goes through the folder's own
+# descriptor and by the names Talpy Den gives there, so nothing put in its place meanwhile is touched either.
+# (remote.put_image_script sends these three, and private_dir, to a host as text.)
+
+
+@contextlib.contextmanager
+def own_folder(root, *names):
+    """A folder of Talpy Den's below root, its cache folder (names: the way there), made where it isn't there, yours
+    alone (0700): its descriptor (with). OSError when it can't be."""
+    private_dir(root)
+    folder = os.open(str(root), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for name in names:
+            try:
+                if stat.S_ISLNK(os.stat(name, dir_fd=folder, follow_symlinks=False).st_mode):
+                    os.unlink(name, dir_fd=folder)
+            except FileNotFoundError:
+                pass
+            try:
+                os.mkdir(name, 0o700, dir_fd=folder)
+            except FileExistsError:
+                pass
+            inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=folder)
+            os.close(folder)
+            folder = inner
+            st = os.fstat(folder)
+            if os.getuid() not in (0, st.st_uid):
+                raise PermissionError(1, "Not a folder of yours", name)
+            if st.st_mode & 0o077:
+                os.fchmod(folder, 0o700)
+        yield folder
+    finally:
+        os.close(folder)
+
+
+def let_go(folder, names, keep_s, since="st_mtime", now=None):
+    """What's older than keep_s goes from folder (own_folder's), a folder in it with all that's in it: only names Talpy
+    Den gives there (names, a pattern for the whole of one). since: st_ctime for what keeps a time of its own."""
+    cutoff = (time.time() if now is None else now) - keep_s
+    for name in os.listdir(folder):
+        try:
+            if names.fullmatch(name) and getattr(os.stat(name, dir_fd=folder, follow_symlinks=False), since) < cutoff:
+                take_out(folder, name)
+        except (OSError, RecursionError):
+            pass
+
+
+def take_out(folder, name):
+    """Delete name from an open folder: a file, a link (never what it leads to) or a folder with all that's in it."""
+    try:
+        os.unlink(name, dir_fd=folder)
+    except (IsADirectoryError, PermissionError):  # (EPERM: a folder, on macOS)
+        inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=folder)
+        try:
+            for n in os.listdir(inner):
+                take_out(inner, n)
+        finally:
+            os.close(inner)
+        os.rmdir(name, dir_fd=folder)
 
 
 def claude_settings_files(home, profiles):
@@ -3945,6 +4020,7 @@ DIFF_CHARS = 60000
 DIFF_FILE_MAX = 2 << 20  # a file a prompt's change is compared with, at most (bigger: not read)
 DIFF_COMPARE_LINES = 4000  # of a change, compared line by line (difflib's time grows with their square)
 PERMISSIONS = "permissions"
+REQUEST_NAME = re.compile(r"\d+-[0-9a-f]{8}\.json")  # (permission_hook.py's; its answer's is .answer.json)
 REQUEST_MAX_AGE_MS = 86400_000
 ASK_TOOL = "AskUserQuestion"
 QUESTION_CHARS = 2000  # of a question, an option's label or its description
@@ -4356,11 +4432,13 @@ def request_dirs(cache_root, old=False):
     """requests_dir; on an SSH host's or a container's own run (old), then
     the cache's permissions/, where a copy of the hook older than this one
     still writes there (until it's turned on again there): what it asks
-    still shows, and your answer goes beside it. Never here, where the hook
+    still shows, and your answer goes beside it (a link there isn't followed,
+    as own_folder has it: a stale request is deleted). Never here, where the hook
     is brought up to date at each check (refresh_hooks): whoever may write
     ~/.cache (a container given it) could plant a request in it, which a
     waiting chat would show instead of its own, and refuse its answer."""
-    return [requests_dir(cache_root)] + ([Path(cache_root) / PERMISSIONS] if old else [])
+    theirs = Path(cache_root) / PERMISSIONS
+    return [requests_dir(cache_root)] + ([theirs] if old and not os.path.islink(str(theirs)) else [])
 
 
 def pid_alive(pid):
@@ -4387,7 +4465,7 @@ def permission_requests(cache_root, now_ms=None, old=False):
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
     out = {}
     for folder, name in [(d, n) for d in request_dirs(cache_root, old) for n in sorted(names_in(d))]:
-        if not name.endswith(".json") or name.endswith(".answer.json"):
+        if not REQUEST_NAME.fullmatch(name):
             continue
         path = folder / name
         req = read_json(path)
@@ -9297,6 +9375,7 @@ def find_chats(home, cache_root, extra_dirs, query, limit=FIND_LIMIT):
 # (ReplyTexts), so only the first search reads the transcripts, and later ones only what was appended since.
 REPLIES_SEP = "\x1e"  # after each reply in a chat's reply text
 REPLY_KEY_SEP = "\x1f"  # between a reply's key and its text
+REPLY_FILES, REPLY_PARTS = re.compile(r".+_\d+\.txt"), re.compile(r"\..+\.part")  # (ReplyTexts' files, and those on their way)
 REPLY_HEAD = 21  # a reply text file's first line: how much of its transcript it has read (b"%020d\n")
 # (a search of Claude's replies answers with what it read by then, "partial": the core waits 180 s for this computer's,
 # 170 s for an SSH host's, and the next search goes on from where this one stopped)
@@ -9396,8 +9475,7 @@ class ReplyTexts:
             private_dir(self.folder)
             if fresh or not cache.exists():
                 part = cache.with_name(f".{cache.name}.{os.getpid()}.part")
-                fd = os.open(str(part), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with open(fd, "wb") as f:
+                with open(open_new(part, 0o600), "wb") as f:
                     f.write(head + text)
                 os.replace(part, cache)
             else:  # (killed between the two writes: the text is read again next time, which only repeats it)
@@ -9418,16 +9496,13 @@ class ReplyTexts:
         """The text files of transcripts that are gone (not seen by a search that saw them all), and parts left by a
         search that was stopped mid-write, an hour old."""
         try:
-            files = list(self.folder.iterdir())
+            with own_folder(self.folder.parent, self.folder.name) as folder:
+                let_go(folder, REPLY_PARTS, 3600)
+                for name in os.listdir(folder):
+                    if name not in self.seen and REPLY_FILES.fullmatch(name):
+                        take_out(folder, name)
         except OSError:
-            return
-        old = time.time() - 3600
-        for f in files:
-            try:
-                if (f.suffix == ".txt" and f.name not in self.seen) or (f.suffix == ".part" and f.stat().st_mtime < old):
-                    f.unlink()
-            except OSError:
-                pass
+            pass
 
 
 def reader_gone(fd=1):
@@ -9447,8 +9522,8 @@ def replies_lock(folder, deadline):
     stops as nobody reads its answer any more: reader_gone); yields whether it got the lock before deadline."""
     fd = None
     try:
-        private_dir(folder)
-        fd = os.open(str(folder / ".lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+        with own_folder(folder.parent, folder.name) as own:
+            fd = os.open(".lock", os.O_WRONLY | os.O_CREAT | os.O_CLOEXEC, 0o600, dir_fd=own)
     except OSError:
         yield True   # (no lock to be had: as before)
         return
@@ -9966,6 +10041,10 @@ def chat_options(model=None, effort=None, mode=None):
 # IMAGES_KEEP_DAYS, by when their chats have long read them (a task waits a
 # week at most).
 IMAGES_KEEP_DAYS = 30
+# (pasted here, one pasted elsewhere for a chat on this host: -h2; those in a chat: pane.prompt_pictures; those a chat
+# made: made.keep_copy; a screenshot on its way; and any not whole yet)
+IMAGES_NAMES = re.compile(r"(\d{8}-\d{6}(-\d+)?(-h\d+)?|chat-[0-9A-Za-z-]*-\d+|made-[0-9a-f]{24}|\.shot-[0-9a-f]+)"
+                          r"\.(png|jpg|webp|gif|svg)(\.part)?|\..+\.tmp")
 
 
 def images_dir(home):
@@ -9977,23 +10056,18 @@ def images_dir(home):
 # changes folder, removed after a day (jump.py --changes here, pane.py
 # --compare on an SSH host or in a container, for a VS Code window connected to it)
 CHANGES_KEEP_S = 86400
+CHANGES_NAMES = re.compile(r"\d{8}-\d{6}-[a-z0-9_]{8}")
 CHANGES_FILE_MAX = 50 << 20  # a file compared, at most (VS Code's diff view stops at 50 MB too)
 
 
 def changes_folder(home):
     """A new, empty folder for one comparison's copies; older ones are removed."""
-    import shutil
-    import tempfile
-    root = cache_dir(home) / "changes"
-    private_dir(root)
-    now = time.time()
-    for old in root.iterdir():
-        try:
-            if now - old.stat().st_mtime > CHANGES_KEEP_S:
-                shutil.rmtree(old, ignore_errors=True)
-        except OSError:
-            pass
-    return Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=root))
+    root = cache_dir(home)
+    with own_folder(root, "changes") as folder:
+        let_go(folder, CHANGES_NAMES, CHANGES_KEEP_S)
+        name = time.strftime("%Y%m%d-%H%M%S-") + os.urandom(4).hex()
+        os.mkdir(name, 0o700, dir_fd=folder)
+    return root / "changes" / name
 
 
 def remote_copy(path):
@@ -12308,17 +12382,10 @@ def log_go_on(cache_root, text, now=None):
     except OSError:
         old = []
     keep = old[-(GO_ON_LOG_LINES - 1):] + [f"{stamp}  {' '.join(text.split())}"]
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write("\n".join(keep) + "\n")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
+        write_atomic(path, ("\n".join(keep) + "\n").encode("utf-8", "replace"), 0o600)
     except OSError:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        pass
 
 
 # ---------------------------------------------------------------- several widgets at once
@@ -12699,18 +12766,17 @@ def snapshot_files(snapshot_root, profiles):
 
 
 def prune_snapshots(snapshot_root, now):
+    if not names_in(snapshot_root):
+        return   # (no status line of yours writes any)
     try:
-        dirs = list(snapshot_root.iterdir())
+        with own_folder(snapshot_root.parent, snapshot_root.name) as folder:
+            accounts = os.listdir(folder)
     except OSError:
         return
-    for d in dirs:
+    for account in accounts:
         try:
-            for f in d.iterdir():
-                if now - f.stat().st_mtime > SNAPSHOT_MAX_AGE:
-                    try:
-                        f.unlink()
-                    except FileNotFoundError:  # unlink(missing_ok=True) needs Python 3.8
-                        pass
+            with own_folder(snapshot_root.parent, snapshot_root.name, account) as folder:
+                let_go(folder, SNAPSHOT_NAMES, SNAPSHOT_MAX_AGE, now=now)
         except OSError:
             continue
 

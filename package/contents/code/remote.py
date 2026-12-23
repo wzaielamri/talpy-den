@@ -324,6 +324,7 @@ UNPACK = ('import sys,zlib;d=sys.stdin.buffer.read();x=d[:6]==b"\\xfd7zXZ\\0";L=
 PYTHON = "python3 -I -c " + shlex.quote(UNPACK)
 XZ_MAGIC = b"\xfd7zXZ\x00"
 PACKED_DIR = "packed"   # (here: the code packed with xz, by its hash; the hosts whose python3 has no lzma)
+PACKED_NAMES = re.compile(r"[0-9a-f]{64}\.xz|no-lzma-[0-9a-f]{16}|\..+\.tmp")
 PACKED_DAYS = 7         # (a copy not used for that long goes; a host's "no lzma" is asked again after it)
 
 
@@ -350,20 +351,12 @@ def xz_program(script):
     except (OSError, lzma.LZMAError, EOFError):
         pass
     blob = lzma.compress(data, preset=6)
-    tmp = folder / f".{key}.{os.getpid()}.tmp"
     try:
-        td.private_dir(folder)
-        with os.fdopen(os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
-            f.write(blob)
-        os.replace(str(tmp), str(path))
-        for old in folder.iterdir():   # (other versions' copies, not used for a while)
-            if old != path and time.time() - old.stat().st_mtime > PACKED_DAYS * 86400:
-                old.unlink()
+        with td.own_folder(folder.parent, folder.name) as own:
+            td.write_atomic(path, blob, 0o600)
+            td.let_go(own, PACKED_NAMES, PACKED_DAYS * 86400)   # (other versions' copies, not used for a while)
     except OSError:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
+        pass
     return blob
 
 
@@ -2000,6 +1993,7 @@ WATCH_S = 50
 WATCH_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
 WATCH_CHAT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$")   # (live.CHAT_ID)
 WATCH_TOLD_DIR = "watch"
+WATCH_TOLD_NAMES = re.compile(r"[0-9a-f]{16}\.json|\..+\.tmp")
 WATCH_TOLD_MAX = 200   # (other chats' stamps kept with a run's own)
 
 
@@ -2007,6 +2001,14 @@ def watch_told(host, name):
     """Where what host's watcher name told of its chats is kept (here)."""
     import hashlib
     return td.cache_dir(Path.home()) / WATCH_TOLD_DIR / (hashlib.sha1(f"{host} {name}".encode()).hexdigest()[:16] + ".json")
+
+
+def keep_told(kept, told):
+    """Write what a watcher told (watch_told's file); those not written for a while go (each VS Code window watches
+    under a name of its own)."""
+    with td.own_folder(kept.parent.parent, kept.parent.name) as folder:
+        td.write_json_atomic(kept, told, private=True)
+        td.let_go(folder, WATCH_TOLD_NAMES, PACKED_DAYS * 86400)
 
 
 def watch(host, name, timeout=WATCH_S, chats=()):
@@ -2058,11 +2060,7 @@ def watch(host, name, timeout=WATCH_S, chats=()):
                     before = None
                 before = {c: v for c, v in before.items() if c not in now and isinstance(v, str)} \
                     if isinstance(before, dict) else {}
-                td.private_dir(kept.parent)
-                td.write_json_atomic(kept, dict(now, **dict(list(before.items())[:WATCH_TOLD_MAX])), private=True)
-                for old in kept.parent.iterdir():   # (each VS Code window watches under a name of its own)
-                    if old != kept and time.time() - old.stat().st_mtime > PACKED_DAYS * 86400:
-                        old.unlink()
+                keep_told(kept, dict(now, **dict(list(before.items())[:WATCH_TOLD_MAX])))
             except (OSError, ValueError, TypeError):
                 pass   # (then the next run tells it again: one read more)
         if chats:
@@ -2326,8 +2324,7 @@ def open_plan(host, slug, profile=None, open_it=True):
     # (the slug comes from the host's or container's answer: only safe characters go in a file name here)
     safe = lambda text: re.sub(r"[^A-Za-z0-9_.-]", "_", text).lstrip(".")
     path = folder / f"plan-{safe(host)}-{safe(slug)}.md"
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(answer["markdown"])
+    td.write_atomic(path, answer["markdown"].encode("utf-8", "replace"), 0o600)
     if open_it:
         ok, why = jump.open_markdown(path)
         if not ok:
@@ -2390,33 +2387,32 @@ def task(host, profile, folder, text="", plan=None, plan_profile=None, backgroun
 
 # A picture pasted here for a task there goes to the host's pictures folder
 # (talpy_den.images_dir there: its XDG_CACHE_HOME or ~/.cache), on python3's
-# stdin. Pictures older than IMAGES_KEEP_DAYS go, as here.
+# stdin. Pictures older than IMAGES_KEEP_DAYS go, as here (put_image_script:
+# the folder through talpy_den's own functions, sent as text before this).
 PUT_IMAGE = """
-import json, os, sys, time
-from pathlib import Path
 name, stem = sys.argv[1], sys.argv[1].rsplit(".", 1)
-folder = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "talpy-den" / "images"
-folder.mkdir(parents=True, exist_ok=True)
-folder.chmod(0o700)
-for old in folder.iterdir():
-    try:
-        if old.stat().st_mtime < time.time() - %d * 86400:
-            old.unlink()
-    except OSError:
-        pass
+root = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "talpy-den"
 n = 1
-while True:
-    path = folder / (name if n == 1 else "%%s-h%%d.%%s" %% (stem[0], n, stem[1]))
-    try:
-        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        break
-    except FileExistsError:
-        n += 1
+with own_folder(root, "images") as folder:
+    let_go(folder, re.compile(%r), %d * 86400)
+    while True:
+        put = name if n == 1 else "%%s-h%%d.%%s" %% (stem[0], n, stem[1])
+        try:
+            fd = os.open(put, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
+            break
+        except FileExistsError:
+            n += 1
 with os.fdopen(fd, "wb") as f:
     f.write(sys.stdin.buffer.read())
-sys.stdout.write("\\n%s " + json.dumps({"ok": True, "message": "", "path": str(path)}) + "\\n")
-""" % (td.IMAGES_KEEP_DAYS, td.REMOTE_MARK)
+sys.stdout.write("\\n%s " + json.dumps({"ok": True, "message": "", "path": str(root / "images" / put)}) + "\\n")
+""" % (td.IMAGES_NAMES.pattern, td.IMAGES_KEEP_DAYS, td.REMOTE_MARK)
 PICTURE_NAME = re.compile(r"^[0-9]{8}-[0-9]{6}(-[0-9]+)?\.(png|jpg|webp|gif)$")
+
+
+def put_image_script():
+    import inspect
+    return "\n".join(["import contextlib, json, os, re, stat, sys, time", "from pathlib import Path",
+                      *(inspect.getsource(f) for f in (td.private_dir, td.own_folder, td.let_go, td.take_out)), PUT_IMAGE])
 
 
 def put_image(host, path):
@@ -2425,7 +2421,7 @@ def put_image(host, path):
     p, picture = place(host), Path(path)
     if picture.parent != td.images_dir(Path.home()) or not PICTURE_NAME.match(picture.name) or not picture.is_file():
         return {"ok": False, "message": "That isn't a picture pasted into a task"}
-    command = "python3 -I -c " + shlex.quote(PUT_IMAGE) + " " + shlex.quote(picture.name)
+    command = "python3 -I -c " + shlex.quote(put_image_script()) + " " + shlex.quote(picture.name)
     try:
         r = run_on(host, command, picture.read_bytes(), binary=True)
     except subprocess.TimeoutExpired:
