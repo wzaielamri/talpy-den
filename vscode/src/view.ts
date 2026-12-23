@@ -23,6 +23,8 @@ class WebviewPage implements ViewPage {
   readonly dialogs: PageDialogs;
   private closed = false;
   private held: unknown[] | undefined; // (undefined: not held)
+  // (a session told it something: the next one has it ask again what the first may never have answered)
+  private told = false;
   private received = new Emitter<unknown>();
   private visibility = new Emitter<boolean>();
   private gone = new Emitter<void>();
@@ -54,11 +56,13 @@ class WebviewPage implements ViewPage {
       return;
     }
     const held = this.held ?? [];
+    const next = this.held !== undefined && this.told;
     this.held = undefined;
     for (const m of held) {
       if (this.closed) return;
       this.received.fire(m);
     }
+    if (next) this.post({ type: "readAgain" });
   }
 
   get visible(): boolean {
@@ -66,6 +70,7 @@ class WebviewPage implements ViewPage {
   }
 
   post(message: HostMessage): void {
+    this.told = true;
     if (!this.closed) void this.webview.postMessage(message);
   }
 

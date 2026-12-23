@@ -134,6 +134,22 @@ test("VS Code's Agents page: the section alone; Add Agent… asked for opens its
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing wider than the tab");
 });
 
+test("asked again in the middle of an act (another session took the page over): its buttons are on again", skip, async () => {
+  await agentsPage();
+  const off = () => page.locator(".agents-page .agent-card button:disabled").count();
+  const before = await off();
+  await told("agentsPage", { busy: "goose" });
+  await told("agentServers", { busy: true });
+  assert.ok((await off()) > before, "off while it runs");
+  await posts();
+  await page.evaluate(() => postMessage({ type: "readAgain" }, "*"));
+  await page.waitForFunction(() => (window as unknown as { posts: unknown[] }).posts.length >= 3);
+  assert.deepEqual((await posts()).sort(), ["accountsPage load", "agentServers load", "agentsPage load"]);
+  await told("agentsPage", {});
+  await told("agentServers", {});
+  assert.equal(await off(), before);
+});
+
 test("Add a Claude Account: Enter in its name adds it", skip, async () => {
   await agentsPage();
   await addAgent();

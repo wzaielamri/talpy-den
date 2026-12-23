@@ -60,6 +60,13 @@ test("what the page says waits for the session, in order, but ready; what's the 
   assert.equal(d.routed[0].from, d.pages.target, "from the page's own target");
   d.pages.holdMessages(false);
   assert.deepEqual(heard, ["ready", "refresh", "oldChats"]);
+  // (what a lost session never answered is asked again of the next; the page's first session: nothing was asked)
+  const again = () => d.win().webContents.of("talpy:message").filter((m) => (m as { type: string }).type === "readAgain").length;
+  d.opened[0].post({ type: "visible", visible: true });
+  assert.equal(again(), 0);
+  d.pages.holdMessages(true);
+  d.pages.holdMessages(false);
+  assert.equal(again(), 1);
   // a message from anywhere but the app's page is dropped
   d.win().webContents.url = "https://example.com/";
   say({ type: "refresh" });

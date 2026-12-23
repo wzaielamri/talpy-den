@@ -168,6 +168,13 @@ test("what a page says while the window has no session waits for the next one; i
   assert.deepEqual(heard, [{ type: "ready" }, { type: "refresh" }, { type: "showTab", tab: "week" }]);
   panel.receive({ type: "refresh" });
   assert.equal(heard.length, 4, "a session: passed on at once");
+  // (what a lost session never answered is asked again of the next; the page's first session: nothing was asked)
+  const again = () => (panel.sent as { type: string }[]).filter((m) => m.type === "readAgain").length;
+  page.post({ type: "visible", visible: true });
+  assert.equal(again(), 0);
+  host.holdMessages(true);
+  host.holdMessages(false);
+  assert.equal(again(), 1);
   // held again (the core lost): a page closed meanwhile says nothing more
   host.holdMessages(true);
   panel.receive({ type: "refresh" });

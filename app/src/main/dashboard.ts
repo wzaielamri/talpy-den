@@ -65,6 +65,7 @@ const SIZE_AFTER_SHOW_MS = 100; // (a size asked while hidden: asked again this 
 class DashboardPage extends PageLoad implements ViewPage {
   readonly editorTab = false;
   private held: unknown[] | undefined; // (undefined: not held)
+  private told = false; // (a session told it something: as VS Code's WebviewPage)
   private readonly received = new Emitter<unknown>();
   private readonly visibility = new Emitter<boolean>();
   readonly onDidReceive = this.received.event;
@@ -80,6 +81,7 @@ class DashboardPage extends PageLoad implements ViewPage {
   }
 
   post(message: HostMessage): void {
+    this.told = true;
     this.send(message);
   }
 
@@ -96,11 +98,13 @@ class DashboardPage extends PageLoad implements ViewPage {
       return;
     }
     const held = this.held ?? [];
+    const next = this.held !== undefined && this.told;
     this.held = undefined;
     for (const m of held) {
       if (this.closed) return;
       this.received.fire(m);
     }
+    if (next) this.post({ type: "readAgain" });
   }
 
   viewChanged(visible: boolean): void {

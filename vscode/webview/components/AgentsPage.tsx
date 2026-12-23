@@ -20,6 +20,7 @@ import {
 } from "../util/agentsPage";
 import { AGENT_ICON, Icon } from "../util/icons";
 import { createStore, useStore } from "../util/store";
+import { useReadAgain } from "../util/stores";
 import { AddAgent, type AddAt, Modal } from "./AddAgent";
 import { OptionChips } from "./ChoiceMenu";
 import { accountsTold, ClaudeCard } from "./ClaudeCard";
@@ -97,6 +98,14 @@ export function AgentsPage({ shown, adding = null, post, hidden = false, fileBro
     seen.observe(el);
     return () => seen.disconnect();
   }, [shown]);
+
+  // Asked again: Refresh, or another session took the page over in the middle of an act, whose end is never told (its
+  // buttons stayed off)
+  useReadAgain(!!shown, () => {
+    if (asked.current !== shown?.at) return;
+    setStale(toldNow.current[picked.current ?? ""]);
+    load(picked.current);
+  });
 
   // The window focused again (a login done in a terminal and the browser) while it's in view: the accounts asked again
   useEffect(() => {

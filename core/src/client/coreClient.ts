@@ -427,7 +427,13 @@ class Kept implements KeptSession {
       log(`Lost Talpy Den's core (${reason}): connecting again`);
       again = true;
     }
-    this.current = again ? this.connect() : Promise.resolve(this.startOwn());
+    if (again) this.current = this.connect();
+    else {
+      // (told as between a lost core and the next: a dialog of the lost one closes, the pages ask again)
+      this.options.waiting?.(true);
+      this.current = Promise.resolve(this.startOwn());
+      this.options.waiting?.(false);
+    }
     this.changed.fire(undefined); // (last: the session after it is in place)
   }
 }

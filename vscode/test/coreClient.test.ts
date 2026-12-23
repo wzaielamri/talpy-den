@@ -809,7 +809,7 @@ test("the core lost: once more, else the window's own; lost again within a minut
   await session.run({ call: "findChat" });
   assert.deepEqual(own.runs, [{ call: "findChat" }]);
   assert.equal(connects, 3, "not tried again");
-  assert.deepEqual(waiting, [true, false, true, false, true, false]);
+  assert.deepEqual(waiting, [true, false, true, false, true, false, true, false], "each loss told, the window's own in its place too");
   assert.deepEqual(log, [
     "Lost Talpy Den's core (the other end closed): connecting again",
     "Lost Talpy Den's core (the other end closed): connecting again",

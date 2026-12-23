@@ -14,6 +14,7 @@ import {
 import { withEscapes } from "../util/escapes";
 import { AGENT_ICON, Icon } from "../util/icons";
 import { createStore } from "../util/store";
+import { useReadAgain } from "../util/stores";
 import { OptionChips } from "./ChoiceMenu";
 
 export const serversTold = createStore<ServersTold | null>(null);
@@ -41,6 +42,7 @@ export function ModelServers({ shown, names, told, post, fileBroken, openCode, o
     seen.observe(el);
     return () => seen.disconnect();
   }, [shown]);
+  useReadAgain(!!shown, () => asked.current === shown?.at && post({ type: "agentServers", act: "load" })); // (as the agents)
   const [local, setLocal] = useState<LocalAddresses | null>(null);
   const busy = !!told?.busy || fileBroken; // (an edit writes the setting: off while the file can't be read)
   const checking = !told || told.checking;
