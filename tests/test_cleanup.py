@@ -646,6 +646,27 @@ class OpenTests(Home):
         self.assertEqual(self.run_here()["chats"], 1)
 
 
+class OlderCopyTests(Home):
+    def test_an_older_copy_beside_this_one_reads_a_limit_as_keep_all(self):
+        self.talpy(30)
+        path = cleanup.setting_path(self.cache)
+        said = json.loads(path.read_text())
+        self.assertEqual((said["mode"], said["days"], cleanup.load_setting(self.cache)["days"]), ("talpy", cleanup.FOREVER, 30))
+        # chosen in that copy, or before this version: it counts as it is, and that copy's own runs end
+        for days in (45, cleanup.FOREVER):
+            path.write_text(json.dumps({"mode": "talpy", "days": days, "pending": False, "at": 5}))
+            aged(path, 2, self.now)
+            at = os.stat(str(path)).st_mtime_ns
+            self.assertEqual(cleanup.load_setting(self.cache)["days"], days)
+            with mock.patch("sys.stdout", io.StringIO()) as out:
+                cleanup.main(["--setting"])
+            self.assertEqual((json.loads(out.getvalue())["days"], cleanup.load_setting(self.cache)["at"]), (days, 5))
+            self.assertEqual((json.loads(path.read_text())["days"], os.stat(str(path)).st_mtime_ns), (cleanup.FOREVER, at))
+        # (a copy that keeps the key it doesn't know: its own days)
+        self.assertEqual([td.cleanup_days(d) for d in ({"days": 7, "limit": 90}, {"days": 3649, "limit": 90}, {"days": 3649, "limit": "x"}, {"days": True})],
+                         [7, 90, None, None])
+
+
 class StopTests(Home):
     """A run stops once a later choice keeps chats longer."""
 

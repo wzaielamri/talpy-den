@@ -180,12 +180,11 @@ def load_setting(cache_root, strict=False):
     path = setting_path(cache_root)
     data = td.read_json(path)
     data = data if isinstance(data, dict) else {}
-    days = data.get("days")
-    ok_days = isinstance(days, int) and not isinstance(days, bool) and 1 <= days <= MAX_DAYS
-    if strict and (data.get("mode") not in MODES or data["mode"] == "talpy" and not ok_days) and os.path.lexists(str(path)):
+    days = td.cleanup_days(data)
+    if strict and (data.get("mode") not in MODES or data["mode"] == "talpy" and not days) and os.path.lexists(str(path)):
         raise OSError(f"The Old chats setting can't be read ({path}). Choose it again: until then nothing is deleted or changed")
     return {"mode": data.get("mode") if data.get("mode") in MODES else "claude",
-            "days": days if ok_days else DEFAULT_DAYS, "every": data.get("every") is True and data.get("mode") == "talpy",
+            "days": days or DEFAULT_DAYS, "every": data.get("every") is True and data.get("mode") == "talpy",
             "pending": data.get("pending") is True,
             "asked": data.get("asked") is True, "at": int(td.number(data.get("at")) or 0)}
 
@@ -203,8 +202,29 @@ def change_setting(cache_root, change, chosen=True):
         if change(s) is not False:
             if chosen:
                 s["at"] = int(time.time() * 1000)
-            td.write_json_atomic(setting_path(cache_root), s, private=True)
+            td.write_json_atomic(setting_path(cache_root), as_written(s), private=True)
         return s
+
+
+def as_written(s):
+    """The setting as its file has it: a limit apart from "days" (td.cleanup_days)."""
+    return dict(s, days=FOREVER, limit=s["days"]) if s["days"] < FOREVER else s
+
+
+def limit_apart(cache_root):
+    """A choice from before 2.0, or made in such a copy beside this one, written as this one writes it: that copy would
+    clean by it too, without what stays since. Its file keeps its time: it isn't a new choice, which a run is due for."""
+    path = setting_path(cache_root)
+    data = td.read_json(path)
+    if not isinstance(data, dict) or data.get("mode") != "talpy" or td.cleanup_days(data) in (None, FOREVER) or data.get("days") == FOREVER:
+        return
+    with open(str(path.parent / "cleanup-setting.lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        at, s = os.stat(str(path)), load_setting(cache_root, strict=True)
+        written = path.parent / ".cleanup-setting.new"
+        td.write_json_atomic(written, as_written(s), private=True)
+        os.utime(str(written), ns=(at.st_atime_ns, at.st_mtime_ns))
+        os.replace(str(written), str(path))
 
 
 def still_chosen(cache_root, days, at, every=False):
@@ -1794,6 +1814,9 @@ def main(argv=None):
     off = clock_off(asker, time.time()) if remote_run else ""
     if remote_run and days and action != "--stored" or action == "--place" and value.isdigit():
         keep_chats |= opened_since(asker.get("opened"), time.time() - (days or int(value)) * 86400)
+    if action in ("--setting", "--others-due", "--run"):
+        with contextlib.suppress(OSError):
+            limit_apart(cache_root)
     try:
         if action == "--status":
             result = status(home, cache_root, config_dirs, days=days)

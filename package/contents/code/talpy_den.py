@@ -13207,6 +13207,17 @@ CLEANUP_FOUND_S = 31 * CLEANUP_EVERY_S  # (such a note counts for so long: a com
 KEPT_FILES = ("stars.json", "keep.json", "queue.json", "hidden.json")  # (in the state folder: what the cleanup spares by)
 
 
+KEEP_ALL_DAYS = 3649  # (cleanup.json's days with "Keep all")
+
+
+def cleanup_days(data):
+    """The days cleanup.json (data) keeps chats for, None when they can't be read. A limit is under "limit", and "days"
+    says "Keep all" beside it: a copy from before 2.0 beside this one would clean by it too, but without what stays since.
+    It writes the file without "limit": a choice made there counts as it is."""
+    days = data.get("limit") if data.get("days") == KEEP_ALL_DAYS and "limit" in data else data.get("days")
+    return days if isinstance(days, int) and not isinstance(days, bool) and 1 <= days <= KEEP_ALL_DAYS else None
+
+
 def kept_on(cache_root, host=""):
     """(chat ids, plan slugs) that stay on host ("": this computer) whoever
     cleans up, as kept on this computer: starred, keeping going, a queued
