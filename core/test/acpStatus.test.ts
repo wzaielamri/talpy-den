@@ -17,8 +17,8 @@ import type { Launch } from "../src/agents/acp/registry";
 import { acpGroups, agentMarksOn, keptName, LISTED_MAX, listedChats, permissionOf, sessionOf } from "../src/agents/acp/status";
 import { chatIdKey, openRows } from "../src/shared/model";
 import { groupOfLine } from "../src/shared/projects";
-import type { OpenChat } from "../src/shared/types";
-import { TransitionTracker } from "../src/transitions";
+import type { OpenChat, Session } from "../src/shared/types";
+import { askHead, askText, TransitionTracker } from "../src/transitions";
 import type { FakeScenario } from "./support/fakeAcpAgent";
 
 const NOW = 1_800_000_000_000;
@@ -141,6 +141,13 @@ test("an ask as a row's permission: the agent's choices, answered through the ho
       { id: "no", label: "Deny", kind: "reject_once" },
     ],
   });
+  // what it's asked with, its unseen characters written out; its notification: all of it, or its start and no Always
+  // Allow (askHead), a command's and its arguments' lines together
+  const mcp = permissionOf(askOf({ command: "", title: "slack: send_message", args: ["channel: #other", "text: a\nb\u202e"] }));
+  assert.deepEqual([mcp.command, mcp.args, askHead(mcp)], ["", ["channel: #other", "text: a\nb\\u202e"], { text: "channel: #other · text: a b\\u202e", cut: false }]);
+  assert.equal(askText({ permission: mcp } as Session), "slack: send_message · channel: #other · text: a b\\u202e");
+  assert.deepEqual(askHead(permissionOf(askOf({ command: "create", args: ["path: /x"] }))), { text: "create\npath: /x", cut: false });
+  assert.deepEqual(askHead(permissionOf(askOf({ command: "create", args: ["a: 1", "b: 2", "c: 3"] }))), { text: "create\na: 1\nb: 2 … 1 more line: Open to read it all", cut: true });
   // one wording for every agent where its words say no more than Claude's; one that says more, or two that would say the
   // same, as the agent names them
   const said = (...options: [string, AcpAsk["options"][number]["kind"]][]) => permissionOf(askOf({ options: options.map(([label, kind], i) => ({ id: `o${i}`, label, kind })) })).options!.map((o) => o.label);

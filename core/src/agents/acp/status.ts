@@ -5,14 +5,14 @@
 // as they are. The dashboard loads this only once a window used an agent, or a record or an added agent is there (it
 // reads the agents' registry).
 // - An agent's words in a row (a title, a reply's line, a step's title, an ask's line and choices) are one line of at
-//   most ROW_CHARS, their unseen characters (UNSEEN_CHARS) left out; an ask's command keeps its lines, each with them
-//   written out (showControls), as a command to confirm is shown. A form's questions stay as forms.ts made them (its
+//   most ROW_CHARS, their unseen characters (UNSEEN_CHARS) left out; an ask's command and arguments keep their lines,
+//   each with them written out (showLines), as a command to confirm is shown. A form's questions stay as forms.ts made them (its
 //   words one line each, the same characters left out): your answers go back keyed by their words.
 
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, type AcpAgentId } from "../../agents";
-import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showControls } from "../../shared/model";
+import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showLines } from "../../shared/model";
 import { linkLine } from "../../shared/pane";
 import type { Group, PermissionAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
 import { agentInfo, serverAgentNameIn } from "../info";
@@ -240,10 +240,10 @@ export function permissionOf(ask: AcpAsk): PermissionAsk {
     tool: rowText(ask.kind, LABEL_CHARS) || "tool",
     line: rowText(ask.title),
     key: ask.id,
-    command: ask.command ? ask.command.split("\n").map(showControls).join("\n") : "",
+    command: showLines(ask.command),
     file: "",
     diff: ask.diff.slice(),
-    ...(ask.url ? { args: [linkLine(ask.url)] } : {}),
+    ...(ask.url ? { args: [linkLine(ask.url)] } : ask.args?.length ? { args: ask.args.map(showLines) } : {}),
     always: "",
     ...(ask.questions ? { questions: ask.questions.map((q) => ({ ...q, options: q.options.map((o) => ({ ...o })) })) } : {}),
     request: ask.id,

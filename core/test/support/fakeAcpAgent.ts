@@ -65,7 +65,7 @@ export type FakeStep =
   | { think: string }
   | { plan: { content: string; status: string }[] }
   | { tool: { id: string; title: string; kind?: string; diff?: { path: string; oldText?: string; newText: string }; output?: string; status?: string } }
-  | { ask: { toolCallId: string; options: { optionId: string; name: string; kind: string }[] } } // waits for the answer
+  | { ask: { toolCallId: string; options: { optionId: string; name: string; kind: string }[]; toolCall?: Partial<acp.ToolCallUpdate> } } // waits for the answer (toolCall: what else the ask says of its step)
   | { askLate: { toolCallId: string; options: { optionId: string; name: string; kind: string }[] } } // doesn't wait: its answer recorded as {answered} when it comes
   | { usage: { used: number; size: number } }
   | { commands: { name: string; description: string }[] }
@@ -242,7 +242,7 @@ function main(): void {
       if (u) await update(u);
       else if ("ask" in step) {
         const options = step.ask.options as acp.PermissionOption[];
-        const r = await client.request(acp.methods.client.session.requestPermission, { sessionId, toolCall: { toolCallId: step.ask.toolCallId }, options });
+        const r = await client.request(acp.methods.client.session.requestPermission, { sessionId, toolCall: { ...step.ask.toolCall, toolCallId: step.ask.toolCallId }, options });
         if (r.outcome.outcome === "cancelled") return { stopReason: "cancelled" };
       } else if ("askLate" in step) {
         const options = step.askLate.options as acp.PermissionOption[];
