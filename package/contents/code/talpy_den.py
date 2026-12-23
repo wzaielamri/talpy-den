@@ -6277,19 +6277,21 @@ def note_apart(groups, ctx):
     """The rows of chats whose copies came apart ("apart": the labels of the
     accounts with another file of the same id than the row's account:
     Claude writes a transcript anew now and then, and a shared chat's other
-    accounts keep the file it had; sharing.join_copies)."""
-    files = {}  # {chat: {(device, inode): [the profiles with that file]}}
-    for _, p, _, st, sid, _ in transcript_rows(ctx):
-        files.setdefault(sid, {}).setdefault((st.st_dev, st.st_ino), []).append(p)
-    split = {sid: by_file for sid, by_file in files.items() if len(by_file) > 1}
+    accounts keep the file it had; sharing.join_copies). An account's file is
+    its newest one, as sharing.copies takes it: Claude leaves an older one
+    behind when a chat changes folders."""
+    files = {}  # {chat: {profile's key: (profile, (device, inode)) of its newest file}}
+    for _, p, _, st, sid, _ in transcript_rows(ctx):  # (newest first)
+        files.setdefault(sid, {}).setdefault(p.key, (p, (st.st_dev, st.st_ino)))
+    split = {sid: by_key for sid, by_key in files.items() if len(by_key) > 1 and len({at for _, at in by_key.values()}) > 1}
     if not split:
         return
     for g in groups:
         for row in (*g["sessions"], *g.get("recent", []), *g.get("starred", [])):
-            by_file = split.get(row.get("chatId") or row["sessionId"])
-            others = [] if by_file is None else [
-                p.label for ps in by_file.values() if all(p.key != row["profileDir"] for p in ps) for p in ps]
-            if others and any(p.key == row["profileDir"] for ps in by_file.values() for p in ps):
+            by_key = split.get(row.get("chatId") or row["sessionId"], {})
+            mine = by_key.get(row["profileDir"])
+            others = [p.label for p, at in by_key.values() if mine is not None and at != mine[1]]
+            if others:
                 row["apart"] = list(dict.fromkeys(others))
 
 

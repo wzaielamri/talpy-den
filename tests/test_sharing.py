@@ -415,6 +415,21 @@ class WhoHasItTests(SharedFixture):
         self.written_anew(WORK, *self.said, self.entry("one more", 3))
         self.assertEqual({copy for _, copy, _ in self.on().values()}, {0, 1})
 
+    def test_an_older_file_left_in_another_folder_isnt_a_copy_apart(self):
+        # (Claude leaves it behind when a chat changes folders: Join with the copy would find one copy only)
+        apart = lambda: {s["profile"]: s.get("apart") for g in td.collect(
+            self.home, self.cache_root(), with_tokens=False, now=self.now)["groups"]
+            for s in (*g["sessions"], *g["recent"]) if self.CHAT in (s["sessionId"], s.get("chatId"))}
+        self.move(PERSONAL)
+        left = self.home / WORK / f"projects/-repos-before/{self.CHAT}.jsonl"
+        write(left, lines(*self.said))
+        os.utime(left, (self.now - 9000, self.now - 9000))
+        for account in (WORK, PERSONAL):   # (which one lists it depends on where it's open)
+            self.open_on(account)
+            self.assertEqual({p: a for p, a in apart().items() if a}, {}, account)
+        self.written_anew(WORK, *self.said, self.entry("one more", 3))
+        self.assertEqual({a for names in apart().values() for a in names or ()}, {"work"})
+
     def test_the_command_a_window_and_a_host_ask_with(self):
         ok, _, more = jump.who_has(self.home, [], self.CHAT)
         self.assertEqual((ok, [a["name"] for a in more["on"]]), (True, ["work"]))
