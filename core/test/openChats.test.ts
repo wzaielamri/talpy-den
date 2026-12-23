@@ -4,6 +4,9 @@
 // dashboard's page closes: closeTile).
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { test } from "node:test";
 import type { Actions } from "../src/actions";
 import type { Backend } from "../src/agents/claudeCode/backend";
@@ -224,7 +227,9 @@ test("VS Code's side bar holds one chat: the one another replaces there isn't li
 
 test("the dashboard's state carries what Talpy Chat has open, told again only when it changed, and names an open chat by its row's key", () => {
   const notifier = { handle() {}, isLeader: () => true } as unknown as Notifier;
-  const dash = new Dashboard(new FakeHost(), new FakeEditor(), {} as Backend, notifier);
+  const fake = new FakeHost(), home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-open-"));
+  fake.environment.variables = { HOME: home }; // (it notes what's open in the state folder: openedChats.ts)
+  const dash = new Dashboard(fake, new FakeEditor(), {} as Backend, notifier);
   try {
     let told = 0;
     dash.onState(() => void told++);
@@ -246,6 +251,7 @@ test("the dashboard's state carries what Talpy Chat has open, told again only wh
     assert.equal(dash.state().open, undefined);
   } finally {
     dash.dispose();
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });
 
