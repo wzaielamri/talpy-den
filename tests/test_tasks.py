@@ -556,6 +556,24 @@ class RowTests(Fixture):
         write(w / ".claude.json", data)
         self.assertFalse(td.folder_trusted(profile, str(self.home), self.home))
 
+    def test_trusting_a_folder_keeps_what_claude_writes_meanwhile(self):
+        account, folder = self.home / ".claude-work/.claude.json", self.home / "repos/new"
+        folder.mkdir(parents=True)
+        profile = next(p for p in td.discover_profiles(self.home) if p.label == "work")
+        read, wrote = td.read_json, []
+
+        def slowly(path, *more):
+            data = read(path, *more)
+            if str(path) == str(account) and len(wrote) < 2:   # (Claude writes it while Talpy Den parses what it read)
+                wrote.append(len(wrote))
+                write(account, dict(read(account), **{f"wrote{len(wrote)}": True}))
+            return data
+        with mock.patch.object(td, "read_json", side_effect=slowly):
+            self.assertEqual(td.trust_folder(profile, str(folder), self.home), (True, "Trusted"))
+        now = json.loads(account.read_text())
+        self.assertTrue(now["wrote1"] and now["wrote2"] and now["projects"][str(folder)]["hasTrustDialogAccepted"])
+        self.assertEqual([f.name for f in account.parent.glob("*.tmp")], [])
+
     def test_a_worktree_is_trusted_when_its_repository_is(self):
         # Claude keeps a worktree's trust under the repository it belongs to
         # (a chat that went on in one of its own, .claude/worktrees/x): its

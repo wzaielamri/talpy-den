@@ -2684,11 +2684,16 @@ def known_folder(cache, project):
                for r in cache.get("files", {}).values())
 
 
-def write_settings(path, data):
+def write_settings(path, data, was=False):
+    """data as path's JSON, whether it was written (was: its td.file_stamp from before it was read; changed since, it isn't)."""
     path = Path(os.path.realpath(str(path)))  # (a link stays a link: its file changes)
     path.parent.mkdir(parents=True, exist_ok=True)
     # (who may read it stays as it was; through a new file no link was put at: a project's folder is its repo's)
-    td.write_atomic(path, (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    raw = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    if was is not False and td.file_stamp(path) != was:
+        return False
+    td.write_atomic(path, raw)
+    return True
 
 
 def take_out(perms, key, value):
@@ -3035,6 +3040,7 @@ def revoke_rule(home, cache_root, profiles, rid):
     note = added_note(added, real, g["kind"], g["value"])
     if note is not None and not g["folder"]:
         return undo_rule(home, cache_root, note["id"])
+    was = td.file_stamp(real)
     data = td.read_json(real)
     if not isinstance(data, dict):
         return False, "%s isn't JSON Talpy Den can change: leave it as it is" % g["where"]
@@ -3070,7 +3076,8 @@ def revoke_rule(home, cache_root, profiles, rid):
             take_out(perms, "additionalDirectories" if kind == "dir" else "allow", value)
         if not perms:
             del data["permissions"]
-    write_settings(real, data)
+    if not write_settings(real, data, was):  # (Claude writes .claude.json at every turn's end)
+        return False, "%s was changed just now: try again" % g["where"]
     return True, "Revoked: %s (%s)" % (g["title"], g["where"])
 
 

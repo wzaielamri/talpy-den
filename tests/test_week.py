@@ -2285,6 +2285,25 @@ class GrantedTests(Projects):
         self.assertEqual(after["oauthAccount"], data["oauthAccount"])  # (the rest stays)
         self.assertFalse([g for g in self.granted() if g["where"].endswith(".claude.json")])
 
+    def test_a_revoke_keeps_what_claude_writes_meanwhile(self):
+        claude_json = self.home / ".claude-work/.claude.json"
+        td.write_json_atomic(claude_json, dict(json.loads(claude_json.read_text()), projects={str(self.app): {"hasTrustDialogAccepted": True}}))
+        granted, profiles, read = self.granted(), self.profiles(), td.read_json
+        rid = next(g["id"] for g in granted if g["kind"] == "trust")
+
+        def slowly(path, *more):
+            data = read(path, *more)
+            if str(path) == str(claude_json) and data and "wrote" not in data:
+                td.write_json_atomic(claude_json, dict(data, wrote=True))
+            return data
+        with mock.patch.object(td, "read_json", side_effect=slowly), mock.patch.object(week, "rule_folders"), \
+                mock.patch.object(week, "granted_rules", return_value=granted):
+            self.assertEqual(week.revoke_rule(self.home, self.cache_root, profiles, rid),
+                             (False, "~/.claude-work/.claude.json was changed just now: try again"))
+            self.assertTrue(week.revoke_rule(self.home, self.cache_root, profiles, rid)[0])
+        now = json.loads(claude_json.read_text())
+        self.assertEqual((now["wrote"], now["projects"][str(self.app)]["hasTrustDialogAccepted"]), (True, False))
+
     def test_settings_that_loosen_a_check_and_the_administrators(self):
         td.write_json_atomic(self.user, {"skipDangerousModePermissionPrompt": True, "sandbox": {"autoAllowBashIfSandboxed": True},
                                          "enabledMcpjsonServers": ["github"], "skipAutoPermissionPrompt": False})

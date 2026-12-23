@@ -340,10 +340,21 @@ class claude_settings_lock:
         return False
 
 
-def write_claude_settings(path, data):
+def file_stamp(path):
+    """What tells that a file changed since, taken before it's read; None: it isn't there."""
+    try:
+        st = os.stat(path)
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+    except OSError:
+        return None
+
+
+def write_claude_settings(path, data, was=False):
     """Write one of Claude's settings.json in one go (the real file, not a
     link to it: what it points to stays one), keeping its mode; its folder
-    made if it isn't there. Under claude_settings_lock, read to written."""
+    made if it isn't there. Under claude_settings_lock, read to written. was:
+    its file_stamp from before it was read: changed since (Claude wrote it),
+    it stays as it is (False)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.talpy-den.tmp")
@@ -352,6 +363,9 @@ def write_claude_settings(path, data):
         if path.exists():
             import shutil
             shutil.copymode(str(path), str(tmp))
+        if was is not False and file_stamp(path) != was:
+            tmp.unlink()
+            return False
         os.replace(str(tmp), str(path))
     except BaseException:
         try:
@@ -359,6 +373,7 @@ def write_claude_settings(path, data):
         except OSError:
             pass
         raise
+    return True
 
 
 def write_atomic(path, data, mode=None, times=None, new=False):
@@ -9921,13 +9936,10 @@ def trust_folder(profile, folder, home=None):
         return False, "Claude keeps no trust for that folder (your home folder: it asks there every time, in a terminal)"
     with claude_settings_lock(home):
         for _ in range(3):
+            before = {p: file_stamp(p) for p in (profile.path / ".claude.json", home / ".claude.json")}
             path, data = account_file(profile, home)
             real = Path(os.path.realpath(str(path)))  # (a link stays a link: its file changes)
-            try:
-                before = real.stat().st_mtime_ns
-            except OSError:
-                before = None
-            if (data is None and before is not None) or not isinstance((data or {}).get("projects", {}), dict):
+            if (data is None and before[path] is not None) or not isinstance((data or {}).get("projects", {}), dict):
                 return False, f"{short_folder(str(path), home)} isn't JSON Talpy Den can change: trust the folder in a terminal"
             data = data or {}
             projects = data.setdefault("projects", {})
@@ -9937,12 +9949,8 @@ def trust_folder(profile, folder, home=None):
             else:
                 projects[place["key"]] = dict(NEW_PROJECT, hasTrustDialogAccepted=True)
             try:
-                if (real.stat().st_mtime_ns if before is not None else None) != before:
+                if not write_claude_settings(real, data, before[path]):
                     continue  # (Claude wrote it meanwhile: read again, so nothing of that is lost)
-            except OSError:
-                continue
-            try:
-                write_claude_settings(real, data)
             except OSError as exc:
                 return False, f"Couldn't write {short_folder(str(path), home)}: {exc}"
             return True, "Trusted"
