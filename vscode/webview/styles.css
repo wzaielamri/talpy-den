@@ -4330,7 +4330,7 @@ span.cv-unmarked {
   text-align: start;
 }
 
-/* What Claude made (MadeLine.tsx): a line under its step, folded ("icon.svg · 2 KB"); unfolded,
+/* What a chat made (MadeLine.tsx): a line under its step, folded ("icon.svg · 2 KB"); unfolded,
    the picture at the tab's width, a plan or a page's source in a box of its own */
 .pane-made-line {
   display: inline-flex;
@@ -4453,6 +4453,11 @@ span.cv-unmarked {
 
 .pane-made-line .chevron.open {
   transform: rotate(90deg);
+}
+
+/* (a PDF opens: its place kept, so the lines' names line up) */
+.pane-made-line .chevron.none {
+  visibility: hidden;
 }
 
 .pane-made-name {

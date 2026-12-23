@@ -1,8 +1,10 @@
 // A file's path in a reply, as code (`~/notes/design.md`): a click shows the file in the chat, unfolding its line
-// (MadeLine: under the reply, or under the step that made it) and going to it. Only a file that has a line in the
-// conversation, so a path an agent writes reads nothing by itself and starts no program: Open is the line's own button.
+// (MadeLine: under the reply, or under the step that made it) and going to it; a PDF opens in your PDF viewer, as a click
+// on its line does. Only a file that has a line in the conversation, so a path an agent writes reads nothing by itself
+// and starts no program.
 import { useEffect, useRef } from "preact/hooks";
 import type { PaneItem } from "../../../core/src/shared/pane";
+import { madeTip } from "../components/MadeLine";
 
 // The line of the file a reply (its key) names as word: its path, or how it's written from the home folder (~/…) or
 // the chat's (docs/a.md); the reply's own line first, else the nearest above, else the nearest below. undefined: none
@@ -22,11 +24,11 @@ export function madeNamed(items: readonly PaneItem[], key: string, word: string)
 
 // On the list (its own listeners, so no row is drawn for it): a path that has a line is underlined under the pointer
 // (data-shows: styles.css), the whole path of the file in its tooltip
-export function NamedFiles({ list, items, show }: {
-  list: { readonly current: HTMLElement | null }; items: () => readonly PaneItem[]; show: (key: string) => void;
+export function NamedFiles({ list, items, host, show }: {
+  list: { readonly current: HTMLElement | null }; items: () => readonly PaneItem[]; host: string; show: (it: PaneItem) => void;
 }) {
-  const now = useRef({ items, show });
-  now.current = { items, show };
+  const now = useRef({ items, host, show });
+  now.current = { items, host, show };
   useEffect(() => {
     const el = list.current;
     if (!el) return undefined;
@@ -42,7 +44,7 @@ export function NamedFiles({ list, items, show }: {
       const [code, it] = at;
       if (it) {
         code.dataset.shows = "";
-        code.title = `${it.made!.path}\nClick to see it`;
+        code.title = madeTip(it.made!, now.current.host);
       } else if (code.dataset.shows !== undefined) {
         delete code.dataset.shows;
         code.removeAttribute("title");
@@ -51,7 +53,7 @@ export function NamedFiles({ list, items, show }: {
     const click = (e: MouseEvent) => {
       if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !(document.getSelection()?.isCollapsed ?? true)) return;
       const it = lineOf(e.target)?.[1];
-      if (it) now.current.show(String(it.key));
+      if (it) now.current.show(it);
     };
     el.addEventListener("mouseover", over);
     el.addEventListener("click", click);

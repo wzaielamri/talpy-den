@@ -34,7 +34,6 @@
 // - Unknown kinds of update, and those 2.0.0 doesn't show (plan_update, plan_removed, subagent_update,
 //   session_message, session_message_chunk, compaction_summary_chunk), leave the state as it was.
 
-import { posix } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import { shortLine, showControls, UNSEEN_CHARS } from "../../shared/model";
 import { answerText, type ChatConfigOption, fileMentions, OPTION_NAME_CHARS } from "../../shared/pane";
@@ -578,15 +577,15 @@ function pictureData(c: acp.ContentBlock): string | null {
 
 // A picture's type by its first bytes; null: none that's shown
 const PICTURE_ENDS: Readonly<Record<string, string>> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg" };
-const SVG_START = /^\ufeff?\s*(?:<\?xml[^>]{0,200}\?>\s*)?(?:<!--(?:[^-]|-(?!->)){0,600}-->\s*)*(?:<!DOCTYPE\s+svg[^>[]{0,300}>\s*)?<svg[\s>]/i;
+const SVG_START = /^(?:\xef\xbb\xbf)?\s*(?:<\?xml[^>]{0,200}\?>\s*)?(?:<!--(?:[^-]|-(?!->)){0,600}-->\s*)*(?:<!DOCTYPE\s+svg[^>[]{0,300}>\s*)?<svg[\s>]/i;
 function pictureType(data: string): string | null {
-  const head = Buffer.from(data.slice(0, 1368), "base64"); // (1 KB)
-  const at = (text: string, from = 0) => head.toString("latin1", from, from + text.length) === text;
+  const head = atob(data.slice(0, 1368)); // (1 KB, a character a byte)
+  const at = (text: string, from = 0) => head.startsWith(text, from);
   if (at("\x89PNG\r\n\x1a\n")) return "image/png";
   if (at("\xff\xd8\xff")) return "image/jpeg";
   if (at("GIF87a") || at("GIF89a")) return "image/gif";
   if (at("RIFF") && at("WEBP", 8)) return "image/webp";
-  return SVG_START.test(head.toString("utf8")) ? "image/svg+xml" : null;
+  return SVG_START.test(head) ? "image/svg+xml" : null;
 }
 
 // A picture the agent sent kept with what has it (of: a reply's or a step's list; had: what the step had there before,
@@ -634,7 +633,7 @@ export function fileOf(uri: string): string | null {
     const u = new URL(uri);
     if ((u.hostname && u.hostname !== "localhost") || u.port || u.username || u.password) return null;
     const file = decodeURIComponent(u.pathname);
-    return file.startsWith("/") && !file.endsWith("/") && file.length <= LINE_CHARS && posix.normalize(file) === file && file.search(UNSEEN_CHARS) < 0 ? file : null;
+    return file.startsWith("/") && file.length <= LINE_CHARS && !/\/(?:\.{0,2})(?:\/|$)/.test(file) && file.search(UNSEEN_CHARS) < 0 ? file : null;
   } catch {
     return null; // (not an address, or not UTF-8)
   }

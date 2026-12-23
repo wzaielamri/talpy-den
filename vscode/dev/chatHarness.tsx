@@ -389,10 +389,11 @@ if (params.get("answers")) {
     setTimeout(() => document.querySelectorAll<HTMLButtonElement>(".pane-asked-toggle").forEach((b) => b.click()), 900);
 }
 
-// ?made=1: what Claude made under its steps and its reply (a picture it wrote, a big one, one it read, a plan, a
+// ?made=1: what a chat made under its steps and its reply (a picture it wrote, a big one, one it read, a plan, a
 // page, one gone, a PDF); ?made=open: each unfolded (a page's source too); &host=lab: an SSH host's (the big picture
 // can't be brought here: its Open and Save As… say why); a picture's Save As… answers as the core does.
 // ?made=video&video=ADDRESS: the videos a chat made, one that plays (from ADDRESS) and one no player here can
+// &agent=acp:gemini: another agent's chat, its files the same lines, and a picture it sent as its bytes
 const madeSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#2aa198"/>'
   + '<path d="M18 34l9 9 19-21" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/></svg>';
 const madeFiles: Record<string, { src?: string; sound?: boolean; text?: string; cut?: boolean } | { ok: false; message: string; big?: boolean }> = {
@@ -400,8 +401,10 @@ const madeFiles: Record<string, { src?: string; sound?: boolean; text?: string; 
     ? { ok: false, big: true, message: "It's too big to show here (a file of 41 MB)" } : { src: "../media/icon.png" },
   "/home/alice/projects/webapp/media/badge.svg": { src: "data:image/svg+xml;base64," + btoa(madeSvg) },
   "/tmp/shots/week53.png": { src: "../media/icon.png" },
+  "": { src: "../media/icon.png" }, // (a picture an agent sent)
   "/home/alice/projects/webapp/media/weeks.mp4": { src: params.get("video") ?? "", sound: true },
   "/home/alice/projects/webapp/media/weeks.avif.mkv": { src: "data:video/x-matroska;base64,AAAA" },
+  "/home/alice/projects/webapp/docs/week-53.md": { text: "# Week 53\n\n`isoWeek` counted 52 weeks in every year. **2026 has 53**, so its last four days came out as week 1.\n\n| Date | Before | Now |\n| --- | --- | --- |\n| 2026-12-27 | 52 | 52 |\n| 2026-12-31 | 1 | 53 |\n| 2027-01-04 | 1 | 1 |\n\n- The report's table has a row for week 53\n- The badge is drawn from the same number" },
   "/home/alice/.claude/plans/brave-otter.md": { text: "# Fix the week numbers\n\n1. Make `isoWeek` count 53 weeks in a long year.\n2. Add a test for **2026-12-31**.\n3. Check week 1 of 2027." },
   "/home/alice/projects/webapp/report/weeks.html": { text: "<!doctype html>\n<title>Weeks</title>\n<table>\n  <tr><td>2026-W53</td><td>ok</td></tr>\n</table>", cut: true },
 };
@@ -426,6 +429,18 @@ if (params.get("made")) {
     made("m1/made/0", "/tmp/old-badge.png", "picture", 3_880, { gone: true }),
     made("m1/made/1", "/home/alice/.claude/plans/brave-otter.md", "plan", 3172, {}, "Plan: Fix the week numbers"),
   );
+  if (agentId)
+    items.splice(0, items.length,
+      { kind: "you", key: "u1", text: "Draw the badge for week 53, and write up what changes in the report.", at: now - 400_000 },
+      { kind: "tool", key: "t1", name: "Write media/badge.svg", line: "Write media/badge.svg", status: "ok", input: "", output: "", at: now - 390_000 },
+      made("t1/made/0", "/home/alice/projects/webapp/media/badge.svg", "picture", 241),
+      { kind: "claude", key: "m1", name: agentName, text: "The badge as I see it now:", at: now - 360_000 },
+      { ...made("m1/picture/0", "", "picture", 41_532, { step: "acp-9", name: "picture-1.png" }, "picture-1.png"), of: "m1" },
+      { kind: "claude", key: "m2", name: agentName, text: "What changes is in `docs/week-53.md`, the whole report in `out/report.pdf`, and `out/weeks.html` has the table.", at: now - 300_000 },
+      made("m2/made/0", "/home/alice/projects/webapp/docs/week-53.md", "plan", 1_872),
+      made("m2/made/1", "/home/alice/projects/webapp/out/report.pdf", "file", 242_891),
+      made("m2/made/2", "/home/alice/projects/webapp/out/weeks.html", "page", 18_400),
+      { kind: "claude", key: "m3", name: agentName, text: "Shall I replace the old badge in the header too?", at: now - 200_000 });
   if (params.get("made") === "video")
     items.splice(1, items.length,
       { kind: "tool", key: "v1", name: "Bash", line: "Bash: npm run record", status: "ok", summary: "", at: now - 390_000 },

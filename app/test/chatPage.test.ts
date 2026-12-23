@@ -689,7 +689,7 @@ describe("a picture's Open and Save As…", () => {
   const acts = (key: string) => page.locator(`.pane-list > [data-key="${key}"] .pane-made-acts`);
   // (?made=open: every line unfolded by the harness a moment after it's drawn, and their pictures shown)
   const unfolded = async () => assert.ok(await until(async () => (await page.locator(".pane-made-pic").count()) >= 2
-    && (await page.locator(".pane-made-line[aria-expanded=true]").count()) === (await page.locator(".pane-made-line").count()), 10000), "unfolded");
+    && !(await page.locator(".pane-made-line[aria-expanded=false]").count()), 10000), "unfolded");
   // (the pointer on its line, its tools shown, then one clicked)
   const act = async (key: string, name: string) => {
     const line = page.locator(`.pane-list > [data-key="${key}"] .pane-made-line`);
@@ -785,6 +785,53 @@ describe("a picture's Open and Save As…", () => {
     await act("w1/made/0", "Open");   // (a small one of the host's: brought here, then opened)
     assert.ok(await until(async () => (await asked()).length === 1, 2000));
     assert.deepEqual(await asked(), [{ type: "openMade", path: "/home/alice/projects/webapp/media/badge.svg" }]);
+  });
+});
+
+// Any agent's chat has the same lines. A PDF isn't drawn: a click on its line, or on its path in the reply, opens it, as its
+// Open does; one of an SSH host's chat says where it is. A picture an agent sent as its bytes is asked for by its id alone
+describe("an agent's chat with files", () => {
+  const listen = () => page.evaluate(() => {
+    (window as unknown as { posts: unknown[] }).posts = [];
+    addEventListener("harness-post", (e) => (window as unknown as { posts: unknown[] }).posts.push((e as CustomEvent).detail));
+  });
+  const asked = () => page.evaluate(() => (window as unknown as { posts: { type: string; id?: number }[] }).posts
+    .filter((p) => /^(openMade|saveMade|made)$/.test(p.type)).map(({ id: _, ...p }) => p));
+  const row = (key: string) => page.locator(`.pane-list > [data-key="${key}"]`);
+  const pdf = "/home/alice/projects/webapp/out/report.pdf";
+
+  test("a document's path unfolds it, a PDF's opens it; a sent picture unfolds from what the core keeps", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&ask=none&made=1");
+    await listen();
+    const line = row("m2/made/1").locator(".pane-made-line");
+    assert.deepEqual([await line.getAttribute("title"), await line.getAttribute("aria-expanded")], [`${pdf}\nClick to open it in your PDF viewer`, null]);
+    await line.click();
+    await row("m2/made/1").hover();
+    await row("m2/made/1").getByRole("button", { name: "Open", exact: true }).click();
+    const code = (text: string) => row("m2").locator("code", { hasText: text });
+    await code("out/report.pdf").hover();
+    assert.equal(await code("out/report.pdf").getAttribute("title"), `${pdf}\nClick to open it in your PDF viewer`);
+    await code("out/report.pdf").click();
+    assert.ok(await until(async () => (await asked()).length === 3, 2000));
+    assert.deepEqual(await asked(), Array(3).fill({ type: "openMade", path: pdf }));
+    assert.equal(await row("m2/made/1").locator(".pane-made-shown").count(), 0);
+    await code("docs/week-53.md").click();
+    assert.ok(await until(async () => (await row("m2/made/0").locator(".pane-made-text table").count()) === 1, 3000), "unfolded");
+    const sent = row("m1/picture/0").locator(".pane-made-line");
+    assert.equal(await sent.getAttribute("title"), "Click to see it");
+    await sent.click();
+    await row("m1/picture/0").locator(".pane-made-pic").waitFor({ timeout: 3000 });
+    await row("m1/picture/0").getByRole("button", { name: "Save As…" }).click();
+    assert.deepEqual((await asked()).slice(3), [{ type: "made", path: "/home/alice/projects/webapp/docs/week-53.md" }, { type: "made", path: "", step: "acp-9" }, { type: "saveMade", path: "", step: "acp-9" }]);
+  });
+
+  test("an SSH host's PDF: where it is, nothing asked", skip, async () => {
+    await show("theme=light&agent=acp:gemini&ask=none&made=1&host=lab", 400);
+    await listen();
+    await row("m2").locator("code", { hasText: "out/report.pdf" }).click();
+    assert.ok(await until(async () => (await row("m2/made/1").locator(".pane-made-note").count()) === 1, 3000));
+    assert.equal(await row("m2/made/1").locator(".pane-made-note").textContent(), `On lab: ${pdf}`);
+    assert.deepEqual([await asked(), await row("m2/made/1").getByRole("button").count()], [[], 1]);
   });
 });
 

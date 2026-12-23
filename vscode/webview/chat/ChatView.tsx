@@ -49,7 +49,7 @@ import type { AgentUsage, Answers, Decision, PermissionAsk, Session } from "../.
 import { agentsNow, agentStatusText, agentUsageTitle, clockText, costLine, formatTokens, hostLabel, hostWhere, modeTagTitle, modeText, ranFor, setClock, usageLevel, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
 import { alsoOnTag, alsoOnTitle, APART_TAG, apartTitle, sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
-import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
+import { madeTold, openMade, opensAtOnce, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
 import { SidePanel } from "../components/SidePanel";
 import { AskHold } from "../components/AskHold";
 import { SideGrip, sideWidthCss } from "../components/SideGrip";
@@ -155,7 +155,7 @@ const DICTATE_MAX_S = 300;
 
 // Talpy Chat's right-click menu (Plasma's EditMenu.qml: the same items, words and keys): on the
 // conversation, Copy (what's selected), Copy Message (as its Copy button) and Select All (every
-// message); on a picture Claude made or read, its Open and Save As… first (MadeLine's, and why not:
+// message); on a picture a chat made or read, its Open and Save As… first (MadeLine's, and why not:
 // cant); on the reply box, Undo, Redo, Cut, Copy, Paste (VS Code's own, as Ctrl+V: a picture
 // too) and Select All. Elsewhere in the tab, VS Code's own menu (Cut, Copy, Paste)
 type EditAt = { where: "list" | "box"; x: number; y: number; it: PaneItem | null; chosen: string; picture?: { made: Made; cant: string } | null };
@@ -2370,7 +2370,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (close) closeMarks();
   };
   // A file's path in a reply, clicked (NamedFiles): its line unfolded and at the list's top, there again as what it
-  // shows comes (the list was too short to go that far), unless you've scrolled since
+  // shows comes (the list was too short to go that far), unless you've scrolled since; a PDF opened
   const madeAt = useRef({ key: "", top: 0 });
   const toMade = (key: string): boolean => {
     const el = list.current, row = key && key === madeAt.current.key ? el?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`) : null;
@@ -2379,7 +2379,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     madeAt.current.top = el.scrollTop;
     return true;
   };
-  const showMade = (key: string) => {
+  const showMade = (it: PaneItem) => {
+    if (opensAtOnce(it.made!, chat?.host ?? "")) return openMade(post, it.made!);
+    const key = String(it.key);
     setOpen((was) => (was[key] ? was : { ...was, [key]: true }));
     goToMark(key);
     madeAt.current = { key, top: list.current?.scrollTop ?? 0 };
@@ -4069,7 +4071,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               e.preventDefault();
               const row = t.closest<HTMLElement>(".pane-you[data-key], .pane-claude[data-key]:not(.pane-asked)");
               const it = row ? shownNow.current.find((i) => String(i.key) === row.dataset.key) ?? null : null;
-              // (a picture Claude made or read, a video: its line, or the picture or the player itself)
+              // (a picture the chat made or read, a video: its line, or the picture or the player itself)
               const pic = t.closest<HTMLElement>(".pane-made[data-picture]");
               const made = pic ? shownNow.current.find((i) => String(i.key) === pic.dataset.key)?.made ?? null : null;
               setChipMenu(null);
@@ -4144,7 +4146,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               </div>
             ) : null}
             {!past && chat?.state === "working" && soFar.shells.length ? <ShellLines shells={soFar.shells} steps={tab === "steps"} /> : null}
-            <NamedFiles list={list} items={() => shownNow.current} show={showMade} />
+            <NamedFiles list={list} items={() => shownNow.current} host={chat?.host ?? ""} show={showMade} />
             <HoverBar list={list} itemOf={(key) => shownNow.current.find((it) => it.key === key)} copied={copiedKey} onCopy={(it) => copyItem(it, true)}
               marked={(key) => !!markedKeys[key]} onMark={toggleMark} hovered={hoverKey} marks={!acp} />
             {/* (↓ Latest whenever it isn't at its newest, ↓ 3 new once something came in below: at the list's

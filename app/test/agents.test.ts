@@ -1,7 +1,7 @@
 // Another coding agent's chat in the real app and its core (support/world.ts: a home of made-up chats, a desktop with a
 // notification server, and a gemini command that's the fake agent, core/test/support/fakeAcpAgent.ts, playing SCENARIO):
 // Gemini CLI added from New chat's Add Agent…, a chat with it, its reply in Talpy Chat, its permission prompt answered from the desktop notification's
-// button, Stop while it works; then the app and its core started again, the chat reopened from Gemini CLI's Recent
+// button, the files its reply names and a picture it sent, Stop while it works; then the app and its core started again, the chat reopened from Gemini CLI's Recent
 // chats (with a chat the agent lists that was started in its own terminal), its messages replayed by the agent
 // (session/load). Started again with those Recent chats open: the agent asked for its list with no click. In the chat
 // area and started again: its tile says the chat is closed, and its Reopen opens it. Then with no core service (the app
@@ -21,6 +21,10 @@ const shown = display();
 const skip = { skip: "skip" in shown ? shown.skip : false };
 const TASK = "Fix the flaky test";
 const TERMINAL = "Started in its terminal"; // (a chat the agent lists, not one Talpy Den started)
+// (what its reply says of files, and a picture in it: said as it ends, and again by the history it replays)
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const FILES = [{ say: "\n\nWhy is in `~/why-flaky.md`, the run in `out/run.pdf`; also `~/keys.md`, `/etc/passwd`." },
+               { update: { sessionUpdate: "agent_message_chunk" as const, content: { type: "image" as const, mimeType: "image/png", data: PNG } } }];
 
 type Test = { talpyDenTest: { session: { run(call: unknown): Promise<void> } } };
 
@@ -67,11 +71,11 @@ before(async () => {
       loadSession: true,
       list: [{ sessionId: "terminal-1", cwd: "/work/site", title: TERMINAL, updatedAt: "2026-01-02T10:00:00Z" }],
       history: [{ title: TASK }, { you: TASK }, { plan: [{ content: "Find the flaky test", status: "completed" }, { content: "Fix it", status: "completed" }] },
-                { say: "The flaky test is fixed." }],
+                { say: "The flaky test is fixed." }, ...FILES],
       turns: [
         [{ title: TASK }, { say: "Looking at the flaky test." }, { untilFile: go },
          { ask: { toolCallId: "t1", options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Reject", kind: "reject_once" }] } },
-         { say: "The flaky test is fixed." }],
+         { say: "The flaky test is fixed." }, ...FILES],
         [{ say: "Checking the docs." }, { waitCancel: true }],
       ],
     },
@@ -127,10 +131,33 @@ step("1. Gemini CLI added from New chat's Add Agent…: ready, a chat with it; i
   assert.equal(got("session/new").length, 1);
 });
 
+// The lines under its reply of the files it names (found by pane.py, where the chat runs) and of the picture it sent; a
+// document unfolded as it reads, a link that leads to another kind of file not; nothing for a file that isn't shown here
+async function filesShown(): Promise<void> {
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle().endsWith("Talpy Chat"))!.setContentSize(700, 900)); // (room to click in)
+  const names = chat.locator(".pane-made-name");
+  assert.ok(await until(async () => (await names.count()) === 4, 30000), JSON.stringify(await names.allInnerTexts()));
+  assert.deepEqual((await names.allInnerTexts()).sort(), ["keys.md · 15 B", "picture-1.png · 68 B", "run.pdf · 9 B", "why-flaky.md · 43 B"]);
+  const row = (name: string) => chat.locator(".pane-made", { hasText: name });
+  await chat.locator(".pane-claude code", { hasText: "~/why-flaky.md" }).click();
+  await row("why-flaky.md").locator(".pane-made-text strong", { hasText: "shared clock" }).waitFor({ timeout: 30000 });
+  await row("keys.md").locator(".pane-made-line").click();
+  await row("keys.md").locator(".pane-made-note", { hasText: "It leads to a file that isn't a document" }).waitFor({ timeout: 30000 });
+  await row("picture-1.png").locator(".pane-made-line").click();
+  const picture = row("picture-1.png").locator(".pane-made-pic");
+  assert.ok(await until(() => picture.evaluate((i) => (i as HTMLImageElement).naturalWidth === 1), 30000), "drawn");
+}
+
 step("2. its permission prompt, with no window focused: a desktop notification; its Allow Once answers it", async () => {
   await app.evaluate(({ BrowserWindow }) => {
     for (const win of BrowserWindow.getAllWindows()) win.emit("blur");
   });
+  const home = path.join(world!.root, "home");
+  fs.mkdirSync(path.join(home, "out"));
+  fs.writeFileSync(path.join(home, "out", "run.pdf"), "%PDF-1.7\n");
+  fs.writeFileSync(path.join(home, "why-flaky.md"), "# Why\n\nTwo tests share a **shared clock**.\n");
+  fs.writeFileSync(path.join(home, "signing-key"), "not for a chat\n");
+  fs.symlinkSync(path.join(home, "signing-key"), path.join(home, "keys.md"));
   fs.writeFileSync(go, "");
   assert.ok(await until(() => world!.notices().length > 0, 60000), "a desktop notification");
   const [notice] = world!.notices();
@@ -139,6 +166,7 @@ step("2. its permission prompt, with no window focused: a desktop notification; 
   world!.invoke(notice.id, allow.key);
   await chat.locator(".pane-claude", { hasText: "The flaky test is fixed." }).waitFor({ timeout: 60000 });
   assert.ok(await until(() => fs.readFileSync(world!.agentRecord, "utf8").includes('"optionId":"yes"'), 10000), "the agent got Allow");
+  await filesShown();
 });
 
 step("3. Stop while it works: \"Stopped.\"", async () => {
@@ -196,15 +224,15 @@ step("4. the app and its core started again: the chat reopened from Recent chats
   await chat.locator(".pane-claude", { hasText: "The flaky test is fixed." }).waitFor({ timeout: 60000 });
   assert.deepEqual(await chat.locator(".pane-you-text").allInnerTexts(), [TASK]);
   assert.deepEqual(got("session/load").map((m) => m.params.sessionId), [got("session/prompt")[0].params.sessionId], "the chat started, loaded");
-  // its row says whose it is, not that it's in Talpy Chat; its peek line (its reply and its plan, replayed) says what
-  // it unfolds
+  await filesShown(); // (as it was said the first time)
+  // its row says whose it is, not that it's in Talpy Chat; its peek line (its last
+  // reply and its plan, replayed) says what it unfolds
   const row = group.locator(".session", { hasText: TASK }).first();
   await row.waitFor({ timeout: 60000 });
   assert.deepEqual(await row.locator(".session-line").first().locator(".tag").allInnerTexts(), ["Gemini CLI"]);
   const peek = row.locator(".peek-line");
   await peek.waitFor({ timeout: 60000 });
-  assert.match((await peek.getAttribute("title")) ?? "", new RegExp("^Gemini CLI: The flaky test is fixed\\.\n\nTasks: 2 of 2 done\n✓ Find the flaky test\n✓ Fix it\n\n" +
-    "Click to show your last prompt, Gemini CLI's reply and the tasks\\.$"));
+  assert.match((await peek.getAttribute("title")) ?? "", /^Gemini CLI: The flaky test is fixed\.\n\nTasks: 2 of 2 done\n✓ Find the flaky test\n✓ Fix it\n\nClick to show your last prompt, Gemini CLI's reply and the tasks\.$/);
 });
 
 step("5. started again with its Recent chats open: the agent asked for its list once the window shows, with no click", async () => {

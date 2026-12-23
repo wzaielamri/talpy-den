@@ -1,4 +1,4 @@
-// What Claude made, in Talpy Chat (pane.py made.py, webview/components/MadeLine.tsx): the folded
+// What a chat made, in Talpy Chat (pane.py made.py, webview/components/MadeLine.tsx): the folded
 // line's words, what unfolding asks for, and the extension asking pane.py only for a file or a
 // Read the conversation shows as made, a picture coming back as a data: URL.
 
@@ -15,7 +15,7 @@ import { VsCodeEditor } from "../src/vscodeEditor";
 import { demoState } from "../../core/src/shared/demo";
 import { findParts, madeAsk, madeLine, madeOf, madeSize, newBelow, showsOn, type PaneItem } from "../../core/src/shared/pane";
 import { madeNamed } from "../webview/chat/namedFiles";
-import { madeWhere, pictureCant } from "../webview/components/MadeLine";
+import { madeTip, madeWhere, opensAtOnce, pictureCant } from "../webview/components/MadeLine";
 import { recorded } from "./vscode-stub";
 
 const NOW = 1_800_000_000_000;
@@ -73,6 +73,20 @@ test("where a made file is and why it can't come here name the chat's machine: a
   const big = { type: "made" as const, id: 1, ok: false, big: true, message: "It's too big to show here (a file of 41 MB)" };
   assert.equal(pictureCant(m, "", big), "");
   assert.equal(pictureCant(m, "docker:web@lab", big), "It's too big to bring here from web on lab");
+});
+
+test("a PDF of this computer opens at a click, on its line or its path, and they say so; any other unfolds; unseen characters are written out", () => {
+  const pdf = made("a", { path: "/w/paper.pdf", type: "file" }).made!, gone = { ...pdf, gone: true };
+  assert.deepEqual([opensAtOnce(pdf, ""), madeTip(pdf, "")], [true, "/w/paper.pdf\nClick to open it in your PDF viewer"]);
+  assert.deepEqual([opensAtOnce(pdf, "lab"), madeTip(pdf, "lab"), madeTip(pdf, "lab", true)], [false, "/w/paper.pdf\nClick to see it", "/w/paper.pdf\nFold it"]);
+  assert.deepEqual([opensAtOnce(gone, ""), madeTip(gone, "")], [false, "/w/paper.pdf\nIt isn't there anymore"]);
+  for (const m of [made("a", { path: "/w/a.md", type: "plan" }), made("a", { path: "/w/a.mp4", type: "file", video: true }), made("a", { path: "/w/a.html", type: "page" })])
+    assert.deepEqual([opensAtOnce(m.made!, ""), madeTip(m.made!, "").split("\n")[1]], [false, "Click to see it"]);
+  // (a picture an agent sent as its bytes is nowhere: its line has only the core's id of it)
+  const sent = { ...made("a", { path: "", step: "acp-9" }).made!, name: "picture-1.png" };
+  assert.deepEqual([madeTip(sent, "lab"), madeAsk(sent), pictureCant(sent, "lab", null)], ["Click to see it", { path: "", step: "acp-9" }, ""]);
+  assert.equal(madeTip({ ...pdf, path: "/w/a\u202efdp.exe\n.pdf" }, "").split("\n")[0], "/w/a\\u202efdp.exe\\n.pdf");
+  assert.equal(madeWhere("lab", "/w/\u202ea.pdf"), "On lab: /w/\\u202ea.pdf");
 });
 
 test("a made file shows on both tabs, is found by its name, and counts as new below", () => {

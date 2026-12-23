@@ -130,7 +130,15 @@ On an SSH host or in a container, an agent gets the environment that ssh (or the
 
 What follows is about ACP agents' chats; [What only Claude Code's chats have, so far](#what-only-claude-codes-chats-have-so-far) names the differences.
 
-**A step shows what it printed:** a command's output as it runs, where the agent sends it while it does, and *Exit code 1* after it when it failed; else what the step says as it ends (an MCP server's answer, say). A picture, a sound or a file's bytes an agent sends aren't drawn; a line in its place says so (*A picture, not shown here yet*).
+**A step shows what it printed:** a command's output as it runs, where the agent sends it while it does, and *Exit code 1* after it when it failed; else what the step says as it ends (an MCP server's answer, say). A sound or a file's bytes an agent sends aren't drawn; a line in its place says so (*A file, not shown here yet*).
+
+**The files it makes or names** have a line each under the step or the reply, which a click unfolds or opens, the same for every agent ([Features](features.md#chat-with-any-agent)). Where they come from in an ACP agent's chat:
+
+- The changes a step reports, the output of its commands, and the words of its replies.
+- Files it hands over (`resource_link`), by a `file:` address of the machine it runs on. An address with another scheme or of another machine is shown as text.
+- Pictures it sends as data, in a reply or a step: PNG, JPEG, GIF and WebP up to 8 MB, SVG up to 2 MB, told by their bytes, not by what the agent says they are. Talpy Den keeps them in memory with the chat, 32 MB of them in all; past that the oldest ones go, and their lines say so.
+
+An agent that gives its earlier messages again when a chat reopens gets their lines again too; a file that's gone since says *not there anymore*.
 
 **The files a chat changed** are in its **Review** tab, and counted on its row (**±3**; click it for that tab), once each edit is done. They're the changes the agent sends with its steps: a file a command wrote isn't among them. Undo, a commit from the review and comparing in VS Code work for Claude's chats alone, whose files as they were before are kept.
 
@@ -166,7 +174,7 @@ Claude Code keeps its chats, its backups of the files it changes and its setting
 
 - **Chats started anywhere, live:** a chat started in a terminal, in the Claude Code panel or in the background shows while it runs. One started in an ACP agent's own terminal shows in **Recent chats**, where the agent lists its chats. **Open In ▸ Terminal** and **Claude Code Panel** are Claude's too: an ACP agent's chat opens in Talpy Chat.
 - **Changes:** **Undo**, **Undo All**, **Commit These Files…**, **Mark Reviewed** and VS Code's diff editor.
-- **In the chat:** bookmarks, side questions (**Explain This** and **Ask from Here**), your usual replies as suggestions and in gray as you type, a subagent's own conversation, workflows, **What Claude made** (its pictures, videos and pages), **Continue in a New Chat…**, and Remote Control.
+- **In the chat:** bookmarks, side questions (**Explain This** and **Ask from Here**), your usual replies as suggestions and in gray as you type, a subagent's own conversation, workflows, **Continue in a New Chat…**, and Remote Control.
 - **Starting a chat** in a terminal or the Claude Code panel, in the background without a window, or later (when a limit resets, or at a time you pick).
 - **Limits:** going on by itself once a limit resets, and the usage cap. **Continue With…** works after any agent's limit.
 - **Accounts:** several accounts of one agent, with chats shared or moved between them.
