@@ -1915,9 +1915,9 @@ def queue_task(home, extra_dirs, dirname, folder, task, start_at, host="", accou
         if profile is None:
             return False, f"No Claude profile called {dirname}"
         folder = folder if folder and os.path.isdir(folder) else str(home)
-        if not td.folder_trusted(profile, folder, home):
-            return False, (f"Claude doesn't trust {td.short_folder(folder, home)} yet, and a background chat can't ask: "
-                           "start a chat there in a terminal once, or pick a project folder")
+        why = td.untrusted(profile, folder, home)
+        if why:
+            return False, why
         if task.plan:
             path = td.find_plan(profiles, task.plan, task.plan_profile, home)
             if path is None:

@@ -977,7 +977,7 @@ class TaskTests(TaskFixture):
         # none on the helpers' PATH: not started at all
         with mock.patch.dict(os.environ, {"PATH": str(self.home / "nowhere"), "TALPY_DEN_USER_PATH": yours}):
             ok, message, _ = td.start_background(self.profile, str(self.folder), "go", self.home, "claude")
-        self.assertEqual((ok, message), (False, "Couldn't run claude: [Errno 2] No such file or directory: 'claude'"))
+        self.assertEqual((ok, message), (False, td.no_claude()))
         self.assertFalse(planted.exists())
         # none kept (the widget's helpers): their own environment, as before
         with mock.patch.dict(os.environ, {"PATH": str(self.bin)}):

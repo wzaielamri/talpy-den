@@ -10203,9 +10203,29 @@ def untrusted(profile, folder, home=None):
     home = home or Path.home()
     if folder_trusted(profile, folder, home):
         return None
-    where = "your home folder" if Path(folder) == home else short_folder(folder, home)
-    return (f"{UNTRUSTED}{where} yet, and a background chat can't ask: start a chat there "
+    if Path(folder) == home:   # (never kept: a chat started there in a terminal once changes nothing)
+        return (f"{UNTRUSTED}your home folder for good: it asks each time it starts there, and a background chat can't "
+                "ask. Use a terminal for a chat there, or pick a project folder")
+    return (f"{UNTRUSTED}{short_folder(folder, home)} yet, and a background chat can't ask: start a chat there "
             "in a terminal once (Claude asks whether you trust it), or pick a project folder")
+
+
+def background_unready(profile, folder, home, claude="claude"):
+    """Why `claude --bg` can't start in folder on profile, or None: the
+    folder is gone, Claude doesn't trust it (and can't ask there), or there's
+    no claude command, or one too old. It starts nothing: a caller that ends
+    a chat's Claude for it to go on there asks first, so none is ended for
+    nothing."""
+    import shutil
+    if not os.path.isdir(folder):
+        return f"The folder {short_folder(folder, home)} isn't there"
+    why = untrusted(profile, folder, home)
+    if why:
+        return why
+    if claude == "claude" and not shutil.which(claude):   # (find_claude's: none anywhere)
+        return no_claude()
+    version = claude_version(claude, user_environ().get("PATH"))
+    return claude_too_old(version, claude) if version and version_key(version) < BG_FROM else None
 
 
 def start_background(profile, folder, prompt, home=None, claude="claude", wait=BACKGROUND_WAIT, prefix=(),
@@ -10225,9 +10245,7 @@ def start_background(profile, folder, prompt, home=None, claude="claude", wait=B
     home = home or Path.home()
     if prompt is None and not resume or prompt is not None and not prompt.strip():
         return False, "Write what Claude should do first", None
-    if not os.path.isdir(folder):
-        return False, f"The folder {short_folder(folder, home)} isn't there", None
-    why = untrusted(profile, folder, home)
+    why = background_unready(profile, folder, home, claude)
     if why:
         return False, why, None
     try:
@@ -10243,9 +10261,6 @@ def start_background(profile, folder, prompt, home=None, claude="claude", wait=B
     folder_bin = os.path.dirname(claude)
     if folder_bin and os.path.isfile(os.path.join(folder_bin, "node")):
         env["PATH"] = folder_bin + os.pathsep + env.get("PATH", "")
-    version = claude_version(claude, env.get("PATH"))
-    if version and version_key(version) < BG_FROM:
-        return False, claude_too_old(version, claude), None
     argv = [*prefix, claude, "--bg", *(["--resume", resume] if resume else []), *options,
             *([prompt_arg(prompt)] if prompt is not None else [])]
     try:
@@ -10651,6 +10666,10 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     twice = None if in_panel else open_twice(profiles, chat_id)
     if twice:
         return {"ok": False, "message": twice}
+    # (what would keep it from going on said before anything is ended for it)
+    why = background_unready(profile, folder, home, claude)
+    if why:
+        return {"ok": False, "message": why, **({"trust": folder} if why.startswith(UNTRUSTED) else {})}
     busy = background_work(profiles, chat_id) if limited and ends_at is not None and not in_panel else None
     if busy is not None:
         entry, runs_on, commands = busy
@@ -16233,11 +16252,23 @@ def claude_version(claude, path=None):
     return None
 
 
+def this_machine():
+    """This machine by name (an SSH host's own, where this runs there)."""
+    import socket
+    return socket.gethostname().split(".")[0] or "this computer"
+
+
+def no_claude():
+    """Why nothing starts where there's no claude command (find_claude found none)."""
+    return (f"Can't find the claude command on {this_machine()}: it isn't on PATH, in ~/.local/bin or npm's or nvm's "
+            "folders, on your login shell's PATH, nor in VS Code's Claude Code extension. Add its folder to PATH in "
+            f"~/.profile there, then log in again, or install Claude Code ({CLAUDE_INSTALL_PAGE})")
+
+
 def claude_too_old(version, claude=None):
     """Why a background start isn't made with a claude of version (older than BG_FROM); claude: its path (the Claude
     Code extension's own is updated with the extension)."""
-    import socket
-    here = socket.gethostname().split(".")[0] or "this computer"
+    here = this_machine()
     if claude and bundled_version(os.path.realpath(claude)):
         return (f"The claude that comes with the Claude Code extension on {here} is {version}: Talpy Den's background "
                 f"chats need {'.'.join(map(str, BG_FROM))} or newer (an older one starts a copy of the chat at each "

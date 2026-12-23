@@ -199,8 +199,11 @@ def set_now(home, profiles, profile, chat_id, model, effort, claude, prefix, wai
         if twice:
             return {"ok": False, "message": twice}
         claude = claude or td.find_claude(home, ask_shell=True)
-        if claude is None:
-            return {"ok": False, "message": "No claude command found"}
+        folder = entry.get("cwd") if isinstance(entry.get("cwd"), str) and os.path.isdir(entry["cwd"]) else \
+            (td.chat_folder(td.transcript_path(profile, chat_id)) or str(home))
+        why = td.background_unready(runs_on, folder, home, claude)   # (said before it's stopped: it wouldn't wake)
+        if why:
+            return {"ok": False, "message": why}
         ok, message = td.stop_background(runs_on, job_id, record, home, claude)
         if not ok:
             return {"ok": False, "message": message}
@@ -209,8 +212,6 @@ def set_now(home, profiles, profile, chat_id, model, effort, claude, prefix, wai
                                             "it, then pick it again"}
         if not write_flags(state_path, chat_id, model, effort):
             return {"ok": False, "message": "Couldn't change its saved options: your next message wakes it as it was"}
-        folder = entry.get("cwd") if isinstance(entry.get("cwd"), str) and os.path.isdir(entry["cwd"]) else \
-            (td.chat_folder(td.transcript_path(profile, chat_id)) or str(home))
         ok, message, _job = td.start_background(runs_on, folder, None, home, claude, prefix=prefix, resume=chat_id)
         if not ok:
             return {"ok": True, "how": "next",

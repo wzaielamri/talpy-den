@@ -1763,6 +1763,31 @@ class TrustAndSendTests(SendFixture):
         self.assertTrue(answer["ok"], answer)
         self.assertEqual(self.calls()[-1][:3], ["--bg", "--resume", SID])
 
+    def test_whats_open_elsewhere_isnt_ended_for_a_go_on_that_cant_start(self):
+        # a chat open in a terminal (or a background one whose service doesn't take the message), whose folder
+        # Claude doesn't trust (your home folder: never kept), is gone, or where there's no claude command or one
+        # too old: said before its Claude is ended, which goes on where it is
+        old = self.home / "lib/node_modules/@anthropic-ai/claude-code"
+        write(old / "package.json", {"name": "@anthropic-ai/claude-code", "version": "2.1.200"})
+        write(old / "claude", "#!/bin/sh\n")
+        gone, claude = self.home / "repos/app-worktree", str(self.bin / "claude")
+        for cwd, claude, said in ((self.home, claude, "Claude doesn't trust your home folder for good"),
+                                  (gone, claude, "The folder ~/repos/app-worktree isn't there"),
+                                  (self.folder, "claude", "Can't find the claude command on "),
+                                  (self.folder, str(old / "claude"), " is 2.1.200: Talpy Den's background chats need ")):
+            self.chat(prompt("fix it", self.now - 100, cwd=str(cwd)), text_reply("Done.", self.now - 90, "m1", "end_turn"))
+            for open_as in ({}, {"kind": "bg", "jobId": "bgjob1"}):
+                self.live(status="idle", **open_as)
+                with mock.patch.object(td, "stop_chat") as ended, mock.patch.object(td, "stop_background") as stopped, \
+                        mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+                    answer = pane.send(self.home, [], ".claude-work", SID, "and the docs", None, "background", claude)
+                    # (a go-on of its own, Keep going's or a queued one: the same)
+                    went_on = td.continue_chat(self.home, [], ".claude-work", SID, claude=claude, force=True)
+                self.assertEqual((answer["ok"], went_on["ok"], went_on["message"]), (False, False, answer["message"]))
+                self.assertIn(said, answer["message"])
+                self.assertNotIn("trustAsk", answer)
+                self.assertEqual((ended.call_count, stopped.call_count), (0, 0), (said, open_as))
+
     def test_nothing_to_ask_for_the_home_folder_nor_on_a_host(self):
         self.assertIsNone(pane.trust_ask(self.home, str(self.home)))   # (Claude asks there every time)
         self.assertIsNone(pane.trust_ask(self.home, None))
@@ -3200,6 +3225,16 @@ class ChatPickTests(SendFixture):
         # nothing started, your settings untouched
         self.assertEqual(self.calls(), [])
         self.assertEqual(json.loads(self.settings.read_text()), {"model": "opus"})
+
+    def test_an_idle_background_chat_that_couldnt_wake_isnt_stopped_for_them(self):
+        gone = self.home / "repos/gone"
+        self.chat(prompt("fix it", self.now - 100, cwd=str(gone)))
+        write(self.home / ".claude-work/sessions/30.json", session(SID, cwd=str(gone), kind="bg", status="idle", jobId=SID[:8]))
+        write(self.state, {"sessionId": SID, "respawnFlags": ["--model", "haiku"]})
+        with mock.patch.object(td, "stop_background") as stopped:
+            answer = self.set(model="sonnet")
+        self.assertEqual((answer["ok"], answer["message"], stopped.call_count), (False, "The folder ~/repos/gone isn't there", 0))
+        self.assertEqual(self.flags(), ["--model", "haiku"])
 
     def test_an_idle_background_chat_is_woken_again_with_them_at_once(self):
         # (live-checked on 2.1.318: claude stop, its saved options changed, claude --bg --resume FULL-ID with no

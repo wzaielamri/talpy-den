@@ -2180,22 +2180,21 @@ def entry_route(entry):
                            "entrypoint": entry.get("entrypoint") if entry else "", "tmux": bool(entry and entry.get("tmux"))})
 
 
-def takeover_unready(home, path, profiles, profile_key, profile):
-    """Why Talpy Chat can't take over a chat open in VS Code's Claude panel,
-    said before Claude there is stopped for nothing (or before the takeover
-    is queued for the turn's end, where nothing can ask): the folder it goes
-    on in (go_on_with's: its transcript's, else your home folder) isn't
-    there, or Claude doesn't trust it yet, as a folder only VS Code used
-    never is, and a background chat can't ask ("trustAsk": Talpy Chat asks
+def go_on_unready(home, path, profiles, profile_key, profile, claude=None):
+    """Why a chat open elsewhere (a terminal, VS Code's Claude panel, a
+    background session that doesn't take the message) can't go on in the
+    background, said before Claude there is stopped for nothing (or before
+    a takeover is queued for the turn's end, where nothing can ask): what
+    td.background_unready says of the folder it goes on in (go_on_with's:
+    its transcript's, else your home folder). One Claude doesn't trust yet,
+    as a folder only VS Code used never is: "trustAsk" (Talpy Chat asks
     Claude's question). None: it can."""
     folder = (td.chat_folder(path) if path else None) or str(home)
-    if not os.path.isdir(folder):
-        return {"ok": False, "message": f"The folder {td.short_folder(folder, home)} isn't there"}
     runs_on = next((p for p in profiles if td.matches_profile(p, profile_key)), profile)
-    why = td.untrusted(runs_on, folder, home)
+    why = td.background_unready(runs_on, folder, home, claude or td.find_claude(home, ask_shell=True))
     if not why:
         return None
-    ask = trust_ask(home, folder)
+    ask = trust_ask(home, folder) if why.startswith(td.UNTRUSTED) else None
     return {"ok": False, "message": why, **({"trustAsk": ask} if ask else {})}
 
 
@@ -2209,7 +2208,7 @@ def asked_session(profiles, profile, ids):
 
 
 def takeover_later_unready(home, extra_dirs, profile_key, chat_id, session_id=None):
-    """takeover_unready for a takeover queued for when the turn ends
+    """go_on_unready for a takeover queued for when the turn ends
     (send_later): asked now, of a chat open in VS Code's Claude panel; None
     for any other (it goes as its route takes it then)."""
     profile_key = goes_on_with(home, extra_dirs, chat_id, profile_key)
@@ -2221,7 +2220,7 @@ def takeover_later_unready(home, extra_dirs, profile_key, chat_id, session_id=No
     if entry_route(entry) != "vscode":
         return None
     twice = td.open_twice(profiles, entry["sessionId"])
-    return {"ok": False, "message": twice} if twice else takeover_unready(home, path, profiles, profile_key, profile)
+    return {"ok": False, "message": twice} if twice else go_on_unready(home, path, profiles, profile_key, profile)
 
 
 def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, claude, scoped, profiles, profile,
@@ -2263,8 +2262,9 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
                 "it there with your message, or go on in Talpy Chat: it goes on here in the background (the panel "
                 "can't open it again until that's stopped)"}
     claude = claude or td.find_claude(home, ask_shell=True)
-    if claude is None:
-        return {"ok": False, "message": "No claude command found"}
+    # (what would keep it from going on, said before its Claude is ended for it)
+    unready = lambda: {"ok": False, "message": twice} if twice \
+        else go_on_unready(home, path, profiles, profile_key, profile, claude)
     if entry is not None and entry.get("kind") == "bg":
         job_id = entry.get("jobId")
         if not td.valid_id(job_id or ""):
@@ -2290,23 +2290,25 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
             return {"ok": False, "refused": True, "message": stop_would_end(why, queued=True)}
         if busy:
             return {"ok": False, "message": stop_would_end(why)}
-        if twice:
-            return {"ok": False, "message": twice}
+        cannot = unready()
+        if cannot:
+            return cannot
         ok, message = td.stop_background(runs_on, job_id, td.read_job([runs_on], job_id), home, claude)
         if not ok:
             return {"ok": False, "message": message}
     elif entry is not None and route != "vscode":
         if state != "idle":
             return {"ok": False, "message": "It's at work: send it when this turn ends"}
-        if twice:
-            return {"ok": False, "message": twice}
+        cannot = unready()
+        if cannot:
+            return cannot
         ok, message = td.stop_chat(entry)
         if not ok:
             return {"ok": False, "message": message}
     elif entry is not None and how == "takeover":
-        unready = {"ok": False, "message": twice} if twice else takeover_unready(home, path, profiles, profile_key, profile)
-        if unready:
-            return unready
+        cannot = unready()
+        if cannot:
+            return cannot
         ok, message = td.stop_chat(entry)
         if not ok:
             return {"ok": False, "message": message}
@@ -2425,8 +2427,6 @@ def start_chat(home, extra_dirs, profile_key, folder, text, model=None, effort=N
         if plan_path is None:
             return {"ok": False, "message": "That plan isn't there any more"}
     claude = claude or td.find_claude(home, ask_shell=True)
-    if claude is None:
-        return {"ok": False, "message": "No claude command found"}
     hook = chat_hook_of(home, profile, hook_source, predict)
     options = (["--settings", hook["settings"]] if hook["settings"] else []) + options + td.picture_options(home, text)
     prefix = []
