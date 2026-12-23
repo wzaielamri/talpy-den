@@ -38,7 +38,7 @@ move to another account. [What works with which
 agent](https://github.com/wzaielamri/talpy-den#what-works-with-which-agent)
 has the list.
 
-<!-- Screenshots show demo data only (Talpy Den: Toggle Demo Data, or dev/harness.html), never real chats. -->
+<!-- Screenshots show demo data only (Talpy Den: Toggle Demo Data (for Screenshots), or dev/harness.html), never real chats. -->
 <p>
   <img src="docs/screenshots/view-dark.png" alt="The Talpy Den view in a dark theme, with demo data: Talpy says two chats need you; plan usage; an SSH host's chats, one stopped by a usage limit; then this computer's, of Claude, GitHub Copilot, Codex and Gemini CLI, with recent chats under them" width="300">
   <img src="docs/screenshots/view-light.png" alt="The same view in a light theme" width="300">
@@ -59,8 +59,9 @@ by itself, so install a newer release the same way.
 
 **Needs** Linux (not Windows yet), VS Code 1.90 or newer, Python 3.7+ and at
 least one coding agent; for Claude's plan usage bars, `jq` and a small
-status-line snippet (**Talpy Den: Set Up Plan Usage Bars…** adds it). An SSH host needs key-based login (or **Log in…**
-where it wants a password) and `python3`; nothing is installed there.
+status-line snippet (**Talpy Den: Set Up Plan Usage Bars…** adds it). An SSH
+host needs key-based login (or **Log in…** where it wants a password) and
+`python3`; nothing is installed there.
 
 ## Everything else
 
@@ -68,8 +69,7 @@ What each part of the view does, the settings and commands, privacy and
 troubleshooting are in the
 [Talpy Den repository](https://github.com/wzaielamri/talpy-den#readme),
 for VS Code in [In VS Code](https://github.com/wzaielamri/talpy-den/blob/main/docs/vscode.md).
-Talpy Den is a desktop app too, and shows Claude's chats in the KDE Plasma and
-GNOME panels.
+Talpy Den is a desktop app for Linux too.
 
 Not affiliated with Anthropic or any other agent's maker. Claude and Claude
 Code are Anthropic's, Codex OpenAI's, Gemini Google's, GitHub Copilot

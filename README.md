@@ -59,7 +59,7 @@ Using VS Code? Install [Talpy Den from the Marketplace](https://marketplace.visu
 
 ### What works with which agent
 
-Claude Code came first here and writes its chats to files Talpy Den can read, so some things work only with it. The other agents run through the [Agent Client Protocol](https://agentclientprotocol.com), and show what they report over it.
+Claude Code writes its chats to files Talpy Den can read, so some things work only with it. The other agents run through the [Agent Client Protocol](https://agentclientprotocol.com), and show what they report over it.
 
 | | Claude Code | Other agents |
 |---|:---:|:---:|
