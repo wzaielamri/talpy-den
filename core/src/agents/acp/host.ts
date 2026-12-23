@@ -54,7 +54,7 @@ import * as acp from "@agentclientprotocol/sdk";
 import { registryIdOf, type AcpAgentId } from "../../agents";
 import { Emitter, type Disposable, type Event } from "../../events";
 import { hostLabel, hostWhere, shortLine, UNSEEN_CHARS, wordList } from "../../shared/model";
-import type { Picture } from "../../chatDriver";
+import type { FileLink, Picture } from "../../chatDriver";
 import { OPTION_KINDS, type OptionKind, type StartsWith } from "../../shared/agentOptions";
 import type { Answers } from "../../shared/types";
 import type { ClientKind } from "../../protocol/hello";
@@ -222,6 +222,7 @@ export interface StartChat {
   launch: Launch; // (launchOf's)
   env?: Record<string, string>; // overrides for the agent's process (part of its process's key)
   text?: string; // the first message
+  files?: FileLink[]; // the ones it names (links.ts)
   config?: Record<string, string | boolean>; // its session config options, set before the first message
   with?: Partial<StartsWith>; // the model, reasoning effort and permission mode it starts with ("": the agent's own default)
   servers?: readonly ModelServer[]; // (a model server's agent: the servers of the window that starts it, as its settings list them now)
@@ -303,11 +304,11 @@ interface AgentThere {
   logout?: boolean;
 }
 
-// A message waiting for the agent's turn to end: what goes (text, pictures) and what you wrote (draft: what Talpy
+// A message waiting for the agent's turn to end: what goes (text, pictures, the files it names) and what you wrote (draft: what Talpy
 // Chat's box gets back, should it not go). opening: its send waits for the chat's open, and its caller has it back
 // should that fail (never handed back too); notSent: why it didn't go, a Stop as it waited for that open, say (its send
 // says so, and its caller has it back)
-interface Queued { text: string; pictures: Picture[]; draft: string; opening?: boolean; notSent?: string }
+interface Queued { text: string; pictures: Picture[]; files: FileLink[]; draft: string; opening?: boolean; notSent?: string }
 
 interface OpenAsk {
   ask: AcpAsk;
@@ -505,7 +506,7 @@ export class AcpHost implements Disposable {
       // (its first message not sent nor queued: the chat started, the caller keeps the text and says why. Never sent to
       // another model than the one picked, or in another permission mode)
       const held = !!o.text && missed.some((k) => k !== "effort");
-      const sent = o.text && !held ? await this.send(chat.key, o.text) : null;
+      const sent = o.text && !held ? await this.send(chat.key, o.text, [], o.text, {}, o.files) : null;
       return { ok: true, key: chat.key, ...(sent && !sent.ok ? { unsent: sent.message } : {}), ...(missed.length ? { missed } : {}),
                ...(refused.length ? { refused } : {}), ...(held ? { held } : {}) };
     } finally {
@@ -596,13 +597,14 @@ export class AcpHost implements Disposable {
    * turn's end is still to come: as it ends); a chat whose agent ended starts it again and opens the chat first. Done
    * once it's sent or queued (not when the turn ends). One that couldn't be opened (its command needs your yes again,
    * the agent didn't start), or that a Stop met as it waited for that open: not kept, the caller has it to send again
-   * (it would go twice); one queued meanwhile is handed back. how: the open's, as open's */
-  async send(key: string, text: string, pictures: Picture[] = [], draft = text, how: OpenHow = {}): Promise<{ ok: boolean; queued: boolean; message: string }> {
+   * (it would go twice); one queued meanwhile is handed back. how: the open's, as open's. files: those the message names,
+   * which go as links */
+  async send(key: string, text: string, pictures: Picture[] = [], draft = text, how: OpenHow = {}, files: FileLink[] = []): Promise<{ ok: boolean; queued: boolean; message: string }> {
     const chat = this.chatList.get(key);
     if (!chat || this.disposed) return { ok: false, queued: false, message: GONE };
     if (!text.trim() && !pictures.length) return { ok: false, queued: false, message: "Write a message first." };
     if (pictures.length && chat.offers && !chat.offers.image) return { ok: false, queued: false, message: noPictures(chat) };
-    const mine: Queued = { text, pictures, draft };
+    const mine: Queued = { text, pictures, files, draft };
     chat.queue.push(mine);
     // (an ask of no turn just answered: it waits for the turn that goes on then, while the agent runs)
     if (chat.prompting || chat.opening || (chat.goingOn && chat.proc?.status === "running") || AT_WORK.has(chat.state.state)) {
@@ -696,7 +698,7 @@ export class AcpHost implements Disposable {
    * those there; a closed chat's till taken. Not an agent's chat's key, or nothing written: nothing kept */
   keep(key: string, draft: string): void {
     if (this.disposed || !draft.trim() || !key.startsWith("acp|")) return;
-    const q: Queued = { text: draft, pictures: [], draft };
+    const q: Queued = { text: draft, pictures: [], files: [], draft };
     const chat = this.chatList.get(key);
     if (!chat) {
       this.leftBack.set(key, [...(this.leftBack.get(key) ?? []), q]);
@@ -1571,7 +1573,7 @@ export class AcpHost implements Disposable {
       this.changed(chat);
       return;
     }
-    const { text, pictures } = chat.queue.shift()!;
+    const { text, pictures, files } = chat.queue.shift()!;
     chat.prompting = true;
     chat.turns++;
     chat.stopping = false;
@@ -1584,7 +1586,9 @@ export class AcpHost implements Disposable {
     chat.unrecorded = true; // (as last used in this turn, however it ends)
     this.changed(chat);
     this.idleCheck(proc);
-    const prompt: acp.ContentBlock[] = [{ type: "text", text }, ...pictures.map((x) => ({ type: "image" as const, mimeType: x.mime, data: x.data }))];
+    // (the files it names, as links: every agent takes those, and may read them at once)
+    const prompt: acp.ContentBlock[] = [{ type: "text", text }, ...pictures.map((x) => ({ type: "image" as const, mimeType: x.mime, data: x.data })),
+                                        ...files.map((x) => ({ type: "resource_link" as const, uri: x.uri, name: x.name }))];
     const turn = chat.turns;
     p.agent.request(acp.methods.agent.session.prompt, { sessionId: chat.sessionId, prompt }).then(
       (r) => this.turnDone(chat, proc, turn, stopOf(r), null),

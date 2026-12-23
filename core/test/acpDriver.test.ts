@@ -133,7 +133,7 @@ test("a setting: by its id, or by its kind (Claude's /model and /effort pickers)
   assert.equal(agents.asked.length, 3);
 });
 
-test("the box's offers: the agent's commands, no files, your earlier messages in this chat (newest first, each once)", () => {
+test("the box's offers of the chat's own: the agent's commands, your earlier messages in it (newest first, each once)", () => {
   const agents = new FakeAgents();
   agents.state.commands = [{ name: "review", description: "Review the changes" }, { name: "create_plan", description: "Write a plan", hint: "what to plan" }];
   for (const [i, text] of ["Fix the tests", "Run them", "Fix the tests", "Commit"].entries()) turnStarted(agents.state, text, AGENT_T0 + i);

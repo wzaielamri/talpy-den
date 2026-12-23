@@ -2730,7 +2730,6 @@ test("an agent's Talpy Chat never runs pane.py with its chat's id: each action i
       { type: "setOptions", model: "sonnet" },
       { type: "replies" },
       { type: "typeIn", text: "/config" },
-      { type: "complete" },
       { type: "openPlan" },
       { type: "openAgentRun", agentId: "a1" },
       { type: "agentOpen", agentId: "a1" },
@@ -2761,7 +2760,6 @@ test("an agent's Talpy Chat never runs pane.py with its chat's id: each action i
     assert.deepEqual(page.of("copied").map((c) => [c.id, c.ok]), [[7, true]]);
     assert.equal(fake.clip, long);
     assert.deepEqual(page.of("replies").map((r) => r.replies), [null]);
-    assert.deepEqual(page.of("offers").map((o) => o.offers), [{ commands: [], files: [], history: [] }]);
     const subagents = "Subagents are available for Claude Code chats only.";
     const review = "Diff, Undo, Commit and Mark Reviewed are available for Claude Code chats only.";
     assert.deepEqual(results(), [
@@ -2811,6 +2809,46 @@ test("an agent's chat: a picture of yours goes in the message, its place in the 
   } finally {
     panes.dispose();
     fs.rmSync(cache, { recursive: true, force: true });
+  }
+});
+
+// What its box offers: its own / commands and your messages in it at once, then its folder's files and your prompts there
+// (pane.py --complete for the folder, on its machine), as a Claude chat's
+test("an agent's chat: @ offers its folder's files, / its own commands before those are read; one that can't be, as it was", async () => {
+  const agents = new FakeAgents({ machine: { kind: "remote", ident: "lab" } });
+  agents.state.commands = [{ name: "review", description: "Review the changes" }];
+  turnStarted(agents.state, "Fix the tests", NOW);
+  const { surfaces, panes, backend } = setup();
+  const asked: string[][] = [];
+  const answers: ((r: unknown) => void)[] = [];
+  const pane = (backend as unknown as { pane: (args: string[]) => Promise<unknown> }).pane;
+  (backend as unknown as { pane: unknown }).pane = (args: string[]) =>
+    args[0] === "--complete" ? (asked.push(args), new Promise((done) => answers.push(done))) : pane(args);
+  panes.agents = () => agents.host;
+  const commands = [{ name: "/review", about: "Review the changes", kind: "Gemini CLI" }];
+  const there = { commands, files: ["src/app.ts", "a b.md"], history: ["Fix the tests", "Run them"] };
+  try {
+    panes.open(agentRef(agents, { host: "lab" }));
+    const page = surfaces.opened[0];
+    page.say({ type: "ready" });
+    page.say({ type: "complete" });
+    await until(() => answers.length === 1, 2000);
+    assert.deepEqual(asked, [["--complete", "-", "--cwd", "/w/app", "--host", "lab"]]);
+    assert.deepEqual(page.of("offers").map((o) => o.offers), [{ commands, files: [], history: ["Fix the tests"] }]);
+    answers[0]({ ok: true, commands: [{ name: "/config" }], files: there.files, history: ["Run them", "Fix the tests"] });
+    await until(() => page.of("offers").length === 2, 2000);
+    assert.deepEqual(page.of("offers")[1].offers, there);
+    page.say({ type: "complete" });
+    await until(() => answers.length === 2, 2000);
+    answers[1]({ ok: false, message: "lab didn't answer" });
+    await until(() => page.of("offers").length === 3, 2000);
+    assert.deepEqual(page.of("offers")[2].offers, there);
+    // (a message that names one goes with its link; one of a name that isn't there, without)
+    await panes.send(agentRef(agents, { host: "lab" }), 'See @src/app.ts, @"a b.md" and @types/node', "auto", false);
+    assert.deepEqual(agents.files, ["file:///w/app/src/app.ts", "file:///w/app/a%20b.md"]);
+    assert.equal(agents.asked.at(-1)![2], 'See @src/app.ts, @"a b.md" and @types/node');
+  } finally {
+    panes.dispose();
   }
 });
 

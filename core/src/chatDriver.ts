@@ -17,19 +17,29 @@ export interface Picture {
   data: string;
 }
 
+// A file your message names, as its agent may read it: its address (file://) and its name
+export interface FileLink {
+  uri: string;
+  name: string;
+}
+
 export interface ChatDriver {
   // The agent's name ("Gemini CLI"), for what Talpy Chat says of it
   name(chat: ChatRef): string;
   // Whether a message with pictures can go (false: its agent said it takes none), asked before they're read
   takesPictures(chat: ChatRef): boolean;
+  // The folder the chat is in, on its machine ("": not known)
+  folder(chat: ChatRef): string;
   // how: as Talpy Chat sends it ("auto", "enter": the way the chat takes a message; Claude's others: refused). draft:
-  // what you wrote (pictures as the box has them), handed back should it not go
-  send(chat: ChatRef, text: string, pictures: Picture[], o?: { how?: SendHow; draft?: string }): Promise<SendResult>;
+  // what you wrote (pictures as the box has them), handed back should it not go; files: the ones it names
+  send(chat: ChatRef, text: string, pictures: Picture[], o?: { how?: SendHow; draft?: string; files?: FileLink[] }): Promise<SendResult>;
   interrupt(chat: ChatRef): Promise<{ ok: boolean; message: string }>;
   // shown: the prompt answered, which must be the one it asks now (changed: it asks another now). rejected: the answer
   // said no (a reject choice, a form declined, a link cancelled)
   answer(chat: ChatRef, decision: Decision, shown: AskShown | null, answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean; rejected?: boolean }>;
   setOption(chat: ChatRef, id: string, value: string | boolean): Promise<{ ok: boolean; message: string }>;
+  // What its box offers of the chat's own, in memory: its agent's / commands and your messages in it, no files (ChatPanes
+  // adds its folder's)
   offers(chat: ChatRef): Offers;
   // Your messages waiting for its turn to end, oldest first, as they go
   queued(chat: ChatRef): string[];

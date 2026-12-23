@@ -138,6 +138,8 @@ What follows is about ACP agents' chats; [What only Claude Code's chats have, so
 
 **What a chat cost so far**, where its agent says so, is in the tooltip of its context (*Context 31% used*), in Talpy Chat and on its row, and in the row's unfolded box: *This chat cost $0.42 so far, as OpenCode counts it.* It's the agent's own number, in its own currency or unit; Talpy Den doesn't check or convert it. One that says nothing, or 0, has no such line.
 
+**In the reply box**, `@` lists the files of the chat's folder (up to 20,000, as git lists them), `/` the agent's own commands, and ↑ goes through your messages in this chat, then the ones you sent Claude Code in that folder. A message goes as you typed it, and each file it names in the chat's folder (`@src/app.ts`) goes with it as a link (ACP's `resource_link`), so an agent that reads linked files has it at once.
+
 **Recent chats** of an agent are the chats Talpy Den started with it and, where the agent lists its chats (`session/list`), the newest 50 of the ones it keeps, also those you started in its own terminal. Talpy Den asks an agent for its list (500 chats at most) at most once a minute, and only on a machine where that agent runs, or where Talpy Den started a chat with it before (then it starts the agent to ask).
 
 **Rename…** in a chat's menu gives it a name every list in Talpy Den shows. An agent that takes names (Codex does) is told it too while it runs on that machine, so its own list has it, and the chat has the name as the agent keeps it; another agent's own list doesn't change. The menu item's tooltip says which it is.

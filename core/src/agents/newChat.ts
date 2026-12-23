@@ -272,8 +272,10 @@ export class AgentChats {
     const { serverIdOf } = require("./acp/opencode") as typeof import("./acp/opencode");
     // (a model server's agent: this window's servers, as its settings list them now, which its offer came from)
     const servers = serverIdOf(o.agent) ? settingsOf(this.p.host).modelServers() : undefined;
+    const { fileLinks } = require("./acp/links") as typeof import("./acp/links");
+    const files = await fileLinks(task, cwd, o.machine);
     const r = await this.p.host.progress({ where: "window", title: `Starting ${o.name}…` },
-      () => acp.start({ machine: machineOf(o.machine), agent: o.agent, cwd, launch, with: starts, ...(task ? { text: task } : {}), ...(servers ? { servers } : {}),
+      () => acp.start({ machine: machineOf(o.machine), agent: o.agent, cwd, launch, with: starts, ...(task ? { text: task, files } : {}), ...(servers ? { servers } : {}),
                         client: this.p.host.environment.client }));
     if (this.p.disposed()) return;
     if (!r.ok) {

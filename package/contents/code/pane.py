@@ -215,6 +215,8 @@ its permission prompt and its review.
         (commands.py: "run" here, a page of Talpy Den's or the terminal), the
         project's files for @, and your past prompts in its folder (newest
         first) for ↑. CHAT "-" with --cwd FOLDER --profile P: a new chat's
+        (no --profile: any agent's chat in that folder, its files and your
+        prompts there alone)
   --terminal-font
         your terminal's font family, as the pane shows the conversation in
         it: {"ok", "family" ("" if it names none), "terminal"} (terminal_font)
@@ -1543,11 +1545,15 @@ def chat_place(home, extra_dirs, chat_id, profile_key=None, cwd=None):
 
 
 def completions(home, extra_dirs, chat_id, profile_key=None, cwd=None):
-    """What the reply box offers (--complete: commands.completions)."""
+    """What the reply box offers (--complete: commands.completions). chat_id "-"
+    with cwd and no profile named: any agent's chat in that folder
+    (folder_completions)."""
+    import commands   # (a module of its own, as replies.py: compiled once and kept)
+    if chat_id == "-" and cwd and not profile_key:
+        return commands.folder_completions(td.discover_profiles(home, extra_dirs), os.path.expanduser(cwd))
     profile, place = chat_place(home, extra_dirs, chat_id, profile_key, cwd)
     if profile is None:
         return place
-    import commands   # (a module of its own, as replies.py: compiled once and kept)
     path = td.transcript_path(profile, chat_id) if chat_id != "-" else None
     return commands.completions(profile, place, td.start_folder(path) if path is not None else None)
 

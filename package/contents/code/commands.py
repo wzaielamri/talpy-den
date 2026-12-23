@@ -220,11 +220,15 @@ def project_files(cwd):
     return files, False
 
 
-def past_prompts(profile, cwd):
+def past_prompts(profiles, cwd):
     """Your prompts in that folder (or the one it's in: a chat that started
-    there and went into it), newest first, each once (history.jsonl)."""
+    there and went into it), newest first, each once (the history.jsonl of
+    profiles: one's as it's written, several's by when each was sent)."""
     out, seen = [], set()
-    for e in reversed(td.history_tail(profile)):
+    entries = [e for p in profiles for e in td.history_tail(p)]
+    if len(profiles) > 1:
+        entries.sort(key=lambda e: e["timestamp"] if type(e.get("timestamp")) in (int, float) else 0)
+    for e in reversed(entries):
         text, project = e.get("display"), e.get("project")
         if not isinstance(text, str) or not text.strip() or text in seen:
             continue
@@ -276,7 +280,16 @@ def completions(profile, cwd, started=None):
             unique.append(c)
     files, cut = project_files(cwd)
     return {"ok": True, "cwd": cwd, "commands": sorted(unique, key=lambda c: c["name"]), "typed": typed_kinds(),
-            "files": files, "filesCut": cut, "history": past_prompts(profile, cwd)}
+            "files": files, "filesCut": cut, "history": past_prompts([profile], cwd)}
+
+
+def folder_completions(profiles, cwd):
+    """--complete - for a folder, no profile named: what the box of any
+    agent's chat there offers (its / commands are its agent's own), with no
+    Claude on that computer too: the folder's files, and your prompts there
+    from every Claude account (profiles)."""
+    files, cut = project_files(cwd)
+    return {"ok": True, "cwd": cwd, "commands": [], "typed": {}, "files": files, "filesCut": cut, "history": past_prompts(profiles, cwd)}
 
 
 # ---------------------------------------------------------------- commands in the conversation

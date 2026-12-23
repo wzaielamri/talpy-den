@@ -129,6 +129,16 @@ test("your own message isn't added to by the agent's chunks; while it works, its
   // more than the prompt: a message of its own, not added to yours
   apply(s, chunk("user_message_chunk", "and more"));
   assert.deepEqual(s.entries.map((e) => [e.kind, "text" in e ? e.text : ""]), [["you", "hi there"], ["you", "and more"]]);
+  // the file it names, given back as a link, or as the text an agent makes of one: nothing added, at work or read back
+  const link = { type: "resource_link" as const, uri: "file:///w/app/src/a%20b.ts", name: "a b.ts" };
+  const named = newChatState("s", "/w/app", T0);
+  turnStarted(named, 'See @"src/a b.ts".', T0);
+  applyUpdate(named, { sessionUpdate: "user_message_chunk", content: { type: "text", text: 'See @"src/a b.ts".' } }, T0);
+  applyUpdate(named, { sessionUpdate: "user_message_chunk", content: link }, T0);
+  applyUpdate(named, { sessionUpdate: "user_message_chunk", content: { type: "text", text: "[@a b.ts](file:///w/app/src/a%20b.ts)" } }, T0);
+  assert.deepEqual(named.entries.map((e) => "text" in e && e.text), ['See @"src/a b.ts".']);
+  applyUpdate(named, { sessionUpdate: "user_message_chunk", content: { ...link, uri: "file:///w/app/other.ts" } }, T0);
+  assert.equal(named.entries.length, 2, "a file it doesn't name shows by its address");
   // the same words when it isn't at work on yours (a history read back): kept
   const idle = fresh();
   turnStarted(idle, "hi", T0 + 1);

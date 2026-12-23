@@ -13,7 +13,8 @@
 //   after a reply's text starts the next reply, so the chat reads in order). Another messageId, or anything else
 //   between (a step, a note, a form you answered, a plan or an ask of the agent's: apart), starts a new one, so the
 //   words after it never run on from the words before. Your own message (turnStarted) is never added to by the agent's chunks; while it
-//   works on it, chunks that only repeat it (an agent echoing the prompt) are dropped.
+//   works on it, chunks that only repeat it (an agent echoing the prompt) are dropped. The link of a file it names
+//   (@src/app.ts) adds nothing to it, echoed or replayed.
 // - A step's update changes only what it carries. Its content, as the SDK has it, replaces the step's: its texts
 //   are the step's whole output so far; its diffs replace the step's when it has any (a text after an edit keeps
 //   the edit's change, for the chat and the Review tab). Some agents send what a command prints beside the content, in
@@ -30,7 +31,7 @@
 
 import type * as acp from "@agentclientprotocol/sdk";
 import { shortLine, showControls } from "../../shared/model";
-import { answerText, type ChatConfigOption, OPTION_NAME_CHARS } from "../../shared/pane";
+import { answerText, type ChatConfigOption, fileMentions, OPTION_NAME_CHARS } from "../../shared/pane";
 import type { Answers, Question } from "../../shared/types";
 
 export type { ChatConfigOption };
@@ -496,6 +497,20 @@ function valueChars(value: unknown): number {
   return n;
 }
 
+// Whether a chunk of your message is the link of a file its words name already (@src/app.ts, links.ts), given back by the
+// agent as it repeats or replays the message: as the link, or as the text an agent makes of it ("[@app.ts](file://…)")
+function namesAlready(text: string, c: acp.ContentBlock): boolean {
+  const uri = c.type === "resource_link" ? c.uri : c.type === "text" ? /^\s*\[@?[^\]\n]*\]\((file:\/\/[^)\s]+)\)\s*$/.exec(c.text)?.[1] : undefined;
+  if (!uri?.startsWith("file://") || !text.includes("@")) return false;
+  let file: string;
+  try {
+    file = decodeURIComponent(new URL(uri).pathname);
+  } catch {
+    return false;
+  }
+  return fileMentions(text).some((names) => names.some((n) => file === n || file.endsWith(`/${n.replace(/^(\.\/)+/, "")}`)));
+}
+
 // A chunk's words: its text; a link or a resource by its address; what isn't shown says so (unshown)
 function chunkText(c: acp.ContentBlock): string {
   switch (c.type) {
@@ -527,6 +542,7 @@ function said(s: AcpChatState, as: "you" | "reply" | "thinking", u: acp.ContentC
   const messageId = u.messageId ?? null;
   const last = s.entries[s.entries.length - 1];
   if (as === "you") {
+    if (last?.kind === "you" && namesAlready(last.text, u.content)) return;
     if (last?.kind === "you" && last.messageId === undefined && s.state === "working") {
       const echo = (last.echo ?? "") + text; // (your message, repeated by the agent as it takes it)
       if (last.text.startsWith(echo)) {

@@ -9,11 +9,12 @@ import type { ChatDriver, Picture } from "../../chatDriver";
 import type { Dashboard } from "../../dashboard";
 import type { ClientKind } from "../../protocol/hello";
 import { hostWhere } from "../../shared/model";
-import { oneLine, picturesIn, type PaneChat, type SendHow, type SendResult } from "../../shared/pane";
+import { oneLine, picturesIn, type Offers, type PaneChat, type SendHow, type SendResult } from "../../shared/pane";
 import type { Answers, AskShown, ChatRef, Decision } from "../../shared/types";
 import { agentInfo } from "../info";
 import type { AcpHost, SharedQuestion } from "./host";
 import { chatIdOf, chatKeyOf } from "./ids";
+import { fileLinks } from "./links";
 import { machineKey, machineOf } from "./machine";
 
 // A picture an agent takes: each one this big at most, all of a message's together this big; by their names' endings
@@ -85,11 +86,52 @@ export class AgentOpens {
   }
 }
 
+const FOLDERS_KEPT = 4; // (the newest: a folder may have 20000 files)
+
+// What an agent's chat's box offers, as a Claude chat's does: its own / commands and your messages in it (its driver's, in
+// memory), its folder's files after @, and your prompts there after your own of the chat (pane.py --complete for the
+// folder on its machine, no chat named; kept as last read, for the chat's other page and while they're read again)
+export class AgentFolders {
+  private readonly kept = new Map<string, { files: string[]; history: string[] }>();
+
+  constructor(private readonly p: { pane(args: string[], timeout: number): Promise<Record<string, any>>; configDirArgs(): string[] }) {}
+
+  // What it offers now, nothing read
+  offers(driver: ChatDriver, chat: ChatRef): Offers {
+    const own = driver.offers(chat), there = this.kept.get(folderKey(driver, chat));
+    return there ? { ...own, files: there.files, history: [...new Set([...own.history, ...there.history])] } : own;
+  }
+
+  // ... its folder read again first (one that can't be: as it was)
+  async read(driver: ChatDriver, chat: ChatRef): Promise<Offers> {
+    const cwd = driver.folder(chat), host = chat.host ?? "", key = folderKey(driver, chat);
+    if (cwd) {
+      const r = await this.p.pane(["--complete", "-", "--cwd", cwd, ...(host ? ["--host", host] : this.p.configDirArgs())], host ? 60000 : 20000);
+      if (r.ok) {
+        const texts = (list: unknown) => (Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : []);
+        this.kept.delete(key);
+        this.kept.set(key, { files: texts(r.files), history: texts(r.history) });
+        if (this.kept.size > FOLDERS_KEPT) this.kept.delete(this.kept.keys().next().value!);
+      }
+    }
+    return this.offers(driver, chat);
+  }
+
+  files(driver: ChatDriver, chat: ChatRef): readonly string[] {
+    return this.kept.get(folderKey(driver, chat))?.files ?? [];
+  }
+}
+
+function folderKey(driver: ChatDriver, chat: ChatRef): string {
+  return `${chat.host ?? ""}|${driver.folder(chat)}`;
+}
+
 // Your message to another agent's chat, through its driver: your pictures in it ([Image: path], as the box puts them:
 // picturesIn) go with it, read from Talpy Den's pictures folder (dir), "[Image #1]" where each was; a path elsewhere
 // stays as it is. Each is looked at before any is read: an agent that takes none, one gone, one too big, all of them
-// too big together, refused first. What you wrote goes with it as its draft (the box gets it back should it not go)
-export async function sendThrough(driver: ChatDriver, chat: ChatRef, text: string, how: SendHow, dir: string): Promise<SendResult> {
+// too big together, refused first. The files it names go with it as links (links.ts; listed: its folder's, as last
+// read). What you wrote goes with it as its draft (the box gets it back should it not go)
+export async function sendThrough(driver: ChatDriver, chat: ChatRef, text: string, how: SendHow, dir: string, listed: readonly string[] = []): Promise<SendResult> {
   const files = picturesIn(text).map((p) => ({ token: `[Image: ${p}]`, file: path.resolve(p), mime: PICTURE_MIME[path.extname(p).toLowerCase()] }))
     .filter((x) => !!x.mime && x.file.startsWith(dir + path.sep));
   if (files.length && !driver.takesPictures(chat)) return { ok: false, message: `${driver.name(chat)} doesn't take pictures.` };
@@ -109,7 +151,8 @@ export async function sendThrough(driver: ChatDriver, chat: ChatRef, text: strin
     pictures.push({ mime: x.mime, data: data.toString("base64") });
     said = said.split(x.token).join(`[Image #${pictures.length}]`);
   }
-  return driver.send(chat, said, pictures, { how, draft: text });
+  const links = await fileLinks(said, driver.folder(chat), chat.host ?? "", listed);
+  return driver.send(chat, said, pictures, { how, draft: text, ...(links.length ? { files: links } : {}) });
 }
 
 // Another agent's answer, through its driver (by the ask shown: its id); one that didn't go is said on the dashboard's

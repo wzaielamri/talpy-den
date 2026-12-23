@@ -136,6 +136,21 @@ class CompleteTests(PaneFixture):
                          (str(self.folder), got["commands"], got["files"], got["history"]))
         self.assertFalse(self.cli("--complete", "-", "--cwd", str(self.folder), "--profile", ".claude-nope")["ok"])
 
+    def test_a_folders_files_and_prompts_for_any_agents_chat(self):
+        # (no profile named: the files, with no Claude on the computer too; no command of Claude's)
+        write(self.folder / "src/app.py", "x")
+        with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}), mock.patch.object(td, "discover_profiles", return_value=[]):
+            got = self.cli("--complete", "-", "--cwd", str(self.folder))
+        self.assertEqual((got["ok"], got["commands"], got["files"], got["history"]), (True, [], [os.path.join("src", "app.py")], []))
+        # your prompts there, from every account, newest first
+        write(self.home / ".claude-work/history.jsonl", lines(
+            {"display": "first", "project": str(self.folder), "timestamp": 1000},
+            {"display": "third", "project": str(self.folder), "timestamp": 3000}))
+        write(self.home / ".claude-own/projects/x.jsonl", "")
+        write(self.home / ".claude-own/history.jsonl", lines({"display": "second", "project": str(self.folder), "timestamp": 2000}))
+        with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}):
+            self.assertEqual(self.cli("--complete", "-", "--cwd", str(self.folder))["history"], ["third", "second", "first"])
+
     def test_a_projects_commands_from_a_subfolder(self):
         # (Claude's cd moves the chat's folder: those of the folders above it, up to the repository's, are Claude's too)
         app = self.folder / "app"

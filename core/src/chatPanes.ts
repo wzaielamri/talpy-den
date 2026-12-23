@@ -24,7 +24,7 @@ import { ChatRead } from "./chatRead";
 import type { ChatReader, ReadPlace } from "./chatReader";
 import { agentKeyOf, CLAUDE_CODE, isAcp, type AcpAgentId, type AgentId } from "./agents";
 import type { AcpHost, SharedQuestion } from "./agents/acp/host";
-import type { AgentChat, AgentOpens } from "./agents/acp/panes";
+import type { AgentChat, AgentFolders, AgentOpens } from "./agents/acp/panes";
 import { keepStarts, modelsUsed, noteModel, setStarred } from "./agents/choices";
 import { agentInfo } from "./agents/info";
 import type { Backend } from "./agents/claudeCode/backend";
@@ -198,6 +198,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   private agentsDriven = false;
   // Another agent's chats being opened again (agentOpen: agents/acp/panes.ts), made as the first one is
   private agentOpens?: AgentOpens;
+  private agentFolders?: AgentFolders;
   private answers = 0; // (answers given: each one's id, for its tab)
   private newChats = 0;
   // (sendHeld's, waiting for their moment: each one's chat, text and how, should the session be cut off first)
@@ -854,7 +855,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
 
   // Your message to another agent's chat, through its driver, with your pictures in it (agents/acp/panes.ts sendThrough)
   private driverSend(driver: ChatDriver, chat: ChatRef, text: string, how: SendHow): Promise<SendResult> {
-    return acpPanes().sendThrough(driver, chat, text, how, picturesDir(this.host.environment.variables));
+    return acpPanes().sendThrough(driver, chat, text, how, picturesDir(this.host.environment.variables), this.folders().files(driver, chat));
   }
 
   // Your message to a chat as pane.py --send sends it (session and movedTo: its row now, findPaneRow's)
@@ -913,12 +914,25 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // Talpy Chat's / list and Rename read them the same way
   async offersOf(chat: ChatRef, freshCwd?: string): Promise<Offers | null> {
     const driver = this.driverOf(chat);
-    if (driver) return driver.offers(chat); // (another agent's: its own commands, in memory)
+    if (driver) return this.folders().read(driver, chat);
     const host = chat.host ?? "";
     const r = await this.backend.pane([...(freshCwd !== undefined ? ["--complete", "-", "--cwd", freshCwd] : ["--complete", chat.chatId || chat.sessionId]),
       ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(host ? ["--host", host] : this.settings.configDirArgs())], host ? 60000 : 20000);
     return r.ok ? { commands: Array.isArray(r.commands) ? r.commands : [], files: Array.isArray(r.files) ? r.files : [],
                     history: Array.isArray(r.history) ? r.history : [], typed: r.typed && typeof r.typed === "object" ? r.typed : {} } : null;
+  }
+
+  // ... an agent's chat's now, with nothing read (its / commands are in memory); none for a Claude chat
+  offersNow(chat: ChatRef): Offers | null {
+    const driver = this.driverOf(chat);
+    return driver ? this.folders().offers(driver, chat) : null;
+  }
+
+  // What agents' chats' folders offer their boxes (agents/acp/panes.ts), made now if it isn't yet
+  private folders(): AgentFolders {
+    return (this.agentFolders ??= new (acpPanes().AgentFolders)({
+      pane: (args, timeout) => this.backend.pane(args, timeout), configDirArgs: () => this.settings.configDirArgs(),
+    }));
   }
 
   // Rename… (the chat's menu): the name asked, then Claude Code's /rename <name> sent to the chat as Talpy Chat sends
@@ -1147,6 +1161,7 @@ class Pane implements Disposable, ReadPlace {
   private closed = new Emitter<void>();
   readonly onClosed = this.closed.event;
   private ready = false;
+  private offered = false; // (what its box offers was posted since its page loaded)
   private shown = false; // (the tab showed at its last view-state change)
   private pendingDraft = "";
   private held = new Map<number, { text: string; how: HeldHow; until: number }>(); // (the page's, till they go: ChatPanes.sendHeld)
@@ -1894,6 +1909,7 @@ class Pane implements Disposable, ReadPlace {
       case "ready":
         if (this.ready) this.pageAgain();
         this.ready = true;
+        this.offered = false;
         await this.pushChat();
         // (its chat's answer, if its other pane has one; read, if nothing showed it: chatRead.ts)
         if (this.fresh) await this.load();
@@ -2416,8 +2432,14 @@ class Pane implements Disposable, ReadPlace {
         break;
       case "complete":
         // (a new chat's: its folder's, and your prompts there; null: they couldn't be read: a command waiting for them
-        // goes as a message)
-        this.post({ type: "offers", offers: await this.owner.offersOf({ ...this.chat, chatId: this.chatId, host: this.host || undefined }, this.fresh?.cwd) });
+        // goes as a message. An agent's: its own / commands at once, before its folder is read)
+        {
+          const chat = { ...this.chat, chatId: this.chatId, host: this.host || undefined };
+          const now = this.offered ? null : this.owner.offersNow(chat);
+          this.offered = true;
+          if (now) this.post({ type: "offers", offers: now });
+          this.post({ type: "offers", offers: await this.owner.offersOf(chat, this.fresh?.cwd) });
+        }
         break;
       case "typeIn":
         if (typeof m.text === "string" && m.text.trim() && !this.fresh) this.result("typein", await this.owner.typeIn(this.chat, m.text.trim()));

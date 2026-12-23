@@ -1,10 +1,11 @@
 // Talpy Chat driving a coding agent's chat (ChatDriver): your message, Stop, an answer to what it asks, one of its
 // settings, its box's / list and what waits for its turn's end, each through the ACP host (host.ts), which keeps the
-// chat in memory. Nothing runs pane.py: a claude-acp chat has the id of the Claude chat it is, and pane.py would act on
-// that one.
+// chat in memory. Nothing here runs pane.py: a claude-acp chat has the id of the Claude chat it is, and pane.py would act
+// on that one.
 // - A message goes as Talpy Chat's box sends it (auto, Enter): sent now, or queued while the agent works (the host's
 //   words say so). A / command of the agent's goes as you typed it, which is how ACP agents take them; an @path as
-//   text (the agent reads files itself). Claude's other ways (copy, its panel, take over, the background): refused.
+//   text, with a link to that file beside it (panes.ts fileLinks). Claude's other ways (copy, its panel, take over, the
+//   background): refused.
 //   Pictures go with it only to an agent that takes them (its promptCapabilities.image: the host's rule).
 // - A message the host didn't send (its agent must start again and can't, or its command needs your yes first) is
 //   said, with the host's words: Talpy Chat puts it back in the box. One queued can be taken back (unqueue); one the
@@ -17,7 +18,7 @@
 // - The core loads this only as the first agent's chat is driven (chatPanes.ts driverOf).
 
 import { registryIdOf, type AcpAgentId } from "../../agents";
-import { NOTHING_TO_STOP, type ChatDriver, type Picture } from "../../chatDriver";
+import { NOTHING_TO_STOP, type ChatDriver, type FileLink, type Picture } from "../../chatDriver";
 import type { Disposable } from "../../events";
 import { shortLine } from "../../shared/model";
 import type { CommandOffer, Offers, SendHow, SendResult } from "../../shared/pane";
@@ -57,12 +58,16 @@ export class AcpDriver implements ChatDriver {
     return !offers || offers.image;
   }
 
-  async send(chat: ChatRef, text: string, pictures: Picture[], o: { how?: SendHow; draft?: string } = {}): Promise<SendResult> {
+  folder(chat: ChatRef): string {
+    return this.viewOf(chat)?.state.cwd || (chat.cwd ?? "");
+  }
+
+  async send(chat: ChatRef, text: string, pictures: Picture[], o: { how?: SendHow; draft?: string; files?: FileLink[] } = {}): Promise<SendResult> {
     const how = o.how ?? "auto";
     if (how !== "auto" && how !== "enter") return { ok: false, message: `Not available for ${nameOf(chat)}.` };
     const v = this.viewOf(chat);
     if (!v) return { ok: false, message: GONE };
-    const r = await this.host.send(v.key, text, pictures, o.draft ?? text, this.how);
+    const r = await this.host.send(v.key, text, pictures, o.draft ?? text, this.how, o.files);
     if (!r.ok) return { ok: false, message: r.message };
     // (queued: the line under the box says so; it goes into the chat as the agent's turn ends)
     return r.queued ? { ok: true, message: r.message } : { ok: true, message: "", went: true };
@@ -104,8 +109,8 @@ export class AcpDriver implements ChatDriver {
     return this.host.setConfig(v.key, o.id, value);
   }
 
-  // Its box's offers: the agent's / commands (sent as typed: none has a run of Claude's), no files (it reads them
-  // itself), your earlier messages in this chat (newest first, each once)
+  // Its box's offers of its own: the agent's / commands (sent as typed: none has a run of Claude's) and your earlier
+  // messages in this chat (newest first, each once)
   offers(chat: ChatRef): Offers {
     const v = this.viewOf(chat);
     if (!v) return { commands: [], files: [], history: [] };
@@ -173,6 +178,7 @@ export class AcpDriver implements ChatDriver {
 class NoAgents implements ChatDriver {
   name = (chat: ChatRef): string => registryIdOf(chat.profileDir as AcpAgentId);
   takesPictures = (): boolean => true;
+  folder = (chat: ChatRef): string => chat.cwd ?? "";
   send = async (): Promise<SendResult> => ({ ok: false, message: NO_AGENTS });
   interrupt = async () => ({ ok: false, message: NO_AGENTS });
   answer = async () => ({ ok: false, message: NO_AGENTS });

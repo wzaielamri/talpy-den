@@ -1938,6 +1938,12 @@ test("pictures go to an agent that takes them; one that doesn't is told so", asy
   await until(() => stateOf(h, key) === "idle" && replies(h, key).length === 1);
   const prompt = recordOf(takes.record).got.find((m) => m.method === "session/prompt")?.params.prompt;
   assert.deepEqual(prompt, [{ type: "text", text: "look" }, { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" }]);
+  // (a file the message names, as a link after its text, whatever the agent takes; the text as typed)
+  await until(() => stateOf(h, key) === "idle");
+  await h.send(key, "see @a.ts", [], "see @a.ts", {}, [{ uri: "file:///w/a.ts", name: "a.ts" }]);
+  await until(() => prompts(takes).length === 2);
+  assert.deepEqual(recordOf(takes.record).got.filter((m) => m.method === "session/prompt")[1].params.prompt,
+                   [{ type: "text", text: "see @a.ts" }, { type: "resource_link", uri: "file:///w/a.ts", name: "a.ts" }]);
 
   const key2 = await started(h, scenario({ turns: [[]] }));
   assert.deepEqual(await h.send(key2, "look", [{ mime: "image/png", data: "iVBORw0KGgo=" }]), { ok: false, queued: false, message: "Gemini CLI doesn't take pictures." });

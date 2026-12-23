@@ -941,6 +941,15 @@ export function fileMention(path: string): string {
   return /\s/.test(path) ? `@"${path}"` : `@${path}`;
 }
 
+// The files a message names so, in order: each as written, then (where punctuation follows it: "see @src/app.ts.") without it
+export function fileMentions(text: string): string[][] {
+  return [...text.matchAll(/(?:^|[\s([{])@(?:"([^"\n]+)"|([^\s"]+))/g)].map((m) => {
+    const name = m[1] ?? m[2];
+    const bare = m[1] ? name : name.replace(/[.,;:!?)\]}'’]+$/, "");
+    return bare && bare !== name ? [name, bare] : [name];
+  });
+}
+
 // The paths of file:// links (a drop's text/uri-list)
 export function droppedPaths(uriList: string): string[] {
   return uriList.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("file://"))

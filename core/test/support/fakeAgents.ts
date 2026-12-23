@@ -39,6 +39,7 @@ export class FakeAgents {
   readonly events = this.emitter.event;
   readonly asked: Asked[] = [];
   readonly shows: string[] = [];
+  readonly files: string[] = []; // (the links the messages went with)
   readonly state: AcpChatState;
   readonly view: AcpChatView;
   // what send answers (the host's own words: queued, a launch that needs your yes first)
@@ -108,8 +109,9 @@ export class FakeAgents {
   changed(): void {
     this.emitter.fire({ type: "changed", chatKey: this.view.key });
   }
-  async send(key: string, text: string, pictures: { mime: string; data: string }[] = [], draft = text) {
+  async send(key: string, text: string, pictures: { mime: string; data: string }[] = [], draft = text, _how?: unknown, files: { uri: string; name: string }[] = []) {
     this.asked.push(draft === text ? ["send", key, text, pictures] : ["send", key, text, pictures, draft]);
+    this.files.push(...files.map((f) => f.uri));
     if (this.sendAnswer.ok && this.sendAnswer.queued) this.queues(text, draft);
     return this.sendAnswer;
   }
