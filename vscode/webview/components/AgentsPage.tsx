@@ -212,7 +212,8 @@ export function AgentsPage({ shown, adding = null, post, hidden = false, fileBro
             onPick={(kind, value) => choose({ act: "startsWith", key: r.id, kind, value })} onStar={(model, starred) => choose({ act: "star", key: r.id, model, on: starred })} />
         );
       })}
-      {last && accounts[host ?? ""] && !claude && !added.length && !last.servers.length ? <div class="agent-card-line outside">{NO_AGENTS}</div> : null}
+      {claude || added.length || last?.servers.length || now?.problem ? null
+        : <div class="agent-card-line outside" aria-live="polite">{last && accounts[host ?? ""] ? NO_AGENTS : CHECKING}</div>}
       <ModelServers shown={shown} names={last?.servers ?? []} told={servers} post={post} fileBroken={fileBroken}
         openCode={{ host, there: now?.opencode, checking: !now || now.checking }} onEdit={(id) => openWindow({ step: "server", edit: id }, "")} />
       {window_ ? <AddAgent at={window_} go={setWindow} onClose={() => setWindow(null)} host={host} on={on} onHost={pick} told={now} servers={servers} accounts={accounts[host ?? ""]}

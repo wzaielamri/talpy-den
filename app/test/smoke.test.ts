@@ -456,8 +456,9 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
     };
   }), { label: true, category: [true, "0.9"], description: [true, "0.9"] });
   assert.equal(await row.locator(".setting-item-description").innerText(), "What a click on a chat opens: its name, its Talpy, a notification, Find a Chat, the Recap. Talpy Chat: its conversation as it goes,"
-    + " a box to reply, what it asks for (Allow / Deny) and what it changed. Terminal: the chat itself, where it runs; a chat that isn't "
-    + "running reopens in a terminal (claude --resume). Claude Code panel: the same, but a chat that isn't running reopens in a Claude Code panel. A chat's menu (⋯, or a right-click) opens it in any of these with Open In.");
+    + " a box to reply, what it asks for (Allow / Deny) and what it changed. The other two are for Claude's chats; any other agent's chats always "
+    + "open in Talpy Chat. Terminal: the chat itself, where it runs; a chat that isn't "
+    + "running reopens in a terminal (claude --resume). Claude Code panel: the same, but a chat that isn't running reopens in a Claude Code panel. A chat's menu (⋯, or a right-click) lists every place that chat can open in, under Open In.");
   assert.equal(await page.locator('.setting-item[data-key="openIn"]').count(), 0, "VS Code's only: not here");
   // (the two Click opens replaced: not here)
   assert.deepEqual(await Promise.all(["clickOpensPane", "reopenIn"].map((k) => page.locator(`.setting-item[data-key="${k}"]`).count())), [0, 0]);

@@ -79,7 +79,9 @@ test("what an action came to shows on every tab, under the header", skip, async 
 // Settings → Agents (settings.html), its core's part played here: what the page posts is kept (posts), nothing answers
 // but what the test tells
 const agentsPage = async () => {
-  await load("settings.html", "theme=dark-2026&added=gemini,goose", ".agents-page .agent-card", 1000, 900);
+  await load("settings.html", "theme=dark-2026&added=gemini,goose", ".agents-page", 1000, 900);
+  await page.locator(".agents-page").scrollIntoViewIfNeeded({ timeout: 10000 }); // (asked as it comes into view)
+  await page.locator(".agents-page .agent-card").first().waitFor({ timeout: 10000 });
   await page.locator(".agents-local").scrollIntoViewIfNeeded({ timeout: 10000 }); // (the servers are asked for as they come into view)
   await page.locator(".agents-local-field input").first().waitFor({ timeout: 10000 });
   await page.evaluate(() => {
