@@ -1,4 +1,4 @@
-// Set Up Plan Usage Bars in VS Code: the core's flow (core/src/usageBars.ts), with the snippet the extension
+// Set Up Claude's Plan Usage Bars in VS Code: the core's flow (core/src/usageBars.ts), with the snippet the extension
 // vendors (vendor/statusline-snippet.sh), and Show Changes in VS Code's diff editor, each file before and after
 // (the proposed text through a content provider of its own scheme).
 

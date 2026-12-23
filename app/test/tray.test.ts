@@ -301,7 +301,7 @@ test("the menu has the widget's items in its order, each running its call; the g
   t.pages.dispose();
 });
 
-// The Default Account radios (the widget's defaultChoices), under their heading, the default one checked; a click on
+// The Default Claude Account radios (the widget's defaultChoices), under their heading, the default one checked; a click on
 // another makes it the default (makeDefault: the core asks first, and accounts.py says no while a chat would be cut off),
 // and the menu is made again from the view after it (Electron marks a radio as it's clicked): it shows the default the
 // core says, never a switch refused or cancelled
@@ -310,9 +310,9 @@ test("the default account is the checked radio, a click on another switches", as
   const accounts = [{ profile: ".claude", title: "personal · Max", isDefault: true }, { profile: ".claude-work", title: "R&D · Team", isDefault: false }];
   t.tray.show(view(withStates("working"), { menu: { ...NO_MENU, accounts } }));
   assert.deepEqual(t.icon.menu!.labels(), ["Open Talpy Den", "New Chat…", "Find a Chat…", "-", "Refresh", "-", "More", "-",
-    "Default Account", "personal · Max", "R&&D · Team", "-", "Open Settings", "Quit Talpy Den"]);
+    "Default Claude Account", "personal · Max", "R&&D · Team", "-", "Open Settings", "Quit Talpy Den"]);
   const item = (label: string) => t.icon.menu!.items.find((i) => i.label === label)!;
-  assert.deepEqual([item("Default Account").enabled, item("Default Account").click], [false, undefined], "a heading: nothing to click");
+  assert.deepEqual([item("Default Claude Account").enabled, item("Default Claude Account").click], [false, undefined], "a heading: nothing to click");
   assert.deepEqual([item("personal · Max").type, item("personal · Max").checked, item("R&&D · Team").type, item("R&&D · Team").checked], ["radio", true, "radio", false]);
   const made = t.icon.menus;
   t.icon.menu!.click("R&&D · Team");
@@ -327,7 +327,7 @@ test("the default account is the checked radio, a click on another switches", as
   assert.deepEqual([item("personal · Max").checked, item("R&&D · Team").checked], [false, true]);
   // (one account left to pick: no radios, no heading)
   t.tray.show(view(withStates("working")));
-  assert.ok(!t.icon.menu!.labels().includes("Default Account"));
+  assert.ok(!t.icon.menu!.labels().includes("Default Claude Account"));
   // (a click whose menu is made again after the tray is gone: nothing)
   t.tray.show(view(withStates("working"), { menu: { ...NO_MENU, accounts } }));
   t.icon.menu!.click("R&&D · Team");

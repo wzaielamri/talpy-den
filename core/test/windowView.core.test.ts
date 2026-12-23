@@ -175,7 +175,7 @@ test("canHideThisComputer and thisComputerHidden follow the state; hidden, this 
   assert.deepEqual(keys({ ...withHost, demo: true }), [false, false, true], "not in the demo");
 });
 
-// Set Up Plan Usage Bars… in the view's menu (talpyDen.usageBarsWanted): said once the window's machine's status is
+// Set Up Claude's Plan Usage Bars… in the view's menu (talpyDen.usageBarsWanted): said once the window's machine's status is
 // known, by usageBarsWanted at the status's time (an SSH host's in its window); not for the demo's made-up accounts
 test("usageBarsWanted says whether an account of the window's machine has no plan usage or old numbers", () => {
   const { settings, fake } = windowSettings();

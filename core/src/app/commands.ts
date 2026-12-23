@@ -147,6 +147,8 @@ const CHAT_TITLES: Record<string, string> = {
 
 // (VS Code runs on Windows too, where no chat can be started yet: its isWindows; the app has no such key, so they show)
 const NOT_WINDOWS = { when: "!isWindows" };
+// (what acts on Claude alone isn't offered while no machine shown has it: windowView.ts's noClaude, unset till one is checked)
+const WITH_CLAUDE = { when: "!talpyDen.noClaude" };
 
 // In package.json's order, then the app's own
 export const APP_COMMANDS: readonly AppCommand[] = [
@@ -167,9 +169,9 @@ export const APP_COMMANDS: readonly AppCommand[] = [
     { when: "talpyDen.canHideThisComputer", menuWhen: "talpyDen.canHideThisComputer", menu: "1_view@6" }),
   session("talpyDen.showThisComputer", "Show This Computer",
     { when: "talpyDen.thisComputerHidden", menuWhen: "talpyDen.thisComputerHidden", menu: "1_view@6" }),
-  app("talpyDen.setupUsageBars", "Set Up Plan Usage Bars…", "setUpUsageBars", { menuWhen: "talpyDen.usageBarsWanted", menu: "2_usage@1" }),
-  app("talpyDen.removeUsageBars", "Remove the Plan Usage Status-Line Snippet…", "removeUsageBars"),
-  app("talpyDen.openUsagePage", "Open Usage Page on claude.ai", "openUsagePage", { menuWhen: "!talpyDen.noClaude", menu: "2_usage@2" }),
+  app("talpyDen.setupUsageBars", "Set Up Claude's Plan Usage Bars…", "setUpUsageBars", { ...WITH_CLAUDE, menuWhen: "talpyDen.usageBarsWanted", menu: "2_usage@1" }),
+  app("talpyDen.removeUsageBars", "Remove Claude's Plan Usage Status-Line Snippet…", "removeUsageBars", WITH_CLAUDE),
+  app("talpyDen.openUsagePage", "Open Usage Page on claude.ai", "openUsagePage", { ...WITH_CLAUDE, menuWhen: WITH_CLAUDE.when, menu: "2_usage@2" }),
   session("talpyDen.playPeekaboo", "Play Peekaboo with Talpy"),
   session("talpyDen.runWithTalpy", "Run with Talpy"),
   session("talpyDen.digWithTalpy", "Dig with Talpy"),
@@ -180,8 +182,8 @@ export const APP_COMMANDS: readonly AppCommand[] = [
   app("talpyDen.openSettings", "Open Settings", "openSettings", { icon: "gear", toolbar: 4 }),
   session("talpyDen.toggleDemo", "Toggle Demo Data (for Screenshots)"),
   app("talpyDen.showLog", "Show Log", "showLog"),
-  session("talpyDen.answerPermissions", "Answer Permission Prompts from Talpy Den…"),
-  session("talpyDen.liveMode", "Live Mode…"),
+  session("talpyDen.answerPermissions", "Answer Claude's Permission Prompts from Talpy Den…", WITH_CLAUDE),
+  session("talpyDen.liveMode", "Live Mode for Claude's Chats…", WITH_CLAUDE),
   session("talpyDen.dictationModels", "Dictation Models…"),
   session("talpyDen.suggestHiddenReplies", "Suggest Hidden Replies Again"),
   session("talpyDen.switchAccount", "Default Claude Account…"),

@@ -10,7 +10,7 @@ import { test } from "node:test";
 
 // What vscode/src may import from core/src, by module ("shared/*": any in that folder): any of its names, or
 // only those listed (client/*: joining the core, the app's too;
-// statusline, usageBars: Set Up Plan Usage Bars on any host, VS Code showing the changes in its diff editor)
+// statusline, usageBars: Set Up Claude's Plan Usage Bars on any host, VS Code showing the changes in its diff editor)
 const ALLOWED: Record<string, "any" | readonly string[]> = {
   events: "any",
   host: "any",

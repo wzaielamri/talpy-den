@@ -256,14 +256,16 @@ function NoChats() {
     <div class="empty">
       <p class="empty-title">No chats yet</p>
       <p>
-        Your chats with coding agents show up here, also the ones you start with <code>claude</code> in a terminal or with Claude in VS Code.
+        Your chats with coding agents show up here: Claude Code, Codex, Gemini CLI, GitHub Copilot, a model server of your own and more. Start one with New
+        Chat…, or add the agent you use first.
       </p>
       <p class="empty-actions">
         <button type="button" class="btn" onClick={() => post({ type: "newChat" })}>New Chat…</button>
         <button type="button" class="btn secondary" onClick={() => post({ type: "addAgent" })}>Add Agent…</button>
       </p>
       <p class="muted">
-        Claude's chats are read from ~/.claude and ~/.claude-*; other folders go in {shell === "app" ? "Settings > Extra config dirs" : "Settings (Extra Config Dirs)"}.
+        Claude Code's chats are found on their own, also the ones you start in a terminal or in VS Code. Any other agent's show up once you've added the agent
+        and started a chat with it here.
         {shell === "app" ? " Chats on other machines: Show SSH Hosts and Containers…, in the toolbar."
           : editorTab ? " Chats on other machines: Show SSH Hosts…, above." : " Chats on other machines: Show SSH Hosts and Containers…, in the view's title bar."}
       </p>

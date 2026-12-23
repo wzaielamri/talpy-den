@@ -121,8 +121,10 @@ test("the wrapper is labelled Talpy Den's alone, and one VS Code labelled is up 
   assert.equal(wrapper.file, wrapperPath());
   assert.equal(wrapper.after.split("\n")[1], "# Talpy Den: keeps a copy of the status-line input for the plan");
   assert.ok(!wrapper.after.includes("VS Code"), "written by VS Code or the app alike");
-  // one VS Code wrote before the app could (its label "Talpy Den (VS Code)"), the rest the same: nothing to change
-  const before = wrapper.after.replace("# Talpy Den: keeps", "# Talpy Den (VS Code): keeps");
+  // one VS Code wrote before the app could (its label "Talpy Den (VS Code)", the command by its title then), the rest the
+  // same: nothing to change
+  const before = wrapper.after.replace("# Talpy Den: keeps", "# Talpy Den (VS Code): keeps").replace("Remove Claude's\n", "Remove the\n");
+  assert.notEqual(before.split("\n")[3], wrapper.after.split("\n")[3]);
   write(wrapperPath(), before);
   write(path.join(home, ".claude", "settings.json"), JSON.stringify({ statusLine: { type: "command", command: wrapperPath() } }));
   const again = plan(SNIPPET, false, settingsOf(host), host.environment.variables);

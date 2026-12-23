@@ -177,7 +177,7 @@ test("modelServers: a list of { name, url }, default [], in the schema and in pa
   // (Agents between Hosts and Advanced)
   const orders = Object.fromEntries(pkg.contributes.configuration.map((c: { title: string; order: number }) => [c.title, c.order]));
   assert.deepEqual([orders.Hosts, orders.Agents, orders.Advanced], [7, 8, 9]);
-  assert.deepEqual(SETTINGS.filter((s) => s.ownPage).map((s) => s.key), ["newChatModel", "newChatEffort", "newChatMode", "agents", "newChatAgent", "agentStartsWith", "starredModels", "agentCommands", "modelServers", "localModels"]);
+  assert.deepEqual(SETTINGS.filter((s) => s.ownPage).map((s) => s.key), ["agents", "newChatAgent", "agentStartsWith", "newChatModel", "newChatEffort", "newChatMode", "starredModels", "agentCommands", "modelServers", "localModels"]);
 });
 
 // The coding agents added (true by registry id), the one New Chat starts with, what each one's new chats start with and
@@ -187,7 +187,7 @@ test("modelServers: a list of { name, url }, default [], in the schema and in pa
 test("the agents' settings: their types and defaults, in the schema and in package.json alike", () => {
   const pkg = JSON.parse(fs.readFileSync(repoPath("vscode", "package.json"), "utf8"));
   const section = pkg.contributes.configuration.find((c: { title: string }) => c.title === "Agents");
-  assert.deepEqual(Object.keys(section.properties), ["talpyDen.agents", "talpyDen.newChatAgent", "talpyDen.agentStartsWith", "talpyDen.starredModels", "talpyDen.agentCommands", "talpyDen.modelServers", "talpyDen.localModels"]);
+  assert.deepEqual(Object.keys(section.properties), ["talpyDen.agents", "talpyDen.newChatAgent", "talpyDen.agentStartsWith", "talpyDen.newChatModel", "talpyDen.newChatEffort", "talpyDen.newChatMode", "talpyDen.starredModels", "talpyDen.agentCommands", "talpyDen.modelServers", "talpyDen.localModels"]);
   const local = { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" };
   const rows: [string, string, unknown, boolean][] = [["agents", "object", {}, false], ["newChatAgent", "string", "", false], ["agentStartsWith", "object", {}, false], ["starredModels", "object", {}, false], ["agentCommands", "object", {}, true], ["localModels", "object", local, true]];
   for (const [key, type, def, noSync] of rows) {

@@ -24,6 +24,8 @@
   },
   "icon": "media/icon.png",
   "categories": [
+    "AI",
+    "Chat",
     "Other"
   ],
   "keywords": [
@@ -34,14 +36,22 @@
     "claude",
     "claude code",
     "codex",
+    "gemini",
     "gemini cli",
+    "copilot",
     "github copilot",
     "goose",
+    "kimi code",
+    "mistral vibe",
     "opencode",
+    "pi",
+    "qwen code",
+    "ollama",
     "chat",
     "permissions",
     "ssh",
     "remote",
+    "containers",
     "status"
   ],
   "extensionKind": [
@@ -194,12 +204,12 @@
       },
       {
         "command": "talpyDen.setupUsageBars",
-        "title": "Set Up Plan Usage Bars…",
+        "title": "Set Up Claude's Plan Usage Bars…",
         "category": "Talpy Den"
       },
       {
         "command": "talpyDen.removeUsageBars",
-        "title": "Remove the Plan Usage Status-Line Snippet…",
+        "title": "Remove Claude's Plan Usage Status-Line Snippet…",
         "category": "Talpy Den"
       },
       {
@@ -255,12 +265,12 @@
       },
       {
         "command": "talpyDen.answerPermissions",
-        "title": "Answer Permission Prompts from Talpy Den…",
+        "title": "Answer Claude's Permission Prompts from Talpy Den…",
         "category": "Talpy Den"
       },
       {
         "command": "talpyDen.liveMode",
-        "title": "Live Mode…",
+        "title": "Live Mode for Claude's Chats…",
         "category": "Talpy Den"
       },
       {
@@ -1047,6 +1057,26 @@
         {
           "command": "talpyDen.showThisComputer",
           "when": "talpyDen.thisComputerHidden"
+        },
+        {
+          "command": "talpyDen.setupUsageBars",
+          "when": "!talpyDen.noClaude"
+        },
+        {
+          "command": "talpyDen.removeUsageBars",
+          "when": "!talpyDen.noClaude"
+        },
+        {
+          "command": "talpyDen.openUsagePage",
+          "when": "!talpyDen.noClaude"
+        },
+        {
+          "command": "talpyDen.answerPermissions",
+          "when": "!talpyDen.noClaude"
+        },
+        {
+          "command": "talpyDen.liveMode",
+          "when": "!talpyDen.noClaude"
         }
       ]
     },
@@ -1068,7 +1098,7 @@
               "default": 24,
               "minimum": 0,
               "maximum": 168,
-              "markdownDescription": "Keep finished background chats listed for this many hours (0 = drop them right away).",
+              "markdownDescription": "Keep Claude's finished background chats listed for this many hours (0 = drop them right away).",
               "order": 2
             },
             "talpyDen.zoom": {
@@ -1082,7 +1112,7 @@
             "talpyDen.showUsageInStatusBar": {
               "type": "boolean",
               "default": true,
-              "markdownDescription": "Show the 5-hour plan usage next to the status bar item.",
+              "markdownDescription": "Show the default Claude account's 5-hour plan usage next to the status bar item.",
               "order": 4
             },
             "talpyDen.clock": {
@@ -1116,7 +1146,7 @@
                 "Open chats in your desktop's terminal app, as Talpy Den does on Plasma and GNOME."
               ],
               "default": "vscode",
-              "markdownDescription": "Where chats open when you click them.",
+              "markdownDescription": "The terminal Claude's chats open in. Any other agent's chats open in Talpy Chat.",
               "order": 1
             },
             "talpyDen.clickOpens": {
@@ -1128,16 +1158,16 @@
               ],
               "enumItemLabels": [
                 "Talpy Chat",
-                "Terminal",
-                "Claude Code panel"
+                "Terminal (Claude's chats)",
+                "Claude Code panel (Claude's chats)"
               ],
               "enumDescriptions": [
                 "Open chats in Talpy Chat: their conversation, a box to reply, what they ask for and what they changed (where `#talpyDen.chatPlace#` says).",
-                "Open the chat itself: its terminal, or its Claude Code panel; a chat that isn't running reopens in a terminal (claude --resume), as `#talpyDen.openIn#` says.",
-                "Open the chat itself: its terminal, or its Claude Code panel; a chat that isn't running reopens in a Claude Code panel, in the VS Code window that has the chat's folder."
+                "Open a Claude chat itself: its terminal, or its Claude Code panel; one that isn't running reopens in a terminal (claude --resume), as `#talpyDen.openIn#` says.",
+                "Open a Claude chat itself: its terminal, or its Claude Code panel; one that isn't running reopens in a Claude Code panel, in the VS Code window that has the chat's folder."
               ],
               "default": "talpyChat",
-              "markdownDescription": "What a click on a chat opens: its name, its Talpy, a notification, Find a Chat, the Recap. **Talpy Chat**: its conversation as it goes, a box to reply, what it asks for (Allow / Deny) and what it changed. **Terminal**: the chat itself, where it runs; a chat that isn't running reopens in a terminal (claude --resume). **Claude Code panel**: the same, but a chat that isn't running reopens in a Claude Code panel. A chat's menu (⋯, or a right-click) opens it in any of these with **Open In**.",
+              "markdownDescription": "What a click on a chat opens: its name, its Talpy, a notification, Find a Chat, the Recap. **Talpy Chat**: its conversation as it goes, a box to reply, what it asks for (Allow / Deny) and what it changed. The other two are for Claude's chats; any other agent's chats always open in Talpy Chat. **Terminal**: the chat itself, where it runs; a chat that isn't running reopens in a terminal (claude --resume). **Claude Code panel**: the same, but a chat that isn't running reopens in a Claude Code panel. A chat's menu (⋯, or a right-click) lists every place that chat can open in, under **Open In**.",
               "order": 2
             },
             "talpyDen.reopenIn": {
@@ -1166,83 +1196,12 @@
                 "tab"
               ],
               "enumDescriptions": [
-                "In Talpy Chat's view in the secondary side bar, beside Claude Code's and Copilot's chats, where no file opens over it: one chat at a time, the next one you open takes its place (VS Code 1.106 or later; an older one opens tabs).",
+                "In Talpy Chat's view in the secondary side bar, beside other chat views (Copilot's, Claude Code's), where no file opens over it: one chat at a time, the next one you open takes its place (VS Code 1.106 or later; an older one opens tabs).",
                 "Each chat in an editor tab of its own."
               ],
               "default": "sideBar",
-              "markdownDescription": "Where Talpy Chat shows a chat you open: in its view in the secondary **side bar**, beside Claude Code's and Copilot's chats (one chat at a time), or in an editor **tab** of its own for each chat. A chat's **⋯** menu → **Open In** shows one chat in the other place (VS Code 1.106 or later). You can drag that view to another place, as any view.",
+              "markdownDescription": "Where Talpy Chat shows a chat you open: in its view in the secondary **side bar**, beside other chat views (one chat at a time), or in an editor **tab** of its own for each chat. A chat's **⋯** menu → **Open In** shows one chat in the other place (VS Code 1.106 or later). You can drag that view to another place, as any view.",
               "order": 3
-            },
-            "talpyDen.newChatModel": {
-              "type": "string",
-              "scope": "application",
-              "enum": [
-                "opus",
-                "sonnet",
-                "fable",
-                "haiku",
-                ""
-              ],
-              "enumItemLabels": [
-                "Opus",
-                "Sonnet",
-                "Fable",
-                "Haiku",
-                "Claude's default"
-              ],
-              "default": "opus",
-              "markdownDescription": "The model new chats in a terminal or in the background start with (`claude --model`; New Chat… and the Agents page set it too). Not for a Claude Code panel: that has its own model setting.",
-              "order": 4
-            },
-            "talpyDen.newChatEffort": {
-              "type": "string",
-              "scope": "application",
-              "enum": [
-                "low",
-                "medium",
-                "high",
-                "xhigh",
-                "max",
-                "ultracode",
-                ""
-              ],
-              "enumItemLabels": [
-                "Low",
-                "Medium",
-                "High",
-                "Extra high",
-                "Max",
-                "Ultracode",
-                "Claude's default"
-              ],
-              "default": "xhigh",
-              "markdownDescription": "The reasoning effort new chats in a terminal or in the background start with (`claude --effort`; New Chat… and the Agents page set it too). **Ultracode** is Extra high effort with ultracode on.",
-              "order": 5
-            },
-            "talpyDen.newChatMode": {
-              "type": "string",
-              "scope": "application",
-              "enum": [
-                "default",
-                "acceptEdits",
-                "plan",
-                "auto",
-                "dontAsk",
-                "bypassPermissions",
-                ""
-              ],
-              "enumItemLabels": [
-                "Manual",
-                "Accept edits",
-                "Plan mode",
-                "Auto mode",
-                "Don't ask",
-                "Bypass permissions",
-                "Claude's default"
-              ],
-              "default": "",
-              "markdownDescription": "The permission mode new chats in a terminal or in the background start in (`claude --permission-mode`; the Agents page sets it too, and New Chat… any but one that goes ahead without asking; Shift+Tab in the chat changes it). A background chat can start in auto mode or bypass permissions only once you turned that on in a terminal.",
-              "order": 6
             },
             "talpyDen.diffSideBySide": {
               "type": "boolean",
@@ -1262,7 +1221,7 @@
               "type": "string",
               "enum": ["terminal", "editor", "ui"],
               "enumDescriptions": [
-                "The integrated terminal's font (else the editor's), as Claude's terminal shows a chat",
+                "The integrated terminal's font (else the editor's), as a coding agent's terminal shows a chat",
                 "The editor's font",
                 "VS Code's own interface font"
               ],
@@ -1285,7 +1244,7 @@
             "talpyDen.suggestReplies": {
               "type": "boolean",
               "default": true,
-              "markdownDescription": "Suggest replies in Talpy Chat: once Claude's turn is over, small chips above the box answer the question it ended with (its options, Yes or No…) or offer what you usually reply after a turn that ended the same way (a usage limit, a chat that stopped…), and what you type is completed in gray (Tab or → takes it). Nothing is sent without a click. Worked out on this computer, from your own chats on the chat's account; off, nothing is read for it. A chip's right-click menu hides one of your usual replies for good; **Talpy Den: Suggest Hidden Replies Again** brings them back.",
+              "markdownDescription": "Suggest replies in Talpy Chat, in Claude's chats: once a turn is over, small chips above the box answer the question it ended with (its options, Yes or No…) or offer what you usually reply after a turn that ended the same way (a usage limit, a chat that stopped…), and what you type is completed in gray (Tab or → takes it). Nothing is sent without a click. Worked out on this computer, from your own chats on the chat's account; off, nothing is read for it. A chip's right-click menu hides one of your usual replies for good; **Talpy Den: Suggest Hidden Replies Again** brings them back.",
               "order": 9
             },
             "talpyDen.dictateLanguage": {
@@ -1325,7 +1284,7 @@
             "talpyDen.recapRules": {
               "type": "boolean",
               "default": true,
-              "markdownDescription": "The Permissions tab suggests rules that would have let the permission prompts you answered go without asking, each with an **Allow** button. Off, it only counts the prompts, and there's nothing to allow by mistake. Either way it lists the permissions you gave, to revoke them.",
+              "markdownDescription": "The Permissions tab suggests rules for Claude Code that would have let permission prompts you answered go without asking, each with an **Allow** button. Off, it only counts the prompts, and there's nothing to allow by mistake. Either way it lists the permissions you gave, to revoke them.",
               "order": 13
             }
         }
@@ -1412,7 +1371,7 @@
               "default": 0,
               "minimum": 0,
               "maximum": 100,
-              "markdownDescription": "A usage cap, in percent (0 = none): once one of an account's plan windows (5 hours, a week) reaches it, the account's chats at work on this computer are stopped, once in that window (in tmux and in a Claude Code panel the turn is interrupted, the chat stays open). Queued tasks wait until the window resets, and chats that keep going go on then. Chats you start or answer yourself afterwards aren't stopped again.",
+              "markdownDescription": "A usage cap for Claude's accounts, in percent (0 = none): once one of an account's plan windows (5 hours, a week) reaches it, the account's chats at work on this computer are stopped, once in that window (in tmux and in a Claude Code panel the turn is interrupted, the chat stays open). Queued tasks wait until the window resets, and chats that keep going go on then. Chats you start or answer yourself afterwards aren't stopped again. Any other agent's chats aren't stopped by it.",
               "order": 1
             },
             "talpyDen.usageRefreshMinutes": {
@@ -1493,7 +1452,7 @@
               "default": true,
               "scope": "application",
               "ignoreSync": true,
-              "markdownDescription": "Claude Code deletes chats after 30 days (its `cleanupPeriodDays` setting). The Recap tab's **Overall** keeps their numbers past that, in `~/.cache/talpy-den`: times, tokens, costs, folders and chat names; and your plan's windows that ended, for 90 days. It keeps the other agents' turns too. Off, it keeps only what Claude still has, and the other agents' last 30 days. One choice for Talpy Den here and on Plasma or GNOME. **Talpy Den: Delete the Recap's Saved History…** deletes it.",
+              "markdownDescription": "The Recap tab's **Overall** keeps your numbers for good, in `~/.cache/talpy-den`: when each agent worked, folders and chat names; for Claude also tokens, costs and, for 90 days, the plan windows that ended. Off, it goes back 30 days only (for Claude, as far as Claude Code keeps its chats: 30 days, unless its `cleanupPeriodDays` setting says otherwise). One choice for Talpy Den here and on Plasma or GNOME. **Talpy Den: Delete the Recap's Saved History…** deletes it.",
               "order": 3
             }
         }
@@ -1578,14 +1537,14 @@
                 "type": "boolean"
               },
               "default": {},
-              "markdownDescription": "Which coding agents New Chat offers besides Claude, by registry id (`\"goose\": true`). Each is offered on the machines where it's installed and signed in. **New Chat…** → **Add Agent…** adds one.",
+              "markdownDescription": "The coding agents you added, by registry id (`\"goose\": true`). New Chat offers each on the machines where it's installed and signed in. **New Chat…** → **Add Agent…** adds one. Claude Code needs no entry: it's offered wherever it's installed.",
               "order": 1
             },
             "talpyDen.newChatAgent": {
               "scope": "application",
               "type": "string",
               "default": "",
-              "markdownDescription": "The agent New Chat starts with, by its registry id (`claude-code`: Claude, on its default account). Empty: the agent and account you used last.",
+              "markdownDescription": "The agent New Chat starts with, by its registry id (`claude-code`: Claude Code, on its default account). Empty: the agent and account you used last.",
               "order": 2
             },
             "talpyDen.agentStartsWith": {
@@ -1613,6 +1572,77 @@
               "markdownDescription": "The model, reasoning effort and permission mode a new chat with each agent starts with, by registry id (`\"goose\": { \"model\": \"…\" }`), as the agent names them. One left out is the agent's own default. For Claude, see `#talpyDen.newChatModel#`, `#talpyDen.newChatEffort#` and `#talpyDen.newChatMode#`.",
               "order": 3
             },
+            "talpyDen.newChatModel": {
+              "type": "string",
+              "scope": "application",
+              "enum": [
+                "opus",
+                "sonnet",
+                "fable",
+                "haiku",
+                ""
+              ],
+              "enumItemLabels": [
+                "Opus",
+                "Sonnet",
+                "Fable",
+                "Haiku",
+                "Claude's default"
+              ],
+              "default": "opus",
+              "markdownDescription": "The model Claude's new chats in a terminal or in the background start with (`claude --model`; New Chat… and the Agents page set it too). Not for a Claude Code panel: that has its own model setting. For any other agent, see `#talpyDen.agentStartsWith#`.",
+              "order": 4
+            },
+            "talpyDen.newChatEffort": {
+              "type": "string",
+              "scope": "application",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "ultracode",
+                ""
+              ],
+              "enumItemLabels": [
+                "Low",
+                "Medium",
+                "High",
+                "Extra high",
+                "Max",
+                "Ultracode",
+                "Claude's default"
+              ],
+              "default": "xhigh",
+              "markdownDescription": "The reasoning effort Claude's new chats in a terminal or in the background start with (`claude --effort`; New Chat… and the Agents page set it too). **Ultracode** is Extra high effort with ultracode on. For any other agent, see `#talpyDen.agentStartsWith#`.",
+              "order": 5
+            },
+            "talpyDen.newChatMode": {
+              "type": "string",
+              "scope": "application",
+              "enum": [
+                "default",
+                "acceptEdits",
+                "plan",
+                "auto",
+                "dontAsk",
+                "bypassPermissions",
+                ""
+              ],
+              "enumItemLabels": [
+                "Manual",
+                "Accept edits",
+                "Plan mode",
+                "Auto mode",
+                "Don't ask",
+                "Bypass permissions",
+                "Claude's default"
+              ],
+              "default": "",
+              "markdownDescription": "The permission mode Claude's new chats in a terminal or in the background start in (`claude --permission-mode`; the Agents page sets it too, and New Chat… any but one that goes ahead without asking; Shift+Tab in the chat changes it). A background chat can start in auto mode or bypass permissions only once you turned that on in a terminal. For any other agent, see `#talpyDen.agentStartsWith#`.",
+              "order": 6
+            },
             "talpyDen.starredModels": {
               "scope": "application",
               "type": "object",
@@ -1624,7 +1654,7 @@
               },
               "default": {},
               "markdownDescription": "The models you starred, by agent (`\"goose\": [\"…\"]`). They're listed first where you pick a model.",
-              "order": 4
+              "order": 7
             },
             "talpyDen.agentCommands": {
               "scope": "application",
@@ -1639,7 +1669,7 @@
               },
               "default": {},
               "markdownDescription": "Your own command for a coding agent, by its registry id: the program and each of its arguments as a list (`\"gemini\": [\"/opt/gemini/bin/gemini\", \"--acp\"]`), run as it is, without a shell, on this computer. It's used in place of the agent's own command.",
-              "order": 5
+              "order": 8
             },
             "talpyDen.modelServers": {
               "scope": "application",
@@ -1665,7 +1695,7 @@
               },
               "default": [],
               "markdownDescription": "Your own OpenAI-compatible model servers, online or on this computer: each a name and its base address (`https://…/v1`, or `http://` for one on this computer). Their keys are kept in your desktop keyring, never in this setting.",
-              "order": 6
+              "order": 9
             },
             "talpyDen.localModels": {
               "scope": "application",
@@ -1692,7 +1722,7 @@
                 "llamacpp": "http://127.0.0.1:8080"
               },
               "markdownDescription": "Where the model servers on this computer answer: Ollama, LM Studio and llama.cpp. Talpy Den looks for them there when you open its Agents page, and New Chat asks Ollama there for its models when it finds goose on this computer.",
-              "order": 7
+              "order": 10
             }
         }
       },
@@ -1732,7 +1762,7 @@
               "ignoreSync": true,
               "type": "string",
               "default": "python3",
-              "markdownDescription": "Python 3.7+ used to read Claude Code's files on this computer.",
+              "markdownDescription": "Python 3.7+, which runs Talpy Den's helpers on this computer: they read Claude Code's files, check SSH hosts and containers, and count the Recap, among other things.",
               "order": 4
             }
         }

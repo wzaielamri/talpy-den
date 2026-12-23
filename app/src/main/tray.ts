@@ -40,7 +40,7 @@
 //   click note the activation token the tray's host gives with it (pageWindow.ts activationGiven: on GNOME, a window
 //   it brings up comes up where it is); a click that brings up none (the click that hides the dashboard; Refresh, Show
 //   Hidden … Again, a level, the usage page, Quit) hands it to the app's focused window (pageWindow.ts
-//   focusedTakesToken: GNOME's loading cursor ends), and so does a Default Account item, whose question comes up in
+//   focusedTakesToken: GNOME's loading cursor ends), and so does a Default Claude Account item, whose question comes up in
 //   the focused page, or brings the dashboard up, which then takes it;
 // - its menu (Linux shows it on a right click), the Plasma widget's right-click menu's items: Open Talpy
 //   Den; Go to the Chat That Needs You, only while one does (view.context["talpyDen.needsYou"], as VS Code's view menu
@@ -50,7 +50,7 @@
 //   Talpy, Run with Talpy and Dig with Talpy (view.menu.games: with the pets shown and Talpy playful), Talpy's level as
 //   radio items, Playful, Quiet and Still, the one now checked,
 //   under a heading of its own (view.menu.level: with the pets shown), and Open Usage Page on claude.ai, always (so More
-//   is never empty); then Default Account, the accounts as radio items, the default one
+//   is never empty); then Default Claude Account, the accounts as radio items, the default one
 //   checked (view.menu.accounts: when more than one can be the default), under a heading that's an item of its own
 //   (Electron's Linux menus send no separator's label); then Open Settings and Quit Talpy Den. VS Code's commands'
 //   words, each running what its command runs ({call: "nextChat"}, "newChat", "findChat", "refresh", "showHidden",
@@ -99,7 +99,7 @@ export interface AppTrayOptions {
   // the app quitting as its last window closes (none: quit): asks nothing where the agents' chats keep running in the
   // core service, as Quit's Keep Running leaves them; asks as Quit does where they'd end with the app (its own core)
   lastQuit?: () => void;
-  setUpUsageBars: () => void; // Set Up Plan Usage Bars… (core/src/usageBars.ts)
+  setUpUsageBars: () => void; // Set Up Claude's Plan Usage Bars… (core/src/usageBars.ts)
   openSettings: () => void; // the app's Open Settings (its host's)
   watcher: TrayState; // whether the desktop has a tray (core/src/platform/linux/trayWatch.ts TrayWatch)
   closing: () => Promise<DashboardClose>; // what closing the dashboard does now (core/src/app/trayHost.ts dashboardCloses)
@@ -544,9 +544,9 @@ export class AppTray implements WindowPort, Disposable {
     ];
     const usage = view?.context["talpyDen.noClaude"] === true ? [] : [quiet("Open Usage Page on claude.ai", { call: "openUsagePage" })];
     const more = [...pets, ...(pets.length && usage.length ? [separator] : []), ...usage];
-    // Default Account: a heading, then each account (its & doubled, as a chat's name), the default one checked
+    // Default Claude Account: a heading, then each account (its & doubled, as a chat's name), the default one checked
     const accounts: MenuItemConstructorOptions[] = menu.accounts.length
-      ? [separator, { label: "Default Account", enabled: false },
+      ? [separator, { label: "Default Claude Account", enabled: false },
          ...menu.accounts.map((a) => ({ label: menuName(a.title), type: "radio" as const, checked: a.isDefault,
                                         click: marked(a.title, { call: "makeDefault", profile: a.profile }) }))]
       : [];

@@ -1153,7 +1153,7 @@ export function fetchingUsage(limits: Limits | null | undefined, now: number, fe
   return !!fetchAt && now - fetchAt < 70000 && (!limits || limits.updatedAt < fetchAt);
 }
 
-// Is Set Up Plan Usage Bars… worth offering (the view's ⋯ menu, the app's first start)? While one of a machine's
+// Is Set Up Claude's Plan Usage Bars… worth offering (the view's ⋯ menu, the app's first start)? While one of a machine's
 // Claude plan accounts (logged in, its numbers shown here) has no plan usage, or numbers older than Fetch plan usage
 // older than (usageRefreshMinutes; its default when that's off) while one of its chats works: the status line's snippet
 // would have brought them up to date, and Claude Code's fetch hasn't. Not while a fetch is on its way

@@ -109,7 +109,7 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
   // (Send Feedback's button: plans in ~/.claude*, in talpyDen.extraConfigDirs' folders and in the projects' plans folders listed)
   context["talpyDen.planFolders"] = [...new Set([...settings.extraConfigDirs().map((d) => path.join(d, "plans")),
                                                  ...[...projectPlans].map((f) => path.dirname(f))])];
-  // (Set Up Plan Usage Bars… in the view's ⋯ menu only while an account of the window's machine has no plan usage or
+  // (Set Up Claude's Plan Usage Bars… in the view's ⋯ menu only while an account of the window's machine has no plan usage or
   // old numbers: usageBarsWanted; unsaid until its status is known, so the app's first start asks then as before)
   const machine = machineStatus(state, currentHost);
   if (machine && !machine.agentsOnly && !state.demo) {
@@ -118,7 +118,8 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
     // (whether it has Claude at all: with none, the first start asks nothing about Claude's)
     context["talpyDen.claudeHere"] = hasClaude(machine);
   }
-  // (Open Usage Page on claude.ai isn't in the menus while no machine shown has Claude, as far as their checks said)
+  // (what acts on Claude alone, Open Usage Page on claude.ai too, isn't in the menus nor in the command list while no
+  // machine shown has Claude, as far as their checks said)
   const known = [state.status, ...state.hosts.map((h) => h.result)].filter((s): s is Status => !!s && !s.agentsOnly);
   context["talpyDen.noClaude"] = known.length > 0 && !known.some(hasClaude);
   // Talpy Chat's empty view: a new chat in each folder this window has open, on the default account of their

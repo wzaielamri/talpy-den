@@ -166,7 +166,7 @@ function takeToken(): boolean {
 }
 
 // A tray click that shows none of the app's windows (Quit Talpy Den, Refresh, Show Hidden … Again, a level, the usage
-// page, the click on the icon that hides the dashboard; a Default Account item, unless it asks), on GNOME with
+// page, the click on the icon that hides the dashboard; a Default Claude Account item, unless it asks), on GNOME with
 // Wayland: its token is no show's, and GNOME shows its loading cursor for it, 15 s (after the app is gone, for Quit),
 // unless a window takes it. The app's window that has the focus takes it (focus(): Chromium activates it with the
 // token, nothing changes on screen), then what the click does goes on (then). The shell's menu took the focus as it

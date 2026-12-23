@@ -316,15 +316,15 @@ export function AskBox({ chat, ask, onAnswer, onWholePlan, onTerminal, onStop, s
       ) : null}
       {!canAnswer && onTerminal ? (
         <div class="muted small">
-          This background chat started without Talpy Den's hook, so what it asks can't be answered here: answer it in a terminal (claude attach shows Claude's own prompt), or run “Talpy Den: Answer Permission Prompts from Talpy Den…” for the next ones.
+          This background chat started without Talpy Den's hook, so what it asks can't be answered here: answer it in a terminal (claude attach shows Claude's own prompt), or run “Talpy Den: Answer Claude's Permission Prompts from Talpy Den…” for the next ones.
         </div>
       ) : !canAnswer ? (
         <div class="muted small">
           {plan
-            ? "Approve it in the chat, or run “Talpy Den: Answer Permission Prompts from Talpy Den…” (it takes plans too) to approve it here."
+            ? "Approve it in the chat, or run “Talpy Den: Answer Claude's Permission Prompts from Talpy Den…” (it takes plans too) to approve it here."
             : questions.length
-            ? "Answer it in the chat, or run “Talpy Den: Answer Permission Prompts from Talpy Den…” (it answers Claude's questions too) to answer it here."
-            : "Answer it in the chat, or run “Talpy Den: Answer Permission Prompts from Talpy Den…” to answer it here."}
+            ? "Answer it in the chat, or run “Talpy Den: Answer Claude's Permission Prompts from Talpy Den…” (it answers Claude's questions too) to answer it here."
+            : "Answer it in the chat, or run “Talpy Den: Answer Claude's Permission Prompts from Talpy Den…” to answer it here."}
         </div>
       ) : null}
     </div>

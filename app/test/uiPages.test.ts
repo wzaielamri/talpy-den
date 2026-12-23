@@ -320,11 +320,11 @@ test("a narrow chat's header and working line: every tag and button in the view,
   assert.ok(await page.locator(".pane-ctx-word").first().evaluate((e) => getComputedStyle(e).position === "static"));
 });
 
-test("nothing yet: the two buttons apart, and the places named as the app has them; a stopped container's Start on one line", skip, async () => {
+test("nothing yet: the two buttons apart, every agent's way here, and the hosts' command named as the app has it; a stopped container's Start on one line", skip, async () => {
   await dashboard("empty=1", ".empty-actions");
   const [chat, agent] = await page.locator(".empty-actions .btn").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON() as DOMRect));
   assert.ok(agent.left - chat.right >= 6, `${agent.left - chat.right} px apart`);
-  assert.match((await page.locator(".empty").textContent())!, /Settings > Extra config dirs\..*Show SSH Hosts and Containers…, in the toolbar\./);
+  assert.match((await page.locator(".empty").textContent())!, /Claude Code, Codex, Gemini CLI, GitHub Copilot.*Any other agent's show up once.*Show SSH Hosts and Containers…, in the toolbar\./);
   await dashboard("container=stopped", ".host-stopped");
   const line = (await page.locator(".host-stopped .link").boundingBox())!;
   assert.ok(line.height < 24, `Start is ${line.height} px high`);

@@ -1,4 +1,4 @@
-// Answer Permission Prompts… and Live Mode… on their host alone (no vscode): what the pick list offers (the
+// Answer Claude's Permission Prompts… and Live Mode for Claude's Chats… on their host alone (no vscode): what the pick list offers (the
 // one on now checked), what it runs here and on the SSH hosts shown, what it asks first and says after.
 
 import assert from "node:assert/strict";
@@ -23,7 +23,7 @@ const setup = (answer: (args: string[]) => Record<string, unknown>) => {
   return { fake, calls, backend };
 };
 
-test("Answer Permission Prompts… turns the hook on here and on each SSH host shown, and says where; a host that fails is said", async () => {
+test("Answer Claude's Permission Prompts… turns the hook on here and on each SSH host shown, and says where; a host that fails is said", async () => {
   let hostAnswer: Record<string, unknown> = { ok: true, message: "on" };
   const { fake, calls, backend } = setup((args) =>
     args[1] === "status" ? { ok: true, on: false, hooked: 0 } : args.includes("--host") ? hostAnswer : { ok: true, message: "Answers from Talpy Den: on" });
@@ -31,7 +31,7 @@ test("Answer Permission Prompts… turns the hook on here and on each SSH host s
   fake.answer.pick = (items) => items[0];
   await answerPermissionsHere(fake, backend, dash);
   const asked = fake.recorded.picks[0];
-  assert.deepEqual(asked.options, { title: "Permission Prompts", placeHolder: "Where can you answer them?" });
+  assert.deepEqual(asked.options, { title: "Claude's Permission Prompts", placeHolder: "Where can you answer them?" });
   assert.deepEqual(asked.items.map((i) => [i.label, i.description]), [["Answer them from Talpy Den too", ""], ["$(check) Only in the chats", "on now"]]);
   assert.match(asked.items[0].detail ?? "", /settings\.json \(and on lab\): /);
   assert.deepEqual(calls, [["--relay", "status"], ["--relay", "on"], ["--relay", "on", "--host", "lab"]]);
@@ -44,7 +44,7 @@ test("Answer Permission Prompts… turns the hook on here and on each SSH host s
 
 // Turned off while chats Talpy Chat started answer their prompts with the hook: asked whether it goes for them
 // too (No keeps their copy: --keep-copy); Escape on that question changes nothing
-test("Answer Permission Prompts… turned off asks about the chats Talpy Chat started; No keeps their hook, Escape changes nothing", async () => {
+test("Answer Claude's Permission Prompts… turned off asks about the chats Talpy Chat started; No keeps their hook, Escape changes nothing", async () => {
   const { fake, calls, backend } = setup((args) => (args[1] === "status" ? { ok: true, on: true, hooked: 2 } : { ok: true, message: "Answers from Talpy Den: off" }));
   const dash = { shownHosts: () => [] } as unknown as Dashboard;
   fake.answer.pick = (items) => items[1];
@@ -63,7 +63,7 @@ test("Answer Permission Prompts… turned off asks about the chats Talpy Chat st
   assert.equal(fake.recorded.messages.length, 3, "nothing said after");
 });
 
-test("Live Mode… sets the live hook as picked, says so and checks again; Escape changes nothing; a failure is said", async () => {
+test("Live Mode for Claude's Chats… sets the live hook as picked, says so and checks again; Escape changes nothing; a failure is said", async () => {
   let result: Record<string, unknown> = { ok: true, message: "Live mode: off" };
   const { fake, calls, backend } = setup((args) => (args[1] === "status" ? { ok: true, on: true } : result));
   let refreshed = 0;
@@ -71,7 +71,7 @@ test("Live Mode… sets the live hook as picked, says so and checks again; Escap
   fake.answer.pick = (items) => items[1];
   await liveModeHere(fake, backend, dash);
   const asked = fake.recorded.picks[0];
-  assert.deepEqual(asked.options, { title: "Live Mode", placeHolder: "When do chats' steps show?" });
+  assert.deepEqual(asked.options, { title: "Live Mode for Claude's Chats", placeHolder: "When do their steps show? Any other agent's always show as they happen." });
   assert.deepEqual(asked.items.map((i) => [i.label, i.description]), [["$(check) Show each step as it happens", "on now"], ["At each check", ""]]);
   assert.deepEqual(calls, [["--live", "status"], ["--live", "off"]]);
   assert.deepEqual(fake.recorded.messages.map((m) => [m.level, m.text]), [["info", "Talpy Den: Live mode: off."]]);

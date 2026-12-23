@@ -1,4 +1,4 @@
-// Set Up Plan Usage Bars (and Remove the Plan Usage Status-Line Snippet), on any host: VS Code's flow, word for
+// Set Up Claude's Plan Usage Bars (and Remove Claude's Plan Usage Status-Line Snippet), on any host: VS Code's flow, word for
 // word, its dialogs through HostServices. jq first (the snippet reads the status line's input with it; removing
 // needs none), then what would change (statusline.ts plan), asked for in a modal message that lists each file and
 // why: Apply, or Show Changes where the host can show them (VS Code: its diff editor, statuslinePreview.ts), which

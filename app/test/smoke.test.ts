@@ -898,7 +898,7 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   await page.locator(".toolbar-menu").waitFor({ timeout: 10000 });
   const items = await menuItems();
   // (an empty home, the pet shown and Talpy playful: the defaults; nothing hidden, nothing that needs you; no account
-  // whose plan usage is missing or old: no Set Up Plan Usage Bars…)
+  // whose plan usage is missing or old: no Set Up Claude's Plan Usage Bars…)
   assert.deepEqual(items, [
     "Games", "Talpy: Playful",
     "Open Usage Page on claude.ai",
@@ -1095,7 +1095,7 @@ test("Ctrl+Shift+P opens the menu; Toggle Demo Data turns the demo on and says s
   assert.ok(await until(() => input.evaluate((e) => document.activeElement === e), 5000), "what's typed goes to it");
   // the hints' titles: by these, in the menu
   await input.fill("answer permission");
-  assert.equal(await menuRows().first().locator(".quick-input-label").innerText(), "Talpy Den: Answer Permission Prompts from Talpy Den…");
+  assert.equal(await menuRows().first().locator(".quick-input-label").innerText(), "Talpy Den: Answer Claude's Permission Prompts from Talpy Den…");
   await input.fill("toggle demo");
   const first = menuRows().first();
   assert.ok((await first.locator(".quick-input-label").innerText()).startsWith("Talpy Den: Toggle Demo Data"));

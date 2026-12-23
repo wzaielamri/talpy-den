@@ -509,7 +509,7 @@ test("an account's plan usage line reads as in the widget", () => {
   assert.equal(planUsageText(limits(5 * 60_000), "docker:web@lab", NOW), "Plan usage as of 5m ago, in web on lab");
 });
 
-// Set Up Plan Usage Bars… is offered while a Claude plan account of the machine (logged in, its numbers shown here) has
+// Set Up Claude's Plan Usage Bars… is offered while a Claude plan account of the machine (logged in, its numbers shown here) has
 // no plan usage, or numbers older than the usage refresh's minutes (5 when it's off) while a chat of it works; not
 // while a fetch is on its way
 test("the usage bars are wanted while an account's plan usage is missing, or old while it works", () => {

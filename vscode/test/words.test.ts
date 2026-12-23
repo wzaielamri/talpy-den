@@ -63,9 +63,9 @@ const ALLOWED: Record<string, string[]> = {
   // side bar, else Talpy Chat, in a tab); the app's chats have windows and tiles)
   "core/src/shared/chatMenu.ts": ["Editor Tab", "an editor tab of its own, so", "If it's in an editor tab", "its changes, in an editor tab."],
   // (a comment in the status-line script it writes, not a page's text: the command is the same in both clients)
-  "core/src/statusline.ts": ['Remove it with "Talpy Den: Remove the'],
+  "core/src/statusline.ts": ["Remove it with \"Talpy Den: Remove Claude's"],
   // (the command, as the app's command menu shows it too)
-  "vscode/webview/components/AskBox.tsx": ["“Talpy Den: Answer Permission Prompts from Talpy Den…”"],
+  "vscode/webview/components/AskBox.tsx": ["“Talpy Den: Answer Claude's Permission Prompts from Talpy Den…”"],
   "vscode/webview/components/Messages.tsx": ["run “Talpy Den: Toggle Demo Data” to go back"],
   // (the app's New Chat dialog: where its Claude Code opens, VS Code's panel)
   "vscode/webview/util/newChat.ts": ["Claude Code's chat tab in VS Code"],

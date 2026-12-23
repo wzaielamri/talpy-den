@@ -1,4 +1,4 @@
-// Set Up Plan Usage Bars on any host (core/src/usageBars.ts): VS Code's flow, word for word, its dialogs through
+// Set Up Claude's Plan Usage Bars on any host (core/src/usageBars.ts): VS Code's flow, word for word, its dialogs through
 // HostServices. On made-up profiles in a made-up home of the test environment; jq is a stand-in on the window's
 // PATH (or none). What changes and how is statusline.ts's (statusline.test.ts).
 

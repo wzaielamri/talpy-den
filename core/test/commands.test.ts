@@ -64,7 +64,7 @@ test("every command VS Code's palette shows is in the app, with its title and ca
   });
   // the hints of the app's pages name these: by these titles, in the command menu and the toolbar's … menu
   assert.equal(byId("talpyDen.toggleDemo").title.startsWith("Toggle Demo Data"), true);
-  assert.equal(byId("talpyDen.answerPermissions").title, "Answer Permission Prompts from Talpy Den…");
+  assert.equal(byId("talpyDen.answerPermissions").title, "Answer Claude's Permission Prompts from Talpy Den…");
   assert.equal(byId("talpyDen.switchAccount").title, "Default Claude Account…");
   assert.equal(byId("talpyDen.switchAccount").menu, undefined, "in the Accounts submenu");
   // the app's own, after VS Code's: each "talpyDen.app.<name>", doing its AppAction
@@ -203,11 +203,10 @@ test("when follows the context keys and settings as VS Code's menus do", () => {
   ]);
   assert.deepEqual(menu({ "talpyDen.talpyLevel": "playful" }, settingsOf({ showPet: false }))[0], ["Open Usage Page on claude.ai"],
     "no pet: no games and no level (an empty group isn't drawn)");
-  // Set Up Plan Usage Bars… only while an account's plan usage is missing or old (windowView's usageBarsWanted); the
-  // palette has it, and Remove …, always
-  assert.deepEqual(menu({ "talpyDen.usageBarsWanted": true }, settingsOf({ showPet: false }))[0], ["Set Up Plan Usage Bars…", "Open Usage Page on claude.ai"]);
+  // Set Up Claude's Plan Usage Bars… only while an account's plan usage is missing or old (windowView's usageBarsWanted)
+  assert.deepEqual(menu({ "talpyDen.usageBarsWanted": true }, settingsOf({ showPet: false }))[0], ["Set Up Claude's Plan Usage Bars…", "Open Usage Page on claude.ai"]);
   assert.deepEqual(menu({ "talpyDen.usageBarsWanted": false }, settingsOf({ showPet: false }))[0], ["Open Usage Page on claude.ai"]);
-  // no Claude on any machine shown (windowView's noClaude): the menu has nothing of claude.ai's, the palette all the same
+  // no Claude on any machine shown (windowView's noClaude): the menu has nothing of claude.ai's
   assert.deepEqual(menu({ "talpyDen.noClaude": true }, settingsOf({ showPet: false })), [[["Agents", ["Agents…", "Add Agent…", "Default Agent…"]]]]);
   // the palette: a hidden kind's Show … Again only while something is hidden, as its commandPalette entry says; Go to
   // the Chat That Needs You and the games always, as VS Code's palette has them (no entry of theirs)
@@ -215,8 +214,12 @@ test("when follows the context keys and settings as VS Code's menus do", () => {
   assert.ok(!shown({}).includes("talpyDen.showRemoved"));
   assert.ok(shown({ "talpyDen.hidden.chats": true }).includes("talpyDen.showRemoved"));
   for (const id of ["talpyDen.nextChat", "talpyDen.playPeekaboo", "talpyDen.talpyPlayful", "talpyDen.talpyQuiet", "talpyDen.talpyStill",
-                    "talpyDen.setupUsageBars", "talpyDen.removeUsageBars", "talpyDen.openUsagePage"]) {
+                    "talpyDen.addAgent", "talpyDen.addAccount"]) {
     assert.ok(shown({ "talpyDen.noClaude": true }).includes(id), id);
+  }
+  // what acts on Claude alone: not in the palette either while no machine shown has it; there till one is checked
+  for (const id of ["talpyDen.setupUsageBars", "talpyDen.removeUsageBars", "talpyDen.openUsagePage", "talpyDen.answerPermissions", "talpyDen.liveMode"]) {
+    assert.deepEqual([{ "talpyDen.noClaude": true }, { "talpyDen.noClaude": false }, {}].map((c) => shown(c).includes(id)), [false, true, true], id);
   }
 });
 

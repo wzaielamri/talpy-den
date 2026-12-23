@@ -1,4 +1,4 @@
-// Answer Permission Prompts from Talpy Den…: the widget's hook
+// Answer Claude's Permission Prompts from Talpy Den…: the widget's hook
 // (pane.py --relay on|off) in each Claude profile's settings.json, here and
 // on the SSH hosts shown. With it, a chat that asks for a permission shows
 // Allow Once, Always Allow and Deny in its row, in Talpy Chat and in its notification;
@@ -31,7 +31,7 @@ export async function answerPermissionsHere(host: HostServices, backend: Backend
       on: false,
     },
   ];
-  const pick = await host.pick(items, { title: "Permission Prompts", placeHolder: "Where can you answer them?" });
+  const pick = await host.pick(items, { title: "Claude's Permission Prompts", placeHolder: "Where can you answer them?" });
   if (!pick) return;
   const flag = pick.on ? "on" : "off";
   // (chats Talpy Chat started answer their prompts here with a hook of their own: asked whether they keep it)
@@ -59,7 +59,7 @@ export async function answerPermissionsHere(host: HostServices, backend: Backend
   else void host.message("info", noLinks(`Talpy Den: ${String(results[0].message ?? "")}${where}.`));
 }
 
-// Live Mode…: the widget's live hook (pane.py --live on|off) in each Claude
+// Live Mode for Claude's Chats…: the widget's live hook (pane.py --live on|off) in each Claude
 // profile's settings.json, here. With it, each step of each chat shows as it
 // happens (its row, its tab, the line under the big Talpy), and the checks
 // in between are rarer.
@@ -80,7 +80,7 @@ export async function liveModeHere(host: HostServices, backend: Backend, dash: D
       on: false,
     },
   ];
-  const pick = await host.pick(items, { title: "Live Mode", placeHolder: "When do chats' steps show?" });
+  const pick = await host.pick(items, { title: "Live Mode for Claude's Chats", placeHolder: "When do their steps show? Any other agent's always show as they happen." });
   if (!pick) return;
   const result: Record<string, any> = await backend.pane(["--live", pick.on ? "on" : "off", ...settingsOf(host).configDirArgs()], 30000);
   if (!result.ok) void host.message("error", noLinks(`Talpy Den: ${String(result.message ?? "no answer")}`));

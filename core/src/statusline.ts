@@ -49,20 +49,20 @@ function wrapperPaths(env: Readonly<NodeJS.ProcessEnv>): string[] {
   return [...new Set([wrapperPath(env), wrapperPath(home), wrapperIn("claude-status", env), wrapperIn("claude-status", home)])];
 }
 
-// The wrapper's label line, its first comment: "# Talpy Den: keeps a copy…", which VS Code wrote as "# Talpy Den (VS
-// Code): keeps a copy…" before the app could write it too. Two wrappers that differ only there are the same: one
-// written before is up to date
-const LABEL_LINE = /^# Talpy Den\b[^\n]*\n/m;
+// The wrapper's first comment ("# Talpy Den: keeps a copy…", which VS Code wrote as "# Talpy Den (VS Code): keeps a
+// copy…" before the app could write it too, up to the command that removes it, by its title then). Two wrappers that
+// differ only there are the same: one written before is up to date
+const LABEL = /^# Talpy Den\b[^\n]*\n(?:# [^\n]*\n)*/m;
 
 function sameWrapper(a: string, b: string): boolean {
-  return a.replace(LABEL_LINE, "") === b.replace(LABEL_LINE, "");
+  return a.replace(LABEL, "") === b.replace(LABEL, "");
 }
 
 export function wrapperScript(snippet: string): string {
   return `#!/usr/bin/env bash
 # Talpy Den: keeps a copy of the status-line input for the plan
 # usage bars, then shows the status line this profile had before, if any (its
-# command is the first argument). Remove it with "Talpy Den: Remove the
+# command is the first argument). Remove it with "Talpy Den: Remove Claude's
 # Plan Usage Status-Line Snippet".
 input=$(cat)
 ${snippet.trimEnd()}

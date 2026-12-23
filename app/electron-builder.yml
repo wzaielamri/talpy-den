@@ -79,7 +79,7 @@ rpm:
   # (depends replaces electron-builder's own list, so it names those too; and mesa-libgbm and alsa-lib, which Electron
   # links and electron-builder's list leaves out: a Fedora desktop has them, a minimal install may not, as the deb's
   # libgbm1 and libasound2t64; and jq, which the plan usage bars' status-line snippet runs: no desktop has it, and
-  # without it the bars stay empty, said nowhere but at Set Up Plan Usage Bars…; and libsecret, whose secret-tool
+  # without it the bars stay empty, said nowhere but at Set Up Claude's Plan Usage Bars…; and libsecret, whose secret-tool
   # keeps your model servers' keys in the desktop keyring)
   depends:
     - python3
