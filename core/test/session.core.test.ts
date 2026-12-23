@@ -943,7 +943,8 @@ for (const mode of MODES) {
 
   // Quit's check follows the agents' host's own changes: a message queued as a chat opens (toGo: a turn about to start)
   // puts that chat at work though no row the dashboard shows changes, and the window's view says so at once; a change
-  // that leaves what's at work as it was shows nothing again; once nothing is to go, the view says none again
+  // that leaves what's at work as it was takes that back in no view; once nothing is to go, the view says none again.
+  // (The view may be shown again meanwhile for its own reasons: the first status comes when Python has answered)
   test(`${mode}: a chat about to start a turn as it opens turns the view's agentsAtWork on, and off again`, linuxOnly, async () => {
     const world = newWorld();
     const agents = agentsHostOf([["s1", "starting"], ["i1", "idle"]]);
@@ -951,19 +952,18 @@ for (const mode of MODES) {
     sessions.push(session);
     try {
       assert.ok(await until(() => world.fakes.window.shown.length > 0));
-      await sleep(100);
+      await world.settle();
       assert.ok(world.fakes.window.shown.every((v) => !v.agentsAtWork), "opening, nothing to go: none at work");
       const s1 = agents.host.chat("s1") as { -readonly [K in keyof AcpChatView]: AcpChatView[K] };
       s1.queued = ["go on"];
       s1.toGo = true; // (a message sent as it opens)
       agents.events.fire({ type: "changed", chatKey: "s1" });
       assert.ok(await until(() => world.fakes.window.shown.at(-1)?.agentsAtWork === true, 2000), "about to start a turn: at work");
-      await sleep(100);
       const shows = world.fakes.window.shown.length;
       agents.events.fire({ type: "changed", chatKey: "s1" }); // (still at work)
       agents.events.fire({ type: "changed", chatKey: "i1" }); // (another chat, still idle)
-      await sleep(100);
-      assert.equal(world.fakes.window.shown.length, shows, "nothing changed: not shown again");
+      await world.settle();
+      assert.ok(world.fakes.window.shown.slice(shows).every((v) => v.agentsAtWork === true), "nothing changed: at work all along");
       s1.queued = [];
       delete s1.toGo; // (it went back to the box: Stop and Quit)
       agents.events.fire({ type: "changed", chatKey: "s1" });
