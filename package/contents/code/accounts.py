@@ -643,8 +643,8 @@ def login(profile, home, print_only=False):
         return False, NO_CLAUDE, None
     command = td.login_command(profile, home, claude)
     if not jump.open_terminal(str(home), command):
-        return False, "No terminal found to log in in", None
-    return True, f"Log in to {profile.label} in the terminal that opened", None
+        return False, "No terminal found to sign in in", None
+    return True, f"Sign in to {profile.label} in the terminal that opened", None
 
 
 def logout(home, extra, key):
