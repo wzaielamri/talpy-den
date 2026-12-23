@@ -45,8 +45,9 @@
 //   shows is dropped then, without a word (a restart's chats that are gone).
 
 import { activate, addTile, type AreaSize, fullTile, type AreaState, type DropAt, dropChat, evenSplits, expandTile, GONE_LINE, isExpanded, maximize, movedTile, moveTile, rects, setCard, SIZE_MAX, tileChatOf, tileKey, tileRow, tilesOf, type TileHostMessage, type TilePageMessage, withoutTiles, withView } from "../../../core/src/shared/area";
+import type { AgentId } from "../../../core/src/agents";
 import { placeKeyOf, placeOfKey } from "../../../core/src/shared/model";
-import type { ChatPage, PaneChat, PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane";
+import { type ChatAgent, chatAgentOf, type ChatPage, type PaneChat, type PaneHostMessage, type PaneMessage } from "../../../core/src/shared/pane";
 import type { ChatRef, WebviewMessage } from "../../../core/src/shared/types";
 import { bindingMatches, bindingsOf } from "../../vendor/keys.mjs";
 import { activeView, type ChatChannel } from "../chat/scope";
@@ -70,6 +71,11 @@ export const openTiles: Store<ReadonlyMap<string, OpenTile>> = createStore<Reado
 // with its Close
 export const goneTiles: Store<ReadonlySet<string>> = createStore<ReadonlySet<string>>(new Set());
 export { GONE_LINE };
+
+// Whose chat a tile's is, for its bar's icon: as its chat says it; till it does, its page's, else its key's agent
+export function tileAgent(key: string, chat: PaneChat | null, page?: ChatPage): ChatAgent {
+  return chatAgentOf(chat, page?.agent ?? { agent: placeOfKey(key).profileDir as AgentId | undefined });
+}
 function markGone(key: string, gone: boolean): void {
   if (goneTiles.get().has(key) === gone) return;
   const next = new Set(goneTiles.get());

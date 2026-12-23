@@ -10,6 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
 import type { Actions } from "../src/actions";
+import { agentInfo } from "../src/agents/info";
 import { applyUpdate, newChatState, turnStarted } from "../src/agents/acp/chat";
 import { AcpHost } from "../src/agents/acp/host";
 import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
@@ -2182,6 +2183,8 @@ test("an agent's chat reads from the agents' host, its review too; a Claude chat
     assert.deepEqual(reads().map((r) => [r instanceof ChatRead, r instanceof AcpRead]), [[true, false], [false, true]]);
     assert.deepEqual(shows, [key]);
     const [claudePage, agentPage] = surfaces.opened;
+    const { name, icon } = agentInfo("acp:gemini");
+    assert.deepEqual([claudePage.page.agent, agentPage.page.agent], [undefined, { agent: "acp:gemini", agentName: name, agentIcon: icon }], "whose chat it is, from its page's start");
     claudePage.say({ type: "ready" });
     const window = { key: "premium_interactions", label: "AI credits", unit: "AI credits", pct: 35, used: 1, total: 2, resetsAt: null, reset: false };
     demo.status!.groups.push({ ...demo.status!.groups[0], id: "acp:gemini@", agent: "acp:gemini", sessions: [], recent: [], limits: { updatedAt: NOW, windows: [window] }, limitsLogin: "octocat" });

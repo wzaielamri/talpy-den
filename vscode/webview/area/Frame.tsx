@@ -28,7 +28,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { AreaTile } from "../../../core/src/shared/area";
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
 import { placeOfKey } from "../../../core/src/shared/model";
-import { chatAgentOf, type PaneChat } from "../../../core/src/shared/pane";
+import type { ChatPage, PaneChat } from "../../../core/src/shared/pane";
 import { BAR_KEYS, BAR_TOOLS, barColor, BarTitle, barSlot } from "../chat/ChatBar";
 import { ChatMenuButton, chatMenuOn } from "../components/ChatMenu";
 import type { MenuEntry } from "../components/ContextMenu";
@@ -36,7 +36,7 @@ import { stateClass } from "../components/SessionRow";
 import { useActionBar } from "../util/actionBar";
 import { Icon } from "../util/icons";
 import { tileDragStart } from "./drag";
-import { focusTile } from "./tiles";
+import { focusTile, tileAgent } from "./tiles";
 
 // VS Code's tab close button's tooltip: its action's label (editor.contribution "Close") with its key (keys.mjs "close")
 export const CLOSE_TITLE = "Close (Ctrl+W)";
@@ -55,7 +55,7 @@ export function tileName(tile: AreaTile, chat: PaneChat | null): string {
 }
 
 export function Frame(p: {
-  tile: AreaTile; chat: PaneChat | null; maximized: boolean; alone?: boolean; lead?: JSX.Element;
+  tile: AreaTile; chat: PaneChat | null; page?: ChatPage; maximized: boolean; alone?: boolean; lead?: JSX.Element;
   onCard(card: boolean): void; onMaximize(): void; onExpand(): void; onClose(): void; post(act: ChatAct, id?: number): void;
 }): JSX.Element {
   const { tile, chat, maximized } = p;
@@ -66,7 +66,7 @@ export function Frame(p: {
   const maximize = maximized ? UNMAXIMIZE_TITLE : MAXIMIZE_TITLE;
   const card = tile.card ? FULL_TITLE : CARD_TITLE;
   const said = chat ? chat.stateText + (chat.ago ? ` · ${chat.ago}` : "") : "";
-  const agent = chatAgentOf(chat);
+  const agent = tileAgent(tile.key, chat, p.page);
   const noMaximize = !!p.alone && !maximized;
   // (VS Code's ActionBar to the keys: one Tab stop, ← → round, Home End, a press taking no focus; the view's tools too,
   // those the bar's width shows: util/actionBar.ts)

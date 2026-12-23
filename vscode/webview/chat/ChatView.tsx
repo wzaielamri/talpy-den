@@ -29,7 +29,7 @@ import { AgentPanel } from "./AgentPanel";
 import { AgentOptions, NewChatOptions } from "./ChatOptions";
 import { cameIn, type Incoming, putIn } from "./incoming";
 import { OWN_RECAP_HEAD, OWN_RECAP_TIP, recapOf, type RecapLine } from "../../../core/src/shared/continueWith";
-import { agentContextHint, agentOf, CLOSED_CHAT, type CompactBy, compactByTip, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
+import { agentContextHint, agentOf, CLOSED_CHAT, type CompactBy, compactByTip, type AgentConversation, type AgentRelayNote, type ChatFind, type PageAgent, type PageKept, type SendHow } from "../../../core/src/shared/pane";
 import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, askEnter, boxAfterAnswer, boxAfterSend, boxWith, chatAgentOf, picksAnswered, picksSaid,
          type ChatConfigOption, type OptionPicks } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
@@ -77,7 +77,8 @@ declare global {
     // (side: the side questions panel's pick, whether it was open and its width beside the chat, kept; fresh: a new chat, which has none)
     // (kept: where its page was, a chat moved to another place, checked; chat: its chat's key: both util/keptPlace.ts's)
     CLAUDE_CHAT: { tab: "chat" | "review"; local: boolean; scale?: number; split?: boolean; font?: string; suggest?: boolean;
-                   side?: { open: boolean; pick: string; width?: number }; askHeight?: number; fresh?: boolean; column?: boolean; still?: boolean; hour12?: boolean; kept?: unknown; chat?: string };
+                   side?: { open: boolean; pick: string; width?: number }; askHeight?: number; fresh?: boolean; column?: boolean; still?: boolean; hour12?: boolean; kept?: unknown; chat?: string;
+                   agent?: PageAgent };
     // (the app's: where a file you drop is, "" for one that's no file on this computer; VS Code gives its pages none)
     TALPY_FILES?: { pathOf(file: File): string };
   }
@@ -770,9 +771,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const chatSaid = useRef("");
   // Whose chat it is: Claude's, or another coding agent's (its name where the page names who replies, its icon in the
   // header, its own pickers and choices; what it can't do, and Claude Code's own parts, not shown). Its conversation's
-  // facts: none for Claude's chats (the same object, drawing nothing again)
+  // facts: none for Claude's chats (the same object, drawing nothing again). Till either is there: as its page began
   const [agentSaid, setAgentSaid] = useState<AgentSaid>(NO_AGENT);
-  const agent = useMemo(() => chatAgentOf(chat, agentSaid), [chat?.profileDir, chat?.agent, chat?.agentName, chat?.agentIcon, agentSaid]);
+  const agent = useMemo(() => chatAgentOf(chat, agentSaid.agent ? agentSaid : config.agent), [chat?.profileDir, chat?.agent, chat?.agentName, chat?.agentIcon, agentSaid]);
   const acp = agent.acp;
   const who = agent.name;
   const whoNow = useRef(who);   // (for what's made once: the name now)

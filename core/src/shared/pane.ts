@@ -486,7 +486,9 @@ export function whereTag(where: ChatWhere, terminalApp = "", account = ""): { ta
 // not there (VS Code's tab, the app's chat window); column: the conversation in a readable column (talpyDen.chatWidth
 // "column"), else not there (it fills the view); still: Talpy still (talpyDen.talpyLevel "still": his working line's
 // glyph shows his state without moving), else not there; kept: where its page was as the chat moved to another place
-// (VS Code: Open in Editor Tab, Move to Side Bar), else not there. Core/src/ports.ts's (PaneSurfaces.open)
+// (VS Code: Open in Editor Tab, Move to Side Bar), else not there; agent: whose chat it is, another coding agent's (its id,
+// name and icon: the page names it before its chat is read), else not there (Claude's). Core/src/ports.ts's
+// (PaneSurfaces.open)
 export interface ChatPage {
   tab: "chat" | "review";
   local: boolean;
@@ -503,7 +505,9 @@ export interface ChatPage {
   still?: boolean;
   hour12?: boolean; // times on the 12-hour clock (talpyDen.clock "12h"), else not there
   kept?: PageKept;
+  agent?: PageAgent;
 }
+export type PageAgent = Pick<PaneChat, "agent" | "agentName" | "agentIcon">;
 
 // Where a chat's page is, as it last said (VS Code's: the page says it as it changes, "keep"; the window keeps it, and a
 // page that loads again starts there): what's in its box, the tab it shows (Chat or Steps), and the message at the top

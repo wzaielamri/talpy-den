@@ -7,12 +7,12 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { AREA_FULL, type AreaNode, type AreaState, EMPTY_AREA, type TilePageMessage, tileKey, tilesOf, withView } from "../../core/src/shared/area";
-import type { ChatPage } from "../../core/src/shared/pane";
+import type { ChatPage, PaneChat } from "../../core/src/shared/pane";
 import type { ChatRef, ViewState, WebviewMessage } from "../../core/src/shared/types";
 import { areaLayout, areaTold, changeArea, gotNewestState } from "../webview/area/areaStore";
 import { areaSizeIn } from "../webview/area/layout";
 import { areaDrawn, areaNotice, areaSizeIs, areaSizeNow, bothSizeIs, closeTileByYou, dropOnArea, focusedTile, followTiles, gotTileMessage, goneTiles, openTiles, tileChannel, tileChat, tileSeen,
-         tileRenderId, tilesOnState, tilesTalkTo, tileToOwnWindow, chatActAnswered } from "../webview/area/tiles";
+         tileRenderId, tilesOnState, tilesTalkTo, tileAgent, tileToOwnWindow, chatActAnswered } from "../webview/area/tiles";
 import { activeView } from "../webview/chat/scope";
 
 type Any = any; // (the page's globals, made up)
@@ -354,4 +354,13 @@ test("a tile follows its chat to a new id: a new chat that started, one Claude m
   assert.deepEqual(tilesOf(areaLayout.get()).map((t) => t.key), [tileKey(T)]);
   assert.ok(told.some((m) => m.type === "tileClose" && m.key === to), "its surface closed");
   assert.equal(tileRenderId(to), to, "forgotten");
+});
+
+test("a tile's bar has its agent's icon before its chat is there: from its page, else its key; Talpy's for a Claude chat alone", () => {
+  const icon = "data:image/svg+xml;base64,AAAA";
+  const key = tileKey({ ...A, profileDir: "acp:gemini" });
+  const page = { agent: { agent: "acp:gemini", agentName: "Gemini CLI", agentIcon: icon } } as unknown as ChatPage;
+  const told = (p?: ChatPage, chat: PaneChat | null = null, k = key) => (({ acp, icon }) => [acp, icon])(tileAgent(k, chat, p));
+  assert.deepEqual([told(), told(page)], [[true, null], [true, icon]]);
+  assert.deepEqual([told({} as ChatPage, null, tileKey(A)), told(undefined, { profileDir: A.profileDir } as PaneChat, tileKey(A))], [[false, null], [false, null]]);
 });

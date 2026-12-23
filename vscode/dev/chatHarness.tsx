@@ -548,6 +548,7 @@ const conversationNow = () => ({ type: "conversation" as const, answer: { ok: tr
                       capabilities: { ...ACP_CAPABILITIES, pictures: params.get("pictures") === "1" }, options: undefined, recap: null } : {}) } });
 window.addEventListener("harness-post", (e: Event) => {
   const m = (e as CustomEvent).detail as { type: string };
+  if (m.type === "ready" && params.get("unread") === "1") return;   // (?unread=1: its chat never comes)
   if (m.type === "ready") {
     send({ type: "chat", chat });
     const first = () => send(conversationNow());

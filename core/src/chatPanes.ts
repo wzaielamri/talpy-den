@@ -44,7 +44,7 @@ import { isDialogPageMessage } from "./shared/dialogs";
 import { agentChoices, rowTag } from "./shared/machine";
 import { agentUsageOf, chatRefOf, doingText, duration, findPaneRow, hostLabel, hostWhere, liveOf, machineStatus, modeSwitch, NOT_RUNNING, openRowOf, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
-import { answersOf, askHeightOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReplies, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
+import { answersOf, askHeightOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReplies, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PageAgent, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
 import { asPaste, localAncestors, typeInto } from "./terminal";
@@ -1238,7 +1238,8 @@ class Pane implements Disposable, ReadPlace {
                              suggest: suggests(services), side: owner.sidePrefs(), ...(owner.askHeight() ? { askHeight: owner.askHeight() } : {}), fresh: !!this.fresh, ...(tile ? { tile: true } : {}), ...(tile && full ? { full: true } : {}),
                              ...(readableColumn(services) ? { column: true } : {}),
                              ...(this.settings.talpyLevel() === "still" ? { still: true } : {}),
-                             ...(this.settings.clock() === "12h" ? { hour12: true } : {}) };
+                             ...(this.settings.clock() === "12h" ? { hour12: true } : {}),
+                             ...(this.agentChat ? { agent: this.agentOf(this.row().session) } : {}) };
     // (Talpy Chat's view in the side bar, where that's its place: chatPlace; else, or asked, a tab of its own)
     this.surface = owner.ext.surfaces.open(this.placeKey, chat.name || this.chatId.slice(0, 8), page, where, dropped);
     this.shown = this.surface.visible;
@@ -1506,6 +1507,7 @@ class Pane implements Disposable, ReadPlace {
     const queued = waiting[0];
     // (a new chat: till it's listed, "Starting…" once your first message went)
     const starting = !!this.starting || this.rowAwaited;
+    const agent = this.agentChat ? this.agentOf(session) : null;
     const chat: PaneChat = {
       host: this.host,
       chatId: this.chatId,
@@ -1561,7 +1563,7 @@ class Pane implements Disposable, ReadPlace {
       starting,
       menu: this.menuOf(state, session, recent),
       // (another agent's: which, its name and icon, for the page to say and draw)
-      ...(this.agentChat ? this.agentOf(session, state) : {}),
+      ...(agent ? { ...agent, ...this.usageOf(agent.agent, state) } : {}),
       ...(this.agentChat || this.fresh ? { models: this.models() } : {}),
     };
     this.surface.title = chat.name || this.chatId.slice(0, 8);
@@ -1646,10 +1648,13 @@ class Pane implements Disposable, ReadPlace {
   }
 
   // Another agent's chat: its agent, name and icon, as its row says them (else the registry's)
-  private agentOf(session: Session | undefined, state: ViewState): Pick<PaneChat, "agent" | "agentName" | "agentIcon" | "usage"> {
+  private agentOf(session: Session | undefined): PageAgent {
     const info = agentInfo((session?.agent ?? this.chat.profileDir) as AgentId);
-    const usage = agentUsageOf(((this.host ? state.hosts.find((h) => h.name === this.host)?.result : state.status)?.groups ?? []).find((g) => g.agent === info.id));
-    return { agent: info.id, agentName: session?.agentName ?? info.name, agentIcon: session?.agentIcon ?? info.icon, ...(usage ? { usage } : {}) };
+    return { agent: info.id, agentName: session?.agentName ?? info.name, agentIcon: session?.agentIcon ?? info.icon };
+  }
+  private usageOf(agent: PageAgent["agent"], state: ViewState): Pick<PaneChat, "usage"> {
+    const usage = agentUsageOf(((this.host ? state.hosts.find((h) => h.name === this.host)?.result : state.status)?.groups ?? []).find((g) => g.agent === agent));
+    return usage ? { usage } : {};
   }
 
   // The name its agent's settings go by, and a model of it a chat was set to: it's among those used last

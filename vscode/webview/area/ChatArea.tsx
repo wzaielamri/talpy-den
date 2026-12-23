@@ -298,7 +298,7 @@ function Tile({ tile, at, open, maximized, alone, active }: TileProps) {
       data-tile={tile.key} hidden={!at} aria-label={name}
       style={at ? { left: `${at.x}px`, top: `${at.y}px`, width: `${at.width}px`, height: `${at.height}px` } : undefined}>
       <div class="area-tile-in">
-        <Frame tile={tile} chat={chat} maximized={maximized} alone={alone}
+        <Frame tile={tile} chat={chat} page={open?.page} maximized={maximized} alone={alone}
           onCard={(card) => {
             setTileCard(tile.key, card);
             setTimeout(() => focusTile(tile.key, false), 0); // (the keyboard into it, as its other buttons take it)

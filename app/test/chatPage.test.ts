@@ -1514,6 +1514,18 @@ describe("another coding agent's chat", () => {
     await row(label).click();
   };
 
+  test("till its chat is read, its page says and draws nothing of Claude's", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&unread=1", 720, 800, "textarea.pane-reply");
+    assert.match(await page.locator("textarea.pane-reply").getAttribute("placeholder") ?? "", /^Reply to Gemini CLI… /);
+    assert.equal(await page.locator(".chat-bar-agent").count(), 1, "an agent's icon, not Talpy's");
+    const said = () => page.evaluate(() => [document.body.innerText, ...[...document.querySelectorAll("body *")]
+      .flatMap((e) => ["title", "placeholder", "aria-label"].map((a) => e.getAttribute(a) ?? ""))].filter((s) => /Claude/.test(s)));
+    assert.deepEqual(await said(), []);
+    await page.evaluate(() => window.postMessage({ type: "key", key: "help" }, "*"));
+    await page.locator(".pane-keys").waitFor();
+    assert.deepEqual(await said(), [], "its keys");
+  });
+
   test("its name, icon, pickers and choices; Enter allows once; none of Claude Code's own parts; its titles as text", skip, async () => {
     await show("theme=dark&agent=acp:gemini");
     await listen();
