@@ -11,6 +11,7 @@ import {
   placeOfKey,
   clockText,
   dateText,
+  chatsNeedingYou,
   colorName,
   colorShown,
   colorVar,
@@ -462,6 +463,27 @@ test("a host's memories come onto this computer's clock too, like its plans", ()
   const local = toLocalClock(result, 2 * 3600_000); // the host's clock is 2 hours behind
   assert.equal(local.groups[0].memories![0].updatedAt, NOW - 60_000 + 2 * 3600_000);
   assert.equal(result.groups[0].memories![0].updatedAt, NOW - 60_000); // (the answer itself stays as it was)
+});
+
+test("a host's running calls, plan usage and instructions are on this computer's clock too", () => {
+  const at = NOW - 60_000, off = 600_000, late = NOW + off;
+  const agent = { started: at, firstStarted: at, updated: at, running: [{ line: "Bash: npm test", since: at }, { line: "Read: a.md", since: null }] };
+  const g = account("work", 10, NOW, { usageFetchAt: at, cap: { pct: 90, label: "5-hour", key: "five_hour", resetsAt: NOW }, instructions: [{ key: "i", updatedAt: at }] as never });
+  g.sessions = [{ ...demoState(NOW).status!.groups[0].sessions[0], agents: { tree: [agent] }, workflows: { runs: [{ agents: [agent] }] } } as never];
+  const local = toLocalClock({ ...machine([g]), agentFiles: [{ agent: "codex-acp", name: "AGENTS.md", path: "/a", updatedAt: at }, { agent: "x", name: "y", path: "/y", updatedAt: null }] }, off);
+  const { sessions: [s], usageFetchAt, cap, instructions } = local.groups[0];
+  const put = { started: at + off, firstStarted: at + off, updated: at + off, running: [{ line: "Bash: npm test", since: at + off }, { line: "Read: a.md", since: null }] };
+  assert.deepEqual([s.agents!.tree[0], s.workflows!.runs[0].agents[0]], [put, put]);
+  assert.deepEqual([usageFetchAt, cap!.resetsAt, instructions![0].updatedAt, local.agentFiles!.map((f) => f.updatedAt)], [at + off, late, at + off, [at + off, null]]);
+});
+
+test("the headline's chat is the one that waits longest, over every account", () => {
+  const [a] = demoState(NOW).status!.groups[0].sessions;
+  const waits = (key: string, since: number): Session => ({ ...a, key, chatId: key, sessionId: key, state: "waiting", held: undefined, since });
+  const groups = [account("work", 10, NOW), account("personal", 10, NOW)];
+  groups[0].sessions = [waits("new", NOW - 60_000)];
+  groups[1].sessions = [waits("less", NOW - 120_000), waits("old", NOW - 3_600_000)];
+  assert.deepEqual([heroWaiting(machine(groups), groups)?.session.key, chatsNeedingYou(groups, new Map())[0].session.key], ["old", "old"]);
 });
 
 test("a new account's name: the backend's rule, and not one there already", () => {

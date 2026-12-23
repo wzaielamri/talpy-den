@@ -162,9 +162,17 @@ export function toLocalClock(result: Status, offset: number): Status {
   const shift = (o: Record<string, unknown> | null | undefined, keys: string[]) => {
     if (o) for (const k of keys) o[k] = at(o[k]);
   };
+  // (a subagent's times, or a workflow agent's, its running calls' too)
+  const agent = (a: Agent) => {
+    shift(a as unknown as Record<string, unknown>, ["started", "firstStarted", "updated"]);
+    for (const r of a.running ?? []) shift(r as unknown as Record<string, unknown>, ["since"]);
+  };
   const out = JSON.parse(JSON.stringify(result)) as Status;
   out.generatedAt = at(out.generatedAt) as number;
+  for (const f of out.agentFiles ?? []) shift(f as unknown as Record<string, unknown>, ["updatedAt"]);
   for (const g of out.groups ?? []) {
+    shift(g as unknown as Record<string, unknown>, ["usageFetchAt"]);
+    shift(g.cap as unknown as Record<string, unknown>, ["resetsAt"]);
     for (const s of g.sessions ?? []) {
       shift(s as unknown as Record<string, unknown>, ["since", "startedAt"]);
       shift(s.peek as unknown as Record<string, unknown>, ["at"]);
@@ -175,10 +183,10 @@ export function toLocalClock(result: Status, offset: number): Status {
       shift(s.stats as unknown as Record<string, unknown>, ["startedAt", "lastAt"]);
       shift(s.review as unknown as Record<string, unknown>, ["editedAt"]);
       shift(s.review?.tests as unknown as Record<string, unknown>, ["at"]);
-      for (const a of s.agents?.tree ?? []) shift(a as unknown as Record<string, unknown>, ["started", "updated"]);
+      for (const a of s.agents?.tree ?? []) agent(a);
       for (const r of s.workflows?.runs ?? []) {
         shift(r as unknown as Record<string, unknown>, ["startedAt", "endedAt", "updatedAt"]);
-        for (const a of r.agents) shift(a as unknown as Record<string, unknown>, ["started", "firstStarted", "updated"]);
+        for (const a of r.agents) agent(a);
       }
     }
     for (const c of [...(g.recent ?? []), ...(g.starred ?? [])]) {
@@ -190,7 +198,7 @@ export function toLocalClock(result: Status, offset: number): Status {
     }
     for (const c of g.sharedHere ?? []) shift(c as unknown as Record<string, unknown>, ["lastActive", "since"]);
     for (const p of [...(g.plans ?? []), ...(g.starredPlans ?? [])]) shift(p as unknown as Record<string, unknown>, ["updatedAt"]);
-    for (const m of g.memories ?? []) shift(m as unknown as Record<string, unknown>, ["updatedAt"]);
+    for (const m of [...(g.memories ?? []), ...(g.instructions ?? [])]) shift(m as unknown as Record<string, unknown>, ["updatedAt"]);
     if (g.limits) {
       shift(g.limits as unknown as Record<string, unknown>, ["updatedAt"]);
       for (const w of g.limits.windows ?? []) {
@@ -1028,9 +1036,11 @@ export function petKeyOf(session: Pick<Session, "sessionId" | "key"> & { chatId?
   return `${host ? `ssh:${host}|` : ""}${session.profileDir ?? ""}/${session.chatId || session.sessionId || session.key}`;
 }
 
+// The chat that waits longest for you (as chatsNeedingYou has them: the shortcut, Focus and the notifications)
 export function firstWaiting(groups: Group[]): { session: Session; group: Group } | null {
-  for (const g of groups) for (const s of g.sessions) if (needsYou(s)) return { session: s, group: g };
-  return null;
+  let first: { session: Session; group: Group } | null = null;
+  for (const g of groups) for (const s of g.sessions) if (needsYou(s) && (!first || (s.since ?? 0) < (first.session.since ?? 0))) first = { session: s, group: g };
+  return first;
 }
 
 // The chat the hero's headline is a button to: the one that waits longest, once a check answered (checkAnswered: the
