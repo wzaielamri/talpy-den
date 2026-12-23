@@ -38,9 +38,12 @@ export type RepliesAnswers = readonly (FindAnswer | null | undefined)[];
 // (the chats found in Claude's replies shown under the ones found directly; the rest behind a line)
 export const REPLIES_SHOWN = 3;
 const REPLIES_SEARCHING = "Searching Claude's replies…";
-const NOTHING = "Nothing with all of these words: no chat (its name, folder, your prompts or Claude's replies), project folder, plan or memory";
+const NOTHING = "Nothing with all of these words: no chat (its name, folder, your prompts or the replies), project folder, plan or memory";
 // (where Claude's replies weren't all searched: their line says why)
 const NOTHING_DIRECT = "Nothing with all of these words: no chat (its name, folder or your prompts), project folder, plan or memory";
+// (with no Claude: what's known of another agent's chats, agents/acp/rows.ts find)
+const NOTHING_NAMED = "Nothing with all of these words: no chat (its name, its folder, or what was said in the ones open now)";
+const OPEN_ONES = "Of chats with agents other than Claude, only the ones open now are searched for what was said";
 const REPLIES_PARTIAL = "Not all of Claude's replies were searched yet: search again to continue";
 
 // (what a source's search of Claude's replies has to say: it failed, or it ran out of time)
@@ -85,7 +88,9 @@ function summary(answer: FindAnswer, replies: FindAnswer | null | undefined): st
   return parts.join(", ");
 }
 
-export function foundLines(answers: readonly (FindAnswer | null)[], hosts: readonly string[], folds: Folds, replies: RepliesAnswers = []): FoundLine[] {
+/** The list's lines. who: whose chats there are to find, Claude's or other agents' (nothing found: what was searched) */
+export function foundLines(answers: readonly (FindAnswer | null)[], hosts: readonly string[], folds: Folds, replies: RepliesAnswers = [],
+                           who: { claude: boolean; others: boolean } = { claude: true, others: false }): FoundLine[] {
   const lines: FoundLine[] = [];
   if (!answers.length) return lines;
   const kinds = hosts.length ? 1 : 0; // (the kinds' depth: under their machine's heading)
@@ -140,7 +145,11 @@ export function foundLines(answers: readonly (FindAnswer | null)[], hosts: reado
   });
   const none = (answer: FindAnswer | null, source: number) =>
     !!answer && KINDS.every(([kind]) => !found(answer, kind).length) && replies[source] !== null && !replyChats(answer, replies[source]).length;
-  if (answers.every(none)) lines.push({ note: replies.every((r) => !r || (r.ok && !r.partial)) ? NOTHING : NOTHING_DIRECT, warning: false, depth: 0 });
+  if (answers.every(none)) {
+    const note = !who.claude ? NOTHING_NAMED : replies.every((r) => !r || (r.ok && !r.partial)) ? NOTHING : NOTHING_DIRECT;
+    lines.push({ note, warning: false, depth: 0 });
+    if (who.claude && who.others) lines.push({ note: OPEN_ONES, warning: false, depth: 0 });
+  }
   return lines;
 }
 

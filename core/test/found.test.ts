@@ -87,8 +87,12 @@ test("a host that hasn't answered yet has a line saying it's searching", () => {
 
 test("nothing found anywhere says so; no answers yet, no lines", () => {
   const lines = foundLines([answer(0)], [], new Map()).map(text);
-  assert.deepEqual(lines, ["note: Nothing with all of these words: no chat (its name, folder, your prompts or Claude's replies), project folder, plan or memory"]);
+  assert.deepEqual(lines, ["note: Nothing with all of these words: no chat (its name, folder, your prompts or the replies), project folder, plan or memory"]);
   assert.deepEqual(foundLines([], [], new Map()), []);
+  // what was searched of another agent's chats: with no Claude, and beside Claude's
+  const note = (who: { claude: boolean; others: boolean }) => foundLines([answer(0)], [], new Map(), [], who).map(text);
+  assert.deepEqual(note({ claude: false, others: true }), ["note: Nothing with all of these words: no chat (its name, its folder, or what was said in the ones open now)"]);
+  assert.deepEqual(note({ claude: true, others: true }), [...lines, "note: Of chats with agents other than Claude, only the ones open now are searched for what was said"]);
 });
 
 // Claude's replies (the second search: findReplies), each source's: under Chats, after the chats found directly
@@ -117,7 +121,7 @@ test("Claude's replies being searched: a line at the end of the chats says so; n
   assert.deepEqual(foundLines([answer(1)], [], new Map(), [null]).map(text), ["▾ Chats (1)", "chats 0", "… Searching Claude's replies…"]);
   assert.deepEqual(foundLines([answer(0, { plans: 1 })], [], new Map(), [null]).map(text), ["▾ Plans (1)", "plans 0", "… Searching Claude's replies…"]);
   assert.deepEqual(foundLines([answer(0)], [], new Map(), [null]).map(text), ["… Searching Claude's replies…"]);
-  assert.deepEqual(foundLines([answer(0)], [], new Map(), [inReplies(0)]).map(text), ["note: Nothing with all of these words: no chat (its name, folder, your prompts or Claude's replies), project folder, plan or memory"]);
+  assert.deepEqual(foundLines([answer(0)], [], new Map(), [inReplies(0)]).map(text), ["note: Nothing with all of these words: no chat (its name, folder, your prompts or the replies), project folder, plan or memory"]);
 });
 
 test("Claude's replies: more than listed, a chat found both ways once, a search that failed", () => {

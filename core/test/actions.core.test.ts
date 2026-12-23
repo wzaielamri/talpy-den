@@ -543,6 +543,23 @@ test("Find a Chat lists chats found in Claude's replies after the others, and op
   assert.deepEqual(opened, [], "not in Talpy Chat");
 });
 
+test("Find a Chat with no Claude account: Claude's chats and replies aren't searched, nor named", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const codex = { ...work(), id: "acp:codex-acp@", agent: "acp:codex-acp", name: "Codex" } as unknown as Group;
+  const { fake, actions } = setup({ groups: [codex] });
+  const internals = actions as unknown as { backend: object };
+  internals.backend = { find: () => assert.fail("nothing of Claude's to search"), findReplies: () => assert.fail("nor its replies") };
+  const finding = actions.findChat();
+  const qp = fake.recorded.quickPicks[0];
+  qp.type("release");
+  t.mock.timers.tick(300);
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  assert.deepEqual([qp.items.map((i) => i.label), qp.busy, /Claude/.test(JSON.stringify(qp.items))],
+    [["Nothing with all of these words: no chat (its name, its folder, or what was said in the ones open now)"], false, false]);
+  qp.hide();
+  await finding;
+});
+
 // The search of Claude's replies stops as you type other words or close Find a Chat, and
 // its answer coming after is dropped; one coming before its source's chats waits for them; the busy bar stays till it
 // ends; the same words but for spaces or case search nothing again and stop nothing

@@ -1157,10 +1157,17 @@ export class Actions {
       fold?: string; // a heading: picking it folds or unfolds what's under it
       open?: boolean;
     };
+    // (whether Claude Code has an account on a machine, one you hid too: with none, there's nothing of its to search
+    // there; a machine that hasn't answered yet may have one)
+    const claudeOn = (host?: string): boolean => {
+      const s = machineStatus(this.dash.state(), host);
+      return !s || !!s.agentsOnly || claudeGroups([...s.groups, ...(s.hiddenGroups ?? [])]).length > 0;
+    };
+    const who = () => ({ claude: [undefined, ...answerHosts].some(claudeOn), others: [undefined, ...answerHosts].some((h) => machineStatus(this.dash.state(), h)?.groups.some((g) => isAcp(g.agent))) });
     const qp = this.host.quickPick<Item>({
       title: "Find a Chat",
       // (short: in the app, the field is the title bar's search box, 38% of the window wide)
-      placeHolder: "Search chats, project folders, plans and memories",
+      placeHolder: [undefined, ...this.dash.answeringHosts()].some(claudeOn) ? "Search chats, project folders, plans and memories" : "Search chats",
       matchOnDescription: true,
       matchOnDetail: true,
       // In the order given, headings included: by default VS Code sorts the
@@ -1197,7 +1204,7 @@ export class Actions {
       const now = Date.now();
       const chatLine = (c: FoundChat) => ({ label: (c.shared ? "$(link) " : "") + asWords(c.name),
                                             description: asWords(`${c.account} · ${c.cwdShort || "~"} · ${ago(now - c.lastActive)}`) });
-      const items = foundLines(answers, answerHosts, folds, replies).flatMap((line, at): Item | Item[] => {
+      const items = foundLines(answers, answerHosts, folds, replies, who()).flatMap((line, at): Item | Item[] => {
         const indent = line.depth || undefined;
         if ("searching" in line) return { label: line.searching, alwaysShow: true, indent }; // (the box's busy bar moving meanwhile)
         if ("fold" in line) {
@@ -1292,7 +1299,8 @@ export class Actions {
       const hosts = [...asks, ...quiet];
       const none: FindAnswer = { ok: true, results: [], more: false, message: "", projects: [], plans: [], memories: [] };
       const next: (FindAnswer | null)[] = [null, ...hosts.map(() => null)];
-      const nextReplies: (FindAnswer | null)[] = [null, ...hosts.map(() => null)];
+      // (where Claude isn't: none of its replies to search, undefined)
+      const nextReplies: (FindAnswer | null | undefined)[] = [undefined, ...hosts].map((h) => (claudeOn(h) ? null : undefined));
       let first = true;
       const land = (source: number, answer: FindAnswer, inReplies: boolean) => {
         if (closed || mine !== asked) return; // closed, or you typed on meanwhile
@@ -1319,10 +1327,10 @@ export class Actions {
       };
       const dirs = this.settings.configDirArgs();
       await Promise.all([
-        this.backend.find(query, undefined, dirs).then((a) => land(0, a, false)),
-        ...hosts.map((h, i) => (quiet.includes(h) ? Promise.resolve(none) : this.backend.find(query, h)).then((a) => land(i + 1, a, false))),
-        this.backend.findReplies(query, undefined, dirs, end.signal).then((a) => land(0, a, true)),
-        ...hosts.map((h, i) => (quiet.includes(h) ? Promise.resolve(none) : this.backend.findReplies(query, h, [], end.signal)).then((a) => land(i + 1, a, true))),
+        (nextReplies[0] === undefined ? Promise.resolve(none) : this.backend.find(query, undefined, dirs)).then((a) => land(0, a, false)),
+        ...hosts.map((h, i) => (quiet.includes(h) || nextReplies[i + 1] === undefined ? Promise.resolve(none) : this.backend.find(query, h)).then((a) => land(i + 1, a, false))),
+        ...[undefined, ...hosts].flatMap((h, i) => (nextReplies[i] === undefined ? []
+          : [(h && quiet.includes(h) ? Promise.resolve(none) : this.backend.findReplies(query, h, h ? [] : dirs, end.signal)).then((a) => land(i, a, true))])),
       ]);
     };
     // (the same words but for spaces or case: the searches out for them, or their answer, stand, as the searches see
