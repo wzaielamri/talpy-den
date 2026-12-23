@@ -1373,18 +1373,61 @@ test("Start with an agent: its host starts the chat there, in the folder picked,
   assert.equal(acp.made(), 4, "made as each starts");
 });
 
-test("Start with an agent: a first message that isn't sent is kept for the next New chat, saying why; an effort it didn't take is said", async () => {
+// A first message that didn't go is said with where it is: in the reply box of the chat that started, or, with none
+// started, kept for the next New chat, whose task it is then (a summary of Continue with… as you changed it, too)
+test("Start with an agent: a first message that isn't sent is in the chat's reply box, saying why; an effort it didn't take is said", async () => {
   const app = setup({ client: "app", groups: [withFolders()] });
   app.fake.values.set("agents", { gemini: true });
   agentsOf(app.actions, { unsent: "Gemini CLI didn't answer.", missed: ["effort"] });
   const { forms, answers } = answering(app.fake);
   answers.push((form) => answer(form, { entry: idOf(form, "acp:gemini"), task: "Fix the flaky test", folder: { kind: "listed", path: "/w/notes" } }));
   await app.actions.newChat();
-  assert.deepEqual(openedChats(app.opened), [["open", "acp||acp:gemini|s1", "acp:gemini", undefined, "chat"]]);
-  assert.deepEqual(app.errors, ["Your message wasn't sent. Gemini CLI didn't answer. It's kept for the next New chat."]);
+  assert.deepEqual(openedChats(app.opened), [["draft", "acp||acp:gemini|s1", "acp:gemini", undefined, "Fix the flaky test"]]);
+  assert.deepEqual(app.errors, ["Your message wasn't sent. Gemini CLI didn't answer. It's in the reply box."]);
   assert.deepEqual(app.fake.recorded.messages.map((m) => m.text), ["Gemini CLI didn't take the reasoning effort picked. The chat started with its own default."]);
   await app.actions.newChat();
-  assert.equal(forms[1].task, "Fix the flaky test");
+  assert.equal(forms[1].task, "", "in one place");
+});
+
+test("Start with an agent that starts no chat: the message is the next New chat's task, and it says so; a summary of Continue with… too", async () => {
+  const start = async (going: boolean, o: Parameters<typeof agentsOf>[1], noChat = false) => {
+    const app = setup({ client: "app", groups: [{ ...withFolders(), sessions: [parser] } as unknown as Group] });
+    app.fake.values.set("agents", { gemini: true });
+    agentsOf(app.actions, o);
+    readBy(app.actions);
+    if (noChat) app.actions.agents = ((agents) => () => { const acp = agents!()!; app.actions.panes = undefined; return acp; })(app.actions.agents);
+    const { forms, answers } = answering(app.fake);
+    answers.push((f) => answer(f, { entry: idOf(f, "acp:gemini"), task: "Mine, as I typed it" }));
+    await (going ? app.actions.continueWith(parser as unknown as ChatRef) : app.actions.newChat());
+    await app.actions.newChat();
+    return [[...app.errors, ...app.fake.recorded.messages.map((m) => m.text)], app.opened, forms[1].task];
+  };
+  for (const going of [false, true]) {
+    const kept = (said: string) => [[`${said} Your message is kept for the next New chat.`], [], "Mine, as I typed it"];
+    assert.deepEqual(await start(going, { refuse: { ok: false, message: "Gemini CLI didn't answer." } }), kept("Gemini CLI didn't answer."));
+    assert.deepEqual(await start(going, { refuse: { ok: false, message: "Gemini CLI couldn't start a chat: no quota" } }), kept("Gemini CLI couldn't start a chat: no quota."));
+    assert.deepEqual(await start(going, { refuse: { ok: false, message: "Sign in to Gemini CLI first.", signIn: [OAUTH] } }), kept("Sign in to Gemini CLI first."));
+    assert.deepEqual(await start(going, { unsent: "The agent ended." }, true), [["Your message wasn't sent. The agent ended. It's kept for the next New chat."], [], "Mine, as I typed it"], "no Talpy Chat to show it");
+  }
+});
+
+test("Continue with… on a Claude account: a question you cancel keeps the summary as you changed it; once it's gone, the task typed before is there again", async () => {
+  const app = setup({ client: "app", groups: [{ ...withFolders(), sessions: [parser] } as unknown as Group],
+                      answers: [{ path: "/w/pay", short: "~/pay", trusted: false, trustQuestion: "Is this a project you trust?" }, { path: "/w/pay", short: "~/pay", trusted: true }] });
+  readBy(app.actions);
+  const { forms, answers } = answering(app.fake);
+  answers.push((f) => ({ ...answer(f, { task: "Typed before" }), go: false }), (f) => answer(f, { task: "The summary, changed" }), () => undefined);
+  await app.actions.newChat();
+  await app.actions.continueWith(parser as unknown as ChatRef);
+  assert.deepEqual([app.fake.recorded.messages.map((m) => m.text), app.opened], [["Trust ~/pay?"], []], "cancelled");
+  await app.actions.newChat();
+  assert.equal(forms[2].task, "The summary, changed");
+  answers.push((f) => ({ ...answer(f, { task: "Typed before" }), go: false }), (f) => answer(f, { task: "The summary, changed" }));
+  await app.actions.newChat();
+  await app.actions.continueWith(parser as unknown as ChatRef);
+  assert.deepEqual(app.opened.map((o) => o[2]), ["The summary, changed"]);
+  await app.actions.newChat();
+  assert.equal(forms[5].task, "Typed before");
 });
 
 // The agent hasn't the permission mode or the model picked, or refused it: the chat opens with the message in its reply
@@ -1440,9 +1483,9 @@ test("goose set to an Ollama model starts with that model alone: Ollama not answ
     return [acp.started.map((s) => [s.with?.model, s.launch.env.GOOSE_PROVIDER, s.launch.env.GOOSE_MODEL]), app.errors, app.fake.recorded.newChats[task].task];
   };
   assert.deepEqual(await started(["qwen2.5-coder"]), [[["", "ollama", "qwen2.5-coder"]], [], ""]);
-  assert.deepEqual(await started(null), [[], ["goose wasn't started: Ollama isn't answering on this computer, and its model qwen2.5-coder runs there."], "Read the notes"]);
-  assert.deepEqual(await started(["llama3"]), [[], ["goose wasn't started: Ollama on this computer has no model qwen2.5-coder any more. Pick another model."], "Read the notes"]);
-  assert.deepEqual(await started(["qwen2.5-coder"], "lab"), [[], ["goose wasn't started: its model qwen2.5-coder runs in Ollama on this computer. Pick another model for goose on lab."], "Read the notes"]);
+  assert.deepEqual(await started(null), [[], ["goose wasn't started: Ollama isn't answering on this computer, and its model qwen2.5-coder runs there. Your message is kept for the next New chat."], "Read the notes"]);
+  assert.deepEqual(await started(["llama3"]), [[], ["goose wasn't started: Ollama on this computer has no model qwen2.5-coder any more. Pick another model. Your message is kept for the next New chat."], "Read the notes"]);
+  assert.deepEqual(await started(["qwen2.5-coder"], "lab"), [[], ["goose wasn't started: its model qwen2.5-coder runs in Ollama on this computer. Pick another model for goose on lab. Your message is kept for the next New chat."], "Read the notes"]);
 });
 
 // The app and a VS Code window may share one core (one agents' host), each with its own talpyDen.modelServers: a model

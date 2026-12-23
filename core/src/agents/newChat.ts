@@ -615,15 +615,17 @@ export class AgentChats {
   // draft: a text for its reply box, not sent
   private async start(search: AgentSearch, o: AgentOffer, cwd: string, task: string, w: StartsWith, draft?: string): Promise<void> {
     if (!this.p.talpyChat()) return void this.p.host.message("info", TALPY_CHAT_ONLY);
+    // (why nothing started, and that the message it was to start with is still there)
+    const not = (why: string) => (task && task === this.p.task.get() ? `${why}${/[.!?…]$/.test(why) ? "" : "."} Your message is kept for the next New chat.` : why);
     const local = o.agent === "acp:goose" && w.model.startsWith(LOCAL.slice(1)) ? await search.ollamaOffer(o, w.model.slice(LOCAL.length - 1)) : undefined;
-    if (typeof local === "string") return this.p.fail(`${o.name} wasn't started: ${local}`);
+    if (typeof local === "string") return this.p.fail(not(`${o.name} wasn't started: ${local}`));
     const starts: StartsWith = { model: local ? "" : w.model, effort: w.effort, mode: w.mode };
     const launch = (local ?? o).launch;
-    if (!launch) return this.p.fail(`${o.name} isn't installed ${o.machine ? hostWhere(o.machine) : "on this computer"}.`);
+    if (!launch) return this.p.fail(not(`${o.name} isn't installed ${o.machine ? hostWhere(o.machine) : "on this computer"}.`));
     if (launch.kind === "own" && !(await this.commandAllowed(o, launch.argv[0] ?? ""))) return;
     if (this.p.disposed()) return;
     const acp = this.p.agents();
-    if (!acp) return this.p.fail(AGENTS_GONE);
+    if (!acp) return this.p.fail(not(AGENTS_GONE));
     const { machineOf } = require("./acp/machine") as typeof import("./acp/machine");
     const { serverIdOf } = require("./acp/opencode") as typeof import("./acp/opencode");
     // (a model server's agent: this window's servers, as its settings list them now, which its offer came from)
@@ -633,24 +635,26 @@ export class AgentChats {
                         client: this.p.host.environment.client }));
     if (this.p.disposed()) return;
     if (!r.ok) {
-      if (!r.signIn?.length) return this.p.failSaying(r.message, `Couldn't start a chat with ${o.name}.`);
-      if ((await this.p.host.message("warning", noLinks(r.message), {}, SIGN_IN)) === SIGN_IN) await this.signInWith(o, r.signIn);
+      if (!r.signIn?.length) return this.p.failSaying(not(r.message), `Couldn't start a chat with ${o.name}.`);
+      if ((await this.p.host.message("warning", noLinks(not(r.message)), {}, SIGN_IN)) === SIGN_IN) await this.signInWith(o, r.signIn);
       return;
     }
     const chat = this.p.talpyChat() ? acp.chat(r.key) : undefined;
-    // (it started with it; a first message that wasn't sent is in the chat's reply box, or kept for the next New chat, and said)
-    if (r.unsent) this.p.fail(`Your message wasn't sent. ${r.unsent} It's kept for the next New chat.`);
-    else if (task && task === this.p.task.get() && (chat || !r.held)) this.p.task.set("");
+    // (it started with it; a first message that wasn't sent is in the chat's reply box, or, with no chat to show, kept for
+    // the next New chat, and said)
+    const where = chat ? "It's in the reply box." : "It's kept for the next New chat.";
+    if (r.unsent) this.p.fail(`Your message wasn't sent. ${r.unsent} ${where}`);
+    if (task && task === this.p.task.get() && (chat || !(r.held || r.unsent))) this.p.task.set("");
     if (r.held) {
       const why = this.missedText(this.optionsOf(search, o), starts, r.missed ?? [], r.refused ?? []);
-      void this.p.host.message("info", noLinks(`${o.name} ${why}, so your message wasn't sent. ${chat ? "It's in the reply box." : "It's kept for the next New chat."}`));
+      void this.p.host.message("info", noLinks(`${o.name} ${why}, so your message wasn't sent. ${where}`));
     } else if (r.missed?.length) {
       const what = wordList(r.missed.map((k) => ({ model: "model", effort: "reasoning effort", mode: "permission mode" })[k]));
       void this.p.host.message("info", noLinks(`${o.name} didn't take the ${what} picked. The chat started with its own default.`));
     }
     if (!chat) return;
     const { sessionOf } = require("./acp/status") as typeof import("./acp/status");
-    this.p.openChat(chatRefOf(sessionOf(chat, Date.now()), o.machine || undefined), r.held ? task : draft);
+    this.p.openChat(chatRefOf(sessionOf(chat, Date.now()), o.machine || undefined), r.held || r.unsent ? task : draft);
   }
 
   // Why a first message was held back: "has no plan mode here", "didn't take the flash model" (an effort it didn't start

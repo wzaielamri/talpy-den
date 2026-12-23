@@ -1761,7 +1761,7 @@ export class Actions {
   // machine that answers it (again), looked at then. on: what it opens on, else the default; first: a project's folder,
   // listed first on its machine (host); given: the account it opens on, listed whether it's signed in or not (a
   // function's: once it's known). going: the title of one that goes on from a chat (Continue with…): on its machine alone,
-  // its task the summary, which isn't kept for the next New chat
+  // its task the summary, kept for the next New chat only when you pressed Start and it didn't start
   private async newChatInDialog(on: OpensOn, plan?: PlanItem, task?: string, first?: ProjectFolder, given?: Group | (() => Group | undefined), host?: string, going?: string): Promise<void> {
     const agents = plan ? undefined : this.withAgents; // (none: said, and the dialog has Claude's accounts alone)
     const wanted = typeof on.entry === "string" ? (on.entry.split("\t")[1] as AgentId) : undefined;
@@ -1823,14 +1823,21 @@ export class Actions {
     }
     const answer = answerOf(raw, forms.last);
     const typed = answer?.task ?? typedTask(raw);
-    if (!plan && !going && typed !== null) this.unsentTask = typed.trim(); // (till it starts with it: every question after answered; kept on a Cancel)
+    const pressed = (raw as { go?: unknown } | undefined)?.go === true;
+    const before = this.unsentTask;
+    if (!plan && (!going || pressed) && typed !== null) this.unsentTask = typed.trim(); // (till it starts with it: every question after answered; kept on a Cancel)
     if (answer?.add) return this.addAgent(answer.machine);
     // (Start pressed on what a newer form doesn't offer any more: nothing starts in its place)
-    if (!answer && (raw as { go?: unknown } | undefined)?.go === true) return this.fail("The chat wasn't started: what was picked isn't offered any more. Open New chat again.");
+    if (!answer && pressed) return this.fail("The chat wasn't started: what was picked isn't offered any more. Open New chat again.");
     if (!answer?.go) return;
     const text = answer.task.trim();
     const entry = forms.last.entries.find((e) => e.id === answer.entry)!;
-    if (isAcp(entry.agent)) return agents?.answered(search!, entry, answer, text);
+    // (the summary started: the task typed in New chat before is still there)
+    const started = async (start: Promise<void> | undefined): Promise<void> => {
+      await start;
+      if (going && !this.unsentTask) this.unsentTask = before;
+    };
+    if (isAcp(entry.agent)) return started(agents?.answered(search!, entry, answer, text));
     const o = entry.problem ? undefined : offers.find((c) => c.id === entry.id)?.offer;
     if (!o) return this.fail(entry.problem || gone(entry));
     const hasTask = !!text || !!plan;
@@ -1840,7 +1847,7 @@ export class Actions {
     const picked = this.dialogPick(o, answer, hasTask);
     if (typeof picked === "string") return this.fail(picked);
     const options = { model: answer.model, effort: answer.effort, mode: answer.mode };
-    return this.startNewChat(o, picked.pick, text || undefined, plan, chatOptionArgsOf(options), { options, vscodeFolder: picked.vscodeFolder });
+    return started(this.startNewChat(o, picked.pick, text || undefined, plan, chatOptionArgsOf(options), { options, vscodeFolder: picked.vscodeFolder }));
   }
 
   // The dashboard's news while the dialog is open: Claude's accounts read again, one read at a time, then told; a host
