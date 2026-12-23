@@ -10,6 +10,7 @@
 // one that can't be, they say why
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { madeAsk, madeLine, type Made, type PaneHostMessage, type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
+import { hostLabel, hostWhere } from "../../../core/src/shared/model";
 import { I, Icon } from "../util/icons";
 import { Markdown } from "../util/markdown";
 import { shell } from "../util/shell";
@@ -40,21 +41,27 @@ const CANT_PLAY = "It can't be played here: Open plays it in your video player."
 
 // Why a picture or a video can't be opened or saved ("" when it can): this computer's own file can, even one too big to
 // show; one gone that Claude didn't read (nothing of it is kept) can't, nor one its unfolding found gone, or too big to
-// bring here from its SSH host (pane.py's caps: 8 MB, a video 100 MB)
-export function pictureCant(m: Made, local: boolean, shown: Shown | null): string {
-  if (local && !m.gone) return "";
+// bring here from where the chat runs (host, "": this computer; pane.py's caps: 8 MB, a video 100 MB)
+export function pictureCant(m: Made, host: string, shown: Shown | null): string {
+  if (!host && !m.gone) return "";
   if (m.gone && !m.step) return "It isn't there any more";
-  if (shown && !shown.ok && shown.big) return local ? shown.message || "It's too big" : "It's too big to bring here from the SSH host";
+  if (shown && !shown.ok && shown.big) return host ? `It's too big to bring here from ${hostLabel(host)}` : shown.message || "It's too big";
   if (shown && !shown.ok && shown.gone) return shown.message || "It isn't there any more";
   return "";
+}
+
+// Where a file is that can't be opened from here: "On lab: /w/report.html", "In web on lab: …"
+export function madeWhere(host: string, path: string): string {
+  const where = hostWhere(host);
+  return `${where.charAt(0).toUpperCase()}${where.slice(1)}: ${path}`;
 }
 
 // A picture's or a video's Open and Save as… (madeHere: brought here first, for an SSH host's)
 export const openMade = (post: (m: PaneMessage) => void, m: Made) => post({ type: "openMade", path: m.path, ...(m.step ? { step: m.step } : {}) });
 export const saveMade = (post: (m: PaneMessage) => void, m: Made) => post({ type: "saveMade", path: m.path, ...(m.step ? { step: m.step } : {}) });
 
-export function MadeLine({ item, open, onToggle, onGrew, gap, local, post }: {
-  item: PaneItem; open: boolean; onToggle: () => void; onGrew?: () => void; gap: string; local: boolean; post: (m: PaneMessage) => void;
+export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
+  item: PaneItem; open: boolean; onToggle: () => void; onGrew?: () => void; gap: string; host: string; post: (m: PaneMessage) => void;
 }) {
   const m = item.made!;
   const what = madeAsk(m);
@@ -81,9 +88,9 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, local, post }: {
   }, [shown]);
   const video = !!m.video;
   const picture = m.type === "picture" || video;   // (either has Open and Save as…)
-  const cant = picture ? pictureCant(m, local, shown) : "";
+  const cant = picture ? pictureCant(m, host, shown) : "";
   const openIt = () => (picture ? openMade(post, m) : post({ type: "openMade", path: m.path }));
-  const canOpen = local && !m.gone;
+  const canOpen = !host && !m.gone;
   const cantPlay = video && !!shown?.src && unplayed === shown.src;
   const opens = m.type === "picture" ? words(shell).openPicture : video ? words(shell).openVideo : m.type === "plan" ? words(shell).openPlan : "In the app for it";
   return (
@@ -131,10 +138,10 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, local, post }: {
             {m.type === "page" && source && shown?.ok && typeof shown.text === "string" ? (
               <pre class="pane-made-text pane-made-source">{shown.text + (shown.cut ? "\n…" : "")}</pre>
             ) : null}
-            {wanted && !shown ? <div class="pane-made-note">{video && !local ? "Bringing it here…" : "Reading it…"}</div> : null}
+            {wanted && !shown ? <div class="pane-made-note">{video && host ? "Bringing it here…" : "Reading it…"}</div> : null}
             {shown && !shown.ok ? <div class="pane-made-note">{shown.message}</div> : null}
             {m.gone ? <div class="pane-made-note">It isn't there any more</div> : null}
-            {!local && (m.type === "page" || (m.type === "file" && !video)) ? <div class="pane-made-note">On the SSH host: {m.path}</div> : null}
+            {host && (m.type === "page" || (m.type === "file" && !video)) ? <div class="pane-made-note">{madeWhere(host, m.path)}</div> : null}
             <div class="pane-made-tools">
               {m.type === "page" && canOpen ? (
                 <button type="button" class="btn secondary small" title="Pages aren't drawn in Talpy Chat: in your browser" onClick={openIt}>

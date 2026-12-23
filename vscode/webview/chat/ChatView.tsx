@@ -41,10 +41,10 @@ import type { MenuEntry } from "../components/ContextMenu";
 import { onWindowMenu, openBarMenu, WindowControls, windowItems } from "../components/WindowControls";
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
 import { useActionBar } from "../util/actionBar";
-import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
+import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, hostTip, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
 import { Diff, Listing } from "../components/CodeView";
 import type { AgentUsage, Answers, Decision, Session } from "../../../core/src/shared/types";
-import { agentsNow, agentStatusText, agentUsageTitle, clockText, formatTokens, modeTagTitle, modeText, ranFor, setClock, usageLevel, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
+import { agentsNow, agentStatusText, agentUsageTitle, clockText, formatTokens, hostLabel, hostWhere, modeTagTitle, modeText, ranFor, setClock, usageLevel, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
 import { alsoOnTag, alsoOnTitle, APART_TAG, apartTitle, sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
@@ -2102,7 +2102,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       return;
     }
     if (given === undefined && offer.length) {
-      setInfo({ ok: false, message: `Copy the picture${offer.length > 1 ? "s" : ""} to ${chat?.host}, or cancel ${offer.length > 1 ? "them" : "it"}, then send` });
+      setInfo({ ok: false, message: `Copy the picture${offer.length > 1 ? "s" : ""} to ${hostLabel(chat?.host ?? "")}, or cancel ${offer.length > 1 ? "them" : "it"}, then send` });
       return;
     }
     if (!said) {
@@ -2923,7 +2923,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const rowActs = useMemo(() => rowActsOf(rowDo), [scope]);
   const steps = useMemo(() => {
     const out: ComponentChildren[] = [];
-    const page: RowPage = { open, allOpen, whole, asking, going, split, local: config.local, answering: answeringFor, now: held ? now : 0, who };
+    const page: RowPage = { open, allOpen, whole, asking, going, split, host: chat?.host ?? "", answering: answeringFor, now: held ? now : 0, who };
     const onSteps = tab === "steps";
     shownItems.forEach((it, i) => {
       const item = rowShown(it, onSteps, answeringFor)
@@ -2953,7 +2953,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       out.push(item);
     });
     return out;
-  }, [shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs, hour12, who]);
+  }, [shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs, hour12, who, chat?.host]);
   // (Show earlier's answer drawn: the row that was first in view back where it was on the screen, the older part above
   // it; from there, with the list no longer at its top, Chromium's scroll anchoring keeps it there as the rows' heights
   // settle: a picture decoded, a diff laid out side by side. Before a bookmark's jump, which goes where it goes)
@@ -3603,7 +3603,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const pictures = picturesIn(text).length ? (
     <div class="pane-pictures">
       {picturesIn(text).map((path) => (
-        <span key={path} class="pane-picture" title={`A picture for ${who}\n${chat?.host ? `${path}, on ${chat.host}` : path}`}>
+        <span key={path} class="pane-picture" title={`A picture for ${who}\n${chat?.host ? `${path}, ${hostWhere(chat.host)}` : path}`}>
           {thumbs[path] ? <img src={thumbs[path]} alt="" /> : <span class="pane-picture-name">{path.split("/").pop()}</span>}
           <button type="button" class="pane-picture-x" title="Take it out of your reply" aria-label="Take it out of your reply"
             onClick={() => setText((t) => withoutPicture(t, path))}>
@@ -3618,7 +3618,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const attachShown = can.pictures || !chat?.host;
   const attachButton = (
     <IconButton icon={I.attach} class="pane-attach" label="Attach files…"
-      title={chat?.host ? `Attach pictures (copied to ${chat.host})`
+      title={chat?.host ? `Attach pictures (copied to ${hostLabel(chat.host)})`
         : acp ? fillAgent(words(shell)[can.pictures ? "agentAttachTip" : "agentAttachTipFiles"], who) : words(shell).attachTip}
       onClick={() => post({ type: "pickFiles" })} />
   );
@@ -3689,7 +3689,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const pictureOffer = offer.length ? (
     <div class="confirm pane-offer">
       {offer.map((p) => <img src={p.url} alt="" />)}
-      <span>Copy {offer.length > 1 ? `these ${offer.length} pictures` : "this picture"} to {chat?.host}? {who} there can only open {offer.length > 1 ? "them" : "it"} there.</span>
+      <span>Copy {offer.length > 1 ? `these ${offer.length} pictures` : "this picture"} to {hostLabel(chat?.host ?? "")}? {who} there can only open {offer.length > 1 ? "them" : "it"} there.</span>
       <button type="button" class="btn secondary small" onClick={() => {
         for (const p of offer) savePicture(pendingAt(p.at, p.url), p);
         setOffer([]);
@@ -3704,7 +3704,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const pictureSaving = saving ? (
     <div class={"pane-hint" + (goes ? " ask-buttons" : "")}>
       <span>
-        {chat?.host ? `Copying ${saving > 1 ? `${saving} pictures` : "the picture"} to ${chat.host}…` : "Adding it to your reply…"}
+        {chat?.host ? `Copying ${saving > 1 ? `${saving} pictures` : "the picture"} to ${hostLabel(chat.host)}…` : "Adding it to your reply…"}
         {goes ? ` Your message is sent once ${saving > 1 ? "they're" : "it's"} in.` : ""}
       </span>
       {goes ? <button type="button" class="btn secondary small" title="Don't send it yet" onClick={() => setGoes(null)}>Cancel</button> : null}
@@ -3853,8 +3853,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           {goneNote}
           <CardSummary items={items} chat={chat} />
           {/* (its machine out of reach: the tag its window's header has) */}
-          {chat?.host && chat.watchTrouble ? <Tag text={chat.host} caution
-            title={`This chat runs on the SSH host ${chat.host}.\n\nWhat it asks shows at its next check: Talpy Den can't watch ${chat.host} right now (${chat.watchTrouble === "check" ? "it couldn't be reached" : chat.watchTrouble}).`} /> : null}
+          {chat?.host && chat.watchTrouble ? <Tag text={hostLabel(chat.host)} caution title={hostTip(chat.host, chat.watchTrouble)} /> : null}
           {info ? <div class={info.ok ? "pane-info" : info.warn ? "pane-info caution" : "pane-info bad"}>{info.message}</div> : null}
           {offersList}
           {editPopup}
@@ -3950,7 +3949,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             setCtxMenu(ctxMenu ? null : { x: Math.max(4, Math.min(at.x, menuRoom().width - 330)), y: at.y });
           }} /> : null}
         {chat?.usage && !chat.fresh ? <UsagePill usage={chat.usage} /> : null}
-        <span class="pane-path">{(chat?.host ? chat.host + ":" : "") + (chat?.fresh ? chat.fresh.folder : chat?.cwd ?? "")}</span>
+        <span class="pane-path">{(chat?.host ? hostLabel(chat.host) + ":" : "") + (chat?.fresh ? chat.fresh.folder : chat?.cwd ?? "")}</span>
       </div>
       {chat?.tasks ? (
         <TaskStrip key={chat.chatId} tasks={chat.tasks} open={strip.tasks} onToggle={() => flipStrip("tasks")} />
@@ -4430,7 +4429,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         it's laid out alone; made only while open) */}
     {agentShows ? (
       <AgentPanel agentId={agentId} answers={agentAnswer} row={agentOf(chat, agentId)} chat={chat} wide={sideWide} anchor={tabsRow} scope={scope}
-        local={config.local} drafts={agentDrafts} sending={agentRelay.sending} sent={agentRelay.sent} note={agentRelay.note} style={textStyle} onRelay={relayAgent}
+        drafts={agentDrafts} sending={agentRelay.sending} sent={agentRelay.sent} note={agentRelay.note} style={textStyle} onRelay={relayAgent}
         onClose={() => closeAgent()} onCopyCode={copyCode} onBig={setBig} post={post} />
     ) : sideShows ? (
       <SidePanel items={shownSides} wide={sideWide} anchor={tabsRow} scope={scope} shown={shown} still={still} loaded={loaded} asked={askedCount} draft={sideDraft}

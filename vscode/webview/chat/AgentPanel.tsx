@@ -31,7 +31,7 @@ import { useResized, type ViewScope } from "./scope";
 
 const NONE: ReadonlySet<string> = new Set();
 
-export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, local, drafts, sending, sent, note, style, onRelay, onClose, onCopyCode, onBig, post }: {
+export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, drafts, sending, sent, note, style, onRelay, onClose, onCopyCode, onBig, post }: {
   agentId: string;
   answers: Store<AgentConversation | null>; // its conversation as read (null: its first read is on its way): the panel's alone
 
@@ -40,7 +40,6 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
   wide: boolean; // beside the chat, else over it under its tabs (anchor)
   anchor: { current: HTMLElement | null };
   scope: Pick<ViewScope, "point" | "onResize">;
-  local: boolean; // the chat is on this computer
   drafts: { current: Map<string, string> }; // the box's words, each agent's, kept while it's closed or on another
   sending: boolean; // your words on their way to the main chat
   sent: { n: number; text: string }; // your words that went, and how many did: they leave the box, what you typed since stays
@@ -136,7 +135,7 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
   const running = head.status === "running";
   const rows = useMemo(() => {
     const reports = new Set(items.filter((it) => it.report).map((it) => it.key));
-    const page: RowPage = { open, allOpen: false, whole: (key) => folds[key] ?? reports.has(key), asking: false, going: running, split: false, local,
+    const page: RowPage = { open, allOpen: false, whole: (key) => folds[key] ?? reports.has(key), asking: false, going: running, split: false, host: chat?.host ?? "",
                             answering: NONE, now: 0 };
     return items.map((it, i) => {
       const drawn = <ItemRow key={it.key} item={it} view={rowView(it, items[i - 1], i === items.length - 1, page)} act={acts} />;
@@ -151,7 +150,7 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
         </Fragment>
       );
     });
-  }, [items, open, folds, running, local, acts]);
+  }, [items, open, folds, running, chat?.host, acts]);
 
   const relay = () => {
     const said = text.trim();

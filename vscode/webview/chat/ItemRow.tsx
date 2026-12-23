@@ -35,7 +35,7 @@ export interface RowView {
   going: boolean;   // a step: still open while Claude works
   answering: boolean;   // a question or a plan: your answer to it on its way (shown as Claude's at once)
   split: boolean;   // an edit's change side by side
-  local: boolean;   // the chat is on this computer (a made file's Open)
+  host: string;   // a made file: where the chat runs ("": this computer, where it can be opened)
   left: number;   // a message of yours held back: its seconds till it goes to Claude (0: none)
   who: string;   // a message of yours held back or queued: whose chat it goes to (Claude, another agent's name)
 }
@@ -62,7 +62,7 @@ export interface RowPage {
   asking: boolean;
   going: boolean;
   split: boolean;
-  local: boolean;
+  host: string;
   answering: ReadonlySet<string>;
   now: number;   // (while one of yours is held: the clock, for its countdown)
   who?: string;   // whose chat it is (none: Claude's)
@@ -91,7 +91,7 @@ export function rowShown(it: PaneItem, steps: boolean, answering: ReadonlySet<st
 // A row's view (prev: the item before it in the list; last: it's the list's last)
 export function rowView(it: PaneItem, prev: PaneItem | undefined, last: boolean, page: RowPage): RowView {
   const v: RowView = { gap: gapOf(it.kind, prev?.kind, !!it.answered), open: false, whole: true, outWhole: true, asking: false, going: false,
-                       answering: false, split: false, local: false, left: 0, who: "Claude" };
+                       answering: false, split: false, host: "", left: 0, who: "Claude" };
   if (it.kind === "you") {
     if (it.until || it.queued) v.who = page.who ?? "Claude";
     if (textFold(it)) v.whole = page.whole(it.key, it.at);
@@ -101,7 +101,7 @@ export function rowView(it: PaneItem, prev: PaneItem | undefined, last: boolean,
     if (textFold(it)) v.whole = page.whole(it.key, it.at);
   } else if (it.kind === "made" && it.made) {
     v.open = !!page.open[it.key];
-    v.local = page.local;
+    v.host = page.host;
   } else if (it.kind === "tool") {
     v.answering = page.answering.has(it.key);
     if (askedShows(it, v.answering)) v.open = page.open[it.key] ?? page.allOpen;
@@ -117,7 +117,7 @@ export function rowView(it: PaneItem, prev: PaneItem | undefined, last: boolean,
 }
 
 const sameView = (a: RowView, b: RowView) => a === b || (a.gap === b.gap && a.open === b.open && a.whole === b.whole && a.outWhole === b.outWhole
-  && a.asking === b.asking && a.going === b.going && a.answering === b.answering && a.split === b.split && a.local === b.local && a.left === b.left && a.who === b.who);
+  && a.asking === b.asking && a.going === b.going && a.answering === b.answering && a.split === b.split && a.host === b.host && a.left === b.left && a.who === b.who);
 
 // A view's acts for its rows, once: each calls the view's latest (its handlers are made anew each time it's drawn)
 export function rowActsOf(latest: { readonly current: RowActs }): RowActs {
@@ -216,7 +216,7 @@ export class ItemRow extends Component<ItemRowProps> {
       );
     }
     if (it.kind === "made" && it.made)
-      return <MadeLine item={it} gap={v.gap} open={v.open} local={v.local} post={act.post} onToggle={() => act.toggle(it.key)} onGrew={act.grew} />;
+      return <MadeLine item={it} gap={v.gap} open={v.open} host={v.host} post={act.post} onToggle={() => act.toggle(it.key)} onGrew={act.grew} />;
     if (it.kind === "tool" && askedShows(it, v.answering))
       return <AskedCard item={it} gap={v.gap} open={v.open} onToggle={() => act.toggleAsked(it.key)} copyCode={act.copyCode} />;
     if (it.kind === "tool")

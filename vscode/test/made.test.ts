@@ -11,6 +11,7 @@ import { ChatSurfaces } from "../src/chatPane";
 import { VsCodeEditor } from "../src/vscodeEditor";
 import { demoState } from "../../core/src/shared/demo";
 import { findParts, madeAsk, madeLine, madeOf, madeSize, newBelow, showsOn, type PaneItem } from "../../core/src/shared/pane";
+import { madeWhere, pictureCant } from "../webview/components/MadeLine";
 import { recorded } from "./vscode-stub";
 
 const NOW = 1_800_000_000_000;
@@ -40,6 +41,16 @@ test("unfolding asks for the file as it is now, or what Claude saw; nothing for 
   const of = madeOf(items);
   assert.deepEqual([[...of.paths], [...of.steps]], [["/tmp/shot.png", "/a/b.png"], ["r1"]]);
   assert.deepEqual([...madeOf(undefined).paths], []);
+});
+
+test("where a made file is and why it can't come here name the chat's machine: a container as one, never its id", () => {
+  assert.equal(madeWhere("lab", "/w/report.html"), "On lab: /w/report.html");
+  assert.equal(madeWhere("docker:web", "/w/report.html"), "In web: /w/report.html");
+  assert.equal(madeWhere("docker:web@lab", "/w/report.html"), "In web on lab: /w/report.html");
+  const m = made("a", { path: "/w/a.png" }).made!;
+  const big = { type: "made" as const, id: 1, ok: false, big: true, message: "It's too big to show here (a file of 41 MB)" };
+  assert.equal(pictureCant(m, "", big), "");
+  assert.equal(pictureCant(m, "docker:web@lab", big), "It's too big to bring here from web on lab");
 });
 
 test("a made file shows on both tabs, is found by its name, and counts as new below", () => {
