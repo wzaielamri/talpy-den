@@ -37,7 +37,7 @@ import type { HostServices } from "./host";
 import { noLinks } from "./notify";
 import type { ChatPage, ChatPanesPort, ChatWhere, EditorPort, PaneSurface, PaneSurfaces, TerminalHandle, TerminalPort } from "./ports";
 import { isComparison } from "./comparisons";
-import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, downloadsDir, homeOf, type Settings, settingsOf } from "./settings";
+import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, downloadsDir, homeOf, type Settings, settingsOf, xdgDir } from "./settings";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { agentChoices, rowTag } from "./shared/machine";
@@ -1105,6 +1105,11 @@ export function picturesDir(env: Readonly<NodeJS.ProcessEnv>): string {
 }
 function inPictures(file: string, env: Readonly<NodeJS.ProcessEnv>): boolean {
   return path.resolve(file).startsWith(picturesDir(env) + path.sep);
+}
+// The folder a chat's page plays a video you unfold from (talpy_den.py videos_dir, made.py to_play), the only other one
+// it may load from: in the state folder, not the cache, as a name there can be your own file's
+export function videosDir(env: Readonly<NodeJS.ProcessEnv>): string {
+  return path.join(xdgDir(env, "XDG_STATE_HOME", path.join(".local", "state")), "talpy-den", "videos");
 }
 // (how long a chat that changed files rests before its review is compared ahead: Pane.reviewAhead)
 const REVIEW_AHEAD_MS = 1500;
@@ -2235,7 +2240,7 @@ class Pane implements Disposable, ReadPlace {
         const r = await backend.pane(["--made", this.chatId, "--path", m.path, ...(step ? ["--step", step] : []), ...(video ? ["--as-file"] : []),
                                       ...profile, ...where], video ? VIDEO_BRING_MS : this.host ? 60000 : 20000);
         if (video && r.ok) {
-          const there = typeof r.file === "string" && inPictures(r.file, this.env);
+          const there = typeof r.file === "string" && path.resolve(r.file).startsWith(videosDir(this.env) + path.sep);
           this.post(there ? { type: "made", id: m.id, ok: true, src: this.surface.resourceUri(path.resolve(r.file)), ...(r.sound ? { sound: true } : {}) }
             : { type: "made", id: m.id, ok: false, message: "It couldn't be read" });
           break;

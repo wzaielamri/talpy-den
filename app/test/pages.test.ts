@@ -79,15 +79,15 @@ test("the part of a video a player asks for", () => {
 
 // (as Chromium's player reads one: it goes where you do only when told the part's length and place; a page elsewhere,
 // a picture's or not, gets no part of a file outside the folder)
-test("a video is served by the part, from the pictures folder only", async () => {
-  const pictures = path.join(temp, "played", "images"), videos = path.join(pictures, "videos");
+test("a video is served by the part, from its folder only", async () => {
+  const pictures = path.join(temp, "played", "images"), videos = path.join(temp, "played", "state", "videos");
   fs.mkdirSync(videos, { recursive: true });
   const bytes = Buffer.from(Array.from({ length: 1_300_000 }, (_, i) => i * 7 % 251));
   const demo = path.join(videos, "made-1.mp4");
   fs.writeFileSync(demo, bytes);
   fs.writeFileSync(path.join(temp, "played", "elsewhere.mp4"), bytes);
   const session = new StubSession();
-  servePages(session as never, path.join(temp, "ui"), () => pictures);
+  servePages(session as never, path.join(temp, "ui"), () => [pictures, videos]);
   const ask = async (file: string, range?: string) => {
     const r = await session.fetch(`talpy://pictures/${encodeURIComponent(file)}`, range ? { headers: { Range: range } } : {});
     return { status: r.status, type: r.headers.get("content-type"), length: r.headers.get("content-length"), part: r.headers.get("content-range"),

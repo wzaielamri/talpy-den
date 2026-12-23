@@ -1847,7 +1847,7 @@ describe("Talpy Chat's windows", skip, () => {
     await player.waitFor({ timeout: 20000 });
     type Player = HTMLVideoElement;
     assert.ok(await until(async () => (await player.evaluate((v) => (v as Player).readyState)) >= 1, 20000), "its size and length read");
-    const kept = path.join(home, ".cache", "talpy-den", "images", "videos");
+    const kept = path.join(home, ".local", "state", "talpy-den", "videos");
     const now = await player.evaluate((v) => ({ src: (v as Player).src, size: [(v as Player).videoWidth, (v as Player).videoHeight], long: Math.round((v as Player).duration),
       paused: (v as Player).paused, controls: (v as Player).controls, wide: v.getBoundingClientRect().right <= innerWidth }));
     assert.ok(decodeURIComponent(now.src).startsWith(`talpy://pictures/${kept}/made-`), now.src);

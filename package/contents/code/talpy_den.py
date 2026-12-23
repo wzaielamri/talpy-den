@@ -10066,6 +10066,28 @@ def images_dir(home):
     return cache_dir(home) / "images"
 
 
+# Where a chat's page plays a video from (made.py to_play): not in the cache folder, which other programs are given now
+# and then (state_dir's reason), as a name there can be your own file's; nor in images/, which chats may read
+VIDEOS_KEEP_S = 86400
+VIDEOS_NAMES = re.compile(r"made-[0-9a-f]{24}\.(mp4|m4v|webm|mov|mkv)(\.\d+\.part)?")
+
+
+def videos_dir(home):
+    """$XDG_STATE_HOME/talpy-den/videos, else under ~/.local/state, as the core's videosDir finds it for the page."""
+    state = os.environ.get("XDG_STATE_HOME") or ""
+    return (Path(state) if os.path.isabs(state) else Path(home) / ".local" / "state") / "talpy-den" / "videos"
+
+
+def tidy_videos(home):
+    """The names and copies there older than VIDEOS_KEEP_S go (by when each got its name: a video's own time is when it
+    was filmed), and so does what an older version kept in images/videos."""
+    with own_folder(videos_dir(home).parent, "videos") as folder:
+        let_go(folder, VIDEOS_NAMES, VIDEOS_KEEP_S, since="st_ctime")
+    if os.path.lexists(str(images_dir(home) / "videos")):
+        with own_folder(cache_dir(home), "images") as folder:
+            take_out(folder, "videos")
+
+
 # A comparison of a chat's changes (VS Code's changes view): the copies of its
 # files from before the chat, in a folder of their own under the cache's
 # changes folder, removed after a day (jump.py --changes here, pane.py

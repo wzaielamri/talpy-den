@@ -3770,7 +3770,7 @@ def main(argv=None):
             if action == "--made" and as_file and step is None:
                 import made
                 if made.type_of(made_path or "") == "video":   # (its file here, brought in parts, for the chat's page to play)
-                    return emit(made.bring(str(td.images_dir(home)), host, made_path,
+                    return emit(made.bring(home, host, made_path,
                                            lambda at: forward(host, [*rest, "--offset", str(at)], action)))
             answer = forward(host, rest, action)
             if action == "--interrupt" and answer.get("ok"):   # (a chat of it that keeps going, kept here: you took over)
@@ -3852,7 +3852,7 @@ def main(argv=None):
             result = made.show(found, made_path, step, as_file and not remote, offset if remote else None) if found is not None \
                 else {"ok": False, "missing": True, "message": NO_CHAT}
             if result.get("ok") and result.get("type") == "video" and not remote:   # (a file the chat's page may play)
-                result = made.to_play(str(td.images_dir(home)), made_path)
+                result = made.to_play(home, made_path)
             elif as_file and not remote:   # (what Claude saw, as a file here, for Plasma's Talpy Chat)
                 result = made.keep_copy(str(td.images_dir(home)), f"\0{target}\0{step or made_path}", result)
         elif action == "--type-in":

@@ -28,7 +28,7 @@
 // Nothing here is logged: what crosses carries chat text and paths.
 
 import * as path from "node:path";
-import { picturesDir } from "../chatPanes";
+import { picturesDir, videosDir } from "../chatPanes";
 import type { Disposable } from "../events";
 import type { HostServices } from "../host";
 import type { PaneSurface, TerminalHandle, ViewPage } from "../ports";
@@ -67,7 +67,7 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
     if (started) go();
     else held.push(go);
   };
-  const pictures = picturesDir(host.environment.variables);
+  const pictures = [picturesDir(host.environment.variables), videosDir(host.environment.variables)]; // (and the videos a page plays)
 
   // ---- terminals: by id, both ways
   const terminals = new Map<number, TerminalHandle>();
@@ -271,13 +271,13 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
 }
 
 // The address a page loads a picture at, from the address the core gave it (RESOURCE and the file's path): the
-// surface's own, for a file in the pictures folder; anything else, none ("")
-function addressOf(src: unknown, pictures: string, surface: PaneSurface): string {
+// surface's own, for a file in the pictures folder, or in the one of the videos it plays; anything else, none ("")
+function addressOf(src: unknown, folders: readonly string[], surface: PaneSurface): string {
   if (typeof src !== "string" || !src.startsWith(RESOURCE)) return "";
   const file = src.slice(RESOURCE.length);
   if (!path.isAbsolute(file)) return "";
   const resolved = path.resolve(file);
-  return resolved.startsWith(pictures + path.sep) ? surface.resourceUri(resolved) : "";
+  return folders.some((f) => resolved.startsWith(f + path.sep)) ? surface.resourceUri(resolved) : "";
 }
 
 // message with its pictures' addresses made the window's: the fields the core fills with resourceUri (a conversation's

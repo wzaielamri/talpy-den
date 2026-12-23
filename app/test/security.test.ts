@@ -27,7 +27,7 @@ test("the content security policy allows only the app's own files", async () => 
   fs.writeFileSync(path.join(ui, "webview.js"), "void 0;");
   fs.writeFileSync(path.join(pictures, "pasted.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   const session = new StubSession();
-  servePages(session as never, ui, () => pictures);
+  servePages(session as never, ui, () => [pictures]);
   const answers = {
     page: await session.fetch("talpy://ui/dashboard.html"),
     script: await session.fetch("talpy://ui/webview.js"),
