@@ -172,7 +172,7 @@ test("Delete…'s question: Cancel has the keyboard, Escape and a press elsewher
   const asked = async () => {
     await more.focus();
     await page.keyboard.press("Enter");
-    await page.getByRole("menuitem", { name: /^Delete this chat/ }).click();
+    await page.getByRole("menuitem", { name: /^Delete This Chat/ }).click();
     await ask.getByRole("button", { name: "Cancel" }).first().waitFor({ timeout: 5000 });
   };
   await asked();
@@ -206,7 +206,7 @@ test("a chat's right-click menu stays clear of the page's scroll bar, its submen
     }, x);
     const menu = page.locator(".toolbar-menu");
     await menu.first().waitFor({ timeout: 5000 });
-    await menu.getByRole("menuitem", { name: /^Open in/ }).focus();
+    await menu.getByRole("menuitem", { name: /^Open In/ }).focus();
     await page.keyboard.press("ArrowRight");
     for (const box of await page.locator(".toolbar-menu, .toolbar-menu [role=menu]").all()) {
       const b = (await box.boundingBox())!;
@@ -282,7 +282,7 @@ test("nothing yet: the two buttons apart, and the places named as the app has th
   await dashboard("empty=1", ".empty-actions");
   const [chat, agent] = await page.locator(".empty-actions .btn").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON() as DOMRect));
   assert.ok(agent.left - chat.right >= 6, `${agent.left - chat.right} px apart`);
-  assert.match((await page.locator(".empty").textContent())!, /Settings > Extra config dirs\..*SSH Hosts, in the toolbar\./);
+  assert.match((await page.locator(".empty").textContent())!, /Settings > Extra config dirs\..*Show SSH Hosts and Containers…, in the toolbar\./);
   await dashboard("container=stopped", ".host-stopped");
   const line = (await page.locator(".host-stopped .link").boundingBox())!;
   assert.ok(line.height < 24, `Start is ${line.height} px high`);

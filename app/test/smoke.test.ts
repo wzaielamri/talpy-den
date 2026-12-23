@@ -457,7 +457,7 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   }), { label: true, category: [true, "0.9"], description: [true, "0.9"] });
   assert.equal(await row.locator(".setting-item-description").innerText(), "What a click on a chat opens: its name, its Talpy, a notification, Find a Chat, the Recap. Talpy Chat: its conversation as it goes,"
     + " a box to reply, what it asks for (Allow / Deny) and what it changed. Terminal: the chat itself, where it runs; a chat that isn't "
-    + "running reopens in a terminal (claude --resume). Claude Code panel: the same, but a chat that isn't running reopens in a Claude Code panel. A chat's menu (⋯, or a right-click) opens it in any of these with Open in.");
+    + "running reopens in a terminal (claude --resume). Claude Code panel: the same, but a chat that isn't running reopens in a Claude Code panel. A chat's menu (⋯, or a right-click) opens it in any of these with Open In.");
   assert.equal(await page.locator('.setting-item[data-key="openIn"]').count(), 0, "VS Code's only: not here");
   // (the two Click opens replaced: not here)
   assert.deepEqual(await Promise.all(["clickOpensPane", "reopenIn"].map((k) => page.locator(`.setting-item[data-key="${k}"]`).count())), [0, 0]);
@@ -1198,7 +1198,7 @@ test("the row keeps only Stop while the chat works", skip, async () => {
     assert.deepEqual(now.find((r) => r.name === "Fix the date parser")!.buttons, ["Interrupt or Stop This Chat…", "More Actions..."]);
     for (const r of now) {
       // (at work: its Stop, where it has one)
-      if (r.working) assert.ok(r.buttons.length === 1 || (r.buttons.length === 2 && /^(Interrupt or stop|Stop) this/.test(r.buttons[0]!)), `${r.name}: ${r.buttons.join(", ")}`);
+      if (r.working) assert.ok(r.buttons.length === 1 || (r.buttons.length === 2 && /^(Interrupt or Stop|Stop) This/.test(r.buttons[0]!)), `${r.name}: ${r.buttons.join(", ")}`);
       else assert.deepEqual(r.buttons, ["More Actions..."], r.name);
       assert.equal(r.buttons.at(-1), "More Actions...", r.name);
     }

@@ -1130,7 +1130,7 @@ describe("another coding agent's chat", () => {
     await listen();
     await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
     assert.deepEqual(await texts(".ask-choices button"), ["Allow Once", "Always allow npm", "Stop"]);
-    assert.match(await page.locator(".ask-choices button", { hasText: "Stop" }).getAttribute("title") ?? "", /^Stop Gemini CLI's turn: what it asks is cancelled/);
+    assert.match(await page.locator(".ask-choices button", { hasText: "Stop" }).getAttribute("title") ?? "", /^Stop Gemini CLI's turn: what it asks is canceled/);
     assert.equal((await page.locator(".pane-hint").last().innerText()).trim(),
                  "Gemini CLI is waiting for your answer above. A message you send now goes once its turn ends.");
     assert.match(await page.locator("textarea.pane-reply").first().getAttribute("placeholder") ?? "", /^Reply to Gemini CLI… /);
