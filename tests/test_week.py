@@ -494,6 +494,51 @@ class RecapTests(Home):
         # (one machine asked for wins: this computer's own Recap as before)
         self.assertEqual(self.recap(extra=lab, machine="", not_here=True)["sum"]["workedMs"], 5000)
 
+    def test_a_chat_two_machines_have_counts_once(self):
+        # (a container that has your home folder, two login nodes with one home: each reads the same transcripts)
+        import copy
+        t0, now_and_then = self.t0 - 2 * 3600_000, ("sum", "projects", "models", "spend", "lanes")
+        self.write(Transcript().prompt(t0).reply(t0 + 1000, "a", output=1_000_000).duration(t0 + 600_000, 600_000)
+                   .limit(t0 + 700_000), "chat-a", "work")
+        work = week.account_ids(self.profiles())[0][".claude-work"]
+        first, accounts = self.chats(), [{"id": work, "name": "work"}]
+        alone = self.recap(span="day")
+        self.write(Transcript().prompt(t0).reply(t0 + 1000, "a", output=1_000_000).duration(t0 + 600_000, 600_000).limit(t0 + 700_000)
+                   .prompt(t0 + 3600_000).reply(t0 + 3601_000, "b", output=1_000_000).duration(t0 + 3700_000, 100_000), "chat-a", "work")
+        newer = self.chats()   # (the chat went on: one machine read it before that, the other after)
+        ahead = {cid: week.later_by(c, 9000) for cid, c in newer.items()}   # (its clock is set 9 s by this one's)
+
+        def recap(here, *others, **kw):
+            sources = [{"host": h, "chats": copy.deepcopy(c), "accounts": accounts, "shift": shift} for h, c, shift in (("", here, 0), *others)]
+            asked = json.dumps(sources)
+            r = week.recap(sources, 0, "", self.now, self.home, span="day", first_ms=t0, **kw)
+            self.assertEqual(json.dumps(sources), asked)
+            return r
+        r = recap(first, ("docker:dev", first, 0))
+        self.assertEqual([r[k] for k in now_and_then], [alone[k] for k in now_and_then])
+        whole = recap(newer)
+        self.assertEqual((whole["sum"]["workedMs"], whole["sum"]["prompts"], whole["sum"]["chats"]), (700_000, 2, 1))
+        for others in ([("lab", newer, 0)], [("lab", ahead, 9000)], [("lab", first, 0), ("login2", ahead, 9000)]):
+            r = recap(first, *others)
+            self.assertEqual([r[k] for k in now_and_then], [whole[k] for k in now_and_then], others)
+        # two of them, and nothing of it here: it's the first's
+        r = recap({}, ("login1", first, 0), ("login2", newer, 0))
+        self.assertEqual((r["sum"], [p["host"] for p in r["projects"]]), (whole["sum"], ["login1"]))
+        # one machine's Recap, or every one's but this computer's: the chat is as that one has it, and counts
+        # once in what its account used (what the others alone have of it too)
+        readings = {work: {}}
+        with mock.patch.object(week, "account_rises", lambda keys: {"seven_day": (0, [])}), \
+                mock.patch.object(week, "risen", lambda rises, lo, hi: 20.0):
+            for kw in ({"machine": "docker:dev"}, {"not_here": True}):
+                r = recap(first, ("docker:dev", first, 0), readings=readings, **kw)
+                self.assertEqual((r["sum"]["workedMs"], r["projects"][0]["host"]), (600_000, "docker:dev"))
+                self.assertEqual([w["pct"] for w in r["projects"][0]["weekShare"]], [20.0])
+                r = recap(newer, ("docker:dev", first, 0), readings=readings, **kw)
+                self.assertEqual([w["pct"] for w in r["projects"][0]["weekShare"]], [10.0])
+        # a machine whose time zone begins its hours at the half hour: the same tokens under other hours
+        half = {cid: dict(c, hours={week.hour_key(week.hour_ms(h) - 1800_000): a for h, a in c["hours"].items()}) for cid, c in newer.items()}
+        self.assertEqual(recap(newer, ("lab", half, 0))["sum"]["cost"], whole["sum"]["cost"])
+
     def test_limits_hit_by_several_chats_are_one_time(self):
         # (10:00; the limit resets at 19:00, as the message says: every hit before is the plan out once)
         t0, hour = self.t0, 3600_000
@@ -2285,25 +2330,6 @@ class GrantedTests(Projects):
         self.assertEqual(after["oauthAccount"], data["oauthAccount"])  # (the rest stays)
         self.assertFalse([g for g in self.granted() if g["where"].endswith(".claude.json")])
 
-    def test_a_revoke_keeps_what_claude_writes_meanwhile(self):
-        claude_json = self.home / ".claude-work/.claude.json"
-        td.write_json_atomic(claude_json, dict(json.loads(claude_json.read_text()), projects={str(self.app): {"hasTrustDialogAccepted": True}}))
-        granted, profiles, read = self.granted(), self.profiles(), td.read_json
-        rid = next(g["id"] for g in granted if g["kind"] == "trust")
-
-        def slowly(path, *more):
-            data = read(path, *more)
-            if str(path) == str(claude_json) and data and "wrote" not in data:
-                td.write_json_atomic(claude_json, dict(data, wrote=True))
-            return data
-        with mock.patch.object(td, "read_json", side_effect=slowly), mock.patch.object(week, "rule_folders"), \
-                mock.patch.object(week, "granted_rules", return_value=granted):
-            self.assertEqual(week.revoke_rule(self.home, self.cache_root, profiles, rid),
-                             (False, "~/.claude-work/.claude.json was changed just now: try again"))
-            self.assertTrue(week.revoke_rule(self.home, self.cache_root, profiles, rid)[0])
-        now = json.loads(claude_json.read_text())
-        self.assertEqual((now["wrote"], now["projects"][str(self.app)]["hasTrustDialogAccepted"]), (True, False))
-
     def test_settings_that_loosen_a_check_and_the_administrators(self):
         td.write_json_atomic(self.user, {"skipDangerousModePermissionPrompt": True, "sandbox": {"autoAllowBashIfSandboxed": True},
                                          "enabledMcpjsonServers": ["github"], "skipAutoPermissionPrompt": False})
@@ -2323,6 +2349,66 @@ class GrantedTests(Projects):
         self.assertEqual(json.loads(self.user.read_text()), {"skipDangerousModePermissionPrompt": False,
                                                               "sandbox": {"autoAllowBashIfSandboxed": False},
                                                               "skipAutoPermissionPrompt": False})  # (an emptied list goes)
+
+    def test_what_claude_writes_meanwhile_is_kept(self):
+        # (Claude Code writes .claude.json all the time, and knows nothing of Talpy Den's lock)
+        self.asked()
+        week.updated_cache(self.cache_root, self.profiles(), self.now)
+        account = self.home / ".claude-work/.claude.json"
+        data = json.loads(account.read_text())
+        data["projects"][str(self.app)] = {"hasTrustDialogAccepted": True}
+        account.write_text(json.dumps(data))
+        trust = next(g["id"] for g in self.granted() if g["kind"] == "trust")
+        changes = [(account, lambda: week.revoke_rule(self.home, self.cache_root, self.profiles(), trust)),
+                   (self.settings, lambda: self.revoke("allow", "Bash(git status *)")),
+                   (self.settings, lambda: week.allow_rule(self.home, self.cache_root, "allow", "WebFetch(domain:example.com)", str(self.app))[:2]),
+                   (self.settings, lambda: week.undo_rule(self.home, self.cache_root, week.load_added(self.cache_root)[0]["id"]))]
+        read, write = td.read_json, week.write_settings
+        for file, change in changes:
+            asked, times = [], [99]
+
+            def read_json(path, *a):
+                got = read(path, *a)
+                if os.path.realpath(str(path)) == os.path.realpath(str(file)) and self.locked() and times[0] > len(asked):
+                    asked.append(path)
+                    write(file, dict(read(file), meanwhile=len(asked)))
+                return got
+            with mock.patch.object(td, "read_json", read_json):
+                before = {k: v for k, v in read(file).items() if k != "meanwhile"}
+                ok, message = change()
+                self.assertEqual((ok, message), (False, "Nothing changed: Claude Code kept writing its settings, try again"))
+                self.assertEqual(read(file), dict(before, meanwhile=3))
+                asked, times[0] = [], 1
+                ok, message = change()
+            self.assertTrue(ok, message)
+            now = read(file)
+            self.assertEqual(now.pop("meanwhile"), 1)
+            self.assertNotEqual(now, before)
+
+    def locked(self):
+        """Whether a helper holds the lock of Claude's settings now."""
+        import fcntl
+        td.private_dir(td.cache_dir(self.home))
+        with open(str(td.cache_dir(self.home) / "claude-settings.lock"), "a") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            return False
+
+    def test_undo_of_a_rule_in_a_file_it_cant_read_keeps_its_undo(self):
+        self.asked()
+        week.updated_cache(self.cache_root, self.profiles(), self.now)
+        ok, _, rid = week.allow_rule(self.home, self.cache_root, "allow", "WebFetch(domain:example.com)", str(self.app))
+        self.assertTrue(ok)
+        good = self.settings.read_text()
+        self.settings.write_text(good.replace("}", ",}", 1))   # (a comma left behind, by hand)
+        self.assertEqual(week.undo_rule(self.home, self.cache_root, rid),
+                         (False, "~/repos/app/.claude/settings.local.json isn't JSON Talpy Den can change: leave it as it is"))
+        self.assertEqual([a["id"] for a in week.load_added(self.cache_root)], [rid])
+        self.settings.write_text(good)
+        self.assertTrue(week.undo_rule(self.home, self.cache_root, rid)[0])
+        self.assertNotIn("example.com", self.settings.read_text())
 
     def test_revoking_a_rule_the_recap_allowed_puts_back_what_was_before(self):
         self.asked()
@@ -2418,6 +2504,7 @@ class HostTests(FakeSSH):
         source = week.host_chats("lab", 0)
         self.assertTrue(source["ok"], source)
         self.assertEqual(list(source["chats"]), ["chat-r"])
+        self.assertTrue(0 <= t0 - source["first"] < week.HOUR_MS, source)   # (the hour its first chat began in)
         # (the days shown here, not the host's: it sends what's between the times asked for)
         self.assertEqual(week.host_chats("lab", 1, "day", since=now + 7200_000, until=now + 7300_000)["chats"], {})
         r = week.recap([{"host": "", "chats": {}, "accounts": []}, source], 0, "", now, Path(self.tmp.name))
@@ -2596,6 +2683,22 @@ class OutputTests(Home):
             answer = json.loads(text[text.rfind("\n" + td.REMOTE_MARK) + 1 + len(td.REMOTE_MARK):])
             self.assertEqual(list(answer["chats"]), chats, (since, until, now))
 
+    def test_a_home_that_cant_be_written_to_has_a_recap_all_the_same(self):
+        import io
+        from contextlib import redirect_stdout
+        self.write(Transcript().prompt(self.t0).reply(self.t0 + 1000, "a").duration(self.t0 + 2000, 2000))
+        blocked = self.home / "no-folder"
+        blocked.write_text("")   # (no folder can be made in it: nothing is kept, and no lock)
+        with mock.patch.dict(os.environ, HOME=str(self.home), XDG_CACHE_HOME=str(blocked), XDG_STATE_HOME=str(blocked)):
+            for args, has in ((["--data"], lambda r: list(r["chats"])), (["--projects"], lambda r: [c["sessionId"] for p in r["projects"] for c in p["chats"]]),
+                              (["--permissions"], lambda r: ["chat-a"])):
+                out = io.StringIO()
+                with redirect_stdout(out), mock.patch.object(week.time, "time", lambda: self.now / 1000):
+                    week.main(args)
+                r = json.loads(out.getvalue())
+                self.assertTrue(r["ok"], r)
+                self.assertEqual(has(r), ["chat-a"])
+
     def test_the_monday_recap_counts_the_ssh_hosts_shown(self):
         import io
         from contextlib import redirect_stdout
@@ -2608,9 +2711,9 @@ class OutputTests(Home):
         week.time.time = lambda: self.now / 1000
         self.addCleanup(setattr, week.time, "time", real_time)
 
-        def host(name, back, span, since, until):  # (the same chats, as a host's: remote.py would run week.py --data there)
-            cache = week.load_cache(td.cache_dir(self.home))
-            return {"host": name, "chats": week.chats_between(cache, self.profiles(), since, until, self.home), "accounts": []}
+        def host(name, back, span, since, until):  # (as a host's: remote.py would run week.py --data there)
+            chats = week.chats_between(week.load_cache(td.cache_dir(self.home)), self.profiles(), since, until, self.home)
+            return {"host": name, "chats": {"theirs-" + cid: c for cid, c in chats.items()}, "accounts": []}
 
         def monday(*args):
             out = io.StringIO()
@@ -2620,6 +2723,39 @@ class OutputTests(Home):
             return json.loads(out.getvalue())
         self.assertEqual(monday()["chats"], 1)
         self.assertEqual(monday("--host", "lab")["chats"], 2)
+
+    def test_the_recap_goes_back_to_the_first_chat_of_the_machines_shown(self):
+        import io
+        from contextlib import redirect_stdout
+        day = week.DAY_MS
+        saved = dict(os.environ)
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(saved)))
+        os.environ["HOME"], os.environ["XDG_CACHE_HOME"] = str(self.home), str(self.cache_root)
+        turns = [[self.now - n * day, self.now - n * day + 600_000, 600_000, []] for n in (40, 9, 2)]
+        chat = {"profiles": [".claude"], "accounts": ["x"], "folder": "/srv/x", "project": "/srv/x", "name": "", "turns": turns,
+                "prompts": [], "limits": [], "hours": {}, "startTokens": None}
+
+        def host(name, back, span, since, until):
+            return {"host": name, "chats": {"theirs": dict(chat, turns=[t for t in turns if t[1] >= since])}, "accounts": [], "shift": 0,
+                    "first": turns[0][0] if name == "lab" else None}
+
+        def recap(*args):
+            out = io.StringIO()
+            with mock.patch.object(week, "host_chats", side_effect=host), redirect_stdout(out), \
+                    mock.patch.object(week.time, "time", lambda: self.now / 1000):
+                week.main(list(args))
+            r = json.loads(out.getvalue())
+            return r["backMax"], r["previous"] is not None, [t is not None for t in r["trend"]], r["first"]
+        old = week.date.fromtimestamp(turns[0][0] / 1000).isoformat()
+        for here in (False, True):   # (a computer with no chats yet, then one with a chat of today)
+            if here:
+                self.write(Transcript().prompt(self.t0).reply(self.t0 + 1000, "a").duration(self.t0 + 2000, 2000))
+            for args in (["--host", "lab"], ["--host", "lab", "--not-here"], ["--host", "lab", "--machine", "lab"]):
+                self.assertEqual(recap(*args), (5, True, [True] * 5, old), (here, args))
+            self.assertEqual(recap("--host", "lab", "--span", "all")[3], old)
+        today = week.date.fromtimestamp(self.t0 / 1000).isoformat()
+        self.assertEqual([recap(*a)[::3] for a in (["--host", "lab", "--machine", "here"], ["--host", "new"], ["--host", "new", "--not-here"])],
+                         [(0, today), (0, today), (0, None)])
 
     def test_a_hidden_project_is_left_out_of_the_projects_tab(self):
         import io

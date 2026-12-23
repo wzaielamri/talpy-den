@@ -1434,6 +1434,40 @@ class HostTaskTests(TwoAccountHost):
         self.assertTrue(back["ok"], back)
         self.assertTrue((self.fake_home / ".claude/plans/calm-red-owl-2.md").is_file())
 
+    def test_a_plans_answer_lost_on_the_way_is_asked_for_again(self):
+        # (done there, and only its answer lost: the star and a queued task kept the plan's old name)
+        def lost(ask):
+            self.mode("lost")
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(f"{self.log}.lost")
+            answer = ask()
+            self.assertEqual([c[1].endswith(" --again") for c in self.calls()[-2:]], [False, True])
+            return answer
+        theirs = self.work / "plans/calm-red-owl.md"
+        self.assertTrue(lost(lambda: remote.plan_sharing("lab", "calm-red-owl", ".claude", True))[0])
+        self.assertTrue(os.path.samefile(self.plan, theirs))
+        self.assertEqual(lost(lambda: remote.plan_sharing("lab", "calm-red-owl", ".claude", False)), (True, "The plan is only on main now."))
+        self.assertFalse(theirs.exists())
+        here = Path(os.environ["XDG_CACHE_HOME"]) / "talpy-den"
+        td.change_stars(here, "plans", "calm-red-owl", "lab")
+        there = self.folder / ".claude/plans"
+        there.mkdir(parents=True)
+        (there / "calm-red-owl.md").write_text("# Another plan\n")
+        os.utime(there / "calm-red-owl.md", (1, 1))
+        move = lambda slug, **kw: lost(lambda: remote.move_plan("lab", slug, ".claude", str(self.folder) if not kw.get("back") else None, **kw))
+        moved = move("calm-red-owl", if_exists="keep")
+        self.assertEqual((moved["ok"], moved["slug"]), (True, "calm-red-owl-2"), moved)
+        self.assertEqual((self.plan.exists(), sorted(p.name for p in there.iterdir())), (False, ["calm-red-owl-2.md", "calm-red-owl.md"]))
+        self.assertIn("calm-red-owl-2", td.starred_of(td.load_stars(here), "lab")["plans"])
+        back = move("calm-red-owl-2", back=True)
+        self.assertEqual((back["ok"], back["message"]), (True, "Moved the plan back to main"))
+        self.assertTrue((self.fake_home / ".claude/plans/calm-red-owl-2.md").is_file())
+        moved = move("calm-red-owl-2")
+        self.assertTrue(moved["ok"], moved)
+        self.assertTrue((there / "calm-red-owl-2.md").is_file())
+        # what never was, or isn't there, is refused again
+        self.assertFalse(move("calm-red-fox")["ok"])
+
     def test_its_plans_are_listed(self):
         group = next(g for g in remote.status("lab", tokens=False)["result"]["groups"] if g["chatProfile"] == ".claude")
         (plan,) = group["plans"]

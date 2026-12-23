@@ -33,6 +33,7 @@ off: then it keeps only what the transcripts still have.
     --account ID  one account's chats (an id of talpy_den.py's groups, or another
                   agent's: acp:gemini); given more than once, any of them
     --host HOST   an SSH host's chats too (also in --monday-recap): remote.py runs this file there
+                  (a chat several of them have, with one home folder between them, counts once)
     --machine M   the Recap of one machine: "here" (this computer) or a --host given; the
                   others still count in each account's amount (its shares of the week);
                   given more than once, any of them
@@ -1258,16 +1259,21 @@ def load_cache(cache_root):
 class cache_lock:
     """Holds the cache's lock (another run may be reading the transcripts:
     another widget, the VS Code extension); .held is False when it didn't
-    come within LOCK_WAIT_S."""
+    come within LOCK_WAIT_S. Where none can be made (a home folder that can't
+    be written to) nothing is kept either: it goes on without."""
 
     def __init__(self, cache_root):
         self.cache_root = cache_root
 
     def __enter__(self):
         import fcntl
-        td.private_dir(self.cache_root)
-        self.fd = os.open(str(self.cache_root / CACHE_LOCK), os.O_CREAT | os.O_RDWR, 0o600)
-        self.held, waited = False, 0.0
+        self.held, self.fd, waited = True, None, 0.0
+        try:
+            td.private_dir(self.cache_root)
+            self.fd = os.open(str(self.cache_root / CACHE_LOCK), os.O_CREAT | os.O_RDWR, 0o600)
+        except OSError:
+            return self
+        self.held = False
         while True:
             try:
                 fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1280,7 +1286,8 @@ class cache_lock:
                 waited += 0.2
 
     def __exit__(self, *exc):
-        os.close(self.fd)
+        if self.fd is not None:
+            os.close(self.fd)
 
 
 def shown_profiles(home, config_dirs, cache_root):
@@ -1782,6 +1789,93 @@ def one_of_each(turns):
 # ---------------------------------------------------------------- the recap
 
 
+def later_by(c, ms):
+    """A chat (chats_between's) with every time in it ms later."""
+    c = dict(c, turns=[[t[0] + ms, t[1] + ms, t[2], [[f + ms, to + ms, k] for f, to, k in t[3]]] + list(t[4:])
+                       for t in c.get("turns", [])],
+             prompts=[p + ms for p in c.get("prompts", [])], limits=[p + ms for p in c.get("limits", [])],
+             limitResets={str(int(k) + ms): v + ms for k, v in (c.get("limitResets") or {}).items()
+                          if str(k).isdigit() and isinstance(v, (int, float))},
+             # (its hours too, with the cold resumes, permission prompts and
+             # commits in them: their tokens, costs and tools count when its turns do)
+             hours={hour_key(hour_ms(h) + ms): dict(agg, **{k: [[e[0] + ms] + list(e[1:]) for e in agg.get(k, [])]
+                                                            for k in ("c", "p", "gc")})
+                    for h, agg in (c.get("hours") or {}).items()},
+             recaps=[[r[0] + ms] + list(r[1:]) for r in c.get("recaps") or []])
+    if c.get("nextPrompt"):
+        c["nextPrompt"] += ms
+    review = c.get("review")
+    if isinstance(review, dict):  # (its last edit as this computer's clock had it, as the Review tab's)
+        c["review"] = dict(review, editedAt=(review.get("editedAt") or 0) + ms)
+        if isinstance(review.get("tests"), dict) and review["tests"].get("at"):
+            c["review"]["tests"] = dict(review["tests"], at=review["tests"]["at"] + ms)
+    return c
+
+
+def once_each(chats, elsewhere):
+    """recap's two lists with a chat of Claude's that several machines have
+    (they share a home folder: a container that has yours, the login nodes of
+    a cluster) once: on this computer when it has it, else on the first of
+    them, with what each of them read of it. Of one shown, elsewhere keeps
+    only the hours it alone has."""
+    first, known, once, rest = {}, {}, [], []
+    for c in sorted(chats, key=lambda c: c["host"] != ""):
+        if c.get("agent") or c["id"] not in first:
+            once.append(c)
+            if not c.get("agent"):
+                first[c["id"]] = c
+        else:
+            join_chat(first[c["id"]], c)
+    for c in elsewhere:
+        one = c if c.get("agent") else first.setdefault(c["id"], c)
+        if one is not c:
+            mine = known.setdefault(c["id"], dict(one["hours"]))
+            c = dict(c, hours=hours_apart(by_clock_of(one, c)["hours"], mine))
+            mine.update(c["hours"])
+        rest.append(c)
+    return once, rest
+
+
+def by_clock_of(one, c):
+    """c, a chat of another machine's, with its times as one's machine has
+    them (each was moved to this computer's clock by its own: host_chats)."""
+    return c if c["shift"] == one["shift"] else later_by(c, one["shift"] - c["shift"])
+
+
+def hours_apart(hours, known):
+    """Of a chat's hours, those that no hour of known overlaps (two machines'
+    time zones may begin theirs at different minutes)."""
+    times = [hour_ms(h) for h in known]
+    return {h: agg for h, agg in hours.items() if h not in known and not any(abs(hour_ms(h) - t) < HOUR_MS for t in times)}
+
+
+def join_chat(c, other):
+    """Add to a chat what another machine read of it (its list may be newer,
+    or the chat went on there): each turn, prompt and hour once."""
+    other = by_clock_of(c, other)
+    turns = {t[0]: t for t in c["turns"]}
+    for t in other["turns"]:
+        if t[0] not in turns or t[1] > turns[t[0]][1]:
+            turns[t[0]] = t
+    c["turns"] = sorted(turns.values(), key=lambda t: (t[0], t[1], t[2]))
+    for k in ("prompts", "limits"):
+        c[k] = sorted(set(c[k]) | set(other[k]))
+    hours = dict(hours_apart(other["hours"], c["hours"]), **c["hours"])
+    for h, agg in c["hours"].items():
+        there = other["hours"].get(h)
+        if there and sum(t[6] for t in there["t"].values()) > sum(t[6] for t in agg["t"].values()):
+            hours[h] = there
+    c["hours"] = hours
+    c["limitResets"] = {**(other.get("limitResets") or {}), **(c.get("limitResets") or {})}
+    c["recaps"] = sorted({r[0]: r for r in (other.get("recaps") or []) + (c.get("recaps") or [])}.values())
+    for k in ("nextPrompt", "startTokens"):
+        c[k] = min((x[k] for x in (c, other) if x.get(k) is not None), default=None)
+    c["review"] = max((x["review"] for x in (c, other) if x.get("review")), key=lambda r: r.get("editedAt") or 0, default=None)
+    c["accounts"] = sorted(set(c["accounts"]) | set(other["accounts"]))
+    for k in ("name", "folder", "project"):
+        c[k] = c.get(k) or other.get(k) or ""
+
+
 def midnight(day):
     """Local midnight starting day (a date), in ms."""
     return int(time.mktime(day.timetuple()) * 1000)
@@ -2041,7 +2135,8 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
             if asked and not asked.intersection(c.get("accounts", [])):
                 continue
             (chats if not left_out and (machines is None or host in machines) else elsewhere).append(
-                dict(c, id=c.get("id", cid), host=host, key=host + "|" + cid))
+                dict(c, id=c.get("id", cid), host=host, key=host + "|" + cid, shift=src.get("shift") or 0))
+    chats, elsewhere = once_each(chats, elsewhere)
     # A turn, prompt or limit two transcripts both have (a fork's copy, a
     # chat written to two folders for a while) counts once, in the first
     chats.sort(key=lambda c: c["key"])
@@ -2696,6 +2791,36 @@ def write_settings(path, data, was=False):
     return True
 
 
+class WrittenMeanwhile(Exception):
+    """The settings file changed between its read and its write: read it again."""
+
+
+def write_over(path, data, was):
+    """write_settings, or the file removed (data None), if it's still as was
+    (td.file_stamp before it was read) says."""
+    if data is not None:
+        if not write_settings(path, data, was):
+            raise WrittenMeanwhile
+    elif td.file_stamp(path) != was:
+        raise WrittenMeanwhile
+    else:
+        Path(path).unlink()
+
+
+def settled(home, change, *more):
+    """What change() answers: it reads a settings file, changes it and
+    writes it (write_over) while no other part of Talpy Den writes one, and
+    again when Claude Code, which knows nothing of that lock, wrote it
+    meanwhile. more: what the answer has after its message."""
+    with td.claude_settings_lock(home):
+        for _ in range(3):
+            try:
+                return change()
+            except WrittenMeanwhile:
+                pass
+    return (False, "Nothing changed: Claude Code kept writing its settings, try again") + more
+
+
 def take_out(perms, key, value):
     """value out of the list perms[key]; the key goes once that's empty."""
     if isinstance(perms.get(key), list):
@@ -2726,6 +2851,12 @@ def allow_rule(home, cache_root, kind, value, project):
     linked = td.linked_settings(path, project, home)
     if linked:
         return False, linked, None
+    return settled(home, lambda: put_rule(home, cache_root, kind, value, project, path), None)
+
+
+def put_rule(home, cache_root, kind, value, project, path):
+    """allow_rule's change of path, project's settings.local.json."""
+    was = td.file_stamp(path)
     data = td.read_json(path, td.SETTINGS_MAX) if path.exists() else {}
     if not isinstance(data, dict):
         return False, "%s isn't JSON Talpy Den can change: leave it as it is" % tilde(path, home), None
@@ -2745,7 +2876,7 @@ def allow_rule(home, cache_root, kind, value, project):
         perms["defaultMode"] = "acceptEdits"
     else:
         perms.setdefault("allow", []).append(value)
-    write_settings(path, data)
+    write_over(path, data, was)
     added = [a for a in load_added(cache_root) if a.get("id") != note["id"]] + [note]
     td.write_json_atomic(td.state_dir(cache_root) / RULES_FILE, {"added": added})
     return True, "%s: done (%s)" % (rule_title(kind, value, project, home), rule_change(kind, value, project, home)), note["id"]
@@ -2753,6 +2884,11 @@ def allow_rule(home, cache_root, kind, value, project):
 
 def undo_rule(home, cache_root, rid):
     """(ok, message): takes back a rule this tab added, as it added it."""
+    return settled(home, lambda: take_back(home, cache_root, rid))
+
+
+def take_back(home, cache_root, rid):
+    """undo_rule's change."""
     added = load_added(cache_root)
     note = next((a for a in added if a.get("id") == rid), None)
     if note is None:
@@ -2761,7 +2897,10 @@ def undo_rule(home, cache_root, rid):
     linked = td.linked_settings(path, note.get("project") or "/", home)
     if linked:
         return False, linked
+    was = td.file_stamp(path)
     data = td.read_json(path)
+    if not isinstance(data, dict) and os.path.lexists(str(path)):  # (the rule may still be in it)
+        return False, "%s isn't JSON Talpy Den can change: leave it as it is" % tilde(path, home)
     perms = data.get("permissions") if isinstance(data, dict) and isinstance(data.get("permissions"), dict) else None
     if perms is not None:
         if note["kind"] == "dir":
@@ -2775,10 +2914,8 @@ def undo_rule(home, cache_root, rid):
             take_out(perms, "allow", note["value"])
         if not perms:
             del data["permissions"]
-        if not data and note.get("created"):
-            path.unlink()  # (the file this tab made, empty again)
-        else:
-            write_settings(path, data)
+        # (the file this tab made, empty again: it goes)
+        write_over(path, None if not data and note.get("created") else data, was)
     td.write_json_atomic(td.state_dir(cache_root) / RULES_FILE, {"added": [a for a in added if a.get("id") != rid]})
     return True, "Taken back: %s" % rule_title(note["kind"], note["value"], note["project"], home)
 
@@ -3040,6 +3177,11 @@ def revoke_rule(home, cache_root, profiles, rid):
     note = added_note(added, real, g["kind"], g["value"])
     if note is not None and not g["folder"]:
         return undo_rule(home, cache_root, note["id"])
+    return settled(home, lambda: take_rule(g, real))
+
+
+def take_rule(g, real):
+    """revoke_rule's change: the rule g (granted_rules) goes out of its file, real."""
     was = td.file_stamp(real)
     data = td.read_json(real)
     if not isinstance(data, dict):
@@ -3076,8 +3218,7 @@ def revoke_rule(home, cache_root, profiles, rid):
             take_out(perms, "additionalDirectories" if kind == "dir" else "allow", value)
         if not perms:
             del data["permissions"]
-    if not write_settings(real, data, was):  # (Claude writes .claude.json at every turn's end)
-        return False, "%s was changed just now: try again" % g["where"]
+    write_over(real, data, was)
     return True, "Revoked: %s (%s)" % (g["title"], g["where"])
 
 
@@ -4971,28 +5112,12 @@ def host_chats(host, back, span="week", since=None, until=None):
                 "chats": {}, "accounts": []}
     shift = int(time.time() * 1000) - int(td.number(answer.get("now")) or 0)
     chats = answer.get("chats") if isinstance(answer.get("chats"), dict) else {}
-    if abs(shift) > 5000:  # its clock differs from this one's
-        for c in chats.values():
-            c["turns"] = [[t[0] + shift, t[1] + shift, t[2], [[f + shift, to + shift, k] for f, to, k in t[3]]] + list(t[4:])
-                          for t in c.get("turns", [])]
-            c["prompts"] = [p + shift for p in c.get("prompts", [])]
-            c["limits"] = [p + shift for p in c.get("limits", [])]
-            c["limitResets"] = {str(int(k) + shift): v + shift for k, v in (c.get("limitResets") or {}).items()
-                                if str(k).isdigit() and isinstance(v, (int, float))}
-            # (its hours too, with the cold resumes, permission prompts and
-            # commits in them: their tokens, costs and tools count when its turns do)
-            c["hours"] = {hour_key(hour_ms(h) + shift): dict(agg, **{k: [[e[0] + shift] + list(e[1:]) for e in agg.get(k, [])]
-                                                                     for k in ("c", "p", "gc")})
-                          for h, agg in (c.get("hours") or {}).items()}
-            c["recaps"] = [[r[0] + shift] + list(r[1:]) for r in c.get("recaps") or []]
-            if c.get("nextPrompt"):
-                c["nextPrompt"] += shift
-            review = c.get("review")
-            if isinstance(review, dict):  # (its last edit as this computer's clock had it, as the Review tab's)
-                c["review"] = dict(review, editedAt=(review.get("editedAt") or 0) + shift)
-                if isinstance(review.get("tests"), dict) and review["tests"].get("at"):
-                    c["review"]["tests"] = dict(review["tests"], at=review["tests"]["at"] + shift)
-    return {"host": host, "ok": True, "chats": chats, "accounts": answer.get("accounts") or []}
+    shift = shift if abs(shift) > 5000 else 0  # (its clock differs from this one's)
+    if shift:
+        chats = {cid: later_by(c, shift) for cid, c in chats.items()}
+    first = td.number(answer.get("first"))
+    return {"host": host, "ok": True, "chats": chats, "accounts": answer.get("accounts") or [], "shift": shift,
+            "first": int(first) + shift if first else None}
 
 
 # ---------------------------------------------------------------- projects
@@ -5466,24 +5591,23 @@ def main(argv=None):
         _, accounts = account_ids(profiles)
         if data:  # ("now" as it answers: the computer asking sets this one's clock against its own)
             result = {"ok": True, "now": int(time.time() * 1000), "chats": chats, "accounts": accounts,
-                      "host": os.uname().nodename}
+                      "host": os.uname().nodename, "first": first_ms}
         else:
-            sources = [{"host": "", "chats": chats, "accounts": accounts}]
+            sources = [{"host": "", "chats": chats, "accounts": accounts, "first": first_ms}]
             if hosts:
                 from concurrent.futures import ThreadPoolExecutor
                 with ThreadPoolExecutor(max_workers=min(8, len(hosts))) as pool:
                     sources += list(pool.map(lambda h: host_chats(h, back, span, since, until), hosts))
-            if span == "all":  # (a host's chats may go back further)
-                starts = [x for src in sources[1:] for c in (src.get("chats") or {}).values()
-                          for x in [t[0] for t in c.get("turns", [])[:1]] + c.get("prompts", [])[:1]]
-                first_ms = min([first_ms] * (first_ms is not None) + starts) if starts else first_ms
+            machines = [m for m in machines if m == "" or m in hosts] or None  # (one that isn't shown isn't one)
+            # (how far back it goes: to the first chat of the machines shown)
+            first_ms = min((src["first"] for src in sources if src.get("first") and (
+                src["host"] in machines if machines else src["host"] or not not_here)), default=None)
             others_from = with_agents(sources, since, until) if agents else None
             if others_from:
                 first_ms = min(first_ms, others_from) if first_ms else others_from
             usage = plan_windows(cache_root, profiles, now_ms) if span == "day" and back == 0 else None  # (today's only)
             # (Your plan: the readings kept, cheap: the two files, not the snapshots --limits reads too)
             readings, _ = limit_readings(cache_root, profiles, now_ms, {}, snapshots=False)
-            machines = [m for m in machines if m == "" or m in hosts] or None  # (one that isn't shown isn't one)
             result = recap(sources, back, accounts_asked, now_ms, home, usage, load_added(cache_root), span, first_ms, readings,
                            machines, not_here, others_from)
             result["currency"] = currency_of(currency, cache_root, now_ms / 1000)

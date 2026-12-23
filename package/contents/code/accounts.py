@@ -181,6 +181,14 @@ def note_logged_out(cache_root, profile, out):
     td.write_json_atomic(path, data)
 
 
+def forget_hidden(key, home):
+    """An account that was removed, or is added now, isn't hidden: a new one of that name shows."""
+    try:
+        td.change_hidden(td.cache_dir(home), "accounts", forget=[key])
+    except OSError:
+        pass
+
+
 # ---------------------------------------------------------------- claude-NAME commands
 
 
@@ -463,6 +471,23 @@ def hand_over(profile, profiles, home, preferred=None):
     return done, ""
 
 
+def settings_note_follows(home):
+    """What cleanup.py noted of a settings.json (its cleanupPeriodDays before
+    Talpy Den changed it: load_changed), by the file's path, goes along with
+    one hand_over moved: the link left in its place says where to, until the
+    folder goes to the Trash."""
+    path = td.state_dir(td.cache_dir(home)) / td.CLEANUP_CHANGED_FILE
+    if not path.exists():
+        return
+    with td.claude_settings_lock(home):
+        data = td.read_json(path)
+        files = data.get("files") if isinstance(data, dict) else None
+        moved = {k: os.path.realpath(k) for k in files if os.path.realpath(k) != k} if isinstance(files, dict) else {}
+        if moved:
+            stay = {k: v for k, v in files.items() if k not in moved}
+            td.write_json_atomic(path, {"files": {**stay, **{to: files[k] for k, to in moved.items()}}}, private=True)
+
+
 def not_removable(profile, profiles, home, vscode_on, chats):
     """Why the profile can't be removed here, or ""."""
     if profile.path.parent != home or not profile.path.name.startswith(".claude-"):
@@ -614,6 +639,7 @@ def add_account(home, extra, name, share_from=None, with_command=False):
             return False, f"No Claude profile called {share_from} to share settings with", None
     folder = home / f".claude-{name}"
     folder.mkdir(mode=0o700)
+    forget_hidden(folder.name, home)
     (folder / ".profile-name").write_text(name + "\n", encoding="utf-8")
     shared = share_into(source, folder, home) if source is not None else []
     profile = td.Profile(folder, home)
@@ -784,6 +810,10 @@ def remove_account(home, extra, key):
         return False, f"{profile.label} isn't removed: {why}"
     # what the other accounts link to in it moves to them (the default account first)
     handed, why = hand_over(profile, profiles, home, vscode_on or td.plain_profile(home, profiles))
+    try:
+        settings_note_follows(home)
+    except OSError as exc:
+        why = why or f"Talpy Den's note of its cleanupPeriodDays can't be written ({exc.strerror or exc})"
     if why:
         return False, f"{profile.label} isn't removed: {why}" + (f" ({hand_over_text(handed, True)})" if handed else "")
     claude = claude_path(home)
@@ -808,6 +838,7 @@ def remove_account(home, extra, key):
         notes.append(said)
     name = move_to_trash(profile.path, home)
     note_logged_out(td.cache_dir(home), profile, False)
+    forget_hidden(profile.key, home)
     message = f"Removed {profile.label}: {short(profile.path, home)} is in the Trash ({name}), without its login"
     if handed:
         notes.insert(0, hand_over_text(handed, True))

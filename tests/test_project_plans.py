@@ -502,6 +502,47 @@ class MoveTests(ProjectPlanFixture):
         self.assertEqual((self.app / ".claude/plans/calm-red-owl.md").read_text(), "# The plan\n\nSteps.\n")
         self.assertEqual((self.home / ".local/share/Trash/files/calm-red-owl.md").read_text(), "# Another one\n\nSteps.\n")
 
+    def test_a_move_that_fails_changes_no_setting(self):
+        local, plans = self.app / ".claude/settings.local.json", self.app / ".claude/plans"
+        write(plans, "a file")
+        for args in (("--describe",), ()):
+            moved = self.move(*args)
+            self.assertEqual((moved["ok"], moved["message"]),
+                             (False, "~/repos/app/.claude/plans is a file, not a folder: a plan can't go there"))
+        plans.unlink()
+        with mock.patch.object(sharing, "place", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(self.move()["message"], "Couldn't move it: No space left on device")
+        self.assertTrue(self.src.is_file())
+        self.assertFalse(local.exists())
+        # a file of settings it can't change is said before the plan goes
+        write(local, "{,}")
+        self.assertEqual(self.move()["message"], "Couldn't move it: settings.local.json isn't a JSON object: left it as it is")
+        self.assertEqual((self.src.is_file(), list(plans.iterdir()) if plans.exists() else []), (True, []))
+        local.unlink()
+        # the setting can't be written once the plan is there: it says so
+        with mock.patch.object(sharing, "add_plans_setting", side_effect=OSError(28, "No space left on device")):
+            moved = self.move()
+        self.assertEqual((moved["ok"], moved["message"]),
+                         (True, "Moved the plan to ~/repos/app/.claude/plans, but ~/repos/app/.claude/settings.local.json couldn't be "
+                                "changed (No space left on device): Claude's chats there won't find it by its name"))
+        self.assertEqual((self.src.exists(), (plans / "calm-red-owl.md").is_file()), (False, True))
+
+    def test_a_move_cut_off_is_finished_when_asked_again(self):
+        there = self.app / ".claude/plans"
+        there.mkdir(parents=True)
+        os.link(self.src, there / "calm-red-owl.md")   # (killed before the account's link went)
+        self.assertFalse(self.move("--describe")["exists"])
+        moved = self.move()
+        self.assertTrue(moved["ok"], moved)
+        self.assertEqual(([p.name for p in there.iterdir()], self.src.exists()), (["calm-red-owl.md"], False))
+        self.assertEqual(json.loads((self.app / ".claude/settings.local.json").read_text()), {"plansDirectory": ".claude/plans"})
+        # the same with another plan of that name there, both kept
+        src = self.plan(self.home / ".claude-work/plans/calm-red-owl.md", "The next plan", ago=0)
+        os.link(src, there / "calm-red-owl-2.md")
+        moved = self.move("--if-exists", "keep")
+        self.assertEqual((moved["ok"], moved["slug"]), (True, "calm-red-owl-2"), moved)
+        self.assertEqual((sorted(p.name for p in there.iterdir()), src.exists()), (["calm-red-owl-2.md", "calm-red-owl.md"], False))
+
     def test_git_says_whether_it_would_show_up(self):
         import shutil
         import subprocess

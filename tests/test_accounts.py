@@ -413,6 +413,19 @@ class RemoveTests(Home):
         self.assertTrue((self.trash() / "files/.claude-work.2/.profile-name").exists())
         self.assertNotIn(".claude-work", {a["key"] for a in self.listed().values()})
 
+    def test_what_claudes_cleanup_said_follows_shared_settings(self):
+        # (cleanup.py's note of cleanupPeriodDays, by the file's path: it's side's file from now on)
+        settings = self.home / ".claude-work/settings.json"
+        write(settings, {"cleanupPeriodDays": 3650})
+        self.assertTrue(self.add("side", share_from=".claude-work")[0])
+        note = td.state_dir(td.cache_dir(self.home)) / td.CLEANUP_CHANGED_FILE
+        was = {"had": True, "value": 14, "made": False}
+        td.write_json_atomic(note, {"files": {str(settings): was, str(self.home / "other.json"): {"had": False}}})
+        ok, message = accounts.remove_account(self.home, [], ".claude-work")
+        self.assertTrue(ok, message)
+        self.assertEqual(json.loads(note.read_text())["files"], {str(self.home / ".claude-side/settings.json"): was,
+                                                                 str(self.home / "other.json"): {"had": False}})
+
     def test_login_never_reaches_the_trash(self):
         os.environ["LOGOUT_FAILS"] = "1"
         ok, message = accounts.remove_account(self.home, [], ".claude-work")
@@ -799,6 +812,19 @@ class HideTests(LinkedHome):
             self.assertEqual(remote.accounts("lab", ["--hide", ".claude-work"])["message"],
                              "work is hidden. Its chat that keeps going won't go on by itself any more")
         self.assertEqual([k["chat"] for k in td.load_keep(cache_root)["chats"]], [other])
+
+    def test_a_new_account_of_a_hidden_ones_name_shows(self):
+        hide = lambda: self.assertTrue(accounts.hide_account(self.home, [], ".claude-side", True)[0])
+        self.assertTrue(self.add("side")[0])
+        hide()
+        ok, message = accounts.remove_account(self.home, [], ".claude-side")
+        self.assertTrue(ok, message)
+        self.assertEqual(td.load_hidden(td.cache_dir(self.home))["accounts"], {})
+        self.assertTrue(self.add("side")[0])
+        hide()
+        os.rename(self.home / ".claude-side", self.home / "elsewhere")   # (or removed by hand)
+        self.assertTrue(self.add("side")[0])
+        self.assertFalse(self.listed()[".claude-side"]["hidden"])
 
     def test_not_the_default_nor_the_last_one_shown(self):
         ok, message = accounts.hide_account(self.home, [], ".claude-personal", True)

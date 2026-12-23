@@ -376,6 +376,30 @@ class PlanComesAlongTests(SharedFixture):
         self.assertTrue(os.path.samefile(self.plan(WORK), self.plan(PERSONAL)))
         self.assertEqual(self.trash(), [])
 
+    def share(self, source, into=PERSONAL):
+        return sharing.plan_sharing(self.profiles(), self.SLUG, source, True, into, self.home)
+
+    def test_shared_again_on_its_own_the_older_one_goes_to_the_trash(self):
+        self.plan(WORK).write_text("# Calm plan\n\n1. Do it\n")
+        self.rewrite(WORK, "# Calm plan\n\n1. Do it\n2. More\n", self.now + 20)
+        self.assertEqual(self.share(PERSONAL, WORK), (False, "Not shared: work has a newer version of this plan"))
+        self.assertEqual(self.share(WORK), (True, "Plan shared: it's on personal, work now. The older one on personal is in the Trash."))
+        self.assertTrue(os.path.samefile(self.plan(WORK), self.plan(PERSONAL)))
+        self.assertIn("2. More", self.plan(WORK).read_text())
+        self.assertEqual(self.trash(), [f"{self.SLUG} (older copy).md"])
+        self.assertEqual(self.share(WORK), (True, "This plan is on personal, work already."))
+        # under another title it's the same plan while both accounts have the chat that made it, and only then
+        self.rewrite(WORK, "# Calmer\n", self.now + 30)
+        td.change_plan_projects(self.cache_root(), put={self.SLUG: {"cwd": "/p", "project": "/p", "chat": self.CHAT, "profile": WORK, "at": 1}})
+        other = self.home / "other-plan"
+        os.link(self.plan(PERSONAL), other)
+        self.assertTrue(self.share(WORK)[0])
+        self.assertEqual(self.plan(PERSONAL).read_text(), "# Calmer\n")
+        os.replace(other, self.plan(PERSONAL))
+        self.chat(PERSONAL).unlink()
+        self.assertEqual(self.share(WORK), (False, "Not shared: personal already has another plan of that name"))
+        self.assertIn("2. More", self.plan(PERSONAL).read_text())
+
     def test_it_says_when_it_didnt_come_along(self):
         self.rewrite(PERSONAL, "# Calm plan, changed\n", self.now + 20)
         real = sharing.device
@@ -534,7 +558,7 @@ class StoreTests(SharedFixture):
             real(link, stored)
         with mock.patch.object(sharing, "link_into", full):
             ok, message = sharing.share(self.profiles(), self.CHAT, self.profiles(), self.root)
-        self.assertEqual((ok, message), (False, "Couldn't share the chat: [Errno 28] No space left on device"))
+        self.assertEqual((ok, message), (False, "Couldn't share the chat: No space left on device"))
         self.as_it_was()
         # one another account has a different chat of that id for: refused before anything is done
         write(self.chat(PERSONAL), "{}\n")
@@ -603,6 +627,20 @@ class StoreTests(SharedFixture):
         self.assertEqual((os.readlink(link), self.files(mine)), (str(mine), ["abc@v1"]))
         self.assertTrue(sharing.delete(self.profiles(), "chat", self.CHAT, None, self.root, self.home)["ok"])
         self.assertEqual((os.path.lexists(link), self.files(mine)), (False, ["abc@v1"]))
+
+    def test_two_accounts_with_one_projects_folder_give_its_undo_history(self):
+        # (lab lists the chat too, with no undo history of its own: it was looked at first, and gave an empty one)
+        os.symlink(self.home / WORK / "projects", self.home / LAB / "projects")
+        self.move(PERSONAL)
+        for p in (WORK, PERSONAL, LAB):
+            self.assertEqual(self.files(self.beside(p, "file-history")), ["abc@v1"], p)
+        # shared like that before: the daily run puts it right
+        os.unlink(self.beside(WORK, "file-history"))
+        os.rename(self.root / "-repos-app" / f"{self.CHAT}.file-history", self.beside(WORK, "file-history"))
+        (self.root / "-repos-app" / f"{self.CHAT}.file-history").mkdir()
+        self.assertEqual(sharing.settle(self.profiles(), self.root), (0, []))
+        for p in (WORK, PERSONAL, LAB):
+            self.assertEqual(self.files(self.beside(p, "file-history")), ["abc@v1"], p)
 
     def test_an_account_whose_projects_folder_is_the_same_still_shows_it(self):
         os.symlink(self.home / WORK / "projects", self.home / LAB / "projects")
@@ -699,6 +737,14 @@ class CutOffTests(StoreTests):
     def test_a_move_cut_off_is_whole_when_moved_again(self):
         self.assertGreater(self.every_step(lambda: None, lambda: self.move(PERSONAL),
                                            lambda: (self.move(PERSONAL), self.whole_on(PERSONAL), self.whole_on(WORK))), 15)
+
+    def test_a_move_cut_off_is_whole_after_the_daily_run(self):
+        def then():
+            sharing.settle(self.profiles(), self.root)
+            for on in (WORK, PERSONAL):
+                if self.chat(on).exists():
+                    self.whole_on(on)
+        self.every_step(lambda: None, lambda: self.move(PERSONAL), then)
 
     def test_kept_on_the_other_account_after_it_was_cut_off(self):
         for swap in (sharing.swap, mock.Mock(side_effect=OSError(22, "Invalid argument"))):  # (NFS can't exchange two folders)
@@ -1140,7 +1186,7 @@ class CleanupTests(SharedFixture):
         with mock.patch.object(td, "starting_chats", side_effect=lambda profiles: next(looks)):
             self.assertEqual(self.sweep().chats, 0)
         self.assertTrue(self.chat(WORK).exists() and self.chat(PERSONAL).exists())
-        self.assertEqual(self.sweep().chats, 2)   # (each account's)
+        self.assertEqual(self.sweep().chats, 1)
 
     def test_the_copy_in_use_keeps_its_folders(self):
         self.move(PERSONAL)
