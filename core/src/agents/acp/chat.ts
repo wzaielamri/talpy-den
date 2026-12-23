@@ -38,7 +38,7 @@ import type * as acp from "@agentclientprotocol/sdk";
 import { shortLine, showControls, UNSEEN_CHARS } from "../../shared/model";
 import { answerText, type ChatConfigOption, OPTION_NAME_CHARS } from "../../shared/pane";
 import type { Answers, Question } from "../../shared/types";
-import { isNamed, withoutLinks } from "./links";
+import { isNamed, withoutLinks } from "./linksBack";
 
 export type { ChatConfigOption };
 
@@ -644,7 +644,7 @@ function said(s: AcpChatState, as: "you" | "reply" | "thinking", u: acp.ContentC
   const messageId = u.messageId ?? null;
   const last = s.entries[s.entries.length - 1];
   if (as === "you") {
-    // (without the links your words name, given back as the agent has them: links.ts)
+    // (without the links your words name, given back as the agent has them: linksBack.ts)
     const words = last?.kind === "you" && (last.messageId === undefined || last.messageId === messageId) ? last.text : "";
     if (u.content.type !== "text") {
       if (isNamed(text, words, s.cwd)) return;

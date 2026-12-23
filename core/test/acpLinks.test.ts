@@ -5,7 +5,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { fileLinks, LINK_BYTES, withoutLinks } from "../src/agents/acp/links";
+import { fileLinks, LINK_BYTES, LINKS_MAX } from "../src/agents/acp/links";
+import { withoutLinks } from "../src/agents/acp/linksBack";
 
 test("a file named with @ in the chat's folder is a link, once; another word, a folder, a file outside it: none", async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-links-")));
@@ -70,6 +71,9 @@ test("what looks like a link given back but isn't one of your message's stays, a
                        `Fix @a.ts${READ}\nContent from @b.ts:\nx`, `What does "${READ}" mean?`, "Read @a.ts [@a.ts](https://example.org/a.ts) ", "file:///w/%zz @/w/%zz", " \n"])
     assert.equal(withoutLinks(typed, "", "/w"), typed);
   for (const typed of ["[@b.ts](file:///w/b.ts)", "and @/w/b.ts", "/w/b.ts", "/w/a.ts is it"]) assert.equal(withoutLinks(typed, "See @a.ts", "/w"), typed);
+  // (all a message can go with; a name that leads elsewhere in the folder first)
+  const names = Array.from({ length: LINKS_MAX }, (_, i) => `f${i}.ts`), many = `See ${names.map((n) => `@./lib/../${n}`).join(" ")}`;
+  assert.equal(withoutLinks(many + names.map((n) => ` @/w/${n}`).join(""), "", "/w"), many);
   // (one named in the terminal, where the agent adds no link)
   assert.equal(withoutLinks(`Fix @a.ts now${READ}\nContent from @a.ts:\nx`, "", "/w"), "Fix @a.ts now");
 });
