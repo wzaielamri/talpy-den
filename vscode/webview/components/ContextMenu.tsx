@@ -45,8 +45,8 @@ export interface MenuPalette { label?: string; palette: { id: string; label: str
 // (a part of the caller's own among its rows: words the keyboard goes past, or, with field, a text field ↑ ↓ go to: while
 // it has the keyboard, every key but ↑ ↓ Tab Escape is its own, and the pointer doesn't take the keyboard from it)
 export interface MenuPart { part: ComponentChildren; field?: boolean }
-// at the pointer; under its button, its end at the button's (start: its start at the button's); or at a row (Shift+F10, the ContextMenu key), as VS Code's
-// lists open theirs at the focused row
+// at the pointer; under its button, its end at the button's (start: its start at the button's); or at a row (Shift+F10,
+// the ContextMenu key), as VS Code's lists open theirs at the focused row
 export type MenuAt = { x: number; y: number } | { under: HTMLElement; start?: boolean } | { row: HTMLElement };
 
 // A menu's width (the menu's or a submenu's, its height capped already): its widest row's, read at the window's top left
@@ -113,7 +113,8 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
   const anchorOf = () => ("under" in props.current.at ? props.current.at.under : null); // (read as used: the button may be drawn again)
   const under = "under" in p.at ? p.at.under : null;
   // (its rows as drawn: they change while it's open, it's placed again)
-  const shape = JSON.stringify(p.groups.map((g) => g.map((r) => ("part" in r ? "" : "heading" in r ? r.heading : "palette" in r ? r.palette.length : r.id || r.label))));
+  const shape = JSON.stringify(p.groups.map((g) => g.map((r) =>
+    ("part" in r ? "" : "heading" in r ? r.heading : "palette" in r ? r.palette.length : r.id || r.label))));
   const hadKeyboard = useRef(false); // (the menu had the keyboard as it was last drawn)
 
   // Open: where it goes, inside the window, as VS Code's context view places it (util/menuPlace.ts); its size read once

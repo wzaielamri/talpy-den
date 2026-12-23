@@ -52,7 +52,7 @@ let lastView = PAGE_VIEW;
 // The view with the keyboard (a tile's id; the page's view is always 1), null: none (the dashboard's part has it)
 export const activeView: Store<number | null> = createStore<number | null>(null);
 
-// The page's popups, over every view: the chat menu's layer (components/ChatMenu.tsx), a tile's menus' (ChatView.tsx),
+// The page's popups, over every view: the chat menu's layer (components/ChatMenu.tsx), a view's menus' (ViewMenu.tsx),
 // the dialogs and the command menu. What's pressed or focused there is no view's, and keeps the one with the keyboard
 export const POPUPS = ".chat-menu-layer, .chat-popups, #dialogs, #commands";
 const inPopup = (node: Node | null): boolean => {

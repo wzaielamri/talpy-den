@@ -5,7 +5,7 @@
 // extension: pane.py --made, a picture as a data: URL, a video by its file's address in Talpy
 // Den's folder), again at each unfold (the file as it is now; a picture Claude read: what it saw,
 // from the transcript). A picture's and a video's line has Open and Save as… at its right, shown on
-// hover or focus (and in its right-click menu: ChatView's EditMenu), folded or not: an SSH host's,
+// hover or focus (and in its right-click menu: ChatView's editGroups), folded or not: an SSH host's,
 // or a picture Claude saw that isn't here any more, is brought here first (the core's madeHere);
 // one that can't be, they say why
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";

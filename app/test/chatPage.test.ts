@@ -438,6 +438,49 @@ describe("the chat's own menus are the dashboard's: their keys, the keyboard bac
   });
 });
 
+describe("a long reply that comes while you read", () => {
+  test("stays open on a host whose clock is behind or ahead; those that were there fold, but the last", skip, async () => {
+    for (const minutes of [-5, 5]) {
+      await show(`idle=1&where=background&host=lab&fold=1&more=1&clock=${minutes}`);
+      await page.locator('.pane-list > [data-key="f6"]').waitFor({ timeout: 5000 });
+      const open = await page.locator(".pane-list > [data-key] .pane-fold-more").evaluateAll((all) =>
+        Object.fromEntries(all.map((b) => [(b as HTMLElement).dataset.fold, b.getAttribute("aria-expanded")])));
+      assert.deepEqual([open.f1, open.f2, open.f5, open.f6], ["false", "false", "true", "true"], `${minutes} minutes: ${JSON.stringify(open)}`);
+    }
+  });
+});
+
+describe("dictating", () => {
+  test("at the five minutes the recorder keeps, it stops by itself, writes down what there is and says so", skip, async () => {
+    // (the recorder's own limit, and the page's)
+    const [recorder, chat] = [path.join(VSCODE, "..", "package", "contents", "code", "dictate.py"), path.join(VSCODE, "webview", "chat", "ChatView.tsx")]
+      .map((f) => fs.readFileSync(f, "utf8"));
+    assert.equal(/^LONGEST_S = (\d+)$/m.exec(recorder)?.[1], /^const DICTATE_MAX_S = (\d+);$/m.exec(chat)?.[1]);
+    await show("idle=1&where=background");
+    const asked = () => page.evaluate(() => (window as unknown as { asked: string[] }).asked);
+    await page.evaluate(() => {
+      const all: string[] = ((window as unknown as { asked: string[] }).asked = []);
+      addEventListener("harness-post", (e) => {
+        const m = (e as CustomEvent<{ type: string; action?: string }>).detail;
+        if (m.type === "dictate") all.push(m.action ?? "");
+      });
+      window.postMessage({ type: "dictation", state: "recording" }, "*");
+    });
+    await page.locator(".pane-mic.on", { hasText: /Stop: write it down · [12]s/ }).waitFor({ timeout: 4000 });
+    assert.deepEqual(await asked(), []);
+    await page.evaluate(() => {
+      const now = Date.now.bind(Date);
+      Date.now = () => now() + 299_000;
+    });
+    assert.ok(await until(async () => (await asked()).length === 1, 4000));
+    await awhile(1500);
+    assert.deepEqual(await asked(), ["toggle"], "once");
+    await page.evaluate(() => window.postMessage({ type: "dictation", state: "", text: "Fix week 53", message: "" }, "*"));
+    await page.locator(".pane-info", { hasText: "Stopped at five minutes" }).waitFor({ timeout: 2000 });
+    assert.equal(await page.locator("textarea.pane-reply").inputValue(), "Fix week 53 ");
+  });
+});
+
 describe("what a screen reader is told", () => {
   test("whose each message is, what the chat asks as it comes, and what couldn't be sent", skip, async () => {
     await show("idle=1&where=background");
@@ -609,7 +652,7 @@ describe("a picture's Open and Save as…", () => {
     await line.hover();
     const save = acts("w1/made/1").getByRole("button", { name: "Save as…" });
     assert.ok(await until(async () => (await save.getAttribute("aria-disabled")) === "true", 3000), "once its unfolding says it's too big");
-    assert.equal(await save.getAttribute("title"), "It's too big to bring here from the SSH host");
+    assert.equal(await save.getAttribute("title"), "It's too big to bring here from lab");
     await save.dispatchEvent("click");   // (Playwright clicks no aria-disabled button: as a click would come)
     await act("w1/made/0", "Open");   // (a small one of the host's: brought here, then opened)
     assert.ok(await until(async () => (await asked()).length === 1, 2000));

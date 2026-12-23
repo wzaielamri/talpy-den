@@ -10,8 +10,8 @@
 // its chat area (place "tile"). Each has its own channel (what it says and is
 // told), config, state, keys (they act only while it has the keyboard), find
 // bar, menus and panels, and size (its root's, .chat-view, which holds its
-// fixed panels); the page's dialogs and command menu are the page's. A tile's
-// menus draw in a layer over the page, in the window (Popup); in the app, what's
+// fixed panels); the page's dialogs and command menu are the page's. Its
+// menus draw in a layer over the page, in the window (ViewMenu.tsx); in the app, what's
 // in its box is its chat's other place's too (draftChanged: its window, its tile).
 //
 // A tile is either form of one view, its frame (area/Frame.tsx) over it: full, the whole Talpy Chat but
@@ -144,6 +144,9 @@ function TurnMeta({ turn, shown }: { turn: TurnSoFar; shown: boolean }) {
   }, [turn.startedAt, shown]);
   return <span class="pane-working-meta" title={turnHint(turn, now)}>{turnText(turn, now)}</span>;
 }
+
+// The longest a dictation records (dictate.py LONGEST_S: its recorder stops then)
+const DICTATE_MAX_S = 300;
 
 // Talpy Chat's right-click menu (Plasma's EditMenu.qml: the same items, words and keys): on the
 // conversation, Copy (what's selected), Copy message (as its Copy button) and Select all (every
@@ -878,12 +881,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // step's output). Unsaid, a long text folds if it was there when the tab first read the chat (but
   // Claude's last reply then); one that comes in while it's open doesn't (you watch it come). Only
   // a click, a search's step into it and Ctrl+O change one: Ctrl+O unfolds every long text and
-  // answered question or plan (not a step's details), again: back to how each one was
+  // answered question or plan (not a step's details), again: back to how each one was.
+  // Which came in later goes by the newest item's own time at that read (at; a view further back: none known till the
+  // newest part is read): an SSH host's clock may be minutes off this computer's. Yours on their way are new
   const [allOpen, setAllOpen] = useState(false);
   const beforeAll = useRef<Record<string, boolean>>({});
   const firstRead = useRef<{ at: number; last: string } | null>(null);
   const whole = (key: string, at: number | null | undefined) =>
-    open[key] ?? (allOpen || !firstRead.current || key === firstRead.current.last || (at ?? 0) > firstRead.current.at);
+    open[key] ?? (allOpen || !firstRead.current || key === firstRead.current.last || (at ?? 0) > firstRead.current.at || key.startsWith("pending-"));
   const [text, setText] = useState(kept?.draft ?? "");
   const [askHow, setAskHow] = useState<boolean | "panel">(false);   // (asked how it goes: true, a terminal that takes no text; "panel", a chat that isn't open, last open in VS Code's Claude panel)
   // (warn: it went, but something didn't: the caution colour)
@@ -1403,7 +1408,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     return () => scrolls?.removeEventListener("scroll", close, true);
   }, [chipMenu, editMenu, ctxMenu]);
 
-  // The microphone: record, then whisper writes it down on this computer
+  // The microphone: record, then whisper writes it down on this computer. The recorder keeps DICTATE_MAX_S: once they're
+  // over, what there is is written down by itself, and the line under the box says so
   const [dictating, setDictating] = useState<"" | "starting" | "recording" | "writing" | "model" | "setup">("");
   const [recordedAt, setRecordedAt] = useState(0);
   const [offerModel, setOfferModel] = useState(""); // (the engine that needs one)
@@ -1411,9 +1417,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [, tickRecording] = useState(0);
   useEffect(() => {
     if (dictating !== "recording") return undefined;
-    const t = setInterval(() => tickRecording((n) => n + 1), 1000);
+    const t = setInterval(() => {
+      if (Date.now() - recordedAt < DICTATE_MAX_S * 1000) return tickRecording((n) => n + 1);
+      clearInterval(t);
+      post({ type: "dictate", action: "toggle" });
+      setInfo({ ok: true, message: "Stopped at five minutes. Dictate again to go on." });
+    }, 1000);
     return () => clearInterval(t);
-  }, [dictating]);
+  }, [dictating, recordedAt]);
 
   // Dropped on the tab: files from VS Code's Explorer (held Shift) by their
   // paths (a picture goes in as one, a file is named), pictures from
@@ -1656,7 +1667,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           laterFrom.current = null;
         }
         else if (!a.unchanged) {
-          if (!firstRead.current && a.items?.length) firstRead.current = { at: Date.now(), last: lastReply(a.items)?.key ?? "" };
+          if (a.items?.length && (!firstRead.current || (firstRead.current.at === Infinity && !a.past)))
+            firstRead.current = { at: a.past ? Infinity : Math.max(...a.items.map((it) => it.at ?? 0)),
+                                  last: firstRead.current?.last ?? lastReply(a.items)?.key ?? "" };
           const el = list.current;
           if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; // (on another tab: as when you left)
           // (Show earlier asked: what you read now stays where it is as this answer is drawn, the older part above it;
@@ -3720,8 +3733,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             onClick={() => post({ type: "openWindow" })}
           />
         ) : (
+          // (its terminal's icon: the window icon is a tile's Open in its own window, beside it; a panel has no terminal)
           <IconButton
-            icon={I.openWindow}
+            icon={chat.where === "claude" ? I.openWindow : I.terminal}
             label="Open its window"
             title={keyed("Open its window", "openWindow") + "\nThe terminal or Claude Code panel the chat runs in; a chat that isn't running reopens in a terminal, or in a Claude Code panel where Click opens says so."}
             onClick={() => post({ type: "openWindow" })}
@@ -4364,7 +4378,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                 </button>
                 <button
                   type="button"
-                  class="btn"
+                  class={marked ? "btn secondary" : "btn"}
                   title={marked ? "Click to mark it not reviewed." : "Its ±N on the dashboard is no longer highlighted, until it changes files again."}
                   onClick={() => post({ type: "reviewed", on: !marked })}
                 >
