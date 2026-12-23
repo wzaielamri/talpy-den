@@ -1190,9 +1190,10 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     `compact_boundary` (a system entry, `parentUuid` null) and the `isCompactSummary` user entry under it, so a
     part is a transcript of its own: such a boundary, a note that the start is left out, and the chat's entries
     from your message that starts the turn on (the first one's `parentUuid` the note's). `claude --resume ID`
-    finds an id only in the project folder of the folder it runs in (no path form), so the part is written
-    beside the chat, under `51de51de-c0de-4…` (SIDE_COPY_PREFIX, which every reader of transcripts skips), and
-    deleted once the copy says the side question started. Every entry's `sessionId` AND `session_id` are the
+    finds an id only in the project folder of the folder it runs in (no path form), so a side question runs in the
+    folder the chat started in (Claude files it under that one; its `cd`s move only the later entries' `cwd`), and
+    the part is written beside the chat, under `51de51de-c0de-4…` (SIDE_COPY_PREFIX, which every reader of
+    transcripts skips), and deleted once the copy says the side question started. Every entry's `sessionId` AND `session_id` are the
     part's: a `session_id` naming the chat is how a chat Claude moved to the background is told
     (LinkCache.moved_from), and a part that kept it moved the chat's side questions and marks to the part (seen
     with 1.20.0 installed). Size: what Claude read for its newest reply less what it had read and written by

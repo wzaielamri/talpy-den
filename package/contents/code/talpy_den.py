@@ -10249,13 +10249,12 @@ def background_unready(profile, folder, home, claude="claude"):
     no claude command, or one too old. It starts nothing: a caller that ends
     a chat's Claude for it to go on there asks first, so none is ended for
     nothing."""
-    import shutil
     if not os.path.isdir(folder):
         return f"The folder {short_folder(folder, home)} isn't there"
     why = untrusted(profile, folder, home)
     if why:
         return why
-    if claude == "claude" and not shutil.which(claude):   # (find_claude's: none anywhere)
+    if claude_missing(claude):
         return no_claude()
     version = claude_version(claude, user_environ().get("PATH"))
     return claude_too_old(version, claude) if version and version_key(version) < BG_FROM else None
@@ -16317,6 +16316,12 @@ def this_machine():
     """This machine by name (an SSH host's own, where this runs there)."""
     import socket
     return socket.gethostname().split(".")[0] or "this computer"
+
+
+def claude_missing(claude):
+    """Whether claude, as find_claude gives it, is no command at all (its "claude": none found anywhere)."""
+    import shutil
+    return claude == "claude" and not shutil.which(claude)
 
 
 def no_claude():

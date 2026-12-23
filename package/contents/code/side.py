@@ -396,10 +396,12 @@ def ask(home, extra_dirs, profile_key, chat_id, question, pick="", history=(), c
             profile, chat_id = moved, now_id
     path = td.transcript_path(profile, chat_id)
     model = pick or td.chat_model(home, profile, chat_id, path)[0] or ""
-    folder = td.chat_folder(path) or str(home)
-    if not os.path.isdir(folder):
-        folder = str(home)
+    # (from the folder it started in, which Claude files it under: --resume finds it, and a part beside it, only from
+    # there; Claude's own cd moves the last one)
+    folder = next((f for f in (td.start_folder(path), td.chat_folder(path)) if f and os.path.isdir(f)), str(home))
     claude = claude or td.find_claude(home, ask_shell=True)
+    if td.claude_missing(claude):
+        return {"ok": False, "message": td.no_claude()}
     part, part_path, resume = None, None, chat_id
     if since:
         try:

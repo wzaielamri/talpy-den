@@ -3158,6 +3158,12 @@ class TalpyChatHookTests(SendFixture):
         self.assertEqual((answer["ok"], answer["maybe"]), (False, True))
         self.assertIn("the chat may have started there", answer["message"])
 
+    def test_without_a_claude_command_it_says_so(self):
+        with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}), mock.patch.object(td, "find_claude", return_value="claude"):
+            answer = self.cli("--start", ".claude-work", "--cwd", str(self.folder), "--text", "Fix the tests")
+            self.assertEqual((answer["ok"], answer["message"]), (False, td.no_claude()))
+        self.assertTrue(td.no_claude().startswith("Can't find the claude command on "))
+
     def test_a_job_record_that_never_names_its_chat(self):
         with mock.patch.object(pane, "JOB_RECORD_WAIT_S", 0.2):
             (self.home / ".claude-work/jobs").mkdir(parents=True, exist_ok=True)
@@ -6032,6 +6038,29 @@ class SideQuestionTests(SideFixture):
         run = self.calls()[0]
         self.assertEqual((run["path"], run["userPath"]), (yours, None))
         self.assertFalse(planted.exists(), "never the chat folder's claude")
+
+    def test_in_the_folder_claude_files_the_chat_under(self):
+        # (claude --resume finds a chat, and a part of one, only from the folder it started in; Claude's cd moves the last)
+        (self.folder / "app").mkdir()
+        t = self.now - 100
+        filed = self.home / ".claude-work/projects" / td.mangle(str(self.folder)) / f"{SID}.jsonl"
+        write(filed, lines(dict(prompt("fix it", t, cwd=str(self.folder)), uuid="u1"),
+                           dict(text_reply("Done.", t + 1, "m1", "end_turn"), cwd=str(self.folder / "app"), uuid="u2")))
+        if filed != self.transcript:
+            self.transcript.unlink()
+        for more in ((), ("--from", "u1")):
+            got = self.ask("why that file?", *more)
+            self.assertTrue(got["ok"], got)
+            self.assertEqual([c["cwd"] for c in self.calls() if "cwd" in c][-1], str(self.folder))
+        # (that folder gone: where it last ran)
+        self.assertEqual(td.chat_folder(filed), str(self.folder / "app"))
+        with mock.patch.object(td, "start_folder", return_value="/nonexistent/repo"):
+            self.ask("and now?")
+        self.assertEqual([c["cwd"] for c in self.calls() if "cwd" in c][-1], str(self.folder / "app"))
+
+    def test_without_a_claude_command_it_says_so(self):
+        with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}), mock.patch.object(td, "find_claude", return_value="claude"):
+            self.assertEqual(side.ask(self.home, [], "work", SID, "why?"), {"ok": False, "message": td.no_claude()})
 
     def test_a_question_goes_to_a_copy_of_the_chat_and_is_kept(self):
         got = self.ask("why that file?")
