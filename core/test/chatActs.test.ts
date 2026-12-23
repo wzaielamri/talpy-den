@@ -50,7 +50,7 @@ function dashOf(state: ViewState) {
   const dash = {
     demo: false, currentHost: undefined, state: () => state, opened() {}, isVisible: () => true, setActionError: (m: string) => void errors.push(m),
     setActionInfo() {}, refresh: async () => undefined, pollHost: async () => undefined, hostCheckedAt: () => undefined,
-    claudeCodeInfo: () => ({ available: false, profileKey: null }), moreRecentChat: () => null, moreChat: () => null, openChat: () => null, agentChatOf: () => null, answeringHosts: () => [],
+    claudeCodeInfo: () => ({ available: false, profileKey: null }), moreRecentChat: () => null, moreChat: () => null, openChat: () => null, agentChatOf: () => null, answeringHosts: () => [], agentFolders: () => [], lookAtAgentFolders: async () => undefined,
     onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false,
   } as unknown as Dashboard;
   return { dash, errors };
