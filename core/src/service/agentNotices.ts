@@ -9,7 +9,7 @@
 // though, and only if it still waits: a window that reloads (VS Code's) is back by then, and nothing flashes up; a chat
 // that begins to wait within that moment waits for it too, and a turn that ends then is told at once. The settings are
 // those of the last window that closed (Notify waiting, Notify done and its minimum seconds), and so are the chats'
-// marks (Dashboard.agentNoticeMarks): one with Notify me off is never told, one put aside (Mark as done, Snooze) isn't
+// marks (Dashboard.agentNoticeMarks): one with Notify me off is never told, one put aside (Mark as Done, Snooze) isn't
 // while that holds, as the window's notifier has them (holds.ts; a snooze that ends tells it then). A form's questions
 // and a link to open need a window: told with no buttons. Its sounds and pictures are the window's too (Notify sound:
 // each change's most urgent sound, as the window's tracker has it, played once: none for a snooze's end, nor for one

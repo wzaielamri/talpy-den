@@ -23,14 +23,14 @@ const made = (key: string, m: Partial<NonNullable<PaneItem["made"]>> & { path: s
   made: { type: "picture", name: m.path.split("/").pop()!, size: null, ...m },
 });
 
-test("a made file's folded line: its name and size, or that it isn't there any more", () => {
+test("a made file's folded line: its name and size, or that it isn't there anymore", () => {
   assert.deepEqual([0, 512, 1023, 1024, 1600, 2047, 300 * 1024, 1024 * 1024 - 1, 1024 * 1024, 5.25 * 1024 * 1024].map(madeSize),
                    ["0 B", "512 B", "1023 B", "1 KB", "2 KB", "2 KB", "300 KB", "1024 KB", "1.0 MB", "5.3 MB"]);
   assert.equal(madeSize(null), "");
   assert.equal(madeLine(made("t1/made/0", { path: "/a/icon.svg", size: 2048 })), "icon.svg · 2 KB");
   assert.equal(madeLine(made("t1/made/0", { path: "/p/plans/x.md", type: "plan", size: 3000 }, "Plan: Ship it")), "Plan: Ship it · 3 KB");
   assert.equal(madeLine(made("t1/made/0", { path: "/a/page.html", type: "page" })), "page.html");
-  assert.equal(madeLine(made("t1/made/0", { path: "/tmp/shot.png", size: 90, gone: true })), "shot.png · not there any more");
+  assert.equal(madeLine(made("t1/made/0", { path: "/tmp/shot.png", size: 90, gone: true })), "shot.png · not there anymore");
 });
 
 test("unfolding asks for the file as it is now, or what Claude saw; nothing for a file gone or another file", () => {
@@ -63,7 +63,7 @@ test("the tab gets a made file only if the conversation shows it: a picture as a
     "/tmp/shot.png": { ok: true, type: "picture", mime: "image/png", data: "iVBORw0K", size: 6, seen: true },
     [plan]: { ok: true, type: "plan", text: "# Ship it", cut: false, size: 9 },
     "/a/evil.png": { ok: true, type: "picture", mime: "text/html", data: "PGI+", size: 3 },
-    "/a/gone.png": { ok: false, gone: true, message: "It isn't there any more" },
+    "/a/gone.png": { ok: false, gone: true, message: "It isn't there anymore" },
   };
   const items: PaneItem[] = [made("w1/made/0", { path: icon }), made("r1/made/0", { path: "/tmp/shot.png", step: "r1" }),
                              made("p1/made/0", { path: plan, type: "plan" }, "Plan: Ship it"),
@@ -95,7 +95,7 @@ test("the tab gets a made file only if the conversation shows it: a picture as a
   assert.deepEqual(await ask({ id: 2, path: "/tmp/shot.png", step: "r1" }), { type: "made", id: 2, ok: true, src: "data:image/png;base64,iVBORw0K" });
   assert.deepEqual(await ask({ id: 3, path: plan }), { type: "made", id: 3, ok: true, text: "# Ship it", cut: false });
   assert.deepEqual(await ask({ id: 4, path: "/a/evil.png" }), { type: "made", id: 4, ok: true });   // (only a picture's type makes a data: URL)
-  assert.deepEqual(await ask({ id: 5, path: "/a/gone.png" }), { type: "made", id: 5, ok: false, message: "It isn't there any more", gone: true });
+  assert.deepEqual(await ask({ id: 5, path: "/a/gone.png" }), { type: "made", id: 5, ok: false, message: "It isn't there anymore", gone: true });
   const before = asked.length;
   assert.deepEqual(await ask({ id: 6, path: "/home/me/.ssh/id_ed25519" }), { type: "made", id: 6, ok: false, message: "Not a file this chat made" });
   assert.deepEqual(await ask({ id: 7, path: "/tmp/shot.png", step: "toolu_other" }), { type: "made", id: 7, ok: false, message: "Not a file this chat made" });

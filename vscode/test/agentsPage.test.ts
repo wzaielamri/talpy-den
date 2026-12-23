@@ -70,7 +70,7 @@ test("Add Agent's steps: Install, Sign in, Ready, each with its words and button
   assert.deepEqual([acts({ ...GEMINI, runner: { ...GEMINI.runner!, found: false } }), acts(CURSOR)], [["Install…", "Check Again"], ["Install Page", "Check Again"]]);
   assert.equal(stepWords({ ...GEMINI, runner: { ...GEMINI.runner!, allowed: true, found: false } }, "lab", "install").text,
     "Gemini CLI isn't installed on lab. It's set to run with npx, which isn't found there.");
-  // (its Allow: New chat's question before goose's first start there, word for word)
+  // (its Allow: New Chat's question before goose's first start there, word for word)
   const generic = { ...GOOSE, found: "/usr/bin/goose", ask: true, ready: true, askWhy: "Other programs are also called goose." };
   assert.deepEqual([stepOf(generic, false), acts(generic)], ["allow", ["Allow"]]);
   assert.deepEqual(stepWords(generic, "lab", "allow"), { text: "Start goose with /usr/bin/goose on lab?", command: "",

@@ -31,7 +31,7 @@ function harness(status: Record<string, unknown>, picks: string[], warn = "") {
 test("nothing writes it down: setting up is offered and runs", async () => {
   recorded.messages.length = 0;
   const h = harness({ ok: false, engine: null, canSetup: true, setupMb: 612, recorder: "pw-record", missing: [], chosen: "auto",
-                      models: [model("base")] }, ["$(cloud-download) Set up dictation"]);
+                      models: [model("base")] }, ["$(cloud-download) Set Up Dictation"]);
   await h.run();
   assert.equal(h.pickers[0].title, "Dictation isn't set up");
   assert.deepEqual(h.calls, [["--status"], ["--setup"]]);
@@ -41,16 +41,16 @@ test("nothing writes it down: setting up is offered and runs", async () => {
 test("a model is downloaded, used or deleted; whisper.cpp's own isn't deleted", async () => {
   const status = { ok: true, engine: "faster-whisper", modelName: "base", chosen: "base", setUp: true, recorder: "pw-record", missing: [],
                    models: [model("base", { installed: true, deletable: true, used: true }), model("small"), model("tiny", { installed: true, deletable: true })] };
-  let h = harness(status, ["small", "$(cloud-download) Download and use it"]);
+  let h = harness(status, ["small", "$(cloud-download) Download and Use It"]);
   await h.run();
   assert.equal(h.pickers[0].title, "Dictation: faster-whisper, the base model");
   assert.deepEqual(h.pickers[0].items, ["$(check) base", "small", "tiny", "Use the best one downloaded", "$(trash) Remove faster-whisper…"]);
   assert.deepEqual(h.calls.at(-1), ["--get-model", "small"]);
-  h = harness(status, ["tiny", "$(check) Use it"]);
+  h = harness(status, ["tiny", "$(check) Use It"]);
   await h.run();
-  assert.deepEqual(h.pickers[1].items, ["$(check) Use it", "$(trash) Delete it"]);
+  assert.deepEqual(h.pickers[1].items, ["$(check) Use It", "$(trash) Delete It"]);
   assert.deepEqual(h.calls.at(-1), ["--use-model", "tiny"]);
-  h = harness(status, ["tiny", "$(trash) Delete it"]);
+  h = harness(status, ["tiny", "$(trash) Delete It"]);
   await h.run();
   assert.deepEqual(h.calls.at(-1), ["--delete-model", "tiny"]);
   h = harness({ ...status, engine: "whisper.cpp", tool: "/usr/bin/whisper-cli", setUp: false,

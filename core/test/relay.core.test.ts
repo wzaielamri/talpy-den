@@ -31,7 +31,7 @@ test("Answer Permission Prompts… turns the hook on here and on each SSH host s
   fake.answer.pick = (items) => items[0];
   await answerPermissionsHere(fake, backend, dash);
   const asked = fake.recorded.picks[0];
-  assert.deepEqual(asked.options, { title: "Permission prompts", placeHolder: "Where can you answer them?" });
+  assert.deepEqual(asked.options, { title: "Permission Prompts", placeHolder: "Where can you answer them?" });
   assert.deepEqual(asked.items.map((i) => [i.label, i.description]), [["Answer them from Talpy Den too", ""], ["$(check) Only in the chats", "on now"]]);
   assert.match(asked.items[0].detail ?? "", /settings\.json \(and on lab\): /);
   assert.deepEqual(calls, [["--relay", "status"], ["--relay", "on"], ["--relay", "on", "--host", "lab"]]);
@@ -71,7 +71,7 @@ test("Live Mode… sets the live hook as picked, says so and checks again; Escap
   fake.answer.pick = (items) => items[1];
   await liveModeHere(fake, backend, dash);
   const asked = fake.recorded.picks[0];
-  assert.deepEqual(asked.options, { title: "Live mode", placeHolder: "When do chats' steps show?" });
+  assert.deepEqual(asked.options, { title: "Live Mode", placeHolder: "When do chats' steps show?" });
   assert.deepEqual(asked.items.map((i) => [i.label, i.description]), [["$(check) Show each step as it happens", "on now"], ["At each check", ""]]);
   assert.deepEqual(calls, [["--live", "status"], ["--live", "off"]]);
   assert.deepEqual(fake.recorded.messages.map((m) => [m.level, m.text]), [["info", "Talpy Den: Live mode: off."]]);

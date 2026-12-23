@@ -77,7 +77,7 @@ export interface AppHostOptions {
   desktop?: AppDesktop; // where the app runs: its settings' defaults and words there (schema.ts specIn), as its settings file's
 }
 
-const CHOOSE_FOLDER = "Choose Folder"; // (the folder dialog's title and button, for New chat's Choose a Folder…)
+const CHOOSE_FOLDER = "Choose Folder"; // (the folder dialog's title and button, for New Chat's Choose a Folder…)
 const SEPARATOR = " — "; // (the Notifier writes `${title} — ${body}`, and gives the title apart: MessageOptions.title)
 const APP_NAME = "Talpy Den";
 

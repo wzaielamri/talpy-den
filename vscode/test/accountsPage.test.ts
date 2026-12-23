@@ -58,7 +58,7 @@ test("Make Default is off on the default, and while canDefault is false", () => 
   assert.equal(button(chosen, "default", ctx({ accounts: [chosen, { ...work, main: true }], linked: false }))?.enabled, false);
 });
 
-test("Log out… is off while chats run on it, with the widget's tip", () => {
+test("Log Out… is off while chats run on it, with the widget's tip", () => {
   assert.deepEqual(button(personal, "logout"), { id: "logout", label: "Sign Out…", enabled: false, tip: "Close its chats first: they'd lose the login." });
   assert.deepEqual(button(work, "logout"), { id: "logout", label: "Sign Out…", enabled: true, tip: "Claude deletes this account's login (claude auth logout)." });
   assert.equal(button(old, "login")?.enabled, true);

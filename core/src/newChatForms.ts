@@ -1,4 +1,4 @@
-// The app's New chat dialog while it's open: its form (shared/newChat.ts), told again whenever what can start changes: a
+// The app's New Chat dialog while it's open: its form (shared/newChat.ts), told again whenever what can start changes: a
 // machine answers with its agents, an account comes in, a model is starred. What it listed and can't start any more
 // stays listed, with why (gone), till it can again: it may be the one picked. Claude's accounts are the caller's; the
 // other agents' entries are read as the search has them now (agents/newChat.ts entries), so this file needs none of
@@ -19,7 +19,7 @@ export interface OtherAgents {
 
 // What it opens on: an entry (by its id: a function's, while it isn't known yet, ""), a machine, or (neither) the
 // default. One asked for that isn't listed yet: none, on its machine, till it is (never another in its place)
-// not: the entry it doesn't open on while another is ready there (the chat's own, for Continue with…)
+// not: the entry it doesn't open on while another is ready there (the chat's own, for Continue With…)
 export interface OpensOn { entry?: string | (() => string); machine?: string; not?: string }
 
 export class NewChatDialogForms implements NewChatForms {

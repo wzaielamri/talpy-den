@@ -138,7 +138,7 @@ test("a chat is shared between a stock ~/.claude and ~/.claude-work", async () =
   assert.equal(answer.ok, true, answer.message);
   const there = path.join(home, ".claude-work", "projects", key, `${id}.jsonl`);
   assert.equal(fs.statSync(there).ino, fs.statSync(chat).ino, "one file in both profiles");
-  // (what the menu's Keep only on … asks and names them by)
+  // (what the menu's Keep Only on … asks and names them by)
   const who = await backend.action("jump.py", ["--who", id]);
   assert.deepEqual(who.on?.map((h) => [h.profile, h.hidden, h.copy]), [[".claude", false, 0], [".claude-work", false, 0]]);
   const { status } = await backend.status(["--recent", "5"]);

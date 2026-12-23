@@ -130,7 +130,7 @@ test("Talpy Chat is one more choice: a machine that answers, a new chat where a 
 
 test("greyed out for want of a claude command: what it brings and where to get it, on hover; the extension's claude says so", () => {
   const none = { cli: { installed: false } };
-  assert.match(claudeCommandHint(), /^The claude command runs background chats, new chats in Talpy Chat, Keep going and the usage numbers: install Claude Code from https:\/\/code\.claude\.com\/docs\/en\/setup\.$/);
+  assert.match(claudeCommandHint(), /^The claude command runs background chats, new chats in Talpy Chat, Keep Going and the usage numbers: install Claude Code from https:\/\/code\.claude\.com\/docs\/en\/setup\.$/);
   assert.match(claudeCommandHint("lab"), /: install Claude Code on lab from /);
   assert.equal(talpyChatHint(none, undefined, true), `${terminalReopenHint(undefined, false)}\n${claudeCommandHint()}`);
   assert.equal(talpyChatHint(none, "lab", false), `${terminalReopenHint("lab", false)}\n${claudeCommandHint("lab")}`);
@@ -431,7 +431,7 @@ test("stopping a chat that keeps going asks whether Keep going goes off too", as
   const asked: unknown[][] = [];
   try {
     for (const [keep, choice, flags] of [
-      [[{ chat: "c1" }], "Stop and turn Keep going off", ["--and-keep-off", "c1"]],
+      [[{ chat: "c1" }], "Stop and Turn Keep Going Off", ["--and-keep-off", "c1"]],
       [[{ chat: "c1" }], "Stop", ["--kept", "c1"]], // (you took over: it goes on after its next limit only)
       [[], "Stop", []],
     ] as [unknown[], string, string[]][]) {
@@ -441,7 +441,7 @@ test("stopping a chat that keeps going asks whether Keep going goes off too", as
       await actions.stop(fix as never);
       const detail = (asked[0][1] as { detail: string }).detail;
       assert.equal(/It keeps going after usage limits\. Stop alone leaves that on: it goes on again only after its next usage limit\./.test(detail), keep.length > 0);
-      assert.equal(asked[0].includes("Stop and turn Keep going off"), keep.length > 0);
+      assert.equal(asked[0].includes("Stop and Turn Keep Going Off"), keep.length > 0);
       assert.deepEqual(helpers.at(-1), ["--stop", "s1", "--profile", "work", ...flags]);
     }
   } finally {
@@ -463,7 +463,7 @@ test("a chat that isn't running reopens where Click opens says, from its tab or 
     await t.actions.open(finished);
     assert.deepEqual(t.runs, [], "not in a terminal");
     assert.deepEqual(t.helpers, [["--resume", "c1", "--profile", "work", "--vscode"]], "in a Claude Code panel");
-    // Open in ▸ Terminal: a terminal all the same
+    // Open In ▸ Terminal: a terminal all the same
     t = actionsHere();
     await t.actions.open(finished, true, true);
     assert.deepEqual([t.runs, t.helpers], [[finished.openCommand], []]);

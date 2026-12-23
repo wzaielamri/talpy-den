@@ -265,10 +265,10 @@ test("Talpy Den's copy of OpenCode never makes the agent OpenCode found: your se
   }
 });
 
-// How an agent starts to open one of its chats or list them, with no launch of the chat's recorded: as New chat would
+// How an agent starts to open one of its chats or list them, with no launch of the chat's recorded: as New Chat would
 // start it (your own command here, its own command found there, an npx or uvx launch your yes covers once that runner
 // is found); none of them: none
-test("how an agent starts to reopen its chats with none recorded: New chat's order", async () => {
+test("how an agent starts to reopen its chats with none recorded: New Chat's order", async () => {
   const home = join(tmp, "home");
   const bin = put(join(tmp, "a"), "gemini");
   const yes = { allowed: () => true };
@@ -296,7 +296,7 @@ test("how an agent starts to reopen its chats with none recorded: New chat's ord
 // A chat opens again as it started (its record's launch), while that's there: your own command, though the agent's
 // own is installed; its own command at its path, with its overrides (Goose on a local Ollama model); an npx launch, the
 // registry's now. Gone (moved, removed): its own command where a search finds it now, its words and overrides kept;
-// else New chat's order. An npx launch your yes no longer covers: the agent installed now, else that launch (its start
+// else New Chat's order. An npx launch your yes no longer covers: the agent installed now, else that launch (its start
 // says what to allow)
 test("a chat reopens with the launch it started with, while that's there", async () => {
   const home = join(tmp, "home");
@@ -337,9 +337,9 @@ test("a chat reopens with the launch it started with, while that's there", async
   assert.deepEqual(await launchThere(HERE, "acp:gemini", env(`${runners}:${a}`), { recorded: npxed, allowed: () => true }), npx, "the agent's installed too");
   forgetFound();
   assert.deepEqual(await launchThere(HERE, "acp:gemini", env(`${runners}:${a}`), { recorded: npxed, allowed: () => false }),
-    launchOf(gemini, { agentId: "gemini", bin: "gemini", path: geminiBin }, undefined), "no yes any more: installed");
+    launchOf(gemini, { agentId: "gemini", bin: "gemini", path: geminiBin }, undefined), "no yes anymore: installed");
   forgetFound();
-  assert.deepEqual(await launchThere(HERE, "acp:gemini", env(runners), { recorded: npxed, allowed: () => false }), npx, "no yes any more, nothing else: its start says so");
+  assert.deepEqual(await launchThere(HERE, "acp:gemini", env(runners), { recorded: npxed, allowed: () => false }), npx, "no yes anymore, nothing else: its start says so");
   forgetFound();
   assert.equal(await launchThere(HERE, "acp:gemini", env(join(tmp, "none")), { recorded: npxed, allowed: () => true }), null, "npx gone");
 });

@@ -185,7 +185,7 @@ test("a chat that isn't in the extension's state, and a message that isn't one, 
   assert.deepEqual(calls, []);
 });
 
-// Move to project… and a plan dropped on a project ask first (moveDescribe):
+// Move to Project… and a plan dropped on a project ask first (moveDescribe):
 // nothing moves until the question is answered (movePlan), and only a plan
 // the view lists goes, to a folder named in full
 test("a plan's move asks first, and moves only a plan it lists to a folder in full", () => {
@@ -248,7 +248,7 @@ test("a project's chat, plan and memory are found in what the Projects tab last 
 
 // An SSH host's projects (week.py --projects --on HOST, read there): a click
 // on one of their lines is found in what was read on that host, and acts
-// there, on that host's account; New chat here is New chat on that machine, in
+// there, on that host's account; New Chat Here is New Chat on that machine, in
 // that folder, with the account it's known from (none: it isn't one there)
 test("an SSH host's project lines are found in what was read there, and act there", () => {
   const state = demoState(NOW);
@@ -289,7 +289,7 @@ test("an SSH host's project lines are found in what was read there, and act ther
   assert.deepEqual(calls, []);
 });
 
-// "Show N more" past what the status lists: the extension runs a bigger
+// "Show N More" past what the status lists: the extension runs a bigger
 // check for the account, of a few pages, here or on a host shown
 test("more recent chats are asked only for an account here or on a host shown, a few pages of it", () => {
   const { state, calls, receive } = setup();
@@ -362,8 +362,8 @@ test("agent ids, hosts and accounts in a message are checked", () => {
   assert.deepEqual(names(), []);
 });
 
-// Open its chat on an unfolded agent of a row (the dashboard's, a card's): the chat's Talpy Chat with that agent's panel
-test("Open its chat on a row's agent opens its chat with that agent's panel, for an id that is one", () => {
+// Open Its Chat on an unfolded agent of a row (the dashboard's, a card's): the chat's Talpy Chat with that agent's panel
+test("Open Its Chat on a row's agent opens its chat with that agent's panel, for an id that is one", () => {
   const state = demoState(NOW);
   const local = state.status!.groups[0].sessions[0];
   const { pages, receive } = setup(state, demoProjects(NOW), [], {}, { demoOnly: (() => false) as never });
@@ -377,7 +377,7 @@ test("Open its chat on a row's agent opens its chat with that agent's panel, for
   assert.deepEqual(opened, [[chatRefOf(local), "a1b2_c-3"]]);
 });
 
-// Show N more: a chat a usage limit stopped, past the recent chats the status
+// Show N More: a chat a usage limit stopped, past the recent chats the status
 // lists, goes on by itself as one of those does; a click on a chat nothing
 // lists any more is answered
 test("a bigger check's recent chat a limit stopped is queued to go on, and one not listed says so", () => {
@@ -394,7 +394,7 @@ test("a bigger check's recent chat a limit stopped is queued to go on, and one n
 
 // The chat menu's acts (a row's ⋯, its right-click): only for a chat the dashboard knows (its row, or one of a bigger
 // check's recent chats), as it knows it (its id and its commands from its own state, never the page's), and only
-// the menu's acts; Go on at … reckons its time as the row's Go on at did (queueContinueOf)
+// the menu's acts; Go On at … reckons its time as the row's Go On at did (queueContinueOf)
 test("chatAct is taken only for a chat the dashboard knows", () => {
   const state = demoState(NOW);
   const g = state.status!.groups[0];
@@ -416,7 +416,7 @@ test("chatAct is taken only for a chat the dashboard knows", () => {
     ["open", [chatRefOf(local)]],
     ["mark", [chatRefOf(local), { color: "green" }]],
   ]);
-  // Show N more's: Go on at … and Keep going after limits, as the row's
+  // Show N More's: Go On at … and Keep Going After Limits, as the row's
   receive({ type: "chatAct", chat: { key: old.key }, act: { act: "goOn" } });
   receive({ type: "chatAct", chat: { key: old.key }, act: { act: "keepGoing", on: true } });
   assert.deepEqual(calls.splice(0).map((c) => [c.name, c.args.slice(1)]), [

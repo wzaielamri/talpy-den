@@ -326,9 +326,9 @@ test("opening a chat posts its first state to its surface", async () => {
   }
 });
 
-// VS Code's Open in ▸ Side Bar with tabs the default (talpyDen.chatPlace tab): the side bar's view made first, then the
-// chat there; one in a tab moves there, the same pane; Change default… opens Settings at Chat Place (the app: Open chats in)
-test("Open in Side Bar: there whatever the default, the view made first; one in a tab moves there; Change default…'s setting", async () => {
+// VS Code's Open In ▸ Side Bar with tabs the default (talpyDen.chatPlace tab): the side bar's view made first, then the
+// chat there; one in a tab moves there, the same pane; Change Default… opens Settings at Chat Place (the app: Open chats in)
+test("Open in Side Bar: there whatever the default, the view made first; one in a tab moves there; Change Default…'s setting", async () => {
   const { surfaces, panes, state, fake } = setup();
   const [first, second] = state.status!.groups.flatMap((g) => g.sessions).filter((s) => s.state !== "waiting");
   surfaces.sideCan = true; // (tabs the default)
@@ -511,7 +511,7 @@ test("the conversation's font follows talpyDen.chatFont and the terminal's and t
   }
 });
 
-test("the conversation's width follows talpyDen.chatWidth, and the ⋯'s Readable column sets it", async () => {
+test("the conversation's width follows talpyDen.chatWidth, and the ⋯'s Readable Column sets it", async () => {
   const { fake, surfaces, panes } = setup();
   try {
     panes.open({ key: "w-1", chatId: "w-1", sessionId: "w-1", profileDir: ".claude", name: "x" } as ChatRef);
@@ -575,7 +575,7 @@ test("Open on a file Claude made: a picture or a plan in the host's viewer, anot
     }
     assert.deepEqual([fake.recorded.files, fake.recorded.inApp, fake.recorded.external], [[icon, plan], [report, video], []]);
     assert.deepEqual(said, ["", "", "", "Couldn't open it: it isn't a file this chat made", "Couldn't open it: it isn't a picture, a plan, a page, a PDF or a video",
-                            "Couldn't open it: no app on this computer opened it", "Couldn't open it: it isn't there any more"], "a link to a program never opens");
+                            "Couldn't open it: no app on this computer opened it", "Couldn't open it: it isn't there anymore"], "a link to a program never opens");
   } finally {
     panes.dispose();
     fs.rmSync(at, { recursive: true, force: true });
@@ -741,8 +741,8 @@ test("Open and Save as on a picture: this computer's file, else its copy here; s
 
 // The Review tab's comparison (pane.py --review): compared ahead once for a chat on screen at rest that changed files,
 // then kept while nothing it compared changed; compared again when a file it compared changes, when the chat edits
-// again, and on Compare again; two asks at once, one comparison
-test("the review: compared ahead for a chat on screen at rest, kept till a file, the chat's last edit or Compare again says otherwise", async () => {
+// again, and on Compare Again; two asks at once, one comparison
+test("the review: compared ahead for a chat on screen at rest, kept till a file, the chat's last edit or Compare Again says otherwise", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-review-"));
   const a = path.join(dir, "a.py");
   fs.writeFileSync(a, "x = 1\n");
@@ -771,7 +771,7 @@ test("the review: compared ahead for a chat on screen at rest, kept till a file,
     surface.say({ type: "review" });
     await until(() => reviews().length === 3, 2000);
     assert.deepEqual([runs, runOf(reviews()[2])], [2, 2]);
-    // Compare again: compared again even so
+    // Compare Again: compared again even so
     surface.say({ type: "review", again: true });
     await until(() => reviews().length === 4, 2000);
     assert.deepEqual([runs, runOf(reviews()[3])], [3, 3]);
@@ -787,9 +787,9 @@ test("the review: compared ahead for a chat on screen at rest, kept till a file,
   }
 });
 
-// The Review tab's Open all in VS Code (diff "*"), as the dashboard's ±N did: every file of the chat's comparison at
+// The Review tab's Open All in VS Code (diff "*"), as the dashboard's ±N did: every file of the chat's comparison at
 // once; a file's Diff: that file alone
-test("the Review tab's Open all in VS Code compares every file at once; a file's Diff, that file", async () => {
+test("the Review tab's Open All in VS Code compares every file at once; a file's Diff, that file", async () => {
   const { surfaces, panes, state, backend, editor } = setup();
   const item = (label: string) => ({ label, path: `/w/app/${label}`, original: `/tmp/before/${label}`, created: false, deleted: false });
   const comparison = { title: "Fix the parser", folder: "/w/app", items: [item("a.ts"), item("b.ts")] };
@@ -814,7 +814,7 @@ test("the Review tab's Open all in VS Code compares every file at once; a file's
 // A host's chat: compared there (pane.py --compare, the copies in its cache), opened in the VS
 // Code window connected to it: jump.py raises it, or opens one once you said yes (its question first); in a window
 // that is connected to it, here (the editor)
-test("a host's chat: its Diff and Open all in VS Code compare there and open in VS Code connected to it", async () => {
+test("a host's chat: its Diff and Open All in VS Code compare there and open in VS Code connected to it", async () => {
   const manifest = "/home/me/.cache/talpy-den/changes/20261210-x/changes.json";
   const comparison = { title: "on lab: all changes", folder: "/srv/app", host: "lab",
                        items: [{ label: "a.py", path: "/srv/app/a.py", original: "/home/u/.cache/talpy-den/changes/1/0/a.py", created: false, deleted: false }] };
@@ -1135,10 +1135,10 @@ test("open with tile again reveals its tile", async () => {
   }
 });
 
-// Open its chat on the dashboard or a card opens the chat's Talpy Chat where a click on its row would,
+// Open Its Chat on the dashboard or a card opens the chat's Talpy Chat where a click on its row would,
 // with that agent's panel open there only: a chat in its own window and in a tile has two panes, and each made a read of
 // the agent of its own
-test("Open its chat shows the agent's panel in the pane it brings up, not in the chat's other one", async () => {
+test("Open Its Chat shows the agent's panel in the pane it brings up, not in the chat's other one", async () => {
   const { surfaces, panes, state, fake } = tileSetup();
   const rows = state.status!.groups.flatMap((g) => g.sessions);
   const [one, two] = [chatRefOf(rows[0]), chatRefOf(rows[1])];
@@ -1262,7 +1262,7 @@ test("openPlace: asked, there; else Open chats in's place, a chat with a window 
   for (const opensIn of ["window", "area"] as const) {
     for (const hasWindow of [false, true]) {
       assert.equal(openPlace(true, opensIn, hasWindow, true), "tile", "Add to the chat area, a drop, a restore");
-      assert.equal(openPlace(false, opensIn, hasWindow, true), "window", "Open in its own window");
+      assert.equal(openPlace(false, opensIn, hasWindow, true), "window", "Open in Its Own Window");
       assert.equal(openPlace(undefined, opensIn, hasWindow, false), "window", "VS Code has no chat area");
       for (const asked of [true, false, undefined]) assert.equal(openPlace(asked, opensIn, hasWindow, false), "window");
     }
@@ -1279,7 +1279,7 @@ test("Open chats in the chat area: a chat opens in a tile, shown; one in a tile 
   const [a, b, c] = rows.map((s) => chatRefOf(s));
   const group = state.status!.groups[0];
   try {
-    // Its own window: as before the chat area
+    // Its Own Window: as before the chat area
     panes.open(a);
     assert.deepEqual(surfaces.opened.map((s) => s.page.tile), [undefined]);
     fake.set("chatOpensIn", "area");
@@ -1294,7 +1294,7 @@ test("Open chats in the chat area: a chat opens in a tile, shown; one in a tile 
     assert.deepEqual([surfaces.opened.length, surfaces.opened[0].revealed, surfaces.opened[0].disposed], [2, 1, false]);
     // asked for a place: there, whatever the setting
     panes.open(c, "chat", false);
-    assert.equal(surfaces.opened[2].page.tile, undefined, "Open in its own window");
+    assert.equal(surfaces.opened[2].page.tile, undefined, "Open in Its Own Window");
     // New Chat…: in a tile, shown
     panes.openNew(group, { path: "/tmp/x", short: "x" });
     const fresh = surfaces.opened[3];
@@ -1318,10 +1318,10 @@ test("Open chats in the chat area: a chat opens in a tile, shown; one in a tile 
 });
 
 // The app's default: a click shows the chat in the chat area, in place of the one you were in last (its page says
-// full: the page's fullTile places it); a chat with a window of its own open comes up there; the menu's Open in ▸
-// Chat area and Chat area, side by side say which, and close its own window once the tile's shown; its Change
+// full: the page's fullTile places it); a chat with a window of its own open comes up there; the menu's Open In ▸
+// Chat area and Chat Area, Side by Side say which, and close its own window once the tile's shown; its Change
 // default… opens Settings there, and what's set there is followed
-test("Open chats in, by default: the chat area in full; the menu's Open in ▸ Chat area, side by side, Change default…", async () => {
+test("Open chats in, by default: the chat area in full; the menu's Open In ▸ Chat Area, Side by Side, Change Default…", async () => {
   const { surfaces, panes, state, fake } = tileSetup();
   fake.set("chatOpensIn", undefined); // (the default)
   surfaces.tilesShown = false;
@@ -1342,15 +1342,15 @@ test("Open chats in, by default: the chat area in full; the menu's Open in ▸ C
     // New Chat…: in full too
     panes.openNew(group, { path: "/tmp/x", short: "x" });
     assert.deepEqual([surfaces.opened[2].page.tile, surfaces.opened[2].page.full, surfaces.opened[2].page.fresh], [true, true, true]);
-    // the menu's Open in: Chat area, side by side beside the others; Chat area in full, its own window closing once shown
+    // the menu's Open in: Chat Area, Side by Side beside the others; Chat area in full, its own window closing once shown
     panes.showTile(c);
-    assert.deepEqual([surfaces.opened[3].page.tile, surfaces.opened[3].page.full], [true, undefined], "Chat area, side by side");
+    assert.deepEqual([surfaces.opened[3].page.tile, surfaces.opened[3].page.full], [true, undefined], "Chat Area, Side by Side");
     panes.showTile(b, "chat", true, true);
     const tileB = surfaces.opened[4];
     assert.deepEqual([tileB.page.tile, tileB.page.full, windowB.disposed], [true, true, false], "Chat area");
     tileB.visible = true; // (the page put it in its layout and shows it)
     assert.equal(windowB.disposed, true, "its own window closed once its tile showed");
-    // Change default…: Settings, at Click opens and Open chats in; set there to side by side, followed
+    // Change Default…: Settings, at Click opens and Open chats in; set there to side by side, followed
     await panes.showOpensInSetting();
     assert.deepEqual(fake.recorded.settingsOpened, ["@id:talpyDen.clickOpens,talpyDen.chatOpensIn"]);
     fake.set("chatOpensIn", "area");
@@ -1578,7 +1578,7 @@ test("a chat in a tile and in its window is read once for both, while either sho
     assert.deepEqual([window.of("away").length - aways[0], tile.of("away").length - aways[1]], [1, 0],
       "its window told what it did meanwhile, not the tile, still unseen");
     assert.deepEqual(shown(tile).at(-1), "5:1/120", "but the same answer");
-    // Show earlier in the tile: both get the longer read
+    // Show Earlier in the tile: both get the longer read
     tile.visible = true;
     await tick();
     const before = reads().length;
@@ -1638,7 +1638,7 @@ test("a chat shown again after more than the first read's items: read back to wh
 });
 
 // Each place keeps its own scroll: a bookmark one of them reaches for (--reach) goes there alone, the
-// other getting the same conversation without where to go, and so does a place that opens after it; Show earlier is
+// other getting the same conversation without where to go, and so does a place that opens after it; Show Earlier is
 // read for both, but Latest in one leaves the history the other still shows (each place wants its own length, read at
 // the longest); what a chat did meanwhile (--away) is asked only for a place that shows it
 const twoPlaces = () => {
@@ -1702,7 +1702,7 @@ test("a bookmark reached in one place is that place's alone; the other, and one 
   }
 });
 
-test("Show earlier is read for both places; Latest in one leaves the other's history", async () => {
+test("Show Earlier is read for both places; Latest in one leaves the other's history", async () => {
   const { surfaces, panes, ref, reads, limitOf } = twoPlaces();
   try {
     panes.open(ref);
@@ -1712,7 +1712,7 @@ test("Show earlier is read for both places; Latest in one leaves the other's his
     await tick();
     window.say({ type: "more" });
     await tick();
-    assert.equal(limitOf(reads().at(-1)!), "240", "Show earlier in the window");
+    assert.equal(limitOf(reads().at(-1)!), "240", "Show Earlier in the window");
     tile.say({ type: "more" });
     await tick();
     assert.equal(limitOf(reads().at(-1)!), "480", "then in the tile: further than both see");
@@ -1734,7 +1734,7 @@ test("Show earlier is read for both places; Latest in one leaves the other's his
 
 // The past view (chatRead.ts): a bookmark further back than the newest part (pane.py's reach says "far"), or Show
 // earlier past LIMIT_MAX, shows the items around a message (pane.py --slice) in the place that asked alone, the rest of
-// each answer the newest part's; Show later and earlier go on from its ends; Latest, or a bookmark in the newest part,
+// each answer the newest part's; Show Later and earlier go on from its ends; Latest, or a bookmark in the newest part,
 // ends it. sliced: what --slice answers (args: its own)
 const pastPlaces = (sliced: (args: string[]) => Promise<Record<string, unknown>> | Record<string, unknown>) => {
   const fake = new FakeHost({ client: "app" });
@@ -1796,7 +1796,7 @@ test("a bookmark further back than the newest part: the past view around it, in 
     // the newest part read again: the past view stays, the rest of the answer the newest part's
     await step();
     assert.deepEqual([keys(tile)[2], last(tile).stamp, "reach" in last(tile)], ["old5000", last(window).stamp, false]);
-    // Show later: from its last item pane.py finds (not a made one); Show earlier: from its first
+    // Show Later: from its last item pane.py finds (not a made one); Show Earlier: from its first
     tile.say({ type: "later" });
     await tick();
     tile.say({ type: "more" });
@@ -1816,7 +1816,7 @@ test("a bookmark further back than the newest part: the past view around it, in 
 });
 
 // What Claude made in the past view unfolds, opens and is saved as in the newest part; a file neither shows: said so
-test("a picture in the past view opens and is saved; back at the newest part, it isn't one the chat shows any more", async () => {
+test("a picture in the past view opens and is saved; back at the newest part, it isn't one the chat shows anymore", async () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-past-")), chart = path.join(at, "chart.png");
   fs.writeFileSync(chart, "x");
   const { surfaces, panes, ref, fake } = pastPlaces(() => ({
@@ -1847,7 +1847,7 @@ test("a picture in the past view opens and is saved; back at the newest part, it
   }
 });
 
-test("Show earlier past the newest part's LIMIT_MAX goes on in the past view; a bookmark in the newest part ends it", async () => {
+test("Show Earlier past the newest part's LIMIT_MAX goes on in the past view; a bookmark in the newest part ends it", async () => {
   const { surfaces, panes, ref, slices, reads, last } = pastPlaces((args) => {
     const key = args[args.indexOf("--slice") + 1];
     return { ok: true, key, found: true, items: pastItems(1, 4), earlier: true, later: true };
@@ -2169,7 +2169,7 @@ test("an agent's chat reads from the agents' host, its review too; a Claude chat
     for (const m of [{ type: "diff", path: "/w/app/a.ts" }, { type: "undo", path: "*" }, { type: "commit", message: "Fix it" }, { type: "reviewed", on: true }])
       agentPage.say(m);
     await tick();
-    const refused = "Diff, Undo, Commit and Mark reviewed are available for Claude Code chats only.";
+    const refused = "Diff, Undo, Commit and Mark Reviewed are available for Claude Code chats only.";
     assert.deepEqual(agentPage.of("result").map((r) => [r.kind, r.ok, r.message]),
                      ["diff", "undo", "commit", "reviewed"].map((kind) => [kind, false, refused]));
     assert.ok(asked.every((a) => !a.includes("g1")), "nothing of it asked of pane.py");
@@ -2209,7 +2209,7 @@ test("an agent's chat with a Claude chat's id (claude-acp) has its own pane; an 
   }
 });
 
-// VS Code's Open in ▸ Editor Tab: a claude-acp chat and the Claude chat of its id each in a tab of its own, by its own key
+// VS Code's Open In ▸ Editor Tab: a claude-acp chat and the Claude chat of its id each in a tab of its own, by its own key
 // (VS Code keeps a tab's page state by it); the one asked again brought up, never the other's
 test("Open in Editor Tab: a claude-acp chat and the Claude chat of its id each in a tab of its own", () => {
   const { surfaces, panes, state: demo } = setup();
@@ -2620,9 +2620,9 @@ test("rename on an agent's chat: Talpy Den keeps the name; nothing is sent to th
   }
 });
 
-// Continue with… is offered on another agent's chat no list shows only while the agents' host has it open (its messages
+// Continue With… is offered on another agent's chat no list shows only while the agents' host has it open (its messages
 // are there); closed, its page's Reopen first
-test("an agent's chat open in Talpy Chat that no list shows: its header has its row's menu, Continue with… once it's open there", async () => {
+test("an agent's chat open in Talpy Chat that no list shows: its header has its row's menu, Continue With… once it's open there", async () => {
   const agents = new FakeAgents();
   agents.closed = true;
   const { surfaces, panes, state } = setup();
@@ -2728,7 +2728,7 @@ test("an agent's Talpy Chat never runs pane.py with its chat's id: each action i
     assert.deepEqual(page.of("replies").map((r) => r.replies), [null]);
     assert.deepEqual(page.of("offers").map((o) => o.offers), [{ commands: [], files: [], history: [] }]);
     const subagents = "Subagents are available for Claude Code chats only.";
-    const review = "Diff, Undo, Commit and Mark reviewed are available for Claude Code chats only.";
+    const review = "Diff, Undo, Commit and Mark Reviewed are available for Claude Code chats only.";
     assert.deepEqual(results(), [
       ["openMade", false, "Couldn't open it: it isn't a file this chat made"],
       ["saveMade", false, "Couldn't save it: it isn't a file this chat made"],
@@ -2738,10 +2738,10 @@ test("an agent's Talpy Chat never runs pane.py with its chat's id: each action i
       ["openAgentRun", false, subagents],
       ["agentOpen", false, subagents],
       ["agentRelay", false, subagents],
-      ["handoff", false, "Continue in a new chat is available for Claude Code chats only."],
+      ["handoff", false, "Continue in a New Chat is available for Claude Code chats only."],
       ["remoteControl", false, "Remote Control is available for Claude Code chats only."],
       ["openRemoteControl", false, "Remote Control is available for Claude Code chats only."],
-      ["moveToClaudeCode", false, "Move to a Claude Code panel is available for Claude Code chats only."],
+      ["moveToClaudeCode", false, "Move to a Claude Code Panel is available for Claude Code chats only."],
       ["diff", false, review], ["undo", false, review], ["commit", false, review], ["reviewed", false, review],
       ["send", false, "Not available for Claude Agent."],
     ]);
@@ -2895,7 +2895,7 @@ test("a Claude chat's messages for the turn's end: all are counted, and Cancel p
   state.status!.queue = [task("q1", "A long\nreply"), task("q2", "a task", { afterTurn: false }), task("q3", "/compact"), task("q4", "elsewhere", { host: "lab" })];
   const asked: string[][] = [];
   const errors: string[] = [];
-  let answer: Record<string, unknown> = { ok: true, message: "Cancelled your messages", text: "A long\nreply\n/compact" };
+  let answer: Record<string, unknown> = { ok: true, message: "Canceled your messages", text: "A long\nreply\n/compact" };
   Object.assign(panes.ext.backend, { action: async (_: string, args: string[]) => (asked.push(args), answer) });
   Object.assign(panes.ext.actions, { demoOnly: () => false });
   dash.setActionError = (m: string) => void errors.push(m);
@@ -2911,7 +2911,7 @@ test("a Claude chat's messages for the turn's end: all are counted, and Cancel p
     assert.deepEqual(asked.map((a) => a.slice(0, 2)), [["--unqueue", "q1,q3"]]);
     assert.deepEqual(page.of("putBack").map((b) => [b.text, b.message]), [["A long\nreply\n/compact", ""]]);
     // (all gone meanwhile; then one that couldn't be cancelled, which says so)
-    answer = { ok: true, message: "It isn't queued any more" };
+    answer = { ok: true, message: "It isn't queued anymore" };
     page.say({ type: "unqueue" });
     await until(() => asked.length > 1, 2000);
     answer = { ok: false, message: "the helper gave no answer" };
@@ -3100,7 +3100,7 @@ test("an agent's chat: a picture gone, too big, too many together, or to an agen
   panes.agents = () => agents.host;
   try {
     const send = (text: string) => panes.send(agentRef(agents), text, "auto", false);
-    assert.deepEqual(await send(`Look [Image: ${path.join(dir, "gone.png")}]`), { ok: false, message: "That picture isn't there any more: gone.png" });
+    assert.deepEqual(await send(`Look [Image: ${path.join(dir, "gone.png")}]`), { ok: false, message: "That picture isn't there anymore: gone.png" });
     assert.deepEqual(await send(`Look ${sized("big.png", 21)}`), { ok: false, message: "That picture is too big (over 20 MB)." });
     assert.deepEqual(await send(`Look ${sized("a.png", 15)} ${sized("b.png", 15)} ${sized("c.png", 15)}`),
                      { ok: false, message: "Those pictures are too big together (over 40 MB)." });

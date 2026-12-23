@@ -189,13 +189,13 @@ test("a selection made just before the items changed comes back as the item clic
   assert.equal(qp.selectedItems[0].n, 5);
 });
 
-// (findChat swaps Unfold all for Fold all as its results come in: a press of the old one, crossing the swap on its
+// (findChat swaps Unfold All for Fold All as its results come in: a press of the old one, crossing the swap on its
 // way, is still the old one. The old button is taken before the swap: a PassThrough may hand the new buttons to the
 // window as they're written)
 test("a button pressed just as the buttons change comes back as the button pressed", async () => {
   const { host, fake, settle } = connect();
-  const unfold: PickButton = { icon: "unfold", tooltip: "Unfold all" };
-  const fold: PickButton = { icon: "fold", tooltip: "Fold all" };
+  const unfold: PickButton = { icon: "unfold", tooltip: "Unfold All" };
+  const fold: PickButton = { icon: "fold", tooltip: "Fold All" };
   const qp = host.quickPick({ title: "Find a Chat" });
   const pressed: PickButton[] = [];
   qp.onDidTriggerButton((b) => pressed.push(b));
@@ -207,7 +207,7 @@ test("a button pressed just as the buttons change comes back as the button press
   qp.buttons = [fold];
   shown.press(old);
   await settle();
-  assert.deepEqual(shown.buttons, [{ icon: "fold", tooltip: "Fold all" }], "the window shows the new one");
+  assert.deepEqual(shown.buttons, [{ icon: "fold", tooltip: "Fold All" }], "the window shows the new one");
   assert.equal(pressed.length, 1);
   assert.equal(pressed[0], unfold, "the one pressed, the caller's own");
   shown.press(shown.buttons[0]);

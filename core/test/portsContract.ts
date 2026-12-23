@@ -34,7 +34,7 @@ export const PAGE: ChatPage = {
 const VIEW: WindowView = {
   status: {
     overall: "waiting", count: 1, tail: "work 42%", warning: true, usageHigh: false, demo: false,
-    lines: ["Fix the parser waits for you"], account: { tip: "VS Code's Claude runs on work", link: "Change the default account…" },
+    lines: ["Fix the parser waits for you"], account: { tip: "VS Code's Claude runs on work", link: "Change the Default Account…" },
     label: "Talpy Den: 1 chat needs you",
   },
   badge: { waiting: 1, finished: 0 },
@@ -346,7 +346,7 @@ export function portsContract(label: string, make: MakePortsWorld): void {
       assert.equal(fakes.chats.opened.length, 2, "nothing opened for it");
     });
 
-    // (VS Code's Open in ▸ Side Bar with tabs the default, talpyDen.chatPlace tab: the side bar's view made first, waited
+    // (VS Code's Open In ▸ Side Bar with tabs the default, talpyDen.chatPlace tab: the side bar's view made first, waited
     // for, then the chat there, as the side bar's starts, whatever the default)
     test("chats: the side bar asked with tabs the default: its view made first, then the chat there, as its own starts", async () => {
       const { ports, fakes, settle } = make((f) => {

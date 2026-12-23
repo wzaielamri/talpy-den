@@ -311,8 +311,8 @@ test("quickPick: a selection made just before the items changed comes back as th
 
 test("quickPick: buttons, accept and hide reach the caller as its own", async () => {
   const { page, dialogs } = setup();
-  const unfold: PickButton = { icon: "expand-all", tooltip: "Unfold all" };
-  const fold: PickButton = { icon: "collapse-all", tooltip: "Fold all" };
+  const unfold: PickButton = { icon: "expand-all", tooltip: "Unfold All" };
+  const fold: PickButton = { icon: "collapse-all", tooltip: "Fold All" };
   const items: PickItem[] = [{ label: "a" }, { label: "b" }];
   const qp = dialogs.quickPick({ many: true });
   const pressed: PickButton[] = [];
@@ -331,7 +331,7 @@ test("quickPick: buttons, accept and hide reach the caller as its own", async ()
   qp.show();
   await turns();
   const shown = page.last("pick");
-  assert.deepEqual([shown.many, shown.live, shown.selected, shown.buttons, shown.busy], [true, true, [1], [{ icon: "expand-all", tooltip: "Unfold all", index: 0 }], true]);
+  assert.deepEqual([shown.many, shown.live, shown.selected, shown.buttons, shown.busy], [true, true, [1], [{ icon: "expand-all", tooltip: "Unfold All", index: 0 }], true]);
   // each of the caller's buttons keeps the number it got first: one pressed as they change is the one pressed
   qp.buttons = [fold];
   page.say({ type: "dialogButton", id: shown.id, index: 0 });
@@ -343,7 +343,7 @@ test("quickPick: buttons, accept and hide reach the caller as its own", async ()
   qp.activeItems = [items[1]];
   qp.keepScrollPosition = true;
   assert.deepEqual(page.updates(shown.id).slice(-4), [
-    { type: "dialogUpdate", id: shown.id, buttons: [{ icon: "expand-all", tooltip: "Unfold all", index: 0 }] },
+    { type: "dialogUpdate", id: shown.id, buttons: [{ icon: "expand-all", tooltip: "Unfold All", index: 0 }] },
     { type: "dialogUpdate", id: shown.id, busy: false },
     { type: "dialogUpdate", id: shown.id, version: 1, active: [1] },
     { type: "dialogUpdate", id: shown.id, keepScrollPosition: true },
@@ -459,12 +459,12 @@ test("two dialogs at once: each answer goes to its own caller", async () => {
   two.dispose();
 });
 
-// The app's New chat dialog: shown as a modal box is (over the page you look at), its Choose a Folder… asks the folder
+// The app's New Chat dialog: shown as a modal box is (over the page you look at), its Choose a Folder… asks the folder
 // dialog while it stays open and tells the page the folder picked (nothing when that's cancelled), and its answer comes
 // back once; a page that goes, as dismissed
 test("newChat: Choose a Folder… is told back while it's open; its answer comes back once", async () => {
   const { page, dialogs, asked } = setup();
-  const form = { title: "New chat", entries: [] } as unknown as NewChatForm;
+  const form = { title: "New Chat", entries: [] } as unknown as NewChatForm;
   let folders = ["/srv/new"];
   const answer: NewChatAnswer = { go: true, machine: "", entry: "e", task: "Fix it", folder: { kind: "chosen", path: "/srv/new" }, place: "terminal", when: "now", model: "", effort: "", mode: "" };
   const asking = dialogs.newChat(form, async () => folders.shift());
@@ -492,7 +492,7 @@ test("newChat: Choose a Folder… is told back while it's open; its answer comes
 // (dialogUpdate's form), and none once it's answered
 test("newChat: a newer form is told while it's open, none after", async () => {
   const { page, dialogs } = setup();
-  const form = { title: "New chat", entries: [] } as unknown as NewChatForm;
+  const form = { title: "New Chat", entries: [] } as unknown as NewChatForm;
   const later = new Emitter<NewChatForm>();
   const forms = { last: { ...form, task: "as it opens" }, onDidChange: later.event };
   const asking = dialogs.newChat(form, async () => undefined, forms);
@@ -509,7 +509,7 @@ test("newChat: a newer form is told while it's open, none after", async () => {
   dialogs.dispose();
 });
 
-// What the core takes of the New chat dialog's answer: only what its form offered
+// What the core takes of the New Chat dialog's answer: only what its form offered
 test("newChat: an answer with anything the form didn't offer is refused", () => {
   const account = { folders: [{ path: "/w/app", short: "~/app", talpy: "", background: true }], home: null, other: "type", homeDir: "/home/me" };
   const claude = { id: "a", agent: "claude-code", name: "Claude", machine: "", account, options: CLAUDE_OPTIONS, starts: { model: "opus", effort: "", mode: "from-its-settings" }, starred: ["opus"] };

@@ -74,11 +74,11 @@ test("the status bar item names VS Code's Claude's account, with its usage, and 
   const other: Group = { ...own, id: "work", name: "work", title: "work · Team", profileKeys: [".claude-work"], sessions: [], limits: null };
   state.status!.groups.push(other);
   const pct = `${Math.round(own.limits!.windows[0].pct)}%`;
-  const shown: AccountShown = { name: own.name, group: own, tip: `VS Code's Claude runs on ${own.title}.`, link: "Change the default account…" };
+  const shown: AccountShown = { name: own.name, group: own, tip: `VS Code's Claude runs on ${own.title}.`, link: "Change the Default Account…" };
   const bar = (s: ViewState, account: AccountShown | null) => statusBarView(s, account, true);
   let view = bar(state, shown);
   assert.equal(statusBarText(view), `$(talpy-den-waiting) 1 · ${own.name} ${pct}`);
-  assert.deepEqual(view.account, { tip: `VS Code's Claude runs on ${own.title}.`, link: "Change the default account…" }, "the hover's one link");
+  assert.deepEqual(view.account, { tip: `VS Code's Claude runs on ${own.title}.`, link: "Change the Default Account…" }, "the hover's one link");
   assert.equal(view.label, `Talpy Den: ${view.lines[0]}. VS Code's Claude runs on ${own.title}.`);
   // nothing working: Talpy, the account and its usage
   view = bar({ ...state, status: { ...state.status!, groups: state.status!.groups.map((g) => ({ ...g, sessions: [] })) } }, shown);
@@ -106,7 +106,7 @@ test("the status item's usage is the named account's own, also where VS Code's C
     limits: { ...vscodes.limits!, windows: vscodes.limits!.windows.map((w) => ({ ...w, pct: 17 })) },
   };
   state.status!.groups.push(plain);
-  const named: AccountShown = { name: plain.name, group: plain, tip: `Plain claude runs on ${plain.title} (~/.claude), the default account.`, link: "Change the default account…" };
+  const named: AccountShown = { name: plain.name, group: plain, tip: `Plain claude runs on ${plain.title} (~/.claude), the default account.`, link: "Change the Default Account…" };
   const view = statusBarView(state, named, true);
   assert.equal(statusBarText(view), "$(talpy-den-waiting) 1 · work 17%");
   assert.equal(view.label, `Talpy Den: ${view.lines[0]}. ${named.tip}`);
@@ -277,7 +277,7 @@ test("the empty chat view offers the window's folders on its machine's default a
   assert.equal(remote.currentHost, "build-server");
   assert.deepEqual(remote.emptyChat, { folders: [{ uri: "vscode-remote://ssh-remote%2Bbuild-server/srv/api", name: "api", path: "build-server:/srv/api" }],
                                        account: undefined });
-  // (no folder open: New chat… only)
+  // (no folder open: New Chat… only)
   assert.deepEqual(windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).emptyChat.folders, []);
 });
 

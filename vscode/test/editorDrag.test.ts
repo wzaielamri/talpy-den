@@ -3,7 +3,7 @@
 // (WebContentsViewDragSecurityInfo::IsValidDragTarget, crbug.com/666858) and a webview is a frame of another site
 // (vscode-webview://) in the workbench's page, so the editor area shows no drop overlay and opens nothing, whatever
 // the drag carries: checked with a real pointer in VS Code 1.149.1 (CDP's Input.dispatchDragEvent skips that check, so
-// a check by it passes). A chat opens in an editor tab from its menu, Open in ▸ Editor Tab. Drags within one page (a
+// a check by it passes). A chat opens in an editor tab from its menu, Open In ▸ Editor Tab. Drags within one page (a
 // plan's name onto another project, the app's rows into its chat area) are the page's own and stay.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";

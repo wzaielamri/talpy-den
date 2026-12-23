@@ -22,12 +22,12 @@ async function setEntry(host: Host, setting: string, key: string, change: (was: 
   await host.settings.update(setting, Object.keys(next).length ? next : undefined);
 }
 
-/** An agent of the registry added to New chat, or taken off it (on every machine) */
+/** An agent of the registry added to New Chat, or taken off it (on every machine) */
 export function setAdded(host: Host, key: string, added: boolean): Promise<void> {
   return setEntry(host, "agents", key, () => (added ? true : undefined));
 }
 
-/** The agent New chat starts with (Claude: on its default account) */
+/** The agent New Chat starts with (Claude: on its default account) */
 export async function setDefaultAgent(host: Host, key: string): Promise<void> {
   await host.settings.update("newChatAgent", key === CLAUDE_CODE.id || !key ? undefined : key);
 }
@@ -53,7 +53,7 @@ export function setStarred(host: Host, key: string, model: string, on: boolean):
 }
 
 /** What's chosen about an agent goes with it: under a new key (to: a model server's new address), the default with it;
- * none: it's removed, and New chat starts with Claude again where it started with it */
+ * none: it's removed, and New Chat starts with Claude again where it started with it */
 export async function moveChoices(host: Host, from: string, to?: string): Promise<void> {
   if (host.settings.inspect("newChatAgent")?.global === from) await setDefaultAgent(host, to ?? "");
   for (const setting of ["agentStartsWith", "starredModels"]) {

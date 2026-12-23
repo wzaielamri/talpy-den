@@ -109,7 +109,7 @@ test("an idle Copilot of Talpy Den's has exited before the write, one that ignor
 test("a rule that isn't in its list (made up by the page, or gone) stops, asks and writes nothing", async () => {
   const s = setUp();
   await s.start("Work");
-  assert.deepEqual(await s.rules.revoke("ffffffffffff", ""), { ok: false, message: `That rule isn't in ${WHERE} any more` });
+  assert.deepEqual(await s.rules.revoke("ffffffffffff", ""), { ok: false, message: `That rule isn't in ${WHERE} anymore` });
   s.there.problem = `${WHERE} couldn't be read: it is a link to another file`;
   assert.deepEqual(await s.rules.revoke(RULE, ""), { ok: false, message: s.there.problem });
   assert.deepEqual([s.asked.length, s.writes.length, s.host.chats()[0].state.state], [0, 0, "working"]);

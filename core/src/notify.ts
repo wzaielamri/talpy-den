@@ -484,13 +484,13 @@ export class Notifier implements Disposable {
       // a plan: approve it (accepting edits or not), or plan on with a note
       if (asks && p!.plan) {
         const planText = `${n.session.name} has a plan ready${p!.plan.title ? `: ${showUnseen(p!.plan.title)}` : ""}`;
-        void this.noticeShower(n, chat, level)(noLinks(planText), "Approve, accept edits", "Approve", "Keep planning…", "Open").then(async (choice) => {
+        void this.noticeShower(n, chat, level)(noLinks(planText), "Approve, Accept Edits", "Approve", "Keep Planning…", "Open").then(async (choice) => {
           const panes = this.panes;
           if (!panes) return;
-          if (choice === "Approve, accept edits") this.told(chat, await panes.answer(chat, "approve-edits", shown));
+          if (choice === "Approve, Accept Edits") this.told(chat, await panes.answer(chat, "approve-edits", shown));
           else if (choice === "Approve") this.told(chat, await panes.answer(chat, "approve", shown));
-          else if (choice === "Keep planning…") {
-            const note = await this.host.input({ title: `Keep planning: ${n.session.name}`, prompt: "What should change in the plan? (optional)", ignoreFocusOut: true });
+          else if (choice === "Keep Planning…") {
+            const note = await this.host.input({ title: `Keep Planning: ${n.session.name}`, prompt: "What should change in the plan? (optional)", ignoreFocusOut: true });
             if (note !== undefined) this.told(chat, await panes.answer(chat, "keep", shown, note.trim()));
           } else if (choice === "Open") this.openChat(chat);
         });
@@ -499,16 +499,16 @@ export class Notifier implements Disposable {
       // a permission prompt: answer it here, in Claude's own order (Yes, Yes
       // and don't ask again, No); a chat that waits or finished: reply here
       // (two chats on the same files, a limit that reset: Open only)
-      // (a command it can't show whole: Open, its tab with all of it, Allow once and Deny; askHead)
+      // (a command it can't show whole: Open, its tab with all of it, Allow Once and Deny; askHead)
       const cut = asks && askHead(p!).cut;
-      // (Always allow says what it does when that changes the chat's mode: Allow all edits)
-      const alwaysButton = (asks && p!.alwaysLabel) || "Always allow";
-      const buttons = cut ? ["Open", "Allow once", "Deny"]
-        : asks ? ["Allow once", ...(p!.always ? [alwaysButton] : []), "Deny", "Deny with a note…", "Open"]
+      // (Always Allow says what it does when that changes the chat's mode: Allow All Edits)
+      const alwaysButton = (asks && p!.alwaysLabel) || "Always Allow";
+      const buttons = cut ? ["Open", "Allow Once", "Deny"]
+        : asks ? ["Allow Once", ...(p!.always ? [alwaysButton] : []), "Deny", "Deny with a Note…", "Open"]
         // (another agent's chat too: Talpy Chat sends it through the agents' host)
         : this.panes && (n.kind === "done" || (n.kind === "waiting" && !p)) ? [REPLY_ACTION, "Open"] : ["Open"];
       const items = buttons.map((title) => ({ title, ...(title === "Open" ? { open: true as const } : {}), ...(title === REPLY_ACTION ? { reply: true as const } : {}) }));
-      // (what Always allow lets through from now on, next to the button)
+      // (what Always Allow lets through from now on, next to the button)
       // (with keys, an edit's alone: all edits, in this chat, talpy_den.KEYS_ALWAYS)
       const always = asks && !cut && p!.always ? ` · ${alwaysButton}: ${showUnseen(p!.always)}` : "";
       void show(noLinks(text + always), ...items).then(async (item) => {
@@ -517,9 +517,9 @@ export class Notifier implements Disposable {
         if (choice === "Open") {
           if (panes && (cut || this.settings.clickOpensPane())) panes.open(chat, "chat");
           else this.open(chat);
-        } else if (panes && (choice === "Allow once" || choice === alwaysButton || choice === "Deny")) {
-          this.told(chat, await panes.answer(chat, choice === "Allow once" ? "allow" : choice === alwaysButton ? "always" : "deny", shown));
-        } else if (panes && choice === "Deny with a note…") {
+        } else if (panes && (choice === "Allow Once" || choice === alwaysButton || choice === "Deny")) {
+          this.told(chat, await panes.answer(chat, choice === "Allow Once" ? "allow" : choice === alwaysButton ? "always" : "deny", shown));
+        } else if (panes && choice === "Deny with a Note…") {
           const note = await this.host.input({ title: `Deny ${n.session.name}`, prompt: `What should ${whoOf(n.session)} do instead? (optional)`, ignoreFocusOut: true });
           if (note !== undefined) this.told(chat, await panes.answer(chat, "deny", shown, note.trim()));
         } else if (panes && item?.reply) {
@@ -589,7 +589,7 @@ export class Notifier implements Disposable {
     const answers = { [ACP_OPTION]: [option.id] };
     if (this.panes) return this.told(chat, await this.panes.answer(chat, "pick", shownAsk(p), note.trim(), answers));
     const host = this.agents?.();
-    this.told(chat, host && p.request ? host.answer(p.request, option.id) : { ok: false, message: "This chat isn't open any more." });
+    this.told(chat, host && p.request ? host.answer(p.request, option.id) : { ok: false, message: "This chat isn't open anymore." });
   }
 
   // A question answered in your own words (null: you closed the box); an agent's form's: its default in the box

@@ -149,7 +149,7 @@ test("listOn gives the accounts of this computer or a host", async () => {
 });
 
 // Each button of an account's card runs the quick pick's flow on it, found by its key among the accounts listed last:
-// one flag of accounts.py each; Log out… and Remove… ask first (a modal message, as the quick pick's), and Cancel does
+// one flag of accounts.py each; Log Out… and Remove… ask first (a modal message, as the quick pick's), and Cancel does
 // nothing; Make Default here is the account switch's (which asks), on a host accounts.py's there; what the widget's
 // page wouldn't offer now (the default hidden, a command made already, a key that isn't one) does nothing
 test("act runs accounts.py's flag for each act; logout and remove ask first and do nothing on Cancel", async () => {
@@ -185,7 +185,7 @@ test("act runs accounts.py's flag for each act; logout and remove ask first and 
   await accounts.act("noCommand", ".claude-old");
   await accounts.act("default", ".claude-work");
   await accounts.act("default", ".claude-team", "lab");
-  // (not now: the default hidden, its command made already, Log in… on one logged in, a key that isn't one)
+  // (not now: the default hidden, its command made already, Log In… on one logged in, a key that isn't one)
   for (const [act, key] of [["hide", ".claude"], ["command", ".claude-old"], ["login", ".claude-work"], ["default", ".claude-old"], ["logout", ".claude-old"],
     ["hide", ".claude-nobody"]] as const)
     await accounts.act(act, key);
@@ -237,7 +237,7 @@ test("addNamed adds, then opens the login's terminal", async () => {
     ["info", "Added lab2."],
     ["info", "Sign in to lab2 on lab in the terminal: open the address Claude shows in your browser, sign in with the other account, and paste the code you get back. Afterwards, Make Default on its card makes it the account plain claude runs on."],
     ["error", "Couldn't add work: There's an account called work already"],
-    ["error", "Couldn't add side2: the account to share settings with isn't there any more"],
+    ["error", "Couldn't add side2: the account to share settings with isn't there anymore"],
   ]);
 });
 

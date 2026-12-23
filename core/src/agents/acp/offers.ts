@@ -12,7 +12,7 @@
 // computer where Goose is found: Ollama is asked for its models once this computer's answer found Goose (ollama:
 // never before, nor when Goose isn't offered). An offer's id names its choice: its agent's, or one of its own.
 // An agent isn't installed on a machine that answered: it's listed there too, with its ways in (setup: Install…, Install
-// Page, Run with npx or uvx where that runner is found there, Check Again). Check Again (and New chat's window getting
+// Page, Run with npx or uvx where that runner is found there, Check Again). Check Again (and New Chat's window getting
 // the focus back) looks for that one agent on that machine again (find.ts lookAgain: never a whole search); Run with
 // npx says the Agents page's yes (consent.ts: one yes for both), and the offer can start at once.
 
@@ -346,7 +346,7 @@ export class AgentSearch {
     const offer = this.offers().find((x) => x.id === id && !x.machine);
     return offer?.launch ? offer
       : this.knows(id) ? `its Ollama models need ${o.name}'s own command, which isn't found on this computer.`
-      : this.ollamaThere ? `Ollama on this computer has no model ${model} any more. Pick another model.`
+      : this.ollamaThere ? `Ollama on this computer has no model ${model} anymore. Pick another model.`
       : `Ollama isn't answering on this computer, and its model ${model} runs there.`;
   }
 

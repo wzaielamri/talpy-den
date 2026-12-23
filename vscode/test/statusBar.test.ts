@@ -54,15 +54,15 @@ test("the status bar item renders the window's view: Talpy still, its colours, a
   const other: Group = { ...own, id: "work", name: "work", title: "work · Team", profileKeys: [".claude-work"], sessions: [], limits: null };
   state.status!.groups.push(other);
   const pct = `${Math.round(own.limits!.windows[0].pct)}%`;
-  const shown = { name: own.name, group: own, tip: `VS Code's Claude runs on ${own.title}.`, link: "Change the default account…" };
+  const shown = { name: own.name, group: own, tip: `VS Code's Claude runs on ${own.title}.`, link: "Change the Default Account…" };
   const view = statusBarView(state, shown, true);
   bar.render(view);
   assert.equal(item.text, `$(talpy-den-waiting) 1 · ${own.name} ${pct}`);
   assert.deepEqual([item.backgroundColor, item.color], [new ThemeColor("statusBarItem.warningBackground"), undefined]);
   const tip = item.tooltip as { value: string; isTrusted: unknown; supportThemeIcons: unknown };
-  assert.ok(tip.value.includes(`VS Code's Claude runs on ${own.title}. [$(account) Change the default account…](command:talpyDen.switchAccount)`), tip.value);
+  assert.ok(tip.value.includes(`VS Code's Claude runs on ${own.title}. [$(account) Change the Default Account…](command:talpyDen.switchAccount)`), tip.value);
   assert.equal(tip.value, `**Talpy Den** (demo data)\n\n${view.lines.map((l) => l + "\n\n").join("")}---\n\n` +
-                          `VS Code's Claude runs on ${own.title}. [$(account) Change the default account…](command:talpyDen.switchAccount)`);
+                          `VS Code's Claude runs on ${own.title}. [$(account) Change the Default Account…](command:talpyDen.switchAccount)`);
   assert.deepEqual([tip.isTrusted, tip.supportThemeIcons], [{ enabledCommands: ["talpyDen.switchAccount"] }, true]);
   assert.deepEqual(item.accessibilityInformation, { label: view.label });
   // one account: nothing to tell apart, no name, no link

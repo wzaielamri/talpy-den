@@ -1,8 +1,8 @@
 // Talpy Chat: a chat's conversation as it goes (Claude's replies rendered,
 // each tool call one line), a box to reply, what it asks while it waits for
-// a permission (Allow once, Always allow, Deny), and its review: the files it
+// a permission (Allow Once, Always Allow, Deny), and its review: the files it
 // changed against how they were before the chat, Undo, Commit only its files,
-// Mark reviewed. The widget's pane.py does the work; the chat's page
+// Mark Reviewed. The widget's pane.py does the work; the chat's page
 // (webview/chat.tsx) only shows it and says what you clicked.
 //
 // What runs is decided here, from Talpy Den's own state: the page names
@@ -104,15 +104,15 @@ export function paneKeyOf(host: string, profileDir: string, chatId: string): str
 // What another agent's chat has none of: the Review tab's acts on Claude's own backups and marks, and the rest that works
 // on Claude Code's own chats, its transcripts and its helpers (pane.py, which would find a Claude chat of a claude-acp
 // chat's id), each refused by its name in the UI
-const CLAUDE_REVIEW_ONLY = "Diff, Undo, Commit and Mark reviewed are available for Claude Code chats only.";
+const CLAUDE_REVIEW_ONLY = "Diff, Undo, Commit and Mark Reviewed are available for Claude Code chats only.";
 const claudeOnly = (feature: string, are = "is") => `${feature} ${are} available for Claude Code chats only.`;
 const BOOKMARKS_CLAUDE_ONLY = claudeOnly("Bookmarks", "are");
 const SIDE_CLAUDE_ONLY = claudeOnly("Side questions", "are");
 const SUBAGENTS_CLAUDE_ONLY = claudeOnly("Subagents", "are");
 const PLAN_CLAUDE_ONLY = claudeOnly("Opening the plan this chat made");
-const HANDOFF_CLAUDE_ONLY = claudeOnly("Continue in a new chat");
+const HANDOFF_CLAUDE_ONLY = claudeOnly("Continue in a New Chat");
 const REMOTE_CLAUDE_ONLY = claudeOnly("Remote Control");
-const MOVE_CLAUDE_ONLY = claudeOnly("Move to a Claude Code panel");
+const MOVE_CLAUDE_ONLY = claudeOnly("Move to a Claude Code Panel");
 const START_HERE_CLAUDE_ONLY = "Start a chat with another agent from New Chat.";
 const NOT_A_CHOICE = "That isn't one of this prompt's choices."; // (a pick: another agent's own choices; agents/acp/driver.ts)
 const SETTING_CLAUDE = "A Claude Code chat's model and effort are set with /model and /effort.";
@@ -147,11 +147,11 @@ interface Fresh {
   short: string;
   plan: { slug: string; profileDir: string; title: string } | null;
   task: string; // sent as its first message once the tab is ready
-  draft?: string; // or put in its box, to send yourself (Continue in a new chat's handoff note)
-  options?: ChatStartOptions; // the model, effort and mode it starts with (the app's New chat dialog's; none: the settings')
+  draft?: string; // or put in its box, to send yourself (Continue in a New Chat's handoff note)
+  options?: ChatStartOptions; // the model, effort and mode it starts with (the app's New Chat dialog's; none: the settings')
 }
 
-// The account a tab's chat is on (its name and its ⋯ in the header; Continue in a new chat starts there): the group its
+// The account a tab's chat is on (its name and its ⋯ in the header; Continue in a New Chat starts there): the group its
 // own row is in (findPaneRow: Claude may have it open on two accounts), else the one of its profile
 export function paneGroup(state: Pick<ViewState, "status" | "hosts">, host: string, chatId: string, profileDir: string, follow = true): Group | undefined {
   const where = host ? state.hosts.find((h) => h.name === host)?.result : state.status;
@@ -346,7 +346,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
 
   // tile: true, in a tile of the app's chat area (a chat dropped in the area; the page asking for a tile it shows
   // again), a pane of its own beside its window's (where there's no chat area, VS Code, its tab as an open does); false,
-  // its own window (its menu's Open in its own window); none given (a click on its row, Find a Chat, a notification, the
+  // its own window (its menu's Open in Its Own Window); none given (a click on its row, Find a Chat, a notification, the
   // tray's chats, the chat that needs you), where Open chats in says (openPlace). restore: the page asks again for a
   // tile it keeps (the session gone and back, the page loaded again: area/tiles.ts tilesOnState), which, there already,
   // stays as it is, not brought up (an ask that crossed the core's loss can come twice). A chat dropped
@@ -359,7 +359,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (!restore) this.windowToTile(this.keyOf(chat));
   }
 
-  // Open its chat on a subagent's line (the dashboard's, a card's): the chat's Talpy Chat opens where a click on its row
+  // Open Its Chat on a subagent's line (the dashboard's, a card's): the chat's Talpy Chat opens where a click on its row
   // opens it, with that agent's panel open in that pane alone (its window's or its tile's, as open's place: the other,
   // if it has one, reads none of it; one made now, once its page is ready)
   openAgent(chat: ChatRef, agentId: string): void {
@@ -393,14 +393,14 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // Open in Editor Tab (VS Code's chat menu, with Talpy Chat in the side bar): its pane in a tab of its own, made now
   // (nothing waits for the side bar's view); one open already is moved there from the side bar (the same pane: one read
   // of its conversation, one queue of what you send; its page loads in the tab, the side bar's view left empty), or, in
-  // a tab already, brought up. Where there's a chat area (the app), as Open in its own window
+  // a tab already, brought up. Where there's a chat area (the app), as Open in Its Own Window
   // dropped: the tab the host made for it where it was put (session.ts chatTab), as that tab names it
   openInTab(chat: ChatRef, dropped?: string): void {
     if (this.tilesHere) return this.open(chat, "chat", false);
     this.opened(chat, "chat", false, true, "tab", false, dropped);
   }
 
-  // Open in ▸ Side Bar (VS Code's chat menu): its pane in Talpy Chat's view in the side bar, whatever the default place
+  // Open In ▸ Side Bar (VS Code's chat menu): its pane in Talpy Chat's view in the side bar, whatever the default place
   // (talpyDen.chatPlace), the view made first if it isn't yet; one open already is moved there from its tab (the same
   // pane), or, there already, brought up. A host without that view: where a click opens it
   openInSideBar(chat: ChatRef): void {
@@ -413,7 +413,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     return this.surfaces.place.sideCan === true;
   }
 
-  // Open side by side and Open in the chat area (the chat menu's; leaving: its own window closes once its tile is made,
+  // Open Side by Side and Open in the Chat Area (the chat menu's; leaving: its own window closes once its tile is made,
   // windowToTile), and a chat Open chats in puts there (leaving false: one with a window of its own opens there,
   // openPlace): its tile made (open's), or brought up, and shown either way: the dashboard's window in front, the area
   // showing it (the dashboard alone becoming both: the page's tileOpen and tileReveal); a tile the page asks for again,
@@ -430,13 +430,13 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     return this.settings.chatOpensIn();
   }
 
-  // A chat menu's Open in ▸ Change default…: Settings, at Click opens and where Talpy Chat shows a chat (the app's Open
+  // A chat menu's Open In ▸ Change Default…: Settings, at Click opens and where Talpy Chat shows a chat (the app's Open
   // chats in, VS Code's Chat Place, where there's one), found by their ids
   async showOpensInSetting(): Promise<void> {
     await this.host.openSettings(`@id:talpyDen.clickOpens${this.tilesHere ? ",talpyDen.chatOpensIn" : this.sideCan ? ",talpyDen.chatPlace" : ""}`);
   }
 
-  // A chat put in the chat area (Open in the chat area, Open side by side, a drop): its own window, if it has one, closes
+  // A chat put in the chat area (Open in the Chat Area, Open Side by Side, a drop): its own window, if it has one, closes
   // once its tile is made, as the page shows it (its tile's surface shown: the page took it into its layout); a tile the page refused (no
   // room for it: its surface closed), or one nobody sees yet, leaves the window as it is till then. Its draft stays in
   // the tile (one draft: the app's AppChats)
@@ -567,7 +567,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     place.set(paneKeyOf(host, group.chatProfile, id), created);
     created.onClosed(() => (place.forEach((p, k) => p === created && place.delete(k)), this.watchesChanged()));
     this.watchesChanged();
-    if (tile) created.reveal("chat"); // (the dashboard's window in front, the area showing it, as Open side by side)
+    if (tile) created.reveal("chat"); // (the dashboard's window in front, the area showing it, as Open Side by Side)
   }
 
   // A tab's chat Claude moved to the background under a new id goes on under that one (Pane.follow); a tile's in its
@@ -1112,7 +1112,7 @@ const MADE_IN_APP = /\.(html?|pdf|mp4|m4v|webm|mov|mkv)$/i;
 // file a link leads to checked too. Why not, "" once it's open
 async function openedHere(host: HostServices, file: string): Promise<string> {
   const real = await fs.promises.realpath(file).catch(() => "");
-  if (!real) return "it isn't there any more";
+  if (!real) return "it isn't there anymore";
   const viewed = /\.(png|jpe?g|gif|webp|svg|md|markdown)$/i;
   if (viewed.test(file) && viewed.test(real)) return (await host.openFile(file)) ? "" : "no app on this computer opened it";
   if (!MADE_IN_APP.test(file) || !MADE_IN_APP.test(real)) return "it isn't a picture, a plan, a page, a PDF or a video";
@@ -1162,8 +1162,8 @@ class Pane implements Disposable, ReadPlace {
   private readonly env: Readonly<NodeJS.ProcessEnv>;
 
   // tile: in a tile of the app's chat area (its page says so: ChatPage.tile), not its window; where "tab": in a tab of its
-  // own, whatever the place for chats is (VS Code's Open in ▸ Editor Tab), "sideBar": in Talpy Chat's view in the side bar
-  // (Open in ▸ Side Bar); full: its tile, made now, in place of the one you were in last (ChatPage.full), else beside the
+  // own, whatever the place for chats is (VS Code's Open In ▸ Editor Tab), "sideBar": in Talpy Chat's view in the side bar
+  // (Open In ▸ Side Bar); full: its tile, made now, in place of the one you were in last (ChatPage.full), else beside the
   // others
   constructor(
     private owner: ChatPanes,
@@ -1327,7 +1327,7 @@ class Pane implements Disposable, ReadPlace {
   }
   private pendingBack: { text: string; message: string }[] = [];
 
-  // Its agent panel opened on that subagent (Open its chat on the dashboard, a card): its page opens it, and asks for it
+  // Its agent panel opened on that subagent (Open Its Chat on the dashboard, a card): its page opens it, and asks for it
   showAgent(agentId: string): void {
     if (this.disposed || this.fresh) return;
     if (this.ready) this.post({ type: "agentShow", agentId });
@@ -1751,7 +1751,7 @@ class Pane implements Disposable, ReadPlace {
   // Its review (pane.py --review: what it changed, against the files before it), to the page. The last one is kept with
   // what it compared as it was then (reviewStats: each file's size and time, a repository's last commit): while its chat
   // made no edit since and none of those changed, it's what the page gets, at once; else it's compared again. An SSH
-  // host's (its files there): the one kept at once, while it's compared again. again (Compare again, after an undo or
+  // host's (its files there): the one kept at once, while it's compared again. again (Compare Again, after an undo or
   // a commit): compared again in any case
   private reviewKept: { answer: Record<string, any>; editedAt: number | null; stats: string } | null = null;
   private reviewing: { editedAt: number | null; gen: number; run: Promise<Record<string, any>> } | null = null;
@@ -1887,7 +1887,7 @@ class Pane implements Disposable, ReadPlace {
           this.post({ type: "goTo", key: this.keyToShow });
           this.keyToShow = "";
         }
-        if (this.agentToShow) {   // (Open its chat on the dashboard, before its page was ready)
+        if (this.agentToShow) {   // (Open Its Chat on the dashboard, before its page was ready)
           this.post({ type: "agentShow", agentId: this.agentToShow });
           this.agentToShow = "";
         }
@@ -1906,7 +1906,7 @@ class Pane implements Disposable, ReadPlace {
         break;
       case "chatOptions":
         if (![m.model, m.effort, m.mode].every((v) => typeof v === "string")) break;
-        // (a chat the New chat dialog gave its own: it starts with these now too)
+        // (a chat the New Chat dialog gave its own: it starts with these now too)
         if (this.fresh?.options) {
           this.fresh.options = { model: m.model, effort: m.effort, mode: m.mode };
           void this.pushChat();
@@ -1914,7 +1914,7 @@ class Pane implements Disposable, ReadPlace {
         await this.settings.setChatOptions(m.model, m.effort, m.mode);
         break;
       case "more":
-        // Show earlier: read further back (its chat's read, for this pane: chatRead.ts)
+        // Show Earlier: read further back (its chat's read, for this pane: chatRead.ts)
         if (this.fresh) await this.load();
         else await this.read.more(this);
         break;
@@ -1930,7 +1930,7 @@ class Pane implements Disposable, ReadPlace {
         await this.read.reach(this, m.key);
         break;
       case "later":
-        // Show later (the past view's): further toward the newest (chatRead.ts)
+        // Show Later (the past view's): further toward the newest (chatRead.ts)
         if (!this.fresh) await this.read.later(this);
         break;
       case "findAll": {
@@ -1950,7 +1950,7 @@ class Pane implements Disposable, ReadPlace {
         break;
       }
       case "latest":
-        // back at the newest (the tab's ↓ Latest, the past view's Back to latest, or a key past the last message): it
+        // back at the newest (the tab's ↓ Latest, the past view's Back to Latest, or a key past the last message): it
         // wants it read as at first again
         if (!this.fresh) await this.read.latest(this);
         break;
@@ -2179,7 +2179,7 @@ class Pane implements Disposable, ReadPlace {
         if (!this.fresh) await actions.open(this.chat, true);
         break;
       case "handoff": {
-        // (Continue in a new chat: Claude's note, in a new chat's box in the same folder and account)
+        // (Continue in a New Chat: Claude's note, in a new chat's box in the same folder and account)
         if (this.fresh || typeof m.text !== "string" || !m.text.trim()) break;
         if (this.agentChat) {   // (its account's group starts Claude's chats: pane.py --start)
           this.result("handoff", { ok: false, message: HANDOFF_CLAUDE_ONLY });
@@ -2299,7 +2299,7 @@ class Pane implements Disposable, ReadPlace {
           this.result("saveMade", { ok: true, message: `Saved as ${tildePath(to, this.env)}` });
         } catch (e) {
           const code = (e as NodeJS.ErrnoException).code;
-          this.result("saveMade", { ok: false, message: `Couldn't save it: ${code === "ENOENT" && !this.host ? "it isn't there any more"
+          this.result("saveMade", { ok: false, message: `Couldn't save it: ${code === "ENOENT" && !this.host ? "it isn't there anymore"
             : code === "EACCES" || code === "EPERM" ? "that folder can't be written to" : (e as Error).message}` });
         }
         break;
@@ -2322,7 +2322,7 @@ class Pane implements Disposable, ReadPlace {
           // (another agent's: from the agents' host, in memory)
           const whole = this.read.textOf?.(m.key) ?? null;
           if (whole === null) {
-            this.post({ type: "copied", id: m.id, ok: false, message: "Couldn't copy all of it: it isn't in the chat any more" });
+            this.post({ type: "copied", id: m.id, ok: false, message: "Couldn't copy all of it: it isn't in the chat anymore" });
             break;
           }
           text = whole;
@@ -2548,7 +2548,7 @@ class Pane implements Disposable, ReadPlace {
   private async diff(file: string): Promise<void> {
     const { backend, editor } = this.owner.ext;
     const answer = await backend.changes(this.chatId, this.chat.profileDir, false, this.settings.configDirArgs());
-    // ("*": every file, the Review tab's Open all in VS Code, as the dashboard's ±N did: actions' compareChanges)
+    // ("*": every file, the Review tab's Open All in VS Code, as the dashboard's ±N did: actions' compareChanges)
     const item = file === "*" ? undefined : answer.comparison?.items.find((i) => i.path === file);
     if (!answer.comparison || (file !== "*" && !item)) {
       this.result("diff", { ok: false, message: answer.message || (file === "*" ? "No changed files to compare" : "No earlier version of that file to compare with") });

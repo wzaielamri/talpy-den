@@ -1,5 +1,5 @@
 // Talpy Chat reading a coding agent's chat (core/src/agents/acp/read.ts): the conversation its places get, from the
-// ACP host's chat in memory, as Claude's chats come from pane.py: the newest page of items (Show earlier, a bookmark
+// ACP host's chat in memory, as Claude's chats come from pane.py: the newest page of items (Show Earlier, a bookmark
 // further back and the past view page through the rest), each item cut as pane.py cuts Claude's, sent again as the
 // chat changes (once per tick at most, nothing when nothing changed, nothing while no place shows it); the host told
 // that a window shows it; the Review tab's files from its changes.
@@ -195,7 +195,7 @@ test("nothing new: nothing sent; nobody looking: nothing made, till a place show
   read.dispose();
 });
 
-test("a chat longer than a page: the newest page, and Show earlier brings the rest", async () => {
+test("a chat longer than a page: the newest page, and Show Earlier brings the rest", async () => {
   const { view, read } = setup(viewOf(longChat(150))); // (300 items)
   const all = toPaneItems(view.state, NAME);
   assert.equal(all.length, 300);
@@ -214,7 +214,7 @@ test("a chat longer than a page: the newest page, and Show earlier brings the re
   read.dispose();
 });
 
-test("past LIMIT_MAX items: Show earlier opens the past view, Show later goes back toward the newest", async () => {
+test("past LIMIT_MAX items: Show Earlier opens the past view, Show Later goes back toward the newest", async () => {
   // (2,000 entries kept, each reply with its thinking: 4,000 items and the note that earlier ones aren't kept)
   const { view, read } = setup(viewOf((s) => {
     for (let i = 0; i < 2000; i++) {

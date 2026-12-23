@@ -77,8 +77,8 @@ export interface AgentChatPorts {
   task: { get(): string; set(text: string): void };
 }
 
-// A Claude account New Chat… lists: its name there ("Claude (work)"), whether New chat starts with it on its machine, and
-// whether it's the default account there (whichever agent New chat starts with)
+// A Claude account New Chat… lists: its name there ("Claude (work)"), whether New Chat starts with it on its machine, and
+// whether it's the default account there (whichever agent New Chat starts with)
 export interface ClaudeRow { name: string; group: Group; isDefault: boolean; defaultAccount?: true }
 
 // The other agents' code (acp/offers.ts), loaded as New Chat… first looks for them
@@ -217,7 +217,7 @@ export class AgentChats {
     }
   }
 
-  // VS Code's New chat with an agent on one machine: where it starts there
+  // VS Code's New Chat with an agent on one machine: where it starts there
   async onGroup(agent: AcpAgentId, host: string, task?: string): Promise<void> {
     const search = this.search({ agent, host, alone: true });
     try {
@@ -315,7 +315,7 @@ export class AgentChats {
     }
     if (pick?.go === "task") {
       const text = await this.p.host.input({
-        title: `New chat with ${name}`,
+        title: `New Chat with ${name}`,
         prompt: `What should ${taskWho(agent, name)} do? The chat starts with it.`,
         placeHolder: "e.g. Fix the flaky test in tests/test_parser.py",
         value: this.p.task.get(),
@@ -383,7 +383,7 @@ export class AgentChats {
     const offered = models.filter((m) => m.value);
     const all = [...offered.map(({ value, label }) => ({ value, label })), ...goneOf(starred, offered).map((value) => ({ value, label: value, ...(offered.length ? { description: NOT_OFFERED } : {}) }))];
     const picked = await this.p.host.pickMany(all.map((m) => ({ ...m, picked: starred.includes(m.value) })),
-      { title: `Starred models of ${name}`, placeHolder: "Starred models are listed first" });
+      { title: `Starred Models of ${name}`, placeHolder: "Starred models are listed first" });
     if (!picked) return;
     const now = new Set(picked.map((x) => x.value));
     for (const m of all) if (now.has(m.value) !== starred.includes(m.value)) await setStarred(this.p.host, key, m.value, now.has(m.value));
@@ -528,7 +528,7 @@ export class AgentChats {
   // ---------------------------------------------------------------- the app's dialog
 
   // The agents of the dialog's list, as the search has them now: each where it's ready, on its machine; asked: the one
-  // New chat was asked for there, ready or not (why not yet, or why it can't). first: a folder a project named, first on
+  // New Chat was asked for there, ready or not (why not yet, or why it can't). first: a folder a project named, first on
   // its machine
   entries(search: AgentSearch, first?: { host: string; folder: Project }, asked?: { agent: AcpAgentId; machine: string }): NewChatEntry[] {
     const settings = settingsOf(this.p.host);
@@ -571,7 +571,7 @@ export class AgentChats {
     return cwd ? this.start(search, o, cwd, text, answer) : this.p.fail("Choose the folder it starts in first.");
   }
 
-  // An agent's open chat as Continue with… sums it up (shared/continueWith.ts), from what its agent said here; null: it
+  // An agent's open chat as Continue With… sums it up (shared/continueWith.ts), from what its agent said here; null: it
   // isn't open now
   chatSoFar(chat: ChatRef): (Omit<ContinuedChat, "who"> & { cwd: string }) | null {
     const id = chat.chatId || chat.sessionId;
@@ -617,7 +617,7 @@ export class AgentChats {
   private async start(search: AgentSearch, o: AgentOffer, cwd: string, task: string, w: StartsWith, draft?: string): Promise<void> {
     if (!this.p.talpyChat()) return void this.p.host.message("info", TALPY_CHAT_ONLY);
     // (why nothing started, and that the message it was to start with is still there)
-    const not = (why: string) => (task && task === this.p.task.get() ? `${why}${/[.!?…]$/.test(why) ? "" : "."} Your message is kept for the next New chat.` : why);
+    const not = (why: string) => (task && task === this.p.task.get() ? `${why}${/[.!?…]$/.test(why) ? "" : "."} Your message is kept for the next New Chat.` : why);
     const local = o.agent === "acp:goose" && w.model.startsWith(LOCAL.slice(1)) ? await search.ollamaOffer(o, w.model.slice(LOCAL.length - 1)) : undefined;
     if (typeof local === "string") return this.p.fail(not(`${o.name} wasn't started: ${local}`));
     const starts: StartsWith = { model: local ? "" : w.model, effort: w.effort, mode: w.mode };
@@ -642,8 +642,8 @@ export class AgentChats {
     }
     const chat = this.p.talpyChat() ? acp.chat(r.key) : undefined;
     // (it started with it; a first message that wasn't sent is in the chat's reply box, or, with no chat to show, kept for
-    // the next New chat, and said)
-    const where = chat ? "It's in the reply box." : "It's kept for the next New chat.";
+    // the next New Chat, and said)
+    const where = chat ? "It's in the reply box." : "It's kept for the next New Chat.";
     if (r.unsent) this.p.fail(`Your message wasn't sent. ${r.unsent} ${where}`);
     if (task && task === this.p.task.get() && (chat || !(r.held || r.unsent))) this.p.task.set("");
     if (r.held) {

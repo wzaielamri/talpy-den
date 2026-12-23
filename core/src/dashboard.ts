@@ -1036,7 +1036,7 @@ export class Dashboard implements Disposable {
   private startingChats = new Set<string>(); // "<host>|<chat>" of a reply out being sent
   private heldBack = new Map<string, number>(); // a reply put back as its chat's turn ran after all -> when
 
-  // now: Start it now (a chat's go-on ends the background commands it waits for at once, and says so;
+  // now: Start It Now (a chat's go-on ends the background commands it waits for at once, and says so;
   // a reply for when a turn ends goes as it is, and never ends what the chat runs in the background).
   // A reply whose chat's turn goes on after all is back in the queue where it was ("turnRuns"; one its
   // chat's service refused, "refused", too, tried again later): its answer's message is empty, nothing
@@ -1098,7 +1098,7 @@ export class Dashboard implements Disposable {
     return this.starting.has(id);
   }
 
-  // After Log in… (a host that wants a password): check it every few seconds
+  // After Log In… (a host that wants a password): check it every few seconds
   // until it answers, for up to three minutes
   watchLogin(host: string): void {
     const until = Date.now() + 180000;
@@ -1160,7 +1160,7 @@ export class Dashboard implements Disposable {
 
   // The rows that need you now, every source's, by key as their notices are (trackKey, petKeyOf's): this computer's,
   // and each host's as its last answer had them (its check failing since: its chats may wait still, and their
-  // notifications stay). One you put aside (Snooze, Mark as done: its hold) needs you no more: it leaves the
+  // notifications stay). One you put aside (Snooze, Mark as Done: its hold) needs you no more: it leaves the
   // notifications, its waiting one closed
   private waitingNow(): Map<string, PermissionAsk | null | undefined> {
     const keys = new Map<string, PermissionAsk | null | undefined>();
@@ -1298,7 +1298,7 @@ export class Dashboard implements Disposable {
   }
 
   // The marks the core's own notices of the agents' chats go by once no window is there (service/agentNotices.ts), as
-  // the window's go by them: each chat's Notify me off and its hold (Mark as done, Snooze), one this window asked to be
+  // the window's go by them: each chat's Notify me off and its hold (Mark as Done, Snooze), one this window asked to be
   // cleared left out (what else a mark holds isn't needed there). Null before this computer's first check answered:
   // none known, so the core keeps the ones it had
   agentNoticeMarks(): ChatMark[] | null {
@@ -1333,7 +1333,7 @@ export class Dashboard implements Disposable {
     this.holdsCleared.add(key);
     void this.backend.action("jump.py", ["--mark", s.chat, "--hold", "none", "--held-at", String(s.at),
       ...(s.host ? ["--host", s.host] : []), ...this.settings.configDirArgs()]).then((r) => {
-      if (!r.ok) this.host.log.warn(`Couldn't clear a chat's snooze or Mark as done: ${r.message}`);
+      if (!r.ok) this.host.log.warn(`Couldn't clear a chat's snooze or Mark as Done: ${r.message}`);
     });
   }
 
@@ -1699,7 +1699,7 @@ export class Dashboard implements Disposable {
 
 
   // An account's first count recent chats, past what the status lists
-  // ("Show N more"): the status run once more, listing that many (a host's
+  // ("Show N More"): the status run once more, listing that many (a host's
   // there), without a usage fetch. Kept, so a click on one is found
   // (moreChat).
   async recentMore(groupId: string, host: string | undefined, count: number): Promise<RecentMore | null> {
@@ -1824,7 +1824,7 @@ export class Dashboard implements Disposable {
     const rules = this.agentRulesOf();
     if (!rules) return { ok: false, message: "the other agents' code couldn't be loaded" };
     if (!cancel) return rules.revoke(id, host);
-    return rules.waits.cancel(id, host) ? { ok: true, message: "" } : { ok: false, message: "it doesn't wait any more" };
+    return rules.waits.cancel(id, host) ? { ok: true, message: "" } : { ok: false, message: "it doesn't wait anymore" };
   }
 
   // Takes one of the permissions you gave (what lets chats go without
@@ -2010,7 +2010,7 @@ export class Dashboard implements Disposable {
     return this.rows().find(machine, query);
   }
 
-  // An agent's group's recent chats past what the dashboard lists ("Show N more": AgentRows.recentMore), never a check;
+  // An agent's group's recent chats past what the dashboard lists ("Show N More": AgentRows.recentMore), never a check;
   // kept, so a click on one is found (moreChat)
   private acpRecentMore(groupId: string, machine: string, count: number): RecentMore | null {
     if (!this.agentRows && !this.acpPeek?.() && !fs.existsSync(recordsPath(process.env))) return null;

@@ -213,7 +213,7 @@ function nodeAt(node: AreaNode, path: readonly number[]): AreaNode {
   return path.reduce((n, i) => ("tile" in n ? n : n.children[i]), node);
 }
 
-// A chat put in the area beside the others (Open side by side; Open chats in "area"): an empty area takes it whole; else the active tile (none: the last in
+// A chat put in the area beside the others (Open Side by Side; Open chats in "area"): an empty area takes it whole; else the active tile (none: the last in
 // reading order) splits to the right, as a drop on a tile's right edge splits it (splitAt: VS Code's splitSizing
 // "auto"). Its chat as a tile keeps it (keptChat). It's the active tile then, the area shown whole (none maximized);
 // the tile split expanded, the new one is expanded in its turn (VS Code's addGroup). A chat already in it: the area as
@@ -229,7 +229,7 @@ export function addTile(a: AreaState, chat: ChatRef, size: AreaSize): { area: Ar
   return addedBeside(a, target, "right", tile, size);
 }
 
-// A chat Open chats in shows in full (the app's default; a chat menu's Open in the chat area), as VS Code opens a file in
+// A chat Open chats in shows in full (the app's default; a chat menu's Open in the Chat Area), as VS Code opens a file in
 // the editor group you were in last: an empty area takes it whole; else it takes the place of the chat of the tile you
 // see whole (the maximized one), or else the active one (none: the last in reading order), as a drop on that tile's
 // centre (dropChat), that chat leaving the area. A tile whose box has text you haven't sent (keeps: the page's drafts)

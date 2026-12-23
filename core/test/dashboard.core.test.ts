@@ -747,7 +747,7 @@ test("a quiet chat's go-on starts without a notification", async () => {
     await dash.startQueued(goOn("t4", "q1"));
     await settle();
     assert.deepEqual(said(), [], "nothing said of the quiet chat's tasks");
-    answers.push({ ok: false, message: "That chat isn't there any more" });
+    answers.push({ ok: false, message: "That chat isn't there anymore" });
     await dash.startQueued(goOn("t5", "q1"));
     assert.deepEqual(said(), ["error"], "what went wrong is still said");
     answers.push({ ok: true, message: "It went on in the background" });
@@ -1043,7 +1043,7 @@ test("a waiting notification is withdrawn once its chat stops waiting, at the po
   }
 });
 
-// A chat you put aside (Snooze, Mark as done) leaves the notifications, as its hold says: its waiting notification is
+// A chat you put aside (Snooze, Mark as Done) leaves the notifications, as its hold says: its waiting notification is
 // withdrawn at the poll that sees the hold, though the chat itself still waits
 test("a hold put on a waiting chat withdraws its notice at the next poll", async () => {
   const fake = new FakeHost({ client: "app", notices: true });
@@ -1128,7 +1128,7 @@ const agentChat = (sessionId: string, state: AcpChatView["state"]["state"], mach
 const agentAsk = (chatKey: string): AcpAsk => ({
   id: "ask-1", chatKey, toolCallId: "call-1", title: "Run npm test", kind: "execute", diff: [], command: "npm test", at: NOW,
   options: [
-    { id: "always", label: "Always allow", kind: "allow_always" },
+    { id: "always", label: "Always Allow", kind: "allow_always" },
     { id: "never", label: "Never", kind: "reject_always" },
     { id: "once", label: "Allow", kind: "allow_once" },
     { id: "no", label: "Reject", kind: "reject_once" },
@@ -1257,7 +1257,7 @@ test("a host that isn't answering: its agents' chats show and count all the same
   priv.hosts.set("build-server", failed("build-server", "Can't reach build-server: Connection timed out", { unreachable: true }));
   priv.hosts.set("web", { ...lab(null), name: "web", loading: true, ok: false, updatedAt: 0 });
   priv.hosts.set("box", failed("box", "python3 isn't installed on box; Talpy Den needs it there."));
-  priv.hosts.set("docker:api", failed("docker:api", "There's no container api any more.", { gone: true }));
+  priv.hosts.set("docker:api", failed("docker:api", "There's no container api anymore.", { gone: true }));
   priv.hosts.set("docker:db", failed("docker:db", "db is stopped.", { stopped: true }));
   const agents = new StubAgents();
   const notRunning = (c: AcpChatView): AcpChatView => ({ ...c, process: "gone" });
@@ -1275,7 +1275,7 @@ test("a host that isn't answering: its agents' chats show and count all the same
     assert.deepEqual(said("build-server"), [["build-server isn't answering.", [["b1", "build-server isn't answering."]]]]);
     // a container stopped, or gone
     assert.deepEqual(said("docker:db"), [["db is stopped.", [["d1", "db is stopped."]]]]);
-    assert.deepEqual(said("docker:api"), [["There's no container api any more.", [["a1", "There's no container api any more."]]]]);
+    assert.deepEqual(said("docker:api"), [["There's no container api anymore.", [["a1", "There's no container api anymore."]]]]);
     // no connection for its check, but an agent's chat there runs: nothing said; nor of a check that failed otherwise
     const [claude, gemini] = state.hosts.find((h) => h.name === "lab")!.result!.groups;
     assert.deepEqual([claude.note, gemini.note], [undefined, undefined]);
@@ -1315,7 +1315,7 @@ test("an agent's chat that begins to wait: it needs you, once; one notification 
   const agents = new StubAgents();
   const peek = () => agents as unknown as AcpHost;
   notifier.agents = peek;
-  fake.answer.message = () => "Allow once";
+  fake.answer.message = () => "Allow Once";
   try {
     dash.useAgents(peek);
     const chat = agentChat("g1", "working");
@@ -1331,7 +1331,7 @@ test("an agent's chat that begins to wait: it needs you, once; one notification 
     const told = fake.recorded.messages.filter((m) => m.level === "warning");
     assert.equal(told.length, 1);
     assert.equal(told[0].text, "api asks for a permission — npm test · /work/api");
-    assert.deepEqual(told[0].actions, ["Always allow", "Always deny…", "Allow once", "Deny…", "Open"], "its choices as its row has them: its order, one wording, a No asks for a note");
+    assert.deepEqual(told[0].actions, ["Always Allow", "Always Deny…", "Allow Once", "Deny…", "Open"], "its choices as its row has them: its order, one wording, a No asks for a note");
     assert.deepEqual(agents.answered, [["ask-1", "once", undefined]], "Allow: the agent's option, through its host");
     agents.fire({ type: "changed", chatKey: chat.key });
     await settle();
@@ -1437,7 +1437,7 @@ test("the agents' code refused as the dashboard first loads it: the window's ses
 });
 
 // A chat with one of your model servers, recorded: its group named after the server as your settings name it, from the
-// first look (a core started anew has seen no New chat yet)
+// first look (a core started anew has seen no New Chat yet)
 test("a recorded chat with a model server's agent: its group named after the server, from the settings", () => {
   const { fake, editor, notifier } = setup();
   const dash = new Dashboard(fake, editor, {} as Backend, notifier);
@@ -1701,8 +1701,8 @@ test("an agent's chat by its route-safe id: its record's session, else the one i
 });
 
 // An agent's chat opened again starts its agent as the chat started (its record's launch: your own command, though the
-// agent is installed too), while that's there; one with none recorded, as New chat would (your own command first)
-test("an agent's chat opens again with the launch it started with; one with none, as New chat would start it", async () => {
+// agent is installed too), while that's there; one with none recorded, as New Chat would (your own command first)
+test("an agent's chat opens again with the launch it started with; one with none, as New Chat would start it", async () => {
   const { fake, editor, notifier } = setup();
   const dash = new Dashboard(fake, editor, {} as Backend, notifier);
   const file = recordsPath(process.env);
@@ -1724,7 +1724,7 @@ test("an agent's chat opens again with the launch it started with; one with none
   }
 });
 
-// "Show N more" on an agent's group: its recent chats past those the dashboard lists, from its records (and what the
+// "Show N More" on an agent's group: its recent chats past those the dashboard lists, from its records (and what the
 // agent listed), never Claude's check
 test("more recent chats of an agent's group: from Talpy Den's records, no check run", async () => {
   const { fake, editor, notifier } = setup();
@@ -1806,7 +1806,7 @@ test("an agent's ask gone: its row's permission cleared, nothing needs you, its 
   }
 });
 
-// Mark as done and Snooze on an agent's chat: held as Claude's are (this computer's marks, by its chat id) while it asks
+// Mark as Done and Snooze on an agent's chat: held as Claude's are (this computer's marks, by its chat id) while it asks
 // what it asked then; another ask clears the hold (its mark, by when it was put) and it needs you again
 test("an agent's chat put aside: held while it asks the same, let go at its next ask", async () => {
   const { fake, editor, notifier } = setup();
@@ -1846,11 +1846,11 @@ test("an agent's chat put aside: held while it asks the same, let go at its next
 });
 
 // The core's own notices with no window (service/agentNotices.ts) go by the chats' marks as the window's do: Notify me
-// off, Mark as done and Snooze, as the window had them as it closed (agentNoticeMarks). Four agent chats: one with
+// off, Mark as Done and Snooze, as the window had them as it closed (agentNoticeMarks). Four agent chats: one with
 // Notify me off begins to wait, one marked done and one snoozed while they wait, and one that begins to wait. The
 // window tells of the last alone; the core, taking over all four as they wait, tells of that one alone too. (The
 // window's clock: NOW, as the snooze's, so it holds whatever the day)
-test("Notify me off, Mark as done and Snooze: the core's notices with no window tell what the window's do", async (t) => {
+test("Notify me off, Mark as Done and Snooze: the core's notices with no window tell what the window's do", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const { fake, editor } = setup();
   const told: Changes[] = [];

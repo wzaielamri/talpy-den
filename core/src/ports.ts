@@ -92,13 +92,13 @@ export interface EditorPort {
 // without importing chatPanes.ts
 export interface ChatPanesPort {
   // The chat's pane, opened or brought up (notify's handle, askQuestions, told and openChat; actions' open and nextChat);
-  // tile: its pane in a tile of the app's chat area (the chat menu's Open in the chat area, Open side by side), beside its window's;
+  // tile: its pane in a tile of the app's chat area (the chat menu's Open in the Chat Area, Open Side by Side), beside its window's;
   // restore: a tile the page asks for again, which isn't brought up if it's there
   open(chat: ChatRef, tab?: "chat" | "review", tile?: boolean, restore?: boolean): void;
   // The chat's pane, opened or brought up as open does, its find bar open at those words (a chat Find a Chat found)
   openAt(chat: ChatRef, find: ChatFind): void;
   // A new chat in a pane of its own, nothing started yet; plan: one it carries out (actions' newChat); draft: put in its
-  // box to send yourself; options: the model, effort and mode it starts with (the app's New chat dialog's; none: the
+  // box to send yourself; options: the model, effort and mode it starts with (the app's New Chat dialog's; none: the
   // new-chat settings, as it starts)
   openNew(group: Group, folder: { path: string; short: string }, task?: string, plan?: PlanItem, draft?: string, options?: ChatStartOptions): void;
   // An answer to what a waiting chat asks, to the prompt shown and no other; changed: it asks something
@@ -152,8 +152,8 @@ export type ChatWhere = "tab" | "sideBar";
 // Where Talpy Chat's chats show (VS Code: chatPane.ts ChatSurfaces; an app: its windows)
 export interface PaneSurfaces {
   // A chat's surface, its page loaded with page; key: the chat's "<host>|<chat id>" as it opens; title: its name; where:
-  // "tab", a place of its own whatever the host's place for chats is (VS Code: the chat menu's Open in ▸ Editor Tab);
-  // "sideBar", the host's one place for chats whatever its default is (VS Code: Open in ▸ Side Bar; a host without one: a
+  // "tab", a place of its own whatever the host's place for chats is (VS Code: the chat menu's Open In ▸ Editor Tab);
+  // "sideBar", the host's one place for chats whatever its default is (VS Code: Open In ▸ Side Bar; a host without one: a
   // place of its own); none: the host's default place. dropped: the "<host>|<chat id>" of a tab the host made for the
   // chat where it was put (VS Code's, chatEditor.ts), as that tab names it: the chat's id then, maybe not its id now
   open(key: string, title: string, page: ChatPage, where?: ChatWhere, dropped?: string): PaneSurface;
@@ -225,7 +225,7 @@ export interface StatusBarView {
 }
 
 // Talpy Chat's view with no chat in it (VS Code: chatSurface.ts EmptyStarts): a new chat in each folder of
-// these (uri: the host's own name for it, handed back for "New chat in <folder>"; path: as shown, with its
+// these (uri: the host's own name for it, handed back for "New Chat in <folder>"; path: as shown, with its
 // machine), on account (named when the machine has more than one), or any other
 export interface EmptyChatView {
   folders: { uri: string; name: string; path: string }[];

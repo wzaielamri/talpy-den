@@ -74,7 +74,7 @@ export class FakeHost implements HostServices {
     picks: [] as { items: readonly PickItem[]; options?: PickOptions }[],
     inputs: [] as InputOptions[],
     choices: [] as ChooseOptions[],
-    newChats: [] as NewChatForm[], // (the New chat dialogs shown: the app's)
+    newChats: [] as NewChatForm[], // (the New Chat dialogs shown: the app's)
     saves: [] as SaveOptions[],
     progress: [] as { where: "window" | "notification"; title: string }[],
     quickPicks: [] as FakeQuickPick<PickItem>[],
@@ -100,7 +100,7 @@ export class FakeHost implements HostServices {
     // the core's)
     input?: (o: InputOptions) => string | undefined | Promise<string | undefined>;
     choose?: (o: ChooseOptions) => string[] | undefined;
-    // the New chat dialog's answer, as its page gives it (undefined: its page went); later: its newer forms, as the
+    // the New Chat dialog's answer, as its page gives it (undefined: its page went); later: its newer forms, as the
     // dialog would show them (the last one: later.last)
     newChat?: (form: NewChatForm, later?: NewChatForms) => NewChatAnswer | undefined | Promise<NewChatAnswer | undefined>;
     saveTo?: (o: SaveOptions) => string | undefined;

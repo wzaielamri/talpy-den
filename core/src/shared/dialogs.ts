@@ -44,25 +44,25 @@ export type Dialog =
   | { kind: "status"; id: number; text: string; ms: number }
   // a task running in the core, until dialogClose; where: VS Code's status bar ("window") or a toast ("notification")
   | { kind: "progress"; id: number; title: string; where?: "window" | "notification" }
-  // the app's New chat dialog (shared/newChat.ts), over the dimmed page as a modal message is; VS Code has its quick pick
+  // the app's New Chat dialog (shared/newChat.ts), over the dimmed page as a modal message is; VS Code has its quick pick
   | { kind: "newChat"; id: number; form: NewChatForm };
 
 // core -> page
 export type DialogHostMessage =
   | { type: "dialog"; dialog: Dialog }
   // a pick list's caller changed it (version comes with items, and with active and selected, which index that
-  // version's items); an input's problem with the value typed last (null: none); the folder a New chat dialog's
+  // version's items); an input's problem with the value typed last (null: none); the folder a New Chat dialog's
   // Choose a Folder… picked (dialogChoose)
   | { type: "dialogUpdate"; id: number; version?: number; items?: DialogItem[]; active?: number[]; selected?: number[];
       buttons?: DialogButton[]; busy?: boolean; keepScrollPosition?: boolean; problem?: string | null; chosen?: string;
-      form?: NewChatForm } // (form: a New chat dialog's, newer: its other agents found)
+      form?: NewChatForm } // (form: a New Chat dialog's, newer: its other agents found)
   | { type: "dialogClose"; id: number };
 
 // page -> core
 export type DialogPageMessage =
   // an action, a row (pick), the rows ticked (pickMany), the value (input), or null: dismissed (Escape, closed, gone
   // after its time). A live pick's: Enter (its indices: what's picked, told just before as dialogSelection), or null:
-  // hidden. A New chat dialog's: newChat (go false: cancelled), or none (gone with its page)
+  // hidden. A New Chat dialog's: newChat (go false: cancelled), or none (gone with its page)
   | { type: "dialogAnswer"; id: number; index?: number | null; indices?: number[] | null; value?: string | null; newChat?: NewChatAnswer }
   // typed: an input's (to validate) or a live pick's
   | { type: "dialogValue"; id: number; value: string }
@@ -71,9 +71,9 @@ export type DialogPageMessage =
   | { type: "dialogSelection"; id: number; version: number; indices: number[] }
   // a title bar button pressed: its index
   | { type: "dialogButton"; id: number; index: number }
-  // a New chat dialog's Choose a Folder…: the folder dialog shown, the folder picked told back (dialogUpdate's chosen)
+  // a New Chat dialog's Choose a Folder…: the folder dialog shown, the folder picked told back (dialogUpdate's chosen)
   | { type: "dialogChoose"; id: number }
-  // a model starred in a New chat dialog's list, or not any more (shared/newChat.ts NewChatStar), checked by the core;
+  // a model starred in a New Chat dialog's list, or not any more (shared/newChat.ts NewChatStar), checked by the core;
   // told back as a newer form
   | { type: "dialogStar"; id: number; star: unknown };
 

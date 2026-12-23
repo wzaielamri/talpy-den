@@ -361,7 +361,7 @@ for (const mode of MODES) {
     }
   });
 
-  // (VS Code's Open in ▸ in a chat's menu: where the window has Talpy Chat's side bar, which the view says with where
+  // (VS Code's Open In ▸ in a chat's menu: where the window has Talpy Chat's side bar, which the view says with where
   // chats open by default, and again as that changes)
   test(`${mode}: the view says where a chat opens by default while the window has Talpy Chat's side bar`, linuxOnly, async () => {
     const world = newWorld();
@@ -739,7 +739,7 @@ for (const mode of MODES) {
       await session.run({ call: "switchAccount" });
       const [pick] = world.fake.recorded.picks;
       assert.deepEqual([pick.options?.title, pick.options?.placeHolder],
-        ["Default Claude account", "Listed first; plain claude (~/.claude, where it's a link) runs on it"]);
+        ["Default Claude Account", "Listed first; plain claude (~/.claude, where it's a link) runs on it"]);
       assert.deepEqual(asked("accounts.py").filter((a) => a[0] === "--default"), [["--default", ".claude-work"]]);
       const asks = world.fake.recorded.messages.filter((m) => m.options?.modal);
       assert.deepEqual(asks.map((m) => [m.text, m.options?.detail, m.actions]),
@@ -854,7 +854,7 @@ for (const mode of MODES) {
 
   // Reopen in a Claude Code panel, with VS Code on this computer (its Claude on the made-up account): a chat that
   // isn't running reopens in VS Code's Claude Code panel through jump.py, as Plasma's openChatsIn "vscode" does, never
-  // in a panel of the window's; the New chat dialog's Claude Code starts one there too (jump.py --new-chat --vscode), in
+  // in a panel of the window's; the New Chat dialog's Claude Code starts one there too (jump.py --new-chat --vscode), in
   // the folder picked in it (the app has none open)
   test(`${mode}: in the app, Click opens claudeCode resumes the chat in VS Code through jump.py, and starts a new one there`, linuxOnly, async () => {
     const env = testEnvironment();

@@ -71,7 +71,7 @@ export interface ToWindow {
   // id: what input.validate names it by while it's open; validates: the caller gave validateInput
   "host.input": { p: { id: number; options: Omit<InputOptions, "validateInput">; validates: boolean }; r: string | null };
   "host.choose": { p: { options: ChooseOptions }; r: string[] | null };
-  // the app's New chat dialog: the page's answer (the core checks it: shared/newChat.ts answerOf), null when it went;
+  // the app's New Chat dialog: the page's answer (the core checks it: shared/newChat.ts answerOf), null when it went;
   // id: what host.newChatForm names it by (a newer form told while it's open)
   "host.newChat": { p: { form: NewChatForm; id?: number }; r: NewChatAnswer | null };
   "host.saveTo": { p: { options: SaveOptions }; r: string | null };
@@ -110,7 +110,7 @@ export interface WindowEvents {
   // a task running in the core: shown from host.progress till host.progressEnd of its id
   "host.progress": { id: number; where: "window" | "notification"; title: string };
   "host.progressEnd": { id: number };
-  // a newer form for the New chat dialog of that id (host.newChat's), while it's open
+  // a newer form for the New Chat dialog of that id (host.newChat's), while it's open
   "host.newChatForm": { id: number; form: NewChatForm };
   "host.log": { level: LogLevel; text: string };
   // A pick list the core made (id: the core's number for it), and what it set on it: version comes with items
@@ -162,7 +162,7 @@ export interface ToCore {
 export interface CoreEvents {
   // one per change of the window's state
   "window.focus": { focused: boolean; inUse: boolean; viewFocused?: boolean };
-  // a model starred in an open New chat dialog, or not any more (host.newChat's id; NewChatForms.star)
+  // a model starred in an open New Chat dialog, or not any more (host.newChat's id; NewChatForms.star)
   "newChat.star": { id: number; star: unknown };
   // keys: the talpyDen keys a change touched (as settings.get takes them); values and inspect: theirs, after
   "window.settings": { keys: string[]; values: Record<string, unknown>; inspect: Record<string, Inspected> };

@@ -232,7 +232,7 @@ test("signInWays: an agent not run yet is started for its ways; one that ran giv
   assert.deepEqual(await h.signIn(HERE, GEMINI, { kind: "agent", methodId: "oauth", label: "Sign in with Google" }), { ok: true, message: "" });
   // a package runner's launch without your yes: not started
   const npx: Launch = { kind: "npx", argv: ["npx", "-y", "x"], env: {}, needsYes: true, shown: "npx -y x" };
-  assert.deepEqual(await h.signInWays(LAB, GEMINI, npx), { ok: false, message: "Allow this command first, with Run with npx in New chat or in the app's Settings → Agents." });
+  assert.deepEqual(await h.signInWays(LAB, GEMINI, npx), { ok: false, message: "Allow this command first, with Run with npx in New Chat or in the app's Settings → Agents." });
 });
 
 test("Run with npx's check starts the agent once and says its version, or why it didn't start; Sign Out where the agent offers it, not while a chat of it works", async () => {
@@ -736,8 +736,8 @@ test("a variable to set: said; a way the agent doesn't offer, or no agents' host
 
   const other = actionsOf();
   assert.equal(other.made(), 0, "the agents' host isn't asked for till a sign-in");
-  assert.deepEqual(await other.actions.agentSignIn(GEMINI, "nope"), { ok: false, message: "Gemini CLI doesn't offer that sign-in any more." });
-  assert.deepEqual(other.errors, ["Gemini CLI doesn't offer that sign-in any more."]);
+  assert.deepEqual(await other.actions.agentSignIn(GEMINI, "nope"), { ok: false, message: "Gemini CLI doesn't offer that sign-in anymore." });
+  assert.deepEqual(other.errors, ["Gemini CLI doesn't offer that sign-in anymore."]);
   assert.equal(other.signIns.length, 0);
   assert.deepEqual(await other.actions.agentSignIn("claude-code", "x"), { ok: false, message: "" }, "not a coding agent's");
 

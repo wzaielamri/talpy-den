@@ -117,7 +117,7 @@ export class AccountSwitch {
         (group?.defaultHere ? ", the default account" : "") +
         (plain && plain !== group ? `; plain claude on ${plain.title}` : "") +
         ".",
-      link: "Change the default account…",
+      link: "Change the Default Account…",
     };
     if (this.app) return shown;
     // Switched elsewhere (another window, or by hand): this window's panel
@@ -148,7 +148,7 @@ export class AccountSwitch {
       name: on ? on.name : "?",
       group: on,
       tip: `Claude Code ${hostWhere(host)} runs on ${on ? on.title : "an account Talpy Den can't tell"}.`,
-      link: `Change ${hostLabel(host)}'s default account…`,
+      link: `Change ${hostLabel(host)}'s Default Account…`,
     };
   }
 
@@ -201,7 +201,7 @@ export class AccountSwitch {
         { label: "$(person-add) Add Account…" },
       ],
       {
-        title: "Default Claude account",
+        title: "Default Claude Account",
         placeHolder: `Listed first${words.usage}; ` + (this.app
           ? "plain claude (~/.claude, where it's a link) runs on it"
           : `${words.claude} and plain claude (~/.claude, where it's a link) run on it`),
@@ -391,7 +391,7 @@ export class AccountSwitch {
         group: g,
       })),
       {
-        title: `Default Claude account ${hostWhere(host)}`,
+        title: `Default Claude Account ${hostWhere(host)}`,
         placeHolder: "Claude Code there (its new chats, in its other windows too) and plain claude there (~/.claude, where it's a link) run on it",
       },
     );

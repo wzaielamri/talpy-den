@@ -98,7 +98,7 @@ test("modelServers: the setting's servers, checked, with their ids; none set, no
   assert.deepEqual(settings.modelServers(), [], "a value it doesn't take: none");
 });
 
-// Which coding agents New chat offers (true or false by registry id, entry by entry), the commands
+// Which coding agents New Chat offers (true or false by registry id, entry by entry), the commands
 // you gave some of them (an argv each, no shell), and where the local model servers answer (each address its default
 // where it isn't set)
 test("agents, agentCommands and localModels: what's set, checked; else their defaults", () => {

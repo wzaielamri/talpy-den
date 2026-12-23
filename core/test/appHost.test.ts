@@ -96,12 +96,12 @@ test("a modal message box on a page: the host says so for that page alone, till 
 test("with none focused, it goes to the desktop and its action answers", async () => {
   const { shell, notices, host, dispose } = setup();
   try {
-    const [allow, deny, open] = ["Allow once", "Deny", "Open"].map(action);
+    const [allow, deny, open] = ["Allow Once", "Deny", "Open"].map(action);
     notices.answer = () => 1;
     // (the chat's title, given apart: the summary, whatever it holds)
     const text = "fix — auth needs your input — Bash: npm test";
     assert.equal(await host.message("warning", text, { title: "fix — auth needs your input" }, allow, deny, open), deny);
-    assert.deepEqual(notices.shown, [{ summary: "fix — auth needs your input", body: "Bash: npm test", actions: ["Allow once", "Deny", "Open"], expireMs: 18000 }],
+    assert.deepEqual(notices.shown, [{ summary: "fix — auth needs your input", body: "Bash: npm test", actions: ["Allow Once", "Deny", "Open"], expireMs: 18000 }],
       "gone after VS Code's time for a warning's toast");
     // (no title: Talpy Den's, and all of the text, never cut at a ` — ` it holds)
     notices.answer = () => 0;
@@ -207,7 +207,7 @@ test("withdrawn: a waiting chat's notice in a window closes too, the desktop's o
   const { shell, notices, host, dispose } = setup();
   try {
     const ask = (key: string) => host.notice({ key, kind: "waiting", level: "warning", title: `${key} asks for a permission`, text: `${key} asks — rm -rf build/`,
-                                               actions: ["Allow once", "Always allow", "Reject…", "Open"], icon: null });
+                                               actions: ["Allow Once", "Always Allow", "Reject…", "Open"], icon: null });
     shell.focus(shell.chat);
     const first = ask("gemini/a");
     const other = ask("gemini/b");
@@ -237,7 +237,7 @@ test("withdrawn: a waiting chat's notice in a window closes too, the desktop's o
 test("a chat's next notice closes the one of its last prompt still open in a window, wherever the next shows", async () => {
   const { shell, notices, host, dispose } = setup();
   try {
-    const tell = (key: string, kind: "waiting" | "done", text: string) => host.notice({ key, kind, level: "warning", title: key, text, actions: ["Allow once", "Open"], icon: null });
+    const tell = (key: string, kind: "waiting" | "done", text: string) => host.notice({ key, kind, level: "warning", title: key, text, actions: ["Allow Once", "Open"], icon: null });
     shell.focus(shell.chat);
     const first = tell("fix", "waiting", "fix: npm run a");
     void tell("other", "waiting", "other: ls");
@@ -266,13 +266,13 @@ test("withdrawn: a waiting chat's notice on the dashboard in the desktop's place
   const { shell, notices, host, dispose } = setup();
   try {
     const ask = (key: string) => host.notice({ key, kind: "waiting", level: "warning", title: `${key} asks for a permission`, text: `${key} asks — rm -rf build/`,
-                                               actions: ["Allow once", "Always allow", "Reject…", "Open"], icon: null });
+                                               actions: ["Allow Once", "Always Allow", "Reject…", "Open"], icon: null });
     const within = <T>(p: Promise<T>) => Promise.race([p, new Promise<string>((done) => setTimeout(() => done("still open"), 2000))]);
     notices.answer = () => "unshown";
     const asked = ask("gemini/a");
     await turns();
     const toast = shell.dashboard.last("message");
-    assert.deepEqual(toast.actions, ["Allow once", "Always allow", "Reject…", "Open"]);
+    assert.deepEqual(toast.actions, ["Allow Once", "Always Allow", "Reject…", "Open"]);
     host.withdraw("gemini/a");
     assert.deepEqual(await within(asked), null, "answered as dismissed");
     assert.ok(shell.dashboard.posts.some((m) => m.type === "dialogClose" && m.id === toast.id), "the dashboard told to close it");
@@ -298,7 +298,7 @@ test("replaced in a window while the desktop was still being tried: only the new
   const { shell, notices, host, dispose } = setup();
   try {
     const ask = (key: string, text: string) => host.notice({ key, kind: "waiting", level: "warning", title: `${key} asks for a permission`, text,
-                                                             actions: ["Allow once", "Reject…", "Open"], icon: null });
+                                                             actions: ["Allow Once", "Reject…", "Open"], icon: null });
     const within = <T>(p: Promise<T>) => Promise.race([p, new Promise<string>((done) => setTimeout(() => done("still open"), 2000))]);
     let unshown = (_: "unshown") => undefined as void;
     notices.answer = () => new Promise((done) => void (unshown = done));
@@ -366,15 +366,15 @@ test('no notification server ("unshown"): a toast in the dashboard, which isn\'t
   const { shell, notices, host, dispose } = setup();
   try {
     notices.answer = () => "unshown";
-    const answer = host.message("warning", "fix-auth needs your input — Bash: npm test", undefined, "Allow once", "Deny");
+    const answer = host.message("warning", "fix-auth needs your input — Bash: npm test", undefined, "Allow Once", "Deny");
     await turns();
     assert.equal(notices.shown.length, 1, "the desktop was tried first");
     const toast = shell.dashboard.last("message");
-    assert.deepEqual(toast, { kind: "message", id: toast.id, level: "warning", text: "fix-auth needs your input — Bash: npm test", modal: false, actions: ["Allow once", "Deny"] });
+    assert.deepEqual(toast, { kind: "message", id: toast.id, level: "warning", text: "fix-auth needs your input — Bash: npm test", modal: false, actions: ["Allow Once", "Deny"] });
     assert.deepEqual(shell.recorded.dashboardTargets, [false], "not brought up: it's there when the dashboard is opened");
     assert.equal(shell.focused, false);
     shell.dashboard.say({ type: "dialogAnswer", id: toast.id, index: 0 });
-    assert.equal(await answer, "Allow once");
+    assert.equal(await answer, "Allow Once");
   } finally {
     dispose();
   }

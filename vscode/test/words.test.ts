@@ -32,7 +32,7 @@ const ALLOWED: Record<string, string[]> = {
     "In VS Code", // (New Chat…'s Claude Code chat tab: VS Code's panel)
     "in VS Code, in a folder you pick", // (the app's: VS Code's panel, through jump.py)
     "A Claude Code chat tab in VS Code", // (the same, its folder)
-    "Claude Code's chat tab in VS Code", // (the same, in the app's New chat dialog)
+    "Claude Code's chat tab in VS Code", // (the same, in the app's New Chat dialog)
     "The folder VS Code opens it in",
     "Couldn't open a new chat in VS Code",
     // (the command, by the title and category the app's command menu shows it under too: it has every command of
@@ -64,7 +64,7 @@ const ALLOWED: Record<string, string[]> = {
     // alone; clientWords.ts's CLIENT_WORDS.vscode.claude, which a page can't import)
     "=VS Code's Claude",
   ],
-  // (a chat's menu, VS Code's branch alone (client "vscode": Open in ▸ Side Bar and Editor Tab with Talpy Chat in the
+  // (a chat's menu, VS Code's branch alone (client "vscode": Open In ▸ Side Bar and Editor Tab with Talpy Chat in the
   // side bar, else Talpy Chat, in a tab); the app's chats have windows and tiles)
   "core/src/shared/chatMenu.ts": ["Editor Tab", "an editor tab of its own, so", "If it's in an editor tab", "its changes, in an editor tab."],
   // (a comment in the status-line script it writes, not a page's text: the command is the same in both clients)
@@ -72,7 +72,7 @@ const ALLOWED: Record<string, string[]> = {
   // (the command, as the app's command menu shows it too)
   "vscode/webview/components/AskBox.tsx": ["“Talpy Den: Answer Permission Prompts from Talpy Den…”"],
   "vscode/webview/components/Messages.tsx": ["run “Talpy Den: Toggle Demo Data” to go back"],
-  // (the app's New chat dialog: where its Claude Code opens, VS Code's panel)
+  // (the app's New Chat dialog: where its Claude Code opens, VS Code's panel)
   "vscode/webview/util/newChat.ts": ["Claude Code's chat tab in VS Code"],
   // (the app's command menu, by VS Code's words for its own: the gear menu's Command Palette..., with its key)
   "vscode/webview/components/AppToolbar.tsx": ["=Command Palette..."],
@@ -218,6 +218,6 @@ test("the app's UI words never name VS Code as where you are, nor what only VS C
 test("a key's text for the app is its app key, Plasma's", () => {
   assert.equal(keyText("sendNow", "app"), keyText("sendNow", "plasma"));
   assert.equal(keyText("sendNow", "app", true), "Ctrl+Enter");
-  assert.equal(withKey("Send now", "sendNow", "app"), "Send now (Ctrl+Enter)");
-  assert.equal(withKey("Send now", "sendNow", "vscode", true), "Send now (Cmd+Enter)");
+  assert.equal(withKey("Send Now", "sendNow", "app"), "Send Now (Ctrl+Enter)");
+  assert.equal(withKey("Send Now", "sendNow", "vscode", true), "Send Now (Cmd+Enter)");
 });

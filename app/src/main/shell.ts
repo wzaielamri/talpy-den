@@ -5,7 +5,7 @@
 //   dashboardFocused: the dashboard's has it;
 //   focusedTarget(): that window's page, undefined while it has none ready (one loading): AppHost then shows a toast in
 //   the dashboard, not brought up.
-// - The file dialogs over the window with the focus (a chat's attach, a picture's Save as, in its window), else the
+// - The file dialogs over the window with the focus (a chat's attach, a picture's Save As, in its window), else the
 //   dashboard's.
 // - post: the app's messages to every page, the dashboard's and each chat window's; onDidOpenPage: each page that begins
 //   loading, the dashboard's and each chat window's (what the host posts to it waits till it's ready).

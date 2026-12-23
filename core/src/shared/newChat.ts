@@ -1,4 +1,4 @@
-// The app's New chat dialog: what the core offers it (NewChatForm, built by actions.ts and agents/newChat.ts) and the one
+// The app's New Chat dialog: what the core offers it (NewChatForm, built by actions.ts and agents/newChat.ts) and the one
 // answer the page gives back (NewChatAnswer), which the core starts. One list of agents for every machine: each Claude
 // account an entry of its own, then every other agent you added, each only where a chat with it can start now (it's
 // installed there and signed in); Add Agent… gets another one ready. The page (vscode/webview/components/
@@ -68,8 +68,8 @@ export function runNote(name: string, version: string, kind: string): string {
 }
 // One agent on one machine, ready to start a chat there: a Claude account ("Claude (work)"; "Claude" with one account
 // in all), or another agent you added. id: its name for the answer, the same as the form is told again; isDefault: the
-// one New chat starts with on its machine; defaultAccount: a Claude account, the default one of its machine (whichever
-// agent New chat starts with); command: the command it starts with there, to show (escaped, one line); problem:
+// one New Chat starts with on its machine; defaultAccount: a Claude account, the default one of its machine (whichever
+// agent New Chat starts with); command: the command it starts with there, to show (escaped, one line); problem:
 // why it can't start there now, in a sentence (one listed all the same: it's asked for, or could start before); pending:
 // not yet, its machine is still looked at
 export interface NewChatEntry {
@@ -90,7 +90,7 @@ export interface NewChatEntry {
 
 export const entryId = (machine: string, what: string): string => `${machine}\t${what}`;
 
-// Which of those that can start, in their order, New chat opens on: the one it starts with; where that agent can't start,
+// Which of those that can start, in their order, New Chat opens on: the one it starts with; where that agent can't start,
 // the machine's default Claude account; else the first
 type Startable = Pick<NewChatEntry, "id" | "machine" | "isDefault" | "defaultAccount">;
 export function defaultOf<T extends Startable>(ready: readonly T[]): T | undefined {
@@ -98,7 +98,7 @@ export function defaultOf<T extends Startable>(ready: readonly T[]): T | undefin
 }
 
 // So on a machine (none asked for: this computer, or another where nothing here can start); not: the entry left out while
-// another there can start (the chat's own, for Continue with…)
+// another there can start (the chat's own, for Continue With…)
 export function opensOnOf<T extends Startable>(ready: readonly T[], machine?: string, not?: string): T | undefined {
   const there = ready.filter((e) => e.machine === (machine ?? ""));
   return defaultOf(there.filter((e) => e.id !== not)) ?? there[0] ?? (machine === undefined ? defaultOf(ready) : undefined);
@@ -112,7 +112,7 @@ export const AGENTS_GONE = "Coding agents aren't available here.";
 export const TALPY_CHAT_ONLY = "This chat opens only in Talpy Chat, which isn't available in this window.";
 
 export interface NewChatForm {
-  title: string; // "New chat", or "Carry out “Fix the parser”"
+  title: string; // "New Chat", or "Carry out “Fix the parser”"
   plan: boolean; // a plan it carries out: its first message is the plan's (so a task is there already)
   task: string; // the task to start with as the box opens (the one left unsent last time)
   machines: NewChatMachine[]; // this computer first
@@ -233,7 +233,7 @@ export function folderPath(account: NewChatAccount, f: NewChatFolderAnswer): str
   }
 }
 
-// The question before an agent starts with a command found that may be another program, as New chat asks it and
+// The question before an agent starts with a command found that may be another program, as New Chat asks it and
 // Add Agent… does: name, the agent; program, what the command must be (OpenCode, for a model server's);
 // command, as shown; where, its machine's words ("" here); why, what makes it ask (askWhy)
 export function commandQuestion(name: string, program: string, command: string, where: string, why: string): { text: string; detail: string } {

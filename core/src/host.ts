@@ -85,7 +85,7 @@ export interface QuickPick<T extends PickItem> {
 
 // A folder the window has open. path: where it is on its machine; remote: that machine is the host the window
 // is connected to (Remote-SSH, Dev Containers), not this computer; uri: the host's own name for the folder
-// (VS Code: its URI, which Talpy Chat's empty view hands back for "New chat in <folder>")
+// (VS Code: its URI, which Talpy Chat's empty view hands back for "New Chat in <folder>")
 export interface WindowFolder { name: string; path: string; remote: boolean; uri: string }
 
 // onRemote: the window's remote file system (Remote-SSH), not this computer's; localOnly: keep only this
@@ -133,7 +133,7 @@ export interface HostSettings {
 // none: it answers as long as the process runs
 export interface HostAnswers { readonly answering: boolean; readonly lastHeard: number; readonly onDidChange: Event<void> }
 
-// A New chat dialog's form while it's open: the last one, and each newer one as it comes; star: a model starred in its
+// A New Chat dialog's form while it's open: the last one, and each newer one as it comes; star: a model starred in its
 // list, or not any more (shared/newChat.ts starOf checks it), told back as a newer form
 export interface NewChatForms { readonly last: NewChatForm; readonly onDidChange: Event<NewChatForm>; star?(ask: unknown): void }
 
@@ -152,7 +152,7 @@ export interface HostServices {
   quickPick<T extends PickItem>(options: QuickPickOptions): QuickPick<T>; // (shown once show() is called)
   input(options?: InputOptions): Promise<string | undefined>;
   choose(options: ChooseOptions): Promise<string[] | undefined>;
-  // The app's New chat dialog (shared/newChat.ts): every choice of a new chat at once, answered once (its go false:
+  // The app's New Chat dialog (shared/newChat.ts): every choice of a new chat at once, answered once (its go false:
   // cancelled; undefined: gone, its page closed). Only the app has it; VS Code's New Chat… is its quick pick. later:
   // the form as it changes while the dialog is open (other agents found): it shows the last one, then each newer
   newChatDialog?(form: NewChatForm, later?: NewChatForms): Promise<NewChatAnswer | undefined>;

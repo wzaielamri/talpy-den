@@ -42,7 +42,7 @@ export class VsCodeWindow implements WindowPort, vscode.Disposable {
     return this.files;
   }
 
-  // What Talpy Chat's view offers while no chat is in it (none shown yet: New chat… only)
+  // What Talpy Chat's view offers while no chat is in it (none shown yet: New Chat… only)
   get emptyChat(): EmptyChatView {
     return this.shown?.emptyChat ?? { folders: [] };
   }

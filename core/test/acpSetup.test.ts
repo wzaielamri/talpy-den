@@ -1,5 +1,5 @@
 // An agent that isn't installed, set up where you meet it: the makers' install commands (installs.ts), the terminal's
-// shown-first, press-Enter line (setup.ts), and New chat's offers of a missing agent with its ways in (offers.ts)
+// shown-first, press-Enter line (setup.ts), and New Chat's offers of a missing agent with its ways in (offers.ts)
 import { after, test } from "node:test";
 import * as assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

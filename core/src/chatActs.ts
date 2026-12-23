@@ -14,8 +14,8 @@ import type { ChatRef, RecentChat, Session, ViewState } from "./shared/types";
 // and a claude-acp chat has the id of the Claude chat it is), each by its name in the menu: nothing its menu offers
 // (shared/chatMenu.ts agentMenuFacts)
 const AGENT_REFUSED: Partial<Record<ChatAct["act"], string>> = {
-  keepGoing: "Keep going after limits", goOn: "Go on at the limit's reset", share: "Share or move to another account",
-  moveAccount: "Move to another account", moveToClaudeCode: "Move to a Claude Code panel", remoteControl: "Remote Control",
+  keepGoing: "Keep Going After Limits", goOn: "Go On at the Limit's Reset", share: "Share or Move to Another Account",
+  moveAccount: "Move to Another Account", moveToClaudeCode: "Move to a Claude Code Panel", remoteControl: "Remote Control",
   pickMode: "Permission mode",
 };
 function agentRefused(act: ChatAct["act"]): string | null {
@@ -29,7 +29,7 @@ export interface ChatActDeps { actions: Actions; panes: ChatPanes | undefined; d
 
 // When a chat a usage limit stopped goes on by itself (a minute after the limit resets: goOnAt), and the account
 // it's on, as the core knows it: its row or recent chat (this computer's, or its SSH host's), else one of the recent
-// chats a bigger check listed (Show N more: more, the dashboard's moreRecentChat). at 0: no limit stops it now; null:
+// chats a bigger check listed (Show N More: more, the dashboard's moreRecentChat). at 0: no limit stops it now; null:
 // that chat isn't listed any more
 export function queueContinueOf(state: ViewState, chat: ChatRef,
   more: (host: string | undefined, key: string) => { chat: RecentChat; groupId: string } | null): { at: number; account: string } | null {
@@ -43,9 +43,9 @@ export function queueContinueOf(state: ViewState, chat: ChatRef,
   return listed && group ? { at: goOnAt(listed.chat), account: group.title } : null;
 }
 
-// A chat's go-on queued (keep: and it keeps going after every later limit), as its row's Go on at and Keep going
+// A chat's go-on queued (keep: and it keeps going after every later limit), as its row's Go On at and Keep Going
 // queue it; else the line that says why not
-const NOT_QUEUED = "Couldn't queue it: that chat isn't listed any more, or no usage limit stops it now.";
+const NOT_QUEUED = "Couldn't queue it: that chat isn't listed anymore, or no usage limit stops it now.";
 export async function queueGoOn(dash: Dashboard, actions: Actions, chat: ChatRef, keep: boolean): Promise<ActResult> {
   const found = queueContinueOf(dash.state(), chat, (host, key) => dash.moreRecentChat(host, key));
   if (found?.at) return outcome(await actions.queueContinue(chat, found.at, found.account, keep));
@@ -60,8 +60,8 @@ function outcome(said: ActResult): ActResult {
     ? { ok: (r as ActResult).ok, message: String((r as ActResult).message ?? "") } : { ok: false, message: "" };
 }
 
-// A usage limit stopped it and nothing is queued to go on with it: its Keep going queues the go-on and keeps going
-// after (as the row's Keep going beside Go on at)
+// A usage limit stopped it and nothing is queued to go on with it: its Keep Going queues the go-on and keeps going
+// after (as the row's Keep Going beside Go On at)
 function atLimit(dash: Dashboard, chat: ChatRef): boolean {
   const state = dash.state();
   if (queuedChat(state.status, chat.chatId || chat.sessionId, chat.host)) return false;
@@ -101,25 +101,25 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
       o.panes.open(chat, "chat", false);
       break;
     case "tab":
-      // (Open in ▸ Editor Tab, VS Code's: its pane in a tab of its own, one in the side bar moved there; a made-up chat has none)
+      // (Open In ▸ Editor Tab, VS Code's: its pane in a tab of its own, one in the side bar moved there; a made-up chat has none)
       if (!o.panes || o.actions.demoOnly()) return { ok: false, message: "" };
       o.panes.openInTab(chat);
       break;
     case "sideBar":
-      // (Open in ▸ Side Bar, VS Code's: its pane in Talpy Chat's view in the side bar, one in a tab moved there)
+      // (Open In ▸ Side Bar, VS Code's: its pane in Talpy Chat's view in the side bar, one in a tab moved there)
       if (!o.panes || o.actions.demoOnly()) return { ok: false, message: "" };
       o.panes.openInSideBar(chat);
       break;
     case "tile":
     case "full":
-      // (Open in ▸ Chat area, side by side, and Chat area: its pane in a tile of the app's dashboard window, shown, beside the
+      // (Open In ▸ Chat Area, Side by Side, and Chat area: its pane in a tile of the app's dashboard window, shown, beside the
       // others or in place of the chat of the one you were in last; its own window, if it's open, closes once the tile is
       // made; where there's no chat area, VS Code, it didn't take; a made-up chat has no pane)
       if (!o.panes?.tilesHere) return { ok: false, message: "" };
       if (!o.actions.demoOnly()) o.panes.showTile(chat, "chat", true, act.act === "full");
       break;
     case "defaultSetting":
-      // (Open in ▸ Change default…: Settings, at Click opens and where Talpy Chat shows a chat)
+      // (Open In ▸ Change Default…: Settings, at Click opens and where Talpy Chat shows a chat)
       if (!o.panes) return { ok: false, message: "" };
       await o.panes.showOpensInSetting();
       break;
@@ -128,7 +128,7 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
       break;
     case "terminal":
     case "claudeCode":
-      // (Open in ▸ Terminal / Claude Code Panel: a running chat's own place, where it runs; one that isn't running reopens
+      // (Open In ▸ Terminal / Claude Code Panel: a running chat's own place, where it runs; one that isn't running reopens
       // there, whatever Click opens says)
       if (act.act === "claudeCode" && chat.pid == null) await o.actions.openInClaudeCode(chat);
       else await o.actions.open(chat, true, act.act === "terminal");
@@ -190,7 +190,7 @@ function rowOf(dash: Dashboard, chat: ChatRef): Session | null {
   return sessions.find((s) => s.key === chat.key) ?? sessions.find((s) => (s.chatId || s.sessionId) === id && mine(s)) ?? null;
 }
 
-// Mark as done, Snooze (for how long) or back (none), for a chat that waits for you as the core sees it now: what it had
+// Mark as Done, Snooze (for how long) or back (none), for a chat that waits for you as the core sees it now: what it had
 // said then goes with it (holdSaid, its ask: holdAsk), so a change shows (holds.ts)
 const NOT_WAITING = "It doesn't wait for you now: nothing to put aside.";
 async function holdAct(o: ChatActDeps, chat: ChatRef, hold: "done" | SnoozeFor | "none"): Promise<ActResult> {

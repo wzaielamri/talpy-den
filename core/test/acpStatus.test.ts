@@ -47,7 +47,7 @@ function chatOf(o: { agent?: AcpAgentId; machine?: Machine; sessionId?: string; 
 const askOf = (o: Partial<AcpAsk> = {}): AcpAsk => ({
   id: "ask-1", chatKey: "", toolCallId: "call-1", title: "Run npm test", kind: "execute",
   options: [
-    { id: "always", label: "Always allow", kind: "allow_always" },
+    { id: "always", label: "Always Allow", kind: "allow_always" },
     { id: "once", label: "Allow", kind: "allow_once" },
     { id: "no", label: "Reject", kind: "reject_once" },
   ],
@@ -136,20 +136,20 @@ test("an ask as a row's permission: the agent's choices, answered through the ho
     toolUse: toolKey("call-1"),
     answer: "acp",
     options: [
-      { id: "always", label: "Always allow", kind: "allow_always" },
-      { id: "once", label: "Allow once", kind: "allow_once" },
+      { id: "always", label: "Always Allow", kind: "allow_always" },
+      { id: "once", label: "Allow Once", kind: "allow_once" },
       { id: "no", label: "Deny", kind: "reject_once" },
     ],
   });
   // one wording for every agent where its words say no more than Claude's; one that says more, or two that would say the
   // same, as the agent names them
   const said = (...options: [string, AcpAsk["options"][number]["kind"]][]) => permissionOf(askOf({ options: options.map(([label, kind], i) => ({ id: `o${i}`, label, kind })) })).options!.map((o) => o.label);
-  assert.deepEqual(said(["Yes", "allow_once"], ["Allow always", "allow_always"], ["No", "reject_once"], ["Never", "reject_always"]), ["Allow once", "Always allow", "Deny", "Always deny"]);
+  assert.deepEqual(said(["Yes", "allow_once"], ["Allow always", "allow_always"], ["No", "reject_once"], ["Never", "reject_always"]), ["Allow Once", "Always Allow", "Deny", "Always Deny"]);
   assert.deepEqual(said(["Allow for this session", "allow_always"], ["No, and tell it what to do", "reject_once"]), ["Allow for this session", "No, and tell it what to do"]);
   assert.deepEqual(said(["Allow", "allow_once"], ["Yes", "allow_once"], ["Reject", "reject_once"]), ["Allow", "Yes", "Deny"]);
   // no kind, no step, an empty or odd label: its kind's words
   const bare = permissionOf(askOf({ kind: null, toolCallId: null, options: [{ id: "y", label: " \u200b", kind: "allow_once" }, { id: "n", label: "No\nway", kind: "reject_always" }] }));
-  assert.deepEqual([bare.tool, bare.toolUse, bare.options], ["tool", null, [{ id: "y", label: "Allow once", kind: "allow_once" }, { id: "n", label: "No way", kind: "reject_always" }]]);
+  assert.deepEqual([bare.tool, bare.toolUse, bare.options], ["tool", null, [{ id: "y", label: "Allow Once", kind: "allow_once" }, { id: "n", label: "No way", kind: "reject_always" }]]);
   // a form's questions as they are (your answers go back keyed by their words); a link's host shown on its own (the
   // whole address can lead with a familiar name), as the URL parser writes it
   const questions = [{ question: "Which branch?", header: "Branch", multiSelect: false, options: [{ label: "main", description: "" }], other: false, preset: "main", required: true }];

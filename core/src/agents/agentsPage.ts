@@ -4,7 +4,7 @@
 //   last search there found shows at once; the machine is searched again as the section loads (find.ts keeps an
 //   answer 10 minutes; Refresh forgets it), each row filled in when it answers. Never on a timer, never at startup.
 // - Each agent's acts (revoke: its npx or uvx yes alone): Add or Remove it, on every machine (talpyDen.agents, true by
-//   registry id: New chat offers those alone, and each write changes that agent's entry alone); Sign In… (its ways, its
+//   registry id: New Chat offers those alone, and each write changes that agent's entry alone); Sign In… (its ways, its
 //   process started for them if it hasn't run there); allow (revoke) its npx or uvx launch, the line it runs as the
 //   registry has it (consent.ts; the page never names the command: the core takes it from the registry); trust its
 //   command found, which may be another program (the path the core found, never one the page names); its install
@@ -86,7 +86,7 @@ interface Note { note: string }
 
 // What the section needs of the window's session: its settings and dialogs (host), the hosts and containers shown
 // (state), remote.py (backendJson: a search there), the agents' environment and state folder, the agents' host
-// (agents: made for a sign-in; agentsIfMade: read, never made), an agent's sign-in run as New chat's runs it
+// (agents: made for a sign-in; agentsIfMade: read, never made), an agent's sign-in run as New Chat's runs it
 // (signIn), the desktop keyring and the model servers' fetch, how a machine is searched (find: a test's own), how
 // OpenCode is installed on one (install: install.ts's, unless a test's own), and the log (an install's line)
 export interface AgentsPagePorts {
@@ -325,7 +325,7 @@ export class AgentsPage {
   }
 
   // Each agent of the registry as the section lists it on the machine, from what was last found there; none ready while
-  // its last search failed or it doesn't answer (away), as New chat then offers none there
+  // its last search failed or it doesn't answer (away), as New Chat then offers none there
   private rowsOn(machine: string, away: boolean): AgentRow[] {
     const m = machineOf(machine);
     const all = registryAgents();
@@ -398,7 +398,7 @@ export class AgentsPage {
     return (this.keptOptions ??= new KeptOptions(this.p.stateDir(), (m) => this.p.log?.(m)));
   }
 
-  // The agent New chat starts with, what an agent's new chats start with (one of its choices there, its own default, or
+  // The agent New Chat starts with, what an agent's new chats start with (one of its choices there, its own default, or
   // the one it's set to), a model of its starred
   private async choose(ask: Extract<AgentsAsk, { act: "default" | "startsWith" | "star" }>, machine: string): Promise<void> {
     const settings = settingsOf(this.p.host);
@@ -482,7 +482,7 @@ export class AgentsPage {
   }
 
   // Run with npx (or uvx), just allowed: the agent started there once, to see that it does (the runner downloads it
-  // then), as New chat would start it; what it is, or why it didn't start
+  // then), as New Chat would start it; what it is, or why it didn't start
   private async checkRunner(a: RegistryAgent, name: string, pkg: Launch, machine: string, where: string, tell: (doing: string) => void): Promise<string> {
     if (!(this.p.runners ?? runnersKept)(machineOf(machine))?.has(pkg.kind)) return "";
     const acp = this.p.agents();
@@ -490,7 +490,7 @@ export class AgentsPage {
     tell(`Checking… The first start downloads ${name} with ${pkg.kind}, which can take a while.`);
     const r = await acp.checkStart(machineOf(machine), acpId(a.id), pkg);
     if (!r.ok) return shortLine(r.message, 400);
-    return `${name}${r.version ? ` ${shortLine(r.version, 40)}` : ""} starts with ${pkg.kind} ${where}. New chat can start it now.`;
+    return `${name}${r.version ? ` ${shortLine(r.version, 40)}` : ""} starts with ${pkg.kind} ${where}. New Chat can start it now.`;
   }
 
   // Sign Out…, asked first: the agent's own login on that machine
@@ -516,7 +516,7 @@ export class AgentsPage {
     return ok ? pkg : null;
   }
 
-  // What the last search on the machine found (this section's, else one New chat ran: find.ts foundKept)
+  // What the last search on the machine found (this section's, else one New Chat ran: find.ts foundKept)
   private foundOn(machine: string): Found[] {
     return this.found.get(machine) ?? foundKept(machineOf(machine), registryAgents()) ?? [];
   }
@@ -574,7 +574,7 @@ export class AgentsPage {
         modal: true,
         detail: `Talpy Den downloads OpenCode ${OPENCODE_VERSION} ${machine ? "to this computer " : ""}from its release on GitHub, checks it against the checksum Talpy Den has for it, and ` +
           `puts it in ~/.local/share/talpy-den/agents/opencode${machine ? ` ${where}` : ""}${older ? `, in place of ${older}` : ""}. Only your model servers' chats use it, where your own OpenCode isn't installed, ` +
-          `or isn't version ${OPENCODE_FLOOR} or later (before ${OPENCODE_BEFORE.replace(/\.0$/, "")}). The agent OpenCode in New chat needs an install of its own.`,
+          `or isn't version ${OPENCODE_FLOOR} or later (before ${OPENCODE_BEFORE.replace(/\.0$/, "")}). The agent OpenCode in New Chat needs an install of its own.`,
       }, act);
       if (sure !== act) return;
       asked = true;
@@ -661,7 +661,7 @@ export class AgentsPage {
       this.asking = false;
       this.editTold = undefined;
     }
-    // (each machine's page names your servers, and the agent New chat starts with: one added, renamed or taken off)
+    // (each machine's page names your servers, and the agent New Chat starts with: one added, renamed or taken off)
     for (const o of this.on()) if (o.host === null || this.found.has(o.host)) tell(this.agentsTold(o.host));
     const reading = this.read(true);
     tell(answer(said));
@@ -768,7 +768,7 @@ export class AgentsPage {
     const mine = settingsOf(this.p.host).modelServers();
     if (ask.act === "remove") {
       const s = mine.find((x) => x.id === ask.id);
-      if (!s) return "That server isn't listed any more.";
+      if (!s) return "That server isn't listed anymore.";
       const name = shortLine(s.name, NAME_MAX) || s.url;
       const other = await this.listedElsewhere(s.id);
       const reached = await keyring.available().catch(() => true);
@@ -813,7 +813,7 @@ export class AgentsPage {
       return "";
     }
     const was = mine.find((x) => x.id === ask.id);
-    if (!was) return "That server isn't listed any more.";
+    if (!was) return "That server isn't listed anymore.";
     const moved = id !== was.id;
     if (moved && mine.some((x) => x.id === id)) return "That address is listed already.";
     if (taken && plainName(label) !== plainName(was.name)) return taken; // (two alike in the settings file: each can still be edited)
@@ -874,7 +874,7 @@ export class AgentsPage {
   // once nothing at work uses them
   private async removeKey(keyring: Keyring, mine: ModelServer[], id: string): Promise<string> {
     const was = mine.find((x) => x.id === id);
-    if (!was) return "That server isn't listed any more.";
+    if (!was) return "That server isn't listed anymore.";
     const other = await this.listedElsewhere(id);
     if (other) return `The key is kept: ${other} lists this server too, with the same key. Remove the server there first.`;
     const sure = await this.question("warning", `Remove the key for ${shortLine(was.name, NAME_MAX) || was.url}?`, "It's deleted from the keyring.", "Remove Key");

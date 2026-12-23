@@ -306,7 +306,7 @@ test("the widget's phone and shortcut settings are taken once the schema has the
     const marked = w.read(statePath(w.env))["app.imported"] as string[];
     for (const key of ["phoneWhileAway", "phoneDevice", "shortcutTalpyChat", "recentChats"]) assert.ok(marked.includes(key), `${key} marked`);
     assert.equal(marked.includes("paneTerminalFont") || marked.includes("focusView") || marked.includes("showTokens"), false, "never the app's: not marked either");
-    assert.deepEqual(w.lines, ["import: 3 from the Plasma widget, 0 from VS Code"], "nothing about 3b any more");
+    assert.deepEqual(w.lines, ["import: 3 from the Plasma widget, 0 from VS Code"], "nothing about 3b anymore");
     // a second start takes nothing, even with the widget changed since
     w.plasma({ phoneWhileAway: false, phoneDevice: "xyz", shortcutTalpyChat: true, phoneFinished: true });
     const again = w.run();
