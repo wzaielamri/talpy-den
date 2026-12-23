@@ -10079,6 +10079,51 @@ def git_root(folder):
         at = up
 
 
+# Git runs programs that a repository's settings name (a file watcher, hooks, the way to a remote), and it takes any
+# folder with a HEAD, objects/ and refs/ for a repository: one among a clone's files brings such settings along. So
+# Talpy Den's git calls run in the folder that has the .git, never in a file's own, take only a .git for a repository
+# (git before 2.38 doesn't know that setting) and start no file watcher.
+GIT_SETTINGS = ("-c", "safe.bareRepository=explicit", "-c", "core.fsmonitor=false")
+# (one that only reads runs no hook either and fetches nothing: what a partial clone lacks isn't there; the second for
+# git before 2.44)
+GIT_READING = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "GIT_OPTIONAL_LOCKS": "0"}
+
+
+def git(top, *args, data=None, timeout=20, reading=True, literal=True):
+    """(exit code, stdout, stderr) of git in top (git_root's or git_top's), the code None when it didn't run. Paths are
+    names, not patterns (literal=False for a command that takes none and refuses the option: check-ignore). reading:
+    False for one that makes a commit, with the repository's hooks, as when you type it."""
+    import shutil
+    import subprocess
+    command = ["git", *GIT_SETTINGS, *(("-c", "core.hooksPath=/dev/null") if reading else ()),
+               *(("--literal-pathspecs",) if literal else ()), "-C", str(top), *args]
+    if not shutil.which("git"):
+        return None, b"", b"git isn't installed"
+    try:
+        r = subprocess.run(command, input=data or b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
+                           env=dict(os.environ, **GIT_READING) if reading else None)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:   # (ValueError: a NUL in a path)
+        return None, b"", os.fsencode(str(exc))
+    return r.returncode, r.stdout, r.stderr
+
+
+def git_top(folder):
+    """The top folder of the repository that folder is in, as git names it, or None."""
+    at = git_root(os.path.realpath(folder)) if os.path.isdir(folder) else None
+    if at is None:
+        return None
+    code, out, _ = git(at, "rev-parse", "--show-toplevel", timeout=5)
+    top = os.fsdecode(out).rstrip("\n")
+    return top if code == 0 and top and os.path.lexists(os.path.join(top, ".git")) else None
+
+
+def git_committed(top, path, missing=b""):
+    """A file's content as of the last commit of the repository at top: missing for one that isn't there."""
+    rel = os.path.relpath(os.path.realpath(path), os.path.realpath(top))
+    code, out, _ = git(top, "cat-file", "blob", f"HEAD:{rel}", timeout=10)
+    return None if code is None else out if code == 0 else missing
+
+
 def main_repository(root):
     """The folder Claude keeps a git repository's settings and trust under:
     for a worktree of another repository (its .git a file naming a folder in

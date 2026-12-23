@@ -2660,21 +2660,8 @@ EXTENSION_FOLDERS = {"code": ".vscode", "code-insiders": ".vscode-insiders", "co
 def git_original(path, missing=b""):
     """A file's content as of git's HEAD: missing (b"": new since) for a
     file git doesn't have there, None outside a git repository."""
-    folder = os.path.dirname(path)
-    if not shutil.which("git") or not os.path.isdir(folder):
-        return None
-    try:
-        top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
-        if top.returncode != 0:
-            return None
-        root = top.stdout.decode(errors="replace").strip()
-        rel = os.path.relpath(os.path.realpath(path), os.path.realpath(root))
-        shown = subprocess.run(["git", "-C", root, "show", f"HEAD:{rel}"],
-                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
-    except (OSError, subprocess.TimeoutExpired, ValueError):
-        return None
-    return shown.stdout if shown.returncode == 0 else missing
+    top = td.git_top(os.path.dirname(path))
+    return None if top is None else td.git_committed(top, path, missing)
 
 
 def read_bytes(path):

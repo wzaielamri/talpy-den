@@ -18,8 +18,6 @@ Python 3.7+ and the standard library only (the SSH host backend too).
 """
 import os
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
 import talpy_den as td
@@ -201,16 +199,14 @@ def skill_dirs(folder, scope):
 def project_files(cwd):
     """The project's files, relative to cwd (git ls-files: tracked and new, not ignored; else a walk
     that leaves out dependencies and build output), at most COMPLETE_FILES_MAX: (files, cut)."""
-    git = shutil.which("git")
-    if git and cwd:
-        try:
-            r = subprocess.run([git, "-C", cwd, "ls-files", "-co", "--exclude-standard", "-z"], stdout=subprocess.PIPE,
-                               stderr=subprocess.DEVNULL, timeout=10)
-            if r.returncode == 0:
-                files = [f for f in r.stdout.decode("utf-8", "replace").split("\0") if f]
-                return files[:COMPLETE_FILES_MAX], len(files) > COMPLETE_FILES_MAX
-        except (OSError, subprocess.TimeoutExpired):
-            pass
+    real = os.path.realpath(cwd) if cwd else ""
+    top = td.git_root(real) if cwd else None
+    if top:
+        inside = os.path.relpath(real, str(top)) + "/" if real != str(top) else ""   # (git names them from the top)
+        code, out, _ = td.git(top, "ls-files", "-co", "--exclude-standard", "-z", *(("--", inside) if inside else ()), timeout=10)
+        if code == 0:
+            files = [f[len(inside):] for f in out.decode("utf-8", "replace").split("\0") if f]
+            return files[:COMPLETE_FILES_MAX], len(files) > COMPLETE_FILES_MAX
     files = []
     if not cwd or not os.path.isdir(cwd) or os.path.realpath(cwd) == str(Path.home()):
         return files, False   # (not all of your home)

@@ -2599,18 +2599,10 @@ def read_bytes(path):
     return td.bytes_to_compare(path, None)[0]
 
 
-def git(folder, *args, data=None, timeout=20, literal=True):
-    """(ok, stdout, stderr) of git in folder. Paths are names, not patterns
-    (else a chat's a[1].txt would take your a1.txt along; literal=False for
-    a command that takes no patterns and refuses the option: check-ignore)."""
-    if not shutil.which("git"):
-        return False, "", "git isn't installed"
-    try:
-        r = subprocess.run(["git", *(["--literal-pathspecs"] if literal else []), "-C", folder, *args], input=data,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return False, "", str(exc)
-    return r.returncode == 0, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+def git(root, *args, **options):
+    """(ok, stdout, stderr) of git in a repository's top folder (td.git)."""
+    code, out, err = td.git(root, *args, **options)
+    return code == 0, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
 
 def git_root(folder, roots=None):
@@ -2619,8 +2611,7 @@ def git_root(folder, roots=None):
     for each of those, not one for each file)."""
     if roots is not None and folder in roots:
         return roots[folder]
-    ok, out, _ = git(folder, "rev-parse", "--show-toplevel", timeout=5) if os.path.isdir(folder) else (False, "", "")
-    root = out.strip() if ok and out.strip() else None
+    root = td.git_top(folder)
     if roots is not None:
         roots[folder] = root
     return root
@@ -2630,15 +2621,7 @@ def git_original(path, missing=b"", roots=None):
     """A file's content as of git's HEAD: missing (b"": new since) for a
     file git doesn't have there, None outside a git repository."""
     root = git_root(os.path.dirname(path), roots)
-    if root is None:
-        return None
-    rel = os.path.relpath(os.path.realpath(path), os.path.realpath(root))
-    try:
-        r = subprocess.run(["git", "-C", root, "show", f"HEAD:{rel}"], stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return r.stdout if r.returncode == 0 else missing
+    return None if root is None else td.git_committed(root, path, missing)
 
 
 def git_executable(path):
@@ -3021,10 +3004,11 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=()):
             continue
         to_add = [p for p in paths if p not in taken_out]
         with td.your_umask():   # (a hook of the repository's may write files)
-            ok, _, err = git(root, "add", "-A", "--", *to_add) if to_add else (True, "", "")
+            ok, _, err = git(root, "add", "-A", "--", *to_add, reading=False) if to_add else (True, "", "")
             if not ok:
                 return False, f"git add in {td.short_path(root, home)}: {last_line(err)}"
-            ok, out, err = git(root, "commit", "-q", "-F", "-", "--only", "--", *paths, data=message.encode(), timeout=120)
+            ok, out, err = git(root, "commit", "-q", "-F", "-", "--only", "--", *paths, data=message.encode(), timeout=120,
+                               reading=False)
         if not ok:
             return False, f"git commit in {td.short_path(root, home)}: {last_line(err or out)}"
         ok, head, _ = git(root, "rev-parse", "--short", "HEAD")

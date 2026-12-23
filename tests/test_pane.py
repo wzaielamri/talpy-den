@@ -3750,11 +3750,11 @@ class ReviewTests(PaneFixture):
                                "backup": {"backupFileName": None, "version": 1}, "sessionId": SID},
                               tool_use(f"w{n}", "Write", {"file_path": path, "content": "m"}, t + n, f"w{n}"), tool_result(f"w{n}", t + n)))
         asked = []
-        real = pane.git
+        real = td.git
         def counted(folder, *args, **kw):
             asked.append(args[0])
             return real(folder, *args, **kw)
-        with mock.patch.object(pane, "git", counted):
+        with mock.patch.object(td, "git", counted):
             r = pane.chat_review(self.home, [], SID)
         self.assertEqual(len(r["files"]), 6)
         self.assertEqual(asked.count("rev-parse"), 1)

@@ -1180,13 +1180,9 @@ def free_slug(folder, slug, src):
 def git_shows(folder, path):
     """Would path show up in git in folder's repository (not ignored)? None
     when folder isn't in one (or there's no git)."""
-    import subprocess
-    try:
-        r = subprocess.run(["git", "-C", folder, "check-ignore", "-q", "--", path], stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return {0: False, 1: True}.get(r.returncode)
+    top = td.git_root(os.path.realpath(folder))
+    code = td.git(top, "check-ignore", "-q", "--", path, timeout=15, literal=False)[0] if top else None
+    return {0: False, 1: True}.get(code)
 
 
 def local_settings(path):
