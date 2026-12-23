@@ -67,6 +67,10 @@ class CopilotFile(unittest.TestCase):
         proc = mock.patch.object(week, "PROC", self.proc)
         proc.start()
         self.addCleanup(proc.stop)
+        # (this process's number none of the made-up ones': in a container it's a small one too)
+        own = mock.patch.object(week.os, "getpid", return_value=2 ** 22 + 1)
+        own.start()
+        self.addCleanup(own.stop)
         self.runs()
 
     def write(self, data, indent=2):

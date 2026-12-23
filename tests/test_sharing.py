@@ -696,7 +696,8 @@ class CutOffTests(StoreTests):
                 act()
             finally:
                 os._exit(0)
-        return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 9
+        status = os.waitpid(pid, 0)[1]
+        return os.WIFEXITED(status) and os.WEXITSTATUS(status) == 9
 
     def whole_on(self, profile):
         self.assertEqual([self.files(self.folder_of(profile))] + [self.files(self.beside(profile, what)) for what in
@@ -798,9 +799,10 @@ class OpenTwiceTests(SharedFixture):
             self.assertIn(why, got[1])
             self.assertEqual(sharing.could_give(self.profiles(), self.CHAT, to, self.root), (False, got[1]))
         with mock.patch.object(td, "end_for_handover", return_value=(True, "")) as ended:
-            shut.chmod(0o500)
-            refused(LAB, "can't be written to")
-            shut.chmod(0o700)
+            if os.geteuid():   # (as root a folder's mode doesn't stop a write)
+                shut.chmod(0o500)
+                refused(LAB, "can't be written to")
+                shut.chmod(0o700)
             self.written_anew(PERSONAL, *self.said, self.entry("more", 3))  # (the older copy joins: no reason not to)
             for to in (WORK, LAB):
                 self.assertEqual(sharing.could_give(self.profiles(), self.CHAT, to, self.root), (True, ""))
