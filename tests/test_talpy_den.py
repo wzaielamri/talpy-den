@@ -905,6 +905,26 @@ class SnippetTests(unittest.TestCase):
         out, err, files = results.pop()
         return out, err, list(files)
 
+    def test_a_link_in_the_cache_gets_nothing_written(self):
+        # (it wrote through .<session>.tmp, a name another program may put a link at: a file of yours was overwritten)
+        for shell in SHELLS:
+            with tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp) / "cache/talpy-den/statusline/.claude-work"
+                folder.mkdir(parents=True)
+                yours = Path(tmp) / "notes.txt"
+                yours.write_text("mine")
+                for name in (".s9.tmp", "s9.json"):
+                    (folder / name).symlink_to(yours)
+                env = {**os.environ, "HOME": tmp, "XDG_CACHE_HOME": tmp + "/cache", "CLAUDE_CONFIG_DIR": "/x/.claude-work"}
+                script = "set -e\ninput=$(cat)\n" + (ROOT / "statusline-snippet.sh").read_text()
+                for _ in range(2):
+                    subprocess.run([shell, "-c", script], input='{"session_id": "s9", "n": "a\\\\nb"}', env=env, text=True, check=True)
+                self.assertEqual(yours.read_text(), "mine")
+                self.assertEqual(sorted(os.listdir(folder)), [".s9.tmp", "s9.json"])
+                self.assertFalse((folder / "s9.json").is_symlink())
+                self.assertEqual(json.loads((folder / "s9.json").read_text()),
+                                 {"session_id": "s9", "n": "a\\nb", "talpyDenConfigDir": "/x/.claude-work"})
+
     def test_plain_posix_sh(self):
         """No bash-only syntax: the snippet also goes into #!/bin/sh scripts."""
         code = [line for line in (ROOT / "statusline-snippet.sh").read_text().splitlines()

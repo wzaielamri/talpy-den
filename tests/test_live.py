@@ -1,6 +1,7 @@
 """Live mode: the live hook (live_hook.py), the watcher (live.py --wait),
 turning it on and off (pane.py --live) and the rows that carry it."""
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
+import fcntl
 import json
 import os
 import shutil
@@ -191,21 +192,43 @@ class LiveHookTests(HookFixture):
         self.assertFalse(old.exists())
         self.assertEqual(oct(os.stat(self.live / (SID + ".json")).st_mode & 0o777), "0o600")
 
-    def test_a_long_chats_lock_stays(self):
-        # a lock is never written (its time is the chat's first event): it
-        # goes with its live file only, else two events of a chat running for
-        # days could fold at once
-        days = (time.time() - 4 * 86400,) * 2
-        write(self.live / "long.json", {"v": 1})
-        for name in ("long.lock", "gone.lock"):
-            write(self.live / name, "")
-            os.utime(self.live / name, days)
-        self.hook(event("SessionStart", source="startup"))
-        self.assertTrue((self.live / "long.lock").exists())
-        self.assertFalse((self.live / "gone.lock").exists())   # (its chat's live file went before)
-        os.utime(self.live / "long.json", days)
-        self.hook(event("SessionStart", source="startup"))
-        self.assertEqual([n for n in os.listdir(self.live) if n.startswith("long")], [])
+    def test_its_lock_isnt_in_the_cache(self):
+        # (any program that may write ~/.cache could hold it, and each event's hook waited for it for good)
+        write(self.live / "old.lock", "")
+        os.utime(self.live / "old.lock", (time.time() - 4 * 86400,) * 2)   # (an older version's: it goes)
+        with open(self.live / (SID + ".lock"), "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            self.assertEqual(self.hook(event("SessionStart", source="startup"))["state"], "idle")
+        self.assertEqual(sorted(os.listdir(self.live)), [SID + ".json", SID + ".lock"])
+        (lock,) = (self.home / ".local/state/talpy-den").iterdir()
+        self.assertRegex(lock.name, r"^live-[0-9a-f]\.lock$")
+        self.assertEqual((lock.stat().st_mode & 0o777, lock.parent.stat().st_mode & 0o777), (0o600, 0o700))
+
+    def test_a_live_file_that_isnt_one_is_written_anew(self):
+        path = self.live / (SID + ".json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        elsewhere = self.home / "yours.json"
+        write(elsewhere, {"v": 1, "said": "not a live file"})
+        for put in (lambda: os.mkfifo(path), lambda: os.symlink(elsewhere, path), lambda: path.write_text("[" * 100000),
+                    lambda: path.write_text('{"v": 1, "steps": 5, "agents": {"a": 1}}')):
+            put()
+            view = self.hook(event("UserPromptSubmit"))
+            self.assertEqual((view["state"], view["steps"], view["agents"], path.is_symlink()), ("working", [], [], False))
+            path.unlink()
+        self.assertEqual(json.loads(elsewhere.read_text()), {"v": 1, "said": "not a live file"})
+        # and by what watches them
+        os.mkfifo(path)
+        self.assertIsNone(live.read_view(str(path)))
+        for view, ok in (({"sessionId": SID}, True), ({"sessionId": SID, "steps": [{"text": "Bash: ls"}], "at": 1}, True),
+                         ({"sessionId": SID, "steps": 5}, False), ({"sessionId": SID, "agents": [None]}, False),
+                         ({"sessionId": SID, "doing": {}}, False), ({"sessionId": SID, "at": "now"}, False)):
+            write(self.live / "shape.json", view)
+            self.assertEqual(live.read_view(str(self.live / "shape.json")) is not None, ok, view)
+            self.assertEqual(td.live_view(self.home / ".cache/talpy-den", "shape", 1) is not None, ok, view)
+        (self.live / "shape.json").unlink()
+        self.assertEqual((live.load_seen(str(path)), live.load_offered(str(path))), (None, {}))
+        write(elsewhere, {"live": {}, "sessions": {"/gone.json": 1}, "ids": {"/gone.json": ["x"]}})
+        self.assertEqual(live.changed_chats(live.load_seen(str(elsewhere)), {"sessions": {}}), [])
 
 
 def live_hook_steps():

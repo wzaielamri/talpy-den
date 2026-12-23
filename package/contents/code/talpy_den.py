@@ -45,7 +45,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 SNAPSHOT_MAX_AGE = 8 * 86400  # seconds a status-line snapshot is kept
-SNAPSHOT_NAMES = re.compile(r"\.?[A-Za-z0-9_-]+\.(json|tmp)")  # (statusline-snippet.sh's)
+SNAPSHOT_NAMES = re.compile(r"\.?[A-Za-z0-9_-]+\.(json|tmp)|\.[A-Za-z0-9_-]+\.[A-Za-z0-9]{6}")  # (statusline-snippet.sh's)
 TOKEN_SCAN_INTERVAL = 60  # seconds between transcript scans
 TOKEN_DAYS = 8  # days of per-message token records kept in the cache
 STATS_DAYS = 30  # days of per-day sums kept for the stats (token_stats)
@@ -4853,13 +4853,22 @@ def upgrade_hook_settings(home, extra_dirs=()):
     return 0
 
 
+def live_view_ok(view):
+    """Whether a live file has the shape the hook gives one (live.py has the same check): what draws it counts on that, and
+    another program may write in ~/.cache."""
+    return all(isinstance(view.get(k), (str, type(None))) for k in ("state", "doing", "asks", "said", "failed")) \
+        and all(isinstance(view.get(k), (int, float, type(None))) for k in ("at", "turnAt", "saidAt")) \
+        and all(isinstance(view.get(k), (list, type(None))) and all(isinstance(x, dict) for x in view.get(k) or ())
+                for k in ("steps", "agents"))
+
+
 def live_view(cache_root, sid, pid):
     """A running chat's live file as its row carries it, or None (none, or
     another process's: the chat went on in another one)."""
     if not valid_id(sid or "") or not pid:
         return None
     view = own_json(cache_root / LIVE / (sid + ".json"))
-    if not isinstance(view, dict) or view.get("state") == "ended" or view.get("pid") not in (None, pid):
+    if not isinstance(view, dict) or view.get("state") == "ended" or view.get("pid") not in (None, pid) or not live_view_ok(view):
         return None
     return {k: view.get(k) for k in LIVE_FIELDS}
 
