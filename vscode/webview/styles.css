@@ -4324,6 +4324,12 @@ span.cv-unmarked {
   margin-top: 4px;
 }
 
+/* (an agent's own words for its choices can be longer than a narrow box) */
+.ask-choices > .btn {
+  white-space: normal;
+  text-align: start;
+}
+
 /* What Claude made (MadeLine.tsx): a line under its step, folded ("icon.svg · 2 KB"); unfolded,
    the picture at the tab's width, a plan or a page's source in a box of its own */
 .pane-made-line {

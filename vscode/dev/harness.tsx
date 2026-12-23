@@ -124,6 +124,13 @@ function sendState(): void {
   // first host's check failed, its last answer still shown
   if (params.get("one") === "1" && state.status) Object.assign(state, { hosts: [], status: { ...state.status, groups: groups.slice(0, 1) } });
   if (params.get("stale") === "1" && state.hosts[0]) state.hosts = [{ ...state.hosts[0], ok: false, error: "ssh: connect to host: Connection timed out" }, ...state.hosts.slice(1)];
+  // ?plan=1: Gemini CLI's chat asks about a plan of its own (?peek=1 unfolds it)
+  const planned = params.get("plan") === "1" ? groups.flatMap((g) => g.sessions).find((s) => s.agentName === "Gemini CLI") : undefined;
+  if (planned)
+    Object.assign(planned, { state: "waiting", reason: "permission", waitingFor: "permission prompt", since: Date.now() - 60_000, detail: "Plan: Translate the settings page",
+      permission: { tool: "switch_mode", line: "Implement this plan?", key: "ask-p", command: "", file: "", diff: [], always: "", request: "ask-p", toolUse: "tool/p", answer: "acp",
+        plan: { title: "Translate the settings page", text: "# Translate the settings page\n\n1. Move the words into one file\n2. Add French and Spanish", file: "", cut: false },
+        options: [{ id: "yes", label: "Yes, implement this plan", kind: "allow_once" }, { id: "no", label: "No, and tell Gemini CLI what to do diffe…", whole: "No, and tell Gemini CLI what to do differently", kind: "reject_once" }] } });
   // ?stars=1: a chat at work, a recent chat and a plan starred, and an old chat and plan under Starred
   const first = groups[0];
   if (params.get("stars") === "1" && first) {

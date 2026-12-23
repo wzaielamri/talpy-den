@@ -3,9 +3,9 @@
 // source is "" for this computer and "ssh:<host>" for an SSH host; each keeps
 // its own memory, so one poll never decides for another.
 
-import { chatOf, chatRows, duration, hostLabel, markIdOf, petKeyOf, plural, reasonText, showControls, showUnseen, stopOf, stopText, stopWords } from "./shared/model";
-import { askArgs, asksChange, sameAsk, shownAsk } from "./shared/pane";
-import type { AskShown, Group, PermissionAsk, PetEventKind, Session, SessionState, Stop } from "./shared/types";
+import { chatOf, chatRows, duration, hostLabel, markIdOf, petKeyOf, plural, reasonText, shortLine, showControls, showUnseen, stopOf, stopText, stopWords } from "./shared/model";
+import { askArgs, asksChange, plainOf, sameAsk, shownAsk } from "./shared/pane";
+import type { AskShown, Group, PermissionAsk, PetEventKind, PlanAsk, Session, SessionState, Stop } from "./shared/types";
 
 export interface Notice {
   key: string; // the row: one notification per row at a time
@@ -70,7 +70,7 @@ const oneLine = (text: string): string => showUnseen(text).replace(/[\t\n\r]/g, 
 export function askText(s: Session): string {
   const p = s.permission;
   if (!p) return "";
-  if (p.plan) return showUnseen(p.plan.title) || "Approve it to start, or keep planning.";
+  if (p.plan) return askHead(p).text || "Approve it to start, or keep planning.";
   const questions = p.questions ?? [];
   if (questions.length) return questions.map((q) => showUnseen(q.question)).join(" · ");
   const head = askHead(p);
@@ -81,9 +81,10 @@ export function askText(s: Session): string {
 // a page's arguments, a line each; another agent's tool may have both): all of it when that's at most 3 lines and
 // 200 characters, else its start and "… N more lines: Open to read it all"
 // (cut: its buttons are then Open, Allow Once and Deny, no Always Allow: what
-// it would allow isn't all there; as Plasma's askHead)
+// it would allow isn't all there; as Plasma's askHead). A plan's: planHead
 export const READ_ALL = "Open to read it all"; // (its Open button; the core's own notification has none: agentNotices.ts)
 export function askHead(p: PermissionAsk): { text: string; cut: boolean } {
+  if (p.plan) return planHead(p, p.plan);
   const args = asksChange(p) ? [] : askArgs(p).map((a) => showUnseen(a.replace(/\s+/g, " ")));
   const lines = p.command ? [...showUnseen(p.command).split("\n"), ...args] : args;
   const whole = lines.join(p.command ? "\n" : " · ");
@@ -92,6 +93,19 @@ export function askHead(p: PermissionAsk): { text: string; cut: boolean } {
   const more = lines.length - shown.split("\n").length;
   const rest = more > 0 ? `… ${more} more line${more === 1 ? "" : "s"}: ${READ_ALL}` : `… ${READ_ALL}`;
   return { text: `${p.command ? shown : shown.split("\n").join(" · ")} ${rest}`, cut: true };
+}
+
+// A plan to approve, in a line: from its title on, as words (its Markdown's marks out), its lines with a · between them;
+// cut as a command's is (another agent's: then no choice that always allows, nor a yes where nothing opens it)
+const PLAN_READ = 2000; // (of its text: enough for a notification's words)
+const letters = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, ""); // (a title is cut, and without what's hidden)
+function planHead(p: PermissionAsk, plan: PlanAsk): { text: string; cut: boolean } {
+  const all = plainOf(plan.text.slice(0, PLAN_READ)).split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => l);
+  const lines = all.slice(Math.max(0, all.findIndex((l) => letters(l).startsWith(letters(plan.title)))));
+  if (!lines.length) return { text: showUnseen(plan.title), cut: plan.cut };
+  const whole = lines.join(" · ");
+  if (!plan.cut && plan.text.length <= PLAN_READ && !p.args?.length && lines.length <= 3 && whole.length <= 200) return { text: showUnseen(whole), cut: false };
+  return { text: `${shortLine(showUnseen(whole), 200).replace(/…$/, "").trimEnd()} … ${READ_ALL}`, cut: true };
 }
 
 // The title of its notification (as Plasma's askText)

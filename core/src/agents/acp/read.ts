@@ -34,7 +34,7 @@ import type { AcpAsk, AcpChatView, AcpHost } from "./host";
 import { chatKeyOf, profileDirOf } from "./ids";
 import { moreChanges, reviewOf, toPaneItems, type ReviewedFile } from "./items";
 import { machineKey, machineOf } from "./machine";
-import { fileLabel, nameOf, permissionOf, rowText } from "./status";
+import { fileLabel, nameOf, permissionOf, planShown, rowText } from "./status";
 
 export const TICK_MS = 16; // (an animation frame: what the page draws at most)
 /** pane.py's, by its names (a test reads them there): the items a page gets at first and at most; the items above a
@@ -68,10 +68,10 @@ type Slice = { ok: true; key: string; found: false } | { ok: true; key: string; 
 const done = Promise.resolve();
 
 // An ask as its chat's page shows it: a row's (permissionOf), with a link's whole address (linkShown) under its "Opens
-// <host>"; the notification, from the row's, has the host only
+// <host>", and all of a plan; the notification, from the row's, has the host only, and the plan's start
 function askShown(ask: AcpAsk): PermissionAsk {
   const p = permissionOf(ask);
-  return ask.url ? { ...p, link: linkShown(ask.url) } : p;
+  return ask.url ? { ...p, link: linkShown(ask.url) } : ask.plan ? { ...p, plan: planShown(ask, true) } : p;
 }
 
 export class AcpRead implements ChatReader {

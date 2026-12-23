@@ -18,7 +18,7 @@ import type { ChatRecord } from "../src/agents/acp/records";
 import type { Launch } from "../src/agents/acp/registry";
 import { acpGroups, agentMarksOn, keptName, LISTED_MAX, listedChats, permissionOf, sessionOf } from "../src/agents/acp/status";
 import { chatIdKey, hasPeek, notRunningTip, openRows, peekLine } from "../src/shared/model";
-import { askChoices, askChoiceTip } from "../src/shared/pane";
+import { askChoices, askChoiceTip, noteLabel } from "../src/shared/pane";
 import { groupOfLine } from "../src/shared/projects";
 import type { OpenChat, Session } from "../src/shared/types";
 import { askHead, askText, TransitionTracker } from "../src/transitions";
@@ -230,6 +230,7 @@ test("an ask as a row's permission: the agent's choices, answered through the ho
   ]);
   assert.deepEqual(askChoices(long).map(askChoiceTip), [`${npm.replace("\u202e", "\\u202e")}: from now on, without asking`, once, "Deny, with a note"]);
   assert.deepEqual(noticeChoices(long).map((o) => o.id), ["o", "n"]);
+  assert.deepEqual([noteLabel("Deny"), noteLabel(long.options![0].label)], ["Deny…", "Yes, and don't ask again for commands t…"], "a No's button: one …");
   // no kind, no step, an empty or odd label: its kind's words
   const bare = permissionOf(askOf({ kind: null, toolCallId: null, options: [{ id: "y", label: " \u200b", kind: "allow_once" }, { id: "n", label: "No\nway", kind: "reject_always" }] }));
   assert.deepEqual([bare.tool, bare.toolUse, bare.options], ["tool", null, [{ id: "y", label: "Allow Once", kind: "allow_once" }, { id: "n", label: "No way", kind: "reject_always" }]]);

@@ -53,6 +53,7 @@ test("an agent's words: its tag, the line under the box, Stop and the answer hin
                "Gemini CLI is asking for a permission: your message picks “Reject”, then goes to Gemini CLI as your next message.");
   assert.match(agentAnswerHint("Gemini CLI", "Reject", "lab"), /next message\. \(on lab\)$/);
   assert.equal(agentAnswerSend("Reject"), "Reject with This Note");
+  assert.equal(agentAnswerSend("No, and tell Codex what to do differently"), "Deny with This Note", "a sentence: the line under the box says it");
   assert.match(answerHint("deny", "Gemini CLI"), /goes to Gemini CLI with the No/);
   assert.equal(routeHint("background", true, "bg", "", "deny"), answerHint("deny"), "Claude's as it was");
 });

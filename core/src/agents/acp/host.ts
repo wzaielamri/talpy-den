@@ -66,7 +66,7 @@ import { Consent, CONSENT_FILE, RISKY_ENV } from "./consent";
 import { askFirst, isCopyOn, staleFound } from "./find";
 import { formOf, type FormQuestion } from "./forms";
 import { chatIdOf, chatKeyOf } from "./ids";
-import { askedWith } from "./asked";
+import { askedWith, planAsked } from "./asked";
 import { askLines } from "./items";
 import { LEFT_DIR, LeftThere } from "./left";
 import { machineKey, machineOf, type Machine, type MachineDeps } from "./machine";
@@ -169,6 +169,7 @@ export interface AcpAsk {
   diff: string[];
   command: string;
   args?: string[]; // what else it asks with, a "key: value" line each, as the agent has it (asked.ts)
+  plan?: string; // the plan it wants a yes to, whole (asked.ts planAsked): no command then
   at: number;
   frontAt?: number; // since when it's the chat's first, which its row shows, where another came before it
   questions?: FormQuestion[];
@@ -1998,17 +1999,21 @@ export class AcpHost implements Disposable {
     const step = (toolCallId ? chat.state.tools.get(toolCallId) : undefined) ?? stepAsked(call, chat.state.cwd, now);
     const diff = step ? askLines(step, chat.state.cwd) : [];
     // (what it asks with as the ask itself has it, whole, where it does: a step's is kept cut)
-    const asked = askedWith(step?.title ?? "", step?.kind ?? "", call?.rawInput ?? step?.input, diff.length > 0, chat.state.cwd);
+    const input = call?.rawInput ?? step?.input;
+    const options = optionsOf(r.options);
+    const plan = step && !diff.length ? planAsked(step.title, step.kind, input, step.output, options) : null;
+    const asked = plan ? { command: "", args: plan.args } : askedWith(step?.title ?? "", step?.kind ?? "", input, diff.length > 0, chat.state.cwd);
     const ask: AcpAsk = {
       id: randomUUID(),
       chatKey: chat.key,
       toolCallId,
       title: cut(step?.title ?? "", LINE_CHARS),
       kind: step?.kind ?? null,
-      options: optionsOf(r.options),
+      options,
       diff,
       command: asked.command,
       ...(asked.args.length ? { args: asked.args } : {}),
+      ...(plan ? { plan: plan.plan } : {}),
       at: now,
     };
     return new Promise((resolve) =>

@@ -44,7 +44,7 @@ import type { ChatAct } from "../../../core/src/shared/chatMenu";
 import { useActionBar } from "../util/actionBar";
 import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, hostTip, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
 import { Diff, Listing } from "../components/CodeView";
-import type { AgentUsage, Answers, Decision, Session } from "../../../core/src/shared/types";
+import type { AgentUsage, Answers, Decision, PermissionAsk, Session } from "../../../core/src/shared/types";
 import { agentsNow, agentStatusText, agentUsageTitle, clockText, formatTokens, hostLabel, hostWhere, modeTagTitle, modeText, ranFor, setClock, usageLevel, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
 import { alsoOnTag, alsoOnTitle, APART_TAG, apartTitle, sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
@@ -1325,7 +1325,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [suggest, setSuggest] = useState(config.suggest !== false);
   const [turn, setTurn] = useState<{ ended: TurnEnded | null; over: boolean; asks: Asks | null; predicted?: string | null }>({ ended: null, over: false, asks: null });
   // How full its context is (the header's tag), Claude's turn so far (the working line's end)
-  const [soFar, setSoFar] = useState<{ context: ContextLeft | null; turn: TurnSoFar | null; shells: BackgroundShell[] }>({ context: null, turn: null, shells: [] });
+  // (asks: another agent's chat's, as its own page has them: a plan whole, a link's whole address)
+  const [soFar, setSoFar] = useState<{ context: ContextLeft | null; turn: TurnSoFar | null; shells: BackgroundShell[]; asks: PermissionAsk[] }>({ context: null, turn: null, shells: [], asks: [] });
   const [usual, setUsual] = useState<UsualReplies | null>(null);
   const usualAt = useRef(0);
   const askUsual = () => {   // (pane.py --replies: once a tab, again after a send a minute later)
@@ -1669,7 +1670,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           setLoadError("");
           setLoadClosed(null);
           setTurn({ ended: a.ended ?? null, over: !!a.over, asks: a.asks ?? null, predicted: a.predicted ?? null });
-          setSoFar({ context: a.context ?? null, turn: a.turn ?? null, shells: Array.isArray(a.shells) ? a.shells : [] });
+          setSoFar({ context: a.context ?? null, turn: a.turn ?? null, shells: Array.isArray(a.shells) ? a.shells : [], asks: a.permissions ?? [] });
           setClaudeRecap(a.recap ?? null);
           if (a.options) setChatOptions(a.options);
           setAgentSaid((was) => agentSaidOf(was, a));
@@ -4141,7 +4142,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           {away && awayRecap(away, claudeRecap, items, recapBefore) ? (
             <div class="pane-away-recap-text"><strong>{RECAP_HEAD}</strong> {awayRecap(away, claudeRecap, items, recapBefore)}</div>
           ) : null}
-          {chat?.permission ? <AskBox chat={chat.chatId} ask={chat.permission} onAnswer={answer} busy={answering > 0} pressed={askKey} keyed={keyed} who={who} answered={answered}
+          {chat?.permission ? <AskBox chat={chat.chatId} ask={(acp && soFar.asks.find((p) => p.request === chat.permission!.request)) || chat.permission} onAnswer={answer} busy={answering > 0} pressed={askKey} keyed={keyed} who={who} answered={answered}
             onTerminal={chat.where === "background" && !acp ? () => post({ type: "openWindow" }) : undefined}
             onStop={acp ? () => { setStopping(true); post({ type: "stop" }); } : undefined} stopping={stopping} /> : null}
           {chat?.queued ? (

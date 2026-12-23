@@ -2005,13 +2005,13 @@ export function agentHint(name: string, host: string, state: string | undefined)
   return said + where;
 }
 // While it asks a permission with a No of its own (no: that choice's name), your reply picks that No, then goes as your
-// next message: the line under the box, and its send button's words
+// next message: the line under the box, and its send button's words (a No that's a sentence is said by the line alone)
 export function agentAnswerHint(name: string, no: string, host: string): string {
   const where = host ? ` (${hostWhere(host)})` : "";
   return `${name} is asking for a permission: your message picks “${no}”, then goes to ${name} as your next message.${where}`;
 }
 export function agentAnswerSend(no: string): string {
-  return `${no} with This Note`;
+  return `${no.length > 24 ? "Deny" : no} with This Note`;
 }
 
 // Stop on another agent's working line: what it does now stops (its turn cancelled), the chat stays and takes your next
@@ -2117,6 +2117,10 @@ export function linkParts(link: string): { before: string; host: string; rest: s
 export function askChoiceTip(c: Pick<AskChoice, "label" | "kind" | "no" | "whole">): string {
   const words = c.whole ?? c.label;
   return c.no ? `${words}, with a note` : c.kind === "allow_always" ? `${words}: from now on, without asking` : words;
+}
+// A No's button, which asks for your note first: its words with "…" after them, once (a long one's are cut with it)
+export function noteLabel(label: string): string {
+  return `${label.replace(/…$/, "")}…`;
 }
 // A required field of your own words in an agent's form that may go empty, as its form takes it (forms.ts): one whose
 // schema asks for no characters (minLength). Claude's questions have none

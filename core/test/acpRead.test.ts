@@ -362,6 +362,27 @@ test("a Reopen that failed says why beside its Reopen; one that can't ever work 
   read.dispose();
 });
 
+// A plan an agent asks to go on with: whole in its chat's page, its start in a row (every push has it) and in what a
+// notification says; what hides or reorders its text written out
+test("a plan to approve: the chat's page has all of it, a row its start, a notification its title and first lines", () => {
+  const plan = `# Plan\n\n## Speed up the parser\u202e\n\n1. Read the file **once**\n${"2. Keep it\n".repeat(1000)}`;
+  const ask: AcpAsk = { id: "ask-1", chatKey: "", toolCallId: "t1", title: "Implement this plan?", kind: "switch_mode", diff: [], command: "", at: T0, plan,
+                        options: [{ id: "yes", label: "Yes, implement this plan", kind: "allow_once" }, { id: "no", label: "No", kind: "reject_once" }] };
+  const { read } = setup(viewOf((s) => turnStarted(s, "hello", T0 + 1), "s-1", [ask]));
+  const place = new Place();
+  read.join(place);
+  const whole = place.last.permissions[0].plan!, start = permissionOf(ask).plan!;
+  assert.deepEqual([whole.text, whole.cut, whole.title], [plan.replace("\u202e", "\\u202e"), false, "Speed up the parser"]);
+  assert.deepEqual([start.text.startsWith("# Plan\n\n## Speed up the parser\\u202e"), start.text.length < 4100, start.cut, start.title], [true, true, true, "Speed up the parser"]);
+  assert.equal(permissionOf(ask).plan, start, "made once: each push makes every row again");
+  const said = askHead(permissionOf(ask));
+  assert.match(said.text, /^Speed up the parser\S* · Read the file once · Keep it · .* … Open to read it all$/);
+  assert.equal(said.cut, true, "more to it: no yes where nothing opens it");
+  const short = { ...ask, plan: "## Fix it\nThe test first" };
+  assert.deepEqual(askHead(permissionOf(short)), { text: "Fix it · The test first", cut: false });
+  read.dispose();
+});
+
 // A link an agent asks to open: its chat's page has the whole address under "Opens <host>", the host set off in it (an
 // address can lead with a familiar name and send what it carries elsewhere); its notification still says the host only
 test("a link ask: the chat's page has its whole address, its host set off; the notification the host only", () => {

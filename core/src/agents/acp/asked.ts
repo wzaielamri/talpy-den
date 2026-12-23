@@ -29,6 +29,21 @@ export function askedWith(title: string, kind: string, input: unknown, change: b
   return { command, args: fits ? args : [`title: ${showControls(title)}`, ...args] };
 }
 
+// What says an ask is about a plan: the word in its step's title ("Implement this plan?", "ExitPlanMode")
+const PLAN = /\bplan(?:ning)?\b|plan[ _-]?mode/i;
+
+/** The plan an ask wants a yes to, as Claude's: its Markdown, whole (plan), and what else its input has (args). One that
+ * leaves a mode (kind switch_mode) with the plan in its input, or in its words where its title says plan; or a tool of
+ * the agent's own whose title says so, asked about this once only (no always choice), with words. null: an ask like any
+ * other (askedWith) */
+export function planAsked(title: string, kind: string, input: unknown, words: string, choices: readonly { kind: string }[]): { plan: string; args: string[] } | null {
+  const given = isObject(input) && typeof input.plan === "string" && /\S/.test(input.plan) ? cut(input.plan) : "";
+  const says = PLAN.test(title);
+  const plan = given || (/\S/.test(words) ? words : "");
+  const asks = kind === "switch_mode" ? !!given || says : says && (kind === "other" || kind === "think") && !choices.some((c) => c.kind === "allow_always");
+  return asks && plan ? { plan, args: argsOf(input, given ? "plan" : "") } : null;
+}
+
 function besideCommand(input: unknown, cwd: string): Record<string, unknown> {
   const empty = (v: unknown) => typeof v === "object" && v !== null && !Object.keys(v).length;
   return Object.fromEntries(Object.entries(input as Record<string, unknown>).filter(([k, v]) =>

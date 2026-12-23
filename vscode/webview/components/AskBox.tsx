@@ -2,12 +2,13 @@
 // Deny (with a note), or Claude's questions to answer: in its row and in its
 // chat tab (a change it asks for as CodeView.tsx draws it). Another coding
 // agent's: a button for each of its own choices, in its order, by its names
-// (its Nos as Deny, with a Note), and its form's questions as Claude's are.
+// (its Nos as Deny, with a Note), its form's questions as Claude's are, and a
+// plan it asks about drawn as Claude's is.
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { shortLine } from "../../../core/src/shared/model";
-import { agentStopTitle, askArgs, ASK_SETTLE_MS, askChoiceFor, askChoices, askChoiceTip, askKeyOf, asksChange, emptyAnswerOk, keyTooSoon, linkParts, sameAsk, shownAsk, type AskChoice } from "../../../core/src/shared/pane";
+import { agentStopTitle, askArgs, ASK_SETTLE_MS, askChoiceFor, askChoices, askChoiceTip, askKeyOf, asksChange, emptyAnswerOk, keyTooSoon, linkParts, noteLabel, sameAsk, shownAsk, type AskChoice } from "../../../core/src/shared/pane";
 import { ACP_OPTION, answersFrom, type Answers, type AskShown, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { ownEnter } from "../chat/keys";
 import { I, Icon, T } from "../util/icons";
@@ -160,7 +161,8 @@ export function AskBox({ chat, ask, onAnswer, onWholePlan, onTerminal, onStop, s
   const [titleId] = useState(() => `ask-title-${++boxes}`);
   // (another agent's form: its own words for it, as text, under the title; not where they're its one question's, nor in
   // a row, whose own line says them)
-  const said = ask.answer === "acp" && questions.length && !compact ? shortLine(ask.line, SAID_CHARS) : "";
+  // (of a plan: its step's title, unless that's a tool's name alone)
+  const said = ask.answer === "acp" && (questions.length || (plan && /\s/.test(ask.line))) && !compact ? shortLine(ask.line, SAID_CHARS) : "";
   const saidShown = said && !questions.some((q) => q.question === said) ? said : "";
   const noteFor = (c: AskChoice | null) => {
     setNoFor({ k, c });
@@ -226,7 +228,7 @@ export function AskBox({ chat, ask, onAnswer, onWholePlan, onTerminal, onStop, s
       {plan && (compact || plan.cut) && onWholePlan ? (
         <button type="button" class="link small" onClick={onWholePlan}>Read the Whole Plan</button>
       ) : null}
-      {canAnswer && !denying && plan ? (
+      {canAnswer && !denying && plan && !choices.length ? (
         <div class="ask-buttons">
           <button type="button" class="btn secondary" disabled={off} onClick={() => onAnswer("approve-edits", "")}
             title={tip("It starts on the plan and changes files without asking for the rest of this chat (accept edits mode); commands still ask.", "always")}>
@@ -262,7 +264,7 @@ export function AskBox({ chat, ask, onAnswer, onWholePlan, onTerminal, onStop, s
             <button key={c.id || "deny"} type="button" class="btn secondary" disabled={off} data-option={c.id} onClick={() => (c.no ? noteFor(c) : pick(c))}
               title={keyed ? tip(askChoiceTip(c), choiceKey(choices, c)) : c.kind === "allow_always" || c.whole ? askChoiceTip(c) : undefined}>
               <Icon name={c.no ? I.deny : c.kind === "allow_always" ? I.always : I.allow} tone={c.no ? T.deny : c.kind === "allow_always" ? T.always : T.allow} />
-              {c.no ? `${c.label}…` : c.label}
+              {c.no ? noteLabel(c.label) : c.label}
             </button>
           ))}
           {stopOnly ? (
@@ -305,7 +307,7 @@ export function AskBox({ chat, ask, onAnswer, onWholePlan, onTerminal, onStop, s
               if (ownEnter(e)) deny();
             }}
           />
-          <button type="button" class="btn secondary" disabled={off} onClick={deny}>{plan ? <Icon name={I.edit} /> : <Icon name={I.deny} tone={T.deny} />}{plan ? "Keep Planning" : questions.length ? "Decline" : no ? no.label : "Deny"}</button>
+          <button type="button" class="btn secondary" disabled={off} onClick={deny}>{plan && !no ? <Icon name={I.edit} /> : <Icon name={I.deny} tone={T.deny} />}{plan && !no ? "Keep Planning" : questions.length ? "Decline" : no ? no.label : "Deny"}</button>
           <button type="button" class="btn secondary" onClick={() => noteGone()}>Cancel</button>
         </div>
       ) : null}

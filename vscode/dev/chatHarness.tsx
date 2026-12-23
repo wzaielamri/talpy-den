@@ -218,7 +218,7 @@ const items: PaneItem[] = [
 // ?agent=acp:gemini: another coding agent's chat (Gemini CLI's, as the core's agents' host reads it: agents/acp/read.ts):
 // at work, asking a permission with four choices of its own (&ask=form: a form of its own instead, its questions and
 // its answers' checks the core's own, forms.ts, its words for it (&said=html: words that look like HTML); &ask=allowonly:
-// a permission with no No of its own, only its Stop; &ask=none: nothing),
+// a permission with no No of its own, only its Stop; &ask=plan: a plan of its own to approve; &ask=none: nothing),
 // its plan as the task strip, its replies and steps (a diff, a step whose title is HTML, drawn as text), its model,
 // mode and a switch of its own as pickers (&pictures=1: it takes pictures). ?agent=acp:github-copilot-cli: GitHub Copilot's,
 // the plain agent icon, its own models and modes, a permission with three choices; ?agent=acp:codex-acp: Codex's, the same
@@ -270,6 +270,10 @@ if (agentId) {
   const permission = asks === "none" ? null : asks === "form"
     ? { tool: "tool", line: params.get("said") === "html" ? "Pick a branch <img src=x onerror=alert(1)> for the fix" : "The fix is ready to commit. Where should it go?",
         command: "", file: "", diff: [], always: "", request: "ask-form", answer: "acp" as const, options: [], questions: agentForm.questions }
+    : asks === "plan" ? { ...agentRunAsk("ask-1"), tool: "switch_mode", line: "Implement this plan?", command: "",
+        plan: { title: "Week 53 in the date parser", file: "", cut: false, text: "# Week 53 in the date parser\n\n1. Use `weeksInYear(date)` in `isoWeek`, not 52\n2. Add a test for 2026-12-31\n3. Run the parser tests\n\nNothing else that reads a week changes." },
+        options: [{ id: "yes", label: "Yes, implement this plan", kind: "allow_once" as const },
+                  { id: "no", label: "No, and tell Gemini CLI what to do diffe…", whole: "No, and tell Gemini CLI what to do differently", kind: "reject_once" as const }] }
     : agentRunAsk("ask-1", asks === "allowonly");
   Object.assign(chat, {
     profileDir: agentId, agent: agentId, agentName, agentIcon, profile: agentName, state: permission ? "waiting" : "working",

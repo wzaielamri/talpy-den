@@ -118,6 +118,8 @@ What follows is about ACP agents' chats; [What only Claude Code's chats have, so
 
 **The files a chat changed** are in its **Review** tab, and counted on its row (**±3**; click it for that tab), once each edit is done. They're the changes the agent sends with its steps: a file a command wrote isn't among them. Undo, a commit from the review and comparing in VS Code work for Claude's chats alone, whose files as they were before are kept.
 
+**A plan an agent asks you to approve** (Codex in its Plan mode, say) shows as Claude's does: its start in the chat's row and its notification, all of it in Talpy Chat, with the agent's own choices (*Yes, implement this plan*). A note you add to a No goes to the agent as your next message.
+
 **Recent chats** of an agent are the chats Talpy Den started with it and, where the agent lists its chats (`session/list`), the newest 50 of the ones it keeps, also those you started in its own terminal. Talpy Den asks an agent for its list (500 chats at most) at most once a minute, and only on a machine where that agent runs, or where Talpy Den started a chat with it before (then it starts the agent to ask).
 
 **Reopening a chat** asks the agent to load it, which replays its history in Talpy Chat. An agent that can't load chats but can resume them continues the chat without replaying it, and says its earlier messages are in the agent's own history. One that can do neither says *This agent can't reopen chats.* The mode, model and other settings you picked in a chat are set again when its agent comes back without them. Where the agent doesn't take one, the chat says so and your message waits in the reply box; for the reasoning effort alone, it goes.

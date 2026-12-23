@@ -3,7 +3,7 @@
 
 import type { Shower } from "../../notify";
 import { shortLine } from "../../shared/model";
-import { questionsOf } from "../../shared/pane";
+import { noteLabel, questionsOf } from "../../shared/pane";
 import type { Answers, ChatRef, PermissionAsk, Question, Session } from "../../shared/types";
 import { askHead } from "../../transitions";
 import type { AcpHost } from "./host";
@@ -29,7 +29,7 @@ export function agentAsk(o: AgentAskPorts, text: string, show: Shower, chat: Cha
   const choices = noticeChoices(p);
   const once = p.options?.find((x) => x.kind === "allow_once")?.label;
   const items: { title: string; option: string | null; no?: true; label?: string; open?: true }[] = [
-    ...choices.map((x) => x.kind.startsWith("reject") ? { title: `${x.label}…`, option: x.id, no: true as const, label: x.label }
+    ...choices.map((x) => x.kind.startsWith("reject") ? { title: noteLabel(x.label), option: x.id, no: true as const, label: x.label }
       : { title: x.kind === "allow_always" ? alwaysTitle(x.label, once) : x.label, option: x.id }),
     { title: "Open", option: null, open: true },
   ];

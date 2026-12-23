@@ -15,7 +15,7 @@ import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, type AcpAgentId } from "../../agents";
 import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showControls, showLines, showUnseen } from "../../shared/model";
 import { linkLine, plainOf } from "../../shared/pane";
-import type { ChangeSummary, Group, Peek, PermissionAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
+import type { ChangeSummary, Group, Peek, PermissionAsk, PlanAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
 import { agentInfo, serverAgentNameIn } from "../info";
 import type { AcpAsk, AcpChatView } from "./host";
 import { chatIdOf, chatKeyOf, profileDirOf, toolKey } from "./ids";
@@ -30,6 +30,7 @@ const REPLY_CHARS = 1500;
 const LABEL_CHARS = 40; // of an ask's choice, a button
 const WHOLE_CHARS = 600; // of a longer one's words, beside its button (what an "always" lets through stands at their end)
 const MODEL_CHARS = 60;
+const PLAN_START_CHARS = 4000; // of a plan an ask is about, as its row and its notification have it (its chat's page: whole, read.ts)
 const CHANGES_LISTED = 12; // of the files a chat changed, by name (talpy_den.py's)
 const RECENT_MAX = 10; // the recent chats a group lists when the dashboard doesn't say
 export const LISTED_MAX = 50; // of an agent's own list of its chats, the newest its group's recent chats take
@@ -151,7 +152,7 @@ export function sessionOf(c: AcpChatView, now: number): Session {
     state,
     reason: state === "waiting" ? (asksYou ? "question" : "permission") : stopped || st.ended === "error" ? "failed" : st.ended === "cancelled" ? "stopped" : "",
     waitingFor: state === "waiting" ? (asksYou ? "question" : "permission prompt") : "",
-    detail: (stopped && rowText(st.stoppedWhy)) || (st.ended === "error" && errorOf(st)) || detailOf(st),
+    detail: (stopped && rowText(st.stoppedWhy)) || (st.ended === "error" && errorOf(st)) || (state === "waiting" && ask?.plan ? rowText(`Plan: ${planShown(ask).title}`) : detailOf(st)),
     since: sinceOf(c, state, now),
     startedAt: st.startedAt,
     context: st.usage && st.usage.size > 0 ? Math.min(100, Math.max(0, Math.round((st.usage.used / st.usage.size) * 100))) : null,
@@ -281,8 +282,23 @@ function modelOf(st: State): string | null {
   return rowText(name, MODEL_CHARS) || null;
 }
 
+/** The plan an ask is about, as a prompt has it: its Markdown, what reorders or hides text in it written out: its start
+ * for a row and a notification (cut: there's more), all of it for its chat's page (whole). Its title: its first
+ * heading that says more than "Plan", else its first line. Made once each: a push makes every row again */
+export function planShown(ask: AcpAsk, whole = false): PlanAsk {
+  const made = PLANS.get(ask) ?? {};
+  PLANS.set(ask, made);
+  return (made[whole ? "whole" : "start"] ??= (() => {
+    const plan = ask.plan ?? "", start = plan.slice(0, PLAN_START_CHARS).replace(/[\ud800-\udbff]$/, "");
+    const heading = start.split("\n").find((l) => /^#{1,6}\s+\S/.test(l) && !/^#+\s+(?:the )?plan\W*$/i.test(l));
+    return { text: showUnseen(whole ? plan : start), cut: !whole && plan.length > start.length, file: "", title: firstLine(plainOf(heading ?? start)) };
+  })());
+}
+const PLANS = new WeakMap<AcpAsk, { start?: PlanAsk; whole?: PlanAsk }>();
+
 /** An ask as a row's permission (answer "acp": through the agents' host, by its id): the agent's choices (choicesOf)
- * (a link's Open: Open Link), its step's command and change; a form's questions as asked */
+ * (a link's Open: Open Link), its step's command and change, the start of the plan it's about; a form's questions as
+ * asked */
 export function permissionOf(ask: AcpAsk): PermissionAsk {
   const tool = ask.toolCallId === null ? null : toolKey(ask.toolCallId);
   return {
@@ -294,6 +310,7 @@ export function permissionOf(ask: AcpAsk): PermissionAsk {
     diff: ask.diff.slice(),
     ...(ask.url ? { args: [linkLine(ask.url)] } : ask.args?.length ? { args: ask.args.map(showLines) } : {}),
     always: "",
+    ...(ask.plan ? { plan: planShown(ask) } : {}),
     ...(ask.questions ? { questions: ask.questions.map((q) => ({ ...q, options: q.options.map((o) => ({ ...o })) })) } : {}),
     request: ask.id,
     toolUse: tool && tool.length <= TOOL_USE_CHARS ? tool : null,
