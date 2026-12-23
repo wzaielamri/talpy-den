@@ -329,17 +329,20 @@ export function hostContract(label: string, make: MakeHostWorld): void {
       assert.equal(fake.clip, "the card");
     });
 
-    test("openExternal, openFile, revealFile, openSettings, showView, reloadWindow reach the host", async () => {
+    test("openExternal, openFile, openInApp, revealFile, openSettings, showView, reloadWindow reach the host", async () => {
       const { host, fake } = make();
       assert.equal(await host.openExternal("https://claude.ai/settings/usage"), true);
-      await host.openFile("/home/me/.cache/talpy-den/pictures/a.png");
+      assert.equal(await host.openFile("/home/me/.cache/talpy-den/pictures/a.png"), true);
+      fake.answer.openInApp = (file) => file.endsWith(".pdf");
+      assert.deepEqual([await host.openInApp("/home/me/a.pdf"), await host.openInApp("/home/me/a.mkv")], [true, false], "whether an app opened it");
       await host.revealFile("/home/me/den/plan.md");
       await host.openSettings("talpyDen.oldChats");
       await host.showView();
       await host.reloadWindow();
       const r = fake.recorded;
-      assert.deepEqual([r.external, r.files, r.revealed, r.settingsOpened, r.views, r.reloads], [
-        ["https://claude.ai/settings/usage"], ["/home/me/.cache/talpy-den/pictures/a.png"], ["/home/me/den/plan.md"], ["talpyDen.oldChats"], 1, 1,
+      assert.deepEqual([r.external, r.files, r.inApp, r.revealed, r.settingsOpened, r.views, r.reloads], [
+        ["https://claude.ai/settings/usage"], ["/home/me/.cache/talpy-den/pictures/a.png"], ["/home/me/a.pdf", "/home/me/a.mkv"], ["/home/me/den/plan.md"],
+        ["talpyDen.oldChats"], 1, 1,
       ]);
     });
 

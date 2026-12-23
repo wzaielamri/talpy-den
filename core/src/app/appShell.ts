@@ -41,7 +41,7 @@ export interface AppShell {
   saveTo(options: SaveOptions): Promise<string | undefined>; // the save dialog, over the window with the focus, as choose
   clipboard: { read(): Promise<string>; write(text: string): Promise<void> };
   openUrl(url: string): Promise<boolean>; // given only what safeExternal passed
-  openPath(path: string): Promise<void>; // this computer's file, in the system's default app for it
+  openPath(path: string): Promise<boolean>; // this computer's file, in the system's default app for it; false: none opened it
   showItemInFolder(path: string): Promise<void>;
   log(level: "info" | "warn" | "error", text: string): void;
   post(m: AppHostMessage): void; // to every open app page (settings and commands follow every page)

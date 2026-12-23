@@ -80,6 +80,7 @@ export class FakeHost implements HostServices {
     quickPicks: [] as FakeQuickPick<PickItem>[],
     external: [] as string[],
     files: [] as string[],
+    inApp: [] as string[],
     revealed: [] as string[],
     settingsOpened: [] as string[],
     views: 0,
@@ -103,6 +104,7 @@ export class FakeHost implements HostServices {
     // dialog would show them (the last one: later.last)
     newChat?: (form: NewChatForm, later?: NewChatForms) => NewChatAnswer | undefined | Promise<NewChatAnswer | undefined>;
     saveTo?: (o: SaveOptions) => string | undefined;
+    openInApp?: (path: string) => boolean;
     // (a FakeHost with notices) a notice's answer: an action's index, a reply's text, or null
     notice?: (n: NoticeRequest) => NoticeAnswer | Promise<NoticeAnswer>;
   } = {};
@@ -289,8 +291,14 @@ export class FakeHost implements HostServices {
     return true;
   }
 
-  async openFile(path: string): Promise<void> {
+  async openFile(path: string): Promise<boolean> {
     this.recorded.files.push(path);
+    return true;
+  }
+
+  async openInApp(path: string): Promise<boolean> {
+    this.recorded.inApp.push(path);
+    return this.answer.openInApp?.(path) ?? true;
   }
 
   async revealFile(path: string): Promise<void> {

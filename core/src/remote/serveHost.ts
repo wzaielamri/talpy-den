@@ -152,6 +152,7 @@ export function serveHost(conn: Connection, host: HostServices, settingKeys: rea
     handle(conn, "host.clipboard.write", ({ text }) => host.clipboard.write(text)),
     handle(conn, "host.openExternal", ({ url }) => host.openExternal(url)),
     handle(conn, "host.openFile", ({ path }) => host.openFile(path)),
+    handle(conn, "host.openInApp", ({ path }) => host.openInApp(path)),
     handle(conn, "host.revealFile", ({ path }) => host.revealFile(path)),
     handle(conn, "host.openSettings", ({ query }) => host.openSettings(query)),
     handle(conn, "host.showView", () => host.showView()),

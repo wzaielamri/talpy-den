@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
 import { after, test } from "node:test";
 import type { Actions } from "../src/actions";
 import { applyUpdate, newChatState, turnStarted } from "../src/agents/acp/chat";
@@ -529,22 +528,37 @@ test("the page knows when Talpy is still, from its start and as the level change
   }
 });
 
-test("Open on a file Claude made: a picture or a plan in the host's viewer, another file in its own app", async () => {
+test("Open on a file Claude made: a picture or a plan in the host's viewer, another file in its own app; why not, said", async () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-open-"));
+  const [icon, report, plan, page, video, gone] = ["icon.svg", "my report #2.pdf", "x.md", "page.html", "demo.mkv", "gone.pdf"].map((n) => path.join(at, n));
+  for (const file of [icon, report, plan, video]) fs.writeFileSync(file, "x");
+  fs.writeFileSync(path.join(at, "run.desktop"), "x");
+  fs.symlinkSync(path.join(at, "run.desktop"), page);
   const made = (key: string, path: string, type: string): PaneItem =>
     ({ kind: "made", key, of: key.split("/made/")[0], at: NOW, text: path, made: { type, name: path, size: null, path } }) as PaneItem;
-  const { fake, surfaces, panes } = setup([made("w1/made/0", "/a/icon.svg", "picture"), made("w2/made/0", "/a/my report #2.pdf", "file"),
-                                           made("p1/made/0", "/p/plans/x.md", "plan")]);
+  const { fake, surfaces, panes } = setup([made("w1/made/0", icon, "picture"), made("w2/made/0", report, "file"),
+                                           made("p1/made/0", plan, "plan"), made("w3/made/0", page, "page"),
+                                           made("w4/made/0", video, "video"), made("w5/made/0", gone, "file")]);
   try {
     panes.open({ key: "m-1", chatId: "m-1", sessionId: "m-1", profileDir: ".claude", name: "x" } as ChatRef);
     const surface = surfaces.opened[0];
     surface.say({ type: "ready" });
     await tick();
-    for (const path of ["/a/icon.svg", "/a/my report #2.pdf", "/p/plans/x.md", "/etc/passwd"]) surface.say({ type: "openMade", path });
-    await tick();
-    assert.deepEqual(fake.recorded.files, ["/a/icon.svg", "/p/plans/x.md"]);
-    assert.deepEqual(fake.recorded.external, [pathToFileURL("/a/my report #2.pdf").href], "(as a file: URL, its # and spaces kept)");
+    fake.answer.openInApp = (file) => file === report;
+    const said: string[] = [];
+    for (const file of [icon, report, plan, "/etc/passwd", page, video, gone]) {
+      const before = [surface.of("result").length, fake.recorded.files.length, fake.recorded.inApp.length].join();
+      surface.say({ type: "openMade", path: file });
+      await until(() => [surface.of("result").length, fake.recorded.files.length, fake.recorded.inApp.length].join() !== before, 3000);
+      await tick();
+      said.push(String((surface.of("result").at(-1) as { message?: string } | undefined)?.message ?? ""));
+    }
+    assert.deepEqual([fake.recorded.files, fake.recorded.inApp, fake.recorded.external], [[icon, plan], [report, video], []]);
+    assert.deepEqual(said, ["", "", "", "Couldn't open it: it isn't a file this chat made", "Couldn't open it: it isn't a picture, a plan, a page, a PDF or a video",
+                            "Couldn't open it: no app on this computer opened it", "Couldn't open it: it isn't there any more"], "a link to a program never opens");
   } finally {
     panes.dispose();
+    fs.rmSync(at, { recursive: true, force: true });
   }
 });
 
@@ -594,8 +608,8 @@ test("a video plays from Talpy Den's folder only, opens in your video player, an
       here.fake.answer.saveTo = (o) => o.defaultPath;
       here.surface.say({ type: "openMade", path: demo });
       here.surface.say({ type: "saveMade", path: demo });
-      await until(() => here.fake.recorded.external.length === 1 && here.surface.of("result").length === 1, 3000);
-      assert.deepEqual([here.fake.recorded.external, here.fake.recorded.files, asked.length], [[pathToFileURL(demo).href], [], before]);
+      await until(() => here.fake.recorded.inApp.length === 1 && here.surface.of("result").length === 1, 3000);
+      assert.deepEqual([here.fake.recorded.inApp, here.fake.recorded.files, asked.length], [[demo], [], before]);
       const { title, filters } = here.fake.recorded.saves[0];
       assert.deepEqual({ title, filters }, { title: "Save Video As", filters: { "MP4 video": ["mp4"] } });
     } finally {
@@ -607,8 +621,8 @@ test("a video plays from Talpy Den's folder only, opens in your video player, an
       answer = { ok: true, type: "video", mime: "video/mp4", file: kept, size: 13 };
       assert.equal((await unfold(lab.surface, 1) as { src?: string }).src, lab.surface.resourceUri(kept));
       lab.surface.say({ type: "openMade", path: demo });
-      await until(() => lab.fake.recorded.external.length === 1, 3000);
-      assert.deepEqual(lab.fake.recorded.external, [pathToFileURL(kept).href]);
+      await until(() => lab.fake.recorded.inApp.length === 1, 3000);
+      assert.deepEqual(lab.fake.recorded.inApp, [kept]);
     } finally {
       lab.panes.dispose();
     }
@@ -1782,9 +1796,11 @@ test("a bookmark further back than the newest part: the past view around it, in 
 
 // What Claude made in the past view unfolds, opens and is saved as in the newest part; a file neither shows: said so
 test("a picture in the past view opens and is saved; back at the newest part, it isn't one the chat shows any more", async () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-past-")), chart = path.join(at, "chart.png");
+  fs.writeFileSync(chart, "x");
   const { surfaces, panes, ref, fake } = pastPlaces(() => ({
     ok: true, found: true, earlier: true, later: true,
-    items: [...pastItems(4998, 5003), { kind: "made", key: "old5000/made/0", of: "old5000", at: NOW, text: "chart.png", made: { type: "picture", name: "chart.png", size: 4, path: "/w/chart.png" } }],
+    items: [...pastItems(4998, 5003), { kind: "made", key: "old5000/made/0", of: "old5000", at: NOW, text: "chart.png", made: { type: "picture", name: "chart.png", size: 4, path: chart } }],
   }));
   const said = () => surface.of("result").map((r) => [r.kind, r.ok, r.message]);
   panes.open(ref);
@@ -1794,18 +1810,19 @@ test("a picture in the past view opens and is saved; back at the newest part, it
     await tick();
     surface.say({ type: "reach", key: "old5000" });
     await until(() => surface.of("conversation").some((c) => "past" in (c.answer as object)), 2000);
-    surface.say({ type: "made", id: 1, path: "/w/chart.png" });
-    surface.say({ type: "openMade", path: "/w/chart.png" });
-    surface.say({ type: "saveMade", path: "/w/chart.png" });
+    surface.say({ type: "made", id: 1, path: chart });
+    surface.say({ type: "openMade", path: chart });
+    surface.say({ type: "saveMade", path: chart });
     await until(() => surface.of("made").length > 0 && fake.recorded.files.length > 0 && fake.recorded.saves.length > 0, 2000);
-    assert.deepEqual([surface.of("made").map((m) => m.ok), fake.recorded.files, fake.recorded.saves.length, said()], [[true], ["/w/chart.png"], 1, []]);
+    assert.deepEqual([surface.of("made").map((m) => m.ok), fake.recorded.files, fake.recorded.saves.length, said()], [[true], [chart], 1, []]);
     surface.say({ type: "latest" });
     await tick();
-    surface.say({ type: "openMade", path: "/w/chart.png" });
+    surface.say({ type: "openMade", path: chart });
     await tick();
     assert.deepEqual([fake.recorded.files.length, said()], [1, [["openMade", false, "Couldn't open it: it isn't a file this chat made"]]]);
   } finally {
     panes.dispose();
+    fs.rmSync(at, { recursive: true, force: true });
   }
 });
 

@@ -453,7 +453,11 @@ export class AppHost implements HostServices, Disposable {
     return false;
   }
 
-  openFile(path: string): Promise<void> {
+  openFile(path: string): Promise<boolean> {
+    return this.shell.openPath(path);
+  }
+
+  openInApp(path: string): Promise<boolean> {
     return this.shell.openPath(path);
   }
 

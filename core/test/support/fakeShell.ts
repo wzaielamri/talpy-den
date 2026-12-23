@@ -164,8 +164,9 @@ export class FakeShell implements AppShell {
     return true;
   }
 
-  async openPath(file: string): Promise<void> {
+  async openPath(file: string): Promise<boolean> {
     this.recorded.paths.push(file);
+    return true;
   }
 
   async showItemInFolder(file: string): Promise<void> {

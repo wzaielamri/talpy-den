@@ -13,7 +13,6 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
 import { type Actions, paneAsked } from "./actions";
 import { tildeFolder } from "./folders";
 import { AgentRead } from "./agentRead";
@@ -1101,6 +1100,18 @@ let panesMade = 0;
 const MADE_PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
 // (a video it made, sent you or named: made.py VIDEOS)
 const MADE_VIDEO = /\.(mp4|m4v|webm|mov|mkv)$/i;
+// (what opens in the system's app for it: that, a page or a PDF, made.py PAGES and FILES; never a program or a .desktop file)
+const MADE_IN_APP = /\.(html?|pdf|mp4|m4v|webm|mov|mkv)$/i;
+// A made file here opened to look at: a picture or a plan in the host's viewer, another in the system's app for it, the
+// file a link leads to checked too. Why not, "" once it's open
+async function openedHere(host: HostServices, file: string): Promise<string> {
+  const real = await fs.promises.realpath(file).catch(() => "");
+  if (!real) return "it isn't there any more";
+  const viewed = /\.(png|jpe?g|gif|webp|svg|md|markdown)$/i;
+  if (viewed.test(file) && viewed.test(real)) return (await host.openFile(file)) ? "" : "no app on this computer opened it";
+  if (!MADE_IN_APP.test(file) || !MADE_IN_APP.test(real)) return "it isn't a picture, a plan, a page, a PDF or a video";
+  return (await host.openInApp(file)) ? "" : "no app on this computer opened it";
+}
 // (a host's video comes here in parts, up to 100 MB: pane.py --made)
 const VIDEO_BRING_MS = 300000;
 // (a path in the home folder as ~/…, as a line under the box says it)
@@ -2244,13 +2255,12 @@ class Pane implements Disposable, ReadPlace {
       }
       case "openMade": {
         // this computer's: a picture in VS Code's image viewer (the app: the system's), a plan in its editor, a page in
-        // your browser, a video or a PDF in its app (by its file: URL, as the host opens a link); an SSH host's picture or
-        // video, or a picture Claude saw that isn't here any more, from its copy here (madeHere)
+        // your browser, a video or a PDF in its app; an SSH host's picture or video, or a picture Claude saw that isn't
+        // here any more, from its copy here (madeHere). Not opened: why not, said under the box
         if (typeof m.path !== "string") break;
         const here = await this.madeHere(m.path, m.step);
-        if ("message" in here) this.result("openMade", { ok: false, message: `Couldn't open it: ${here.message}` });
-        else if (/\.(png|jpe?g|gif|webp|svg|md|markdown)$/i.test(here.file)) await services.openFile(here.file);
-        else await services.openExternal(pathToFileURL(here.file).href);
+        const why = "message" in here ? here.message : await openedHere(services, here.file);
+        if (why) this.result("openMade", { ok: false, message: `Couldn't open it: ${why}` });
         break;
       }
       case "saveMade": {

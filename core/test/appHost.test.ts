@@ -517,9 +517,9 @@ test("the shell's: the clipboard, files, the file dialog; the dashboard's: setti
   try {
     await host.clipboard.write("npm test");
     assert.equal(await host.clipboard.read(), "npm test");
-    await host.openFile("/tmp/picture.png");
+    assert.deepEqual([await host.openFile("/tmp/picture.png"), await host.openInApp("/tmp/demo.mp4")], [true, true]);
     await host.revealFile("/tmp/plan.md");
-    assert.deepEqual([shell.recorded.paths, shell.recorded.revealed], [["/tmp/picture.png"], ["/tmp/plan.md"]]);
+    assert.deepEqual([shell.recorded.paths, shell.recorded.revealed], [["/tmp/picture.png", "/tmp/demo.mp4"], ["/tmp/plan.md"]]);
     shell.answer.choose = () => ["/tmp/a"];
     assert.deepEqual(await host.choose({ kind: "folder" }), ["/tmp/a"]);
     await host.openSettings("talpyDen.oldChats");
