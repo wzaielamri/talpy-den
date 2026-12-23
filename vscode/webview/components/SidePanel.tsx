@@ -7,10 +7,10 @@
 //
 // Each: your question (as your messages are), the answer (as Claude's replies are; a stand-in Claude
 // wrote for one muted), when it was asked, on which model and what of the chat it saw (sideSaw); on hover
-// Copy, Quote in reply, Ask with the whole chat (one asked about a part) and Remove (SIDE_ACTIONS' order).
-// One on its way says so; one that got no answer says why, with Ask again.
+// Copy, Quote in Reply, Ask with the Whole Chat (one asked about a part) and Remove (SIDE_ACTIONS' order).
+// One on its way says so; one that got no answer says why, with Ask Again.
 // At the foot the box (Enter asks, Shift+Enter: a new line), the model a question goes to and what
-// the next one costs, or, with a part of the chat picked (Ask from here), where it starts and what it
+// the next one costs, or, with a part of the chat picked (Ask from Here), where it starts and what it
 // costs, with × back to the whole chat.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -40,8 +40,8 @@ export function SidePanel({ items, wide, anchor, scope, shown, still, loaded, as
   pickOpen: boolean;
   setPickOpen: (open: boolean) => void;
   line: { text: string; tip: string }; // sideLine's: what the next one costs, or the part picked ("": none)
-  part: boolean; // a part of the chat picked (Ask from here): × back to all of it
-  note: { text: string; ok: boolean } | null; // what went wrong removing one; Ask from here's word on a part it can't be
+  part: boolean; // a part of the chat picked (Ask from Here): × back to all of it
+  note: { text: string; ok: boolean } | null; // what went wrong removing one; Ask from Here's word on a part it can't be
   style: Record<string, string>;
   onAsk: (text: string) => void;
   onPick: (pick: SidePick) => void;

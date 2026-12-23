@@ -1,6 +1,6 @@
 // Talpy Chat's conversation on a page of its own (vscode/dev/chat.html: the chat page's view, VS Code's and the app's,
 // with the made-up chat chatHarness.tsx sends as chatPanes.ts would), in real Electron on Chromium's headless platform,
-// in a window never shown: what needs Chromium's own layout and scrolling, which no stub has. Show earlier keeps what
+// in a window never shown: what needs Chromium's own layout and scrolling, which no stub has. Show Earlier keeps what
 // you read where it is on the screen. What a working chat draws: its window's frames, counted as the offscreen
 // window's paints (each a frame the page drew). And the dashboard's page (vscode/dev/harness.html), built beside it: what
 // its spinners draw; and the settings page's (vscode/dev/settings.html): its Agents section's dialog and keyboard.
@@ -70,7 +70,7 @@ async function show(query: string, width = 720, height = 800, ready = ".pane-lis
 }
 const awhile = (ms: number) => page.evaluate((t) => new Promise<void>((done) => setTimeout(done, t)), ms);
 
-describe("Show earlier", () => {
+describe("Show Earlier", () => {
   // (the first row in the list's view, and a row's top from the list's top, to the hundredth of a pixel)
   const firstInView = () => page.evaluate(() => {
     const l = document.querySelector<HTMLElement>(".pane-list")!, top = l.getBoundingClientRect().top;
@@ -103,7 +103,7 @@ describe("Show earlier", () => {
       // the older part is above it, to scroll up into
       assert.ok(await page.evaluate(() => document.querySelector<HTMLElement>(".pane-list")!.scrollTop) > 500, `click ${click}: the older part is above`);
     }
-    // (three reads: no Show earlier now)
+    // (three reads: no Show Earlier now)
     assert.equal(await page.locator(".pane-more").count(), 0);
   });
 
@@ -169,7 +169,7 @@ describe("a key does what you'd mean by it", () => {
     await page.locator(".pane-tabs [role=tab]", { hasText: "Chat" }).click();
     await reply().fill("delete the old branch and");
     await page.locator(".pane-tabs [role=tab]", { hasText: "Review" }).click();
-    await page.locator("button", { hasText: "Commit these files" }).click();
+    await page.locator("button", { hasText: "Commit These Files" }).click();
     for (const k of ["sendNow", "sendLater", "sendBackground", "clear"]) await key(k);
     const box = page.locator(".commit-box textarea");
     await box.fill("Fix week 53");
@@ -399,7 +399,7 @@ describe("the chat's own menus are the dashboard's: their keys, the keyboard bac
     await press("Shift+F10");
     await menu().waitFor({ timeout: 3000 });
     await press("ArrowDown");
-    assert.equal(await on(), "Edit before sending");
+    assert.equal(await on(), "Edit Before Sending");
     await press("Enter");
     await gone();
     assert.equal(await page.locator("textarea.pane-reply:not(.pane-side *)").inputValue(), words);
@@ -420,7 +420,7 @@ describe("the chat's own menus are the dashboard's: their keys, the keyboard bac
     await said.click({ button: "right", position: { x: 10, y: 8 } });
     await menu().waitFor({ timeout: 3000 });
     await press("ArrowDown", "ArrowDown");
-    assert.equal(await on(), "Quote in reply");
+    assert.equal(await on(), "Quote in Reply");
     assert.equal(await page.evaluate(() => getSelection()!.toString()), picked);
     await menu().getByRole("menuitem", { name: /^Copy ?Ctrl\+C$/ }).click();
     await gone();
@@ -468,7 +468,7 @@ describe("dictating", () => {
       });
       window.postMessage({ type: "dictation", state: "recording" }, "*");
     });
-    await page.locator(".pane-mic.on", { hasText: /Stop: write it down · [12]s/ }).waitFor({ timeout: 4000 });
+    await page.locator(".pane-mic.on", { hasText: /Stop: Write It Down · [12]s/ }).waitFor({ timeout: 4000 });
     assert.deepEqual(await asked(), []);
     await page.evaluate(() => {
       const now = Date.now.bind(Date);
@@ -576,7 +576,7 @@ describe("where you read stays put", () => {
   });
 });
 
-describe("a picture's Open and Save as…", () => {
+describe("a picture's Open and Save As…", () => {
   // (what the page asked the core for: Open and Save as)
   const listen = () => page.evaluate(() => {
     (window as unknown as { posts: unknown[] }).posts = [];
@@ -603,7 +603,7 @@ describe("a picture's Open and Save as…", () => {
     await page.mouse.move(1, 1);
     assert.equal(await acts("w1/made/0").evaluate((a) => getComputedStyle(a).opacity), "0", "not shown till the pointer is on it");
     await act("w1/made/0", "Open");
-    await act("w1/made/0", "Save as…");
+    await act("w1/made/0", "Save As…");
     // (a picture Claude read: with its step, so one gone since comes from what Claude saw)
     await act("r1/made/0", "Open");
     const path = "/home/alice/projects/webapp/media/badge.svg";
@@ -614,13 +614,13 @@ describe("a picture's Open and Save as…", () => {
     const pic = page.locator('.pane-list > [data-key="w1/made/0"] .pane-made-pic');
     await pic.scrollIntoViewIfNeeded();
     await pic.click({ button: "right", position: { x: 20, y: 20 } });
-    await page.locator(".toolbar-menu").getByRole("menuitem", { name: "Save picture as…" }).click();
+    await page.locator(".toolbar-menu").getByRole("menuitem", { name: "Save Picture As…" }).click();
     assert.ok(await until(async () => (await asked()).length === 4, 2000));
     assert.deepEqual((await asked())[3], { type: "saveMade", path });
     // a picture gone, that Claude didn't read: nothing to open or save, and they say why
-    const gone = acts("m1/made/0").getByRole("button", { name: "Save as…" });
+    const gone = acts("m1/made/0").getByRole("button", { name: "Save As…" });
     assert.equal(await gone.getAttribute("aria-disabled"), "true");
-    assert.equal(await gone.getAttribute("title"), "It isn't there any more");
+    assert.equal(await gone.getAttribute("title"), "It isn't there anymore");
   });
 
   test("a video's: on its line and in its menu, in its words; one no player here can show says so", skip, async () => {
@@ -628,15 +628,15 @@ describe("a picture's Open and Save as…", () => {
     await listen();
     const path = "/home/alice/projects/webapp/media/weeks.mp4";
     await act("v1/made/0", "Open");
-    await act("v1/made/0", "Save as…");
+    await act("v1/made/0", "Save As…");
     const row = (n: number) => page.locator(`.pane-list > [data-key="v1/made/${n}"]`);
     for (const n of [0, 1]) await row(n).locator(".pane-made-line").click();
     const player = row(0).locator("video");
     assert.ok(await until(() => player.evaluate((v) => (v as HTMLVideoElement).videoWidth === 96 && (v as HTMLVideoElement).paused), 10000), "a player, still");
     await player.click({ button: "right", position: { x: 20, y: 10 } });
     const menu = page.locator(".toolbar-menu");
-    assert.equal(await menu.getByRole("menuitem", { name: "Open video" }).count(), 1);
-    await menu.getByRole("menuitem", { name: "Save video as…" }).click();
+    assert.equal(await menu.getByRole("menuitem", { name: "Open Video" }).count(), 1);
+    await menu.getByRole("menuitem", { name: "Save Video As…" }).click();
     assert.ok(await until(async () => (await asked()).length === 3, 2000));
     assert.deepEqual(await asked(), [{ type: "openMade", path }, { type: "saveMade", path }, { type: "saveMade", path }]);
     // (VS Code's page: its player has no sound for most; the app's says nothing of it)
@@ -652,7 +652,7 @@ describe("a picture's Open and Save as…", () => {
     const line = page.locator('.pane-list > [data-key="w1/made/1"] .pane-made-line');
     await line.scrollIntoViewIfNeeded();
     await line.hover();
-    const save = acts("w1/made/1").getByRole("button", { name: "Save as…" });
+    const save = acts("w1/made/1").getByRole("button", { name: "Save As…" });
     assert.ok(await until(async () => (await save.getAttribute("aria-disabled")) === "true", 3000), "once its unfolding says it's too big");
     assert.equal(await save.getAttribute("title"), "It's too big to bring here from lab");
     await save.dispatchEvent("click");   // (Playwright clicks no aria-disabled button: as a click would come)
@@ -891,7 +891,7 @@ describe("the strip under a chat's header", () => {
     assert.equal(await page.locator(agentsLine).getAttribute("aria-expanded"), "false");
   });
 
-  test("its subagents: the newest first, the running ones before; past the 5 newest, Show N earlier subagents", skip, async () => {
+  test("its subagents: the newest first, the running ones before; past the 5 newest, Show N Earlier Subagents", skip, async () => {
     await show("theme=dark&agents=many");
     await page.locator(agentsLine).click();
     await page.locator(".pane-agents .agents").waitFor({ timeout: 3000 });
@@ -902,7 +902,7 @@ describe("the strip under a chat's header", () => {
     // (the 5 newest of the chat's own: the running one, with the one it started, and 4 that ended; nothing more is made)
     assert.equal(first.length, 2 + 4);
     const more = page.locator(".pane-agents .agents-earlier");
-    assert.equal(await more.innerText(), "Show 12 earlier subagents");
+    assert.equal(await more.innerText(), "Show 12 Earlier Subagents");
     await more.click();
     assert.ok(await until(async () => (await descs()).length === 6 + 13, 3000), "the 12 earlier ones, one with the one it started");
     assert.deepEqual((await descs()).slice(6), ["Check module-12", "Check module-11", "Check module-10", "Check module-9", "Check module-8",
@@ -935,7 +935,7 @@ describe("a short window", () => {
     const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return r.left >= -0.5 && r.right <= innerWidth + 0.5 && r.top >= -0.5 && r.bottom <= innerHeight + 0.5 && !!hit && (b === hit || b.contains(hit) || hit.contains(b));
   }).map((b) => b.textContent!.trim()), scroll);
-  const all = ["Allow once", "Always allow", "Deny…", "Send"];
+  const all = ["Allow Once", "Always Allow", "Deny…", "Send"];
 
   test("what's unfolded under the header never takes a prompt's answers or Send out of reach", skip, async () => {
     await show("theme=dark&tasks=open&agents=open&ask=hook", 440, 700, ".ask-buttons");
@@ -956,14 +956,14 @@ describe("an agent's own chat", () => {
   const posted = (type: string) => page.evaluate((t) => (window as unknown as { posts: { type: string }[] }).posts.filter((p) => p.type === t), type);
   const texts = (selector: string) => page.locator(selector).evaluateAll((all) => all.map((e) => (e as HTMLElement).innerText.trim()));
 
-  test("Open its chat on an unfolded agent: its panel in the side questions' place, live, with its box; × brings them back", skip, async () => {
+  test("Open Its Chat on an unfolded agent: its panel in the side questions' place, live, with its box; × brings them back", skip, async () => {
     await show("theme=dark&agents=open&sides=1&side=open");
     await listen();
     await page.locator(".pane-side-item").first().waitFor();
-    // (?agents=open: its subagents unfolded, the running one's details too: Open its chat, and no Markdown link there)
+    // (?agents=open: its subagents unfolded, the running one's details too: Open Its Chat, and no Markdown link there)
     const open = page.locator(".agent-detail .peek-actions button");
     await open.first().waitFor();
-    assert.deepEqual(await texts(".agent-detail .peek-actions button"), ["Open its chat"]);
+    assert.deepEqual(await texts(".agent-detail .peek-actions button"), ["Open Its Chat"]);
     await open.first().click();
     await page.locator(".pane-agent .pane-agent-list [data-key]").first().waitFor();
     assert.equal(await page.locator(".pane-side").count(), 1, "in the side questions' place, not beside them");
@@ -996,14 +996,14 @@ describe("an agent's own chat", () => {
     await page.locator('.pane-agent-head [aria-label="Open as Markdown"]').click();
     assert.deepEqual(await posted("openAgentRun"), [{ type: "openAgentRun", agentId: "a2" }]);
     // × : the side questions as they were
-    await page.locator('.pane-agent-head [aria-label="Close its chat"]').click();
+    await page.locator('.pane-agent-head [aria-label="Close Its Chat"]').click();
     assert.equal(await page.locator(".pane-agent").count(), 0);
     assert.ok((await page.locator(".pane-side .pane-side-item").count()) > 0, "the side questions are back");
     assert.equal((await posted("agentClose")).length, 1);
   });
 
-  // Open its chat on an agent's own line, without unfolding it: every agent's line has it, before its fold arrow
-  test("Open its chat on an agent's line: its panel at once, the agent left folded, before its fold arrow", skip, async () => {
+  // Open Its Chat on an agent's own line, without unfolding it: every agent's line has it, before its fold arrow
+  test("Open Its Chat on an agent's line: its panel at once, the agent left folded, before its fold arrow", skip, async () => {
     await show("theme=dark&agents=1&sides=1");
     await listen();
     await page.locator(".pane-agents > .pane-tasks-line").click();
@@ -1018,7 +1018,7 @@ describe("an agent's own chat", () => {
     const [button, arrow] = await Promise.all([".agent-open-chat", ".agent-line .icon"].map((sel) => line.locator(sel).first().boundingBox()));
     assert.ok(button!.x + button!.width <= arrow!.x + 1, `before the arrow: ${button!.x + button!.width}, ${arrow!.x}`);
     assert.ok(Math.abs((button!.y + button!.height / 2) - (arrow!.y + arrow!.height / 2)) <= 1.5, "on its first line");
-    assert.equal(await line.locator(".agent-open-chat").getAttribute("aria-label"), "Open its chat: Find where weeks are computed");
+    assert.equal(await line.locator(".agent-open-chat").getAttribute("aria-label"), "Open Its Chat: Find where weeks are computed");
     await line.locator(".agent-open-chat").click();
     await page.locator(".pane-agent .pane-agent-list [data-key]").first().waitFor();
     assert.equal(await page.locator(".pane-agent-title").innerText(), "Find where weeks are computed");
@@ -1045,9 +1045,9 @@ describe("an agent's own chat", () => {
     const box = page.locator(".pane-agent textarea");
     await box.waitFor();
     await box.fill("Skip the calendar module");
-    await page.locator('.pane-agent-head [aria-label="Close its chat"]').click();
+    await page.locator('.pane-agent-head [aria-label="Close Its Chat"]').click();
     assert.equal(await page.locator(".pane-agent").count(), 0);
-    await say({ type: "agentShow", agentId: "a2" });   // (Open its chat again)
+    await say({ type: "agentShow", agentId: "a2" });   // (Open Its Chat again)
     await box.waitFor();
     assert.equal(await box.inputValue(), "Skip the calendar module", "its words kept");
     // sent, then another agent's chat opened before the answer came: nothing of it there; back, its box empty (they went)
@@ -1096,7 +1096,7 @@ describe("another coding agent's chat", () => {
     assert.ok(!shown.some((t) => /Opus|Sonnet|Manual/.test(t)), shown.join(", "));
     // (its four choices in its order, its Nos asking a note first; Enter, outside the box, its first allow_once, once the
     // prompt has shown ASK_SETTLE_MS: one pressed sooner, meant for something else, answers nothing)
-    assert.deepEqual(await texts(".ask-choices button"), ["Allow once", "Always allow npm", "Reject…", "Always reject…"]);
+    assert.deepEqual(await texts(".ask-choices button"), ["Allow Once", "Always allow npm", "Reject…", "Always reject…"]);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await awhile(ASK_SETTLE_MS + 200);
     await page.keyboard.press("Enter");
@@ -1120,7 +1120,7 @@ describe("another coding agent's chat", () => {
     await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
     await page.locator("textarea.pane-reply").first().fill("Run only the parser tests");
     const buttons = await texts(".pane-buttons button.btn");
-    assert.deepEqual(buttons, ["Send when this turn ends", "Reject with this note"]);
+    assert.deepEqual(buttons, ["Send When This Turn Ends", "Reject with This Note"]);
     assert.equal((await page.locator(".pane-hint").last().innerText()).trim(),
                  "Gemini CLI is asking for a permission: your message picks “Reject”, then goes to Gemini CLI as your next message.");
   });
@@ -1129,12 +1129,12 @@ describe("another coding agent's chat", () => {
     await show("theme=dark&agent=acp:gemini&ask=allowonly");
     await listen();
     await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
-    assert.deepEqual(await texts(".ask-choices button"), ["Allow once", "Always allow npm", "Stop"]);
+    assert.deepEqual(await texts(".ask-choices button"), ["Allow Once", "Always allow npm", "Stop"]);
     assert.match(await page.locator(".ask-choices button", { hasText: "Stop" }).getAttribute("title") ?? "", /^Stop Gemini CLI's turn: what it asks is cancelled/);
     assert.equal((await page.locator(".pane-hint").last().innerText()).trim(),
                  "Gemini CLI is waiting for your answer above. A message you send now goes once its turn ends.");
     assert.match(await page.locator("textarea.pane-reply").first().getAttribute("placeholder") ?? "", /^Reply to Gemini CLI… /);
-    // (one Send: it goes once the turn ends, as a Send when this turn ends would)
+    // (one Send: it goes once the turn ends, as a Send When This Turn Ends would)
     await page.locator("textarea.pane-reply").first().fill("Then run the linter");
     assert.deepEqual(await texts(".pane-buttons button.btn"), ["Send"]);
     assert.equal(await page.locator(".pane-buttons button.btn").getAttribute("title"), "Send (Enter): it goes once Gemini CLI's turn ends");
@@ -1262,7 +1262,7 @@ describe("another coding agent's chat", () => {
     await page.locator(".ask-note").fill("Run only the parser tests");
     await page.locator(".ask-buttons button", { hasText: /^Reject$/ }).click();
     assert.ok(await until(async () => (await posted("answer")).length === 1, 3000));
-    assert.ok(await until(async () => (await page.evaluate(() => document.body.textContent ?? "")).includes("isn't asking that any more"), 3000));
+    assert.ok(await until(async () => (await page.evaluate(() => document.body.textContent ?? "")).includes("isn't asking that anymore"), 3000));
     assert.equal(await page.locator(".ask-note").inputValue(), "Run only the parser tests");
   });
 });
@@ -1302,7 +1302,7 @@ describe("a key pressed for a prompt", () => {
       assert.ok(await until(async () => (await posted("answer")).length === 1, 3000));
       await nextShown("rm -rf build");
       assert.equal((await posted("answer")).length, 1);
-      assert.equal(await page.locator(".ask-choices button:not([disabled])", { hasText: "Allow once" }).count(), 1);
+      assert.equal(await page.locator(".ask-choices button:not([disabled])", { hasText: "Allow Once" }).count(), 1);
       const [answer] = (await posted("answer")) as unknown as { answers: Record<string, string[]> }[];
       assert.deepEqual(answer.answers, { option: [key === "Enter" ? "proceed_once" : "cancel"] });
     });
@@ -1337,12 +1337,12 @@ describe("a key pressed for a prompt", () => {
   test("Claude's: Alt+Y answers the prompt shown, not the one asked after it", skip, async () => {
     await show("theme=dark&ask=hook&next=1");
     await listen();
-    await page.locator(".ask-buttons button", { hasText: "Allow once" }).first().waitFor({ timeout: 10000 });
+    await page.locator(".ask-buttons button", { hasText: "Allow Once" }).first().waitFor({ timeout: 10000 });
     await page.evaluate(() => window.postMessage({ type: "key", key: "allow" }, "*"));
     assert.ok(await until(async () => (await posted("answer")).length === 1, 3000));
     await nextShown("rm -rf build");
     assert.equal((await posted("answer")).length, 1);
-    assert.equal(await page.locator(".ask-buttons button:not([disabled])", { hasText: "Allow once" }).count(), 1);
+    assert.equal(await page.locator(".ask-buttons button:not([disabled])", { hasText: "Allow Once" }).count(), 1);
   });
 });
 
@@ -1391,7 +1391,7 @@ describe("a chat Find a Chat found", () => {
               `the find bar: ${await page.evaluate(() => document.activeElement?.className)}`);
   });
 
-  // A prompt of yours further back than what's read: read further back, as Show earlier does, till it's there
+  // A prompt of yours further back than what's read: read further back, as Show Earlier does, till it's there
   test("a prompt of yours further back than what's read: read further back till it's there", skip, async () => {
     await show("theme=light&earlier=4&findWords=year before");
     assert.ok(await until(newest, 5000), `the newest match: ${await count()}`);
@@ -1618,15 +1618,15 @@ describe("a working chat's new step", () => {
     await diffed();
     // a fold toggled on one message draws that message alone
     const more = page.locator('.pane-list > [data-key="f1"] .pane-fold-more');
-    // (its arrow points where it goes, ⌄ for Show more and ⌃ for Show less, and doesn't turn: a button that says what it does)
+    // (its arrow points where it goes, ⌄ for Show More and ⌃ for Show Less, and doesn't turn: a button that says what it does)
     const arrow = () => more.locator(".icon").evaluate((e) => {
       const m = new DOMMatrix(getComputedStyle(e).transform);
       return { angle: Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI), turns: getComputedStyle(e).transitionDuration !== "0s" };
     });
-    assert.deepEqual(await arrow(), { angle: 90, turns: false }, "Show more: ⌄");
+    assert.deepEqual(await arrow(), { angle: 90, turns: false }, "Show More: ⌄");
     await more.click();
     assert.ok(await until(async () => (await more.getAttribute("aria-expanded")) === "true", 3000), "unfolded");
-    assert.deepEqual(await arrow(), { angle: -90, turns: false }, "Show less: ⌃");
+    assert.deepEqual(await arrow(), { angle: -90, turns: false }, "Show Less: ⌃");
     await awhile(150);
     assert.deepEqual(await diffed(), ["f1"]);
     // find's marks (CSS's highlights) and a selection across the rows 3 to 5
@@ -1723,7 +1723,7 @@ describe("Revoke on the Permissions tab", () => {
   });
 });
 
-// A chat's ±N opens its Review tab; no To review or tests tag on the dashboard; the Review tab's Open all in VS Code
+// A chat's ±N opens its Review tab; no To review or tests tag on the dashboard; the Review tab's Open All in VS Code
 // compares every file at once. A host's chat has it too, and each file's Diff: in VS Code connected to the host, where
 // its files are
 describe("a chat's changes: ±N opens its Review tab", () => {
@@ -1790,11 +1790,11 @@ describe("a chat's changes: ±N opens its Review tab", () => {
     assert.deepEqual(tags, [["Gemini CLI", "A chat with Gemini CLI"]]);
   });
 
-  test("the Review tab: Open all in VS Code at its top, every file at once; a host's chat's too, in VS Code connected to it", skip, async () => {
+  test("the Review tab: Open All in VS Code at its top, every file at once; a host's chat's too, in VS Code connected to it", skip, async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 800));
     const chat = (query: string) => `${pathToFileURL(path.join(root, "dev", "chat.html")).href}?width=700&agents=0&tasks=0&review=1${query}`;
     await page.goto(chat(""));
-    const all = page.locator(".review-head").getByRole("button", { name: "Open all in VS Code" });
+    const all = page.locator(".review-head").getByRole("button", { name: "Open All in VS Code" });
     await all.waitFor({ timeout: 20000 });
     await listen();
     await all.click();
@@ -1993,15 +1993,15 @@ describe("a chat open in VS Code's Claude panel", () => {
   const box = () => page.locator(".pane-reply");
   const hint = () => page.locator(".pane-hint").last().innerText();
 
-  test("a command goes into the panel's input; Enter takes it over, once, and says so; Continue as a copy too", skip, async () => {
+  test("a command goes into the panel's input; Enter takes it over, once, and says so; Continue as a Copy too", skip, async () => {
     await show("theme=dark&route=vscode&idle=1&sendMs=800");
     await listen();
-    assert.equal(await main(), "Take over here");
+    assert.equal(await main(), "Take Over Here");
     for (const command of ["!ls", "/config", "/compact"]) {
       await box().fill(command);
-      assert.ok(await until(async () => (await main()) === "Copy and open its panel", 3000));
+      assert.ok(await until(async () => (await main()) === "Copy and Open Its Panel", 3000));
       assert.match(await hint(), /^Its Claude Code panel takes no text from outside: Enter copies/, command);
-      assert.equal(await page.locator(".pane-buttons .btn.secondary", { hasText: "Copy and open its panel" }).count(), 0, "one button copies it");
+      assert.equal(await page.locator(".pane-buttons .btn.secondary", { hasText: "Copy and Open Its Panel" }).count(), 0, "one button copies it");
       await box().press("Enter");
       if (command.startsWith("/")) {   // (the first Enter takes it from the / list, the next one runs it)
         await awhile(300);
@@ -2018,28 +2018,28 @@ describe("a chat open in VS Code's Claude panel", () => {
     assert.ok(await until(async () => (await posted("send")).length === 1, 3000));
     assert.deepEqual((await posted("send")).map((m) => m.how), ["takeover"]);
     assert.equal(await main(), "Sending…");
-    // (meanwhile: neither Enter nor Continue as a copy sends another)
+    // (meanwhile: neither Enter nor Continue as a Copy sends another)
     await box().fill("And the docs");
     await box().press("Enter");
-    assert.equal(await page.locator(".pane-buttons .btn.secondary", { hasText: "Continue as a copy" }).isDisabled(), true);
+    assert.equal(await page.locator(".pane-buttons .btn.secondary", { hasText: "Continue as a Copy" }).isDisabled(), true);
     await awhile(200);
     assert.equal((await posted("send")).length, 1, "nothing else goes while it's on its way");
     const info = () => page.locator(".pane-info").innerText().catch(() => "");
     assert.ok(await until(async () => /^Sent:/.test(await info()), 3000));
     assert.match(await info(), /^Sent: Claude in its Claude Code panel was stopped, and the chat goes on here/);
-    assert.equal(await main(), "Take over here", "it sends again once that went");
+    assert.equal(await main(), "Take Over Here", "it sends again once that went");
     assert.equal(await box().inputValue(), "And the docs", "what you typed meanwhile is still in the box");
-    await page.locator(".pane-buttons .btn.secondary", { hasText: "Continue as a copy" }).click();
+    await page.locator(".pane-buttons .btn.secondary", { hasText: "Continue as a Copy" }).click();
     assert.ok(await until(async () => (await posted("send")).length === 2, 3000));
     assert.equal((await posted("send"))[1].how, "background");
     assert.ok(await until(async () => /as a copy/.test(await info()), 3000));
     assert.equal(await info(), "Sent: it goes on here as a copy (1a2b3c4d). Its Claude Code panel keeps the original.");
   });
 
-  test("while Claude works in the panel: Enter copies your message for it; Send when this turn ends takes it over then", skip, async () => {
+  test("while Claude works in the panel: Enter copies your message for it; Send When This Turn Ends takes it over then", skip, async () => {
     await show("theme=dark&route=vscode");
     await listen();
-    assert.match(await hint(), /Enter copies your message and opens the panel; Send when this turn ends takes the chat over here/);
+    assert.match(await hint(), /Enter copies your message and opens the panel; Send When This Turn Ends takes the chat over here/);
     await box().fill("Then update the changelog");
     await box().press("Enter");
     assert.ok(await until(async () => (await posted("send")).length === 1, 3000));
@@ -2052,7 +2052,7 @@ describe("a chat open in VS Code's Claude panel", () => {
     assert.ok(await until(async () => (await sendingShown()) === 0, 3000));
     assert.equal(await box().inputValue(), "and the docs", "what you typed meanwhile is still in the box");
     // (the first one out: the box has only what came after it; the next message in it, then its button takes it)
-    const later = page.locator(".pane-buttons .btn", { hasText: "Send when this turn ends" });
+    const later = page.locator(".pane-buttons .btn", { hasText: "Send When This Turn Ends" });
     await box().fill("Then update the changelog");
     assert.ok(await until(async () => !(await later.isDisabled()), 3000));
     await later.click();

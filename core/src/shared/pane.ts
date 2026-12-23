@@ -634,7 +634,7 @@ export type PaneMessage =
   | { type: "latest" } // back at the newest (↓ Latest, the past view's Back to Latest): read further back, it's read as at first again
   // a side question about the chat (pane.py --side-question, answered with side, id): several at once,
   // each on its own (from: about the part from that message's turn on, --from); one removed, or all of them
-  // ("all"); where a part from a message starts (--part, Ask from here); the panel's pick, whether it's open and its width
+  // ("all"); where a part from a message starts (--part, Ask from Here); the panel's pick, whether it's open and its width
 // beside the chat (its edge dragged: px, 0 its usual one), kept
   | { type: "sideAsk"; id: number; text: string; pick: SidePick; from?: string }
   | { type: "sideRemove"; id: number; side: string }
@@ -1500,17 +1500,32 @@ export function cardLines(items: readonly PaneItem[]): string {
   return shown.join("\n");
 }
 
-// Search (Ctrl+F) and folding (Show more / Show less, Ctrl+O): the widget's find.mjs, so Plasma's
+// Search (Ctrl+F) and folding (Show More / Show Less, Ctrl+O): the widget's find.mjs, so Plasma's
 // Talpy Chat counts the same matches and folds the same texts (see there)
 export { allIn, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, plainOf, type FindHit, type Fold } from "../../../package/contents/ui/find.mjs";
 
 // Bookmarks (Ctrl+D, the list, Alt+↑ / Alt+↓): the widget's bookmarks.mjs, so Plasma's Talpy Chat
 // bookmarks the same messages and goes to the same one (see there)
-// Quote in reply (a selection's "Reply to this", the right-click menu): the widget's quote.mjs, as Plasma's
-export { QUOTE_BUTTON, QUOTE_MENU, barY, quoteOf, withQuote } from "../../../package/contents/ui/quote.mjs";
+// Quote in Reply (a selection's "Reply to This", the right-click menu): the widget's quote.mjs, as Plasma's; what's
+// pressed has its words here, in title case as every button of these pages
+export const QUOTE_BUTTON = "Reply to This";
+export const QUOTE_MENU = "Quote in Reply";
+export { barY, quoteOf, withQuote } from "../../../package/contents/ui/quote.mjs";
 export { adoptable, BOOKMARKS_MAX, canBookmark, canReach, entryOf, keysOf, oneLine, SNIPPET_CHARS, snippetOf, stateOf, staysOpen, step as bookmarkStep, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, type BookmarkStep } from "../../../package/contents/ui/bookmarks.mjs";
-// Side questions (the side panel, "Explain this"): the widget's sides.mjs, as Plasma's
-export { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, pickLabel as sidePickLabel, SIDE_ACTIONS, SIDE_AGAIN, SIDE_BUTTON, SIDE_CLEAR, SIDE_CLEAR_ASK, SIDE_CLOSE, SIDE_COPY, SIDE_COST_TIP, SIDE_EMPTY, SIDE_PENDING, SIDE_PICK_TIP, SIDE_PICKS, SIDE_PLACEHOLDER, SIDE_QUOTE, SIDE_REMOVE, SIDE_TIP, SIDE_TITLE, sideModelLabel, sideState, sideWarm, tokensText, WARM_MS, SIDE_FROM_MENU, SIDE_FROM_TIP, SIDE_FROM_LINE, SIDE_FROM_SHOW, SIDE_FOLD_TIP, SIDE_UNFOLD_TIP, foldedLine, SIDE_WHOLE, SIDE_WHOLE_TIP, SIDE_ASK_WHOLE, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, fromNote, sideSaw, SIDE_MIN_WIDTH, SIDE_CHAT_ROOM, sideWidth, SIDE_RESIZE, SIDE_RESIZE_TIP, type Side, type SidePart } from "../../../package/contents/ui/sides.mjs";
+// Side questions (the side panel, "Explain This"): the widget's sides.mjs, as Plasma's, but for the names of what's pressed
+export const SIDE_BUTTON = "Side Questions";
+export const SIDE_TIP = "Side Questions: ask about this chat without adding to it";
+export const EXPLAIN_BUTTON = "Explain This";
+export const EXPLAIN_TIP = "Explain This: what you selected, asked as a side question (nothing is added to the chat)";
+export const SIDE_CLEAR = "Remove All";
+export const SIDE_COPY = "Copy Answer";
+export const SIDE_QUOTE = QUOTE_MENU;           // (an answer, quoted in the chat's reply box)
+export const SIDE_AGAIN = "Ask Again";          // (one with no answer: the same question again)
+export const SIDE_FROM_MENU = "Ask from Here";
+export const SIDE_WHOLE = "Whole Chat";         // (the x on the panel's from line: back to all of it)
+export const SIDE_ASK_WHOLE = "Ask with the Whole Chat";
+export const SIDE_FROM_GONE = "That message isn't in the chat anymore: side questions see all of it";
+export { costNote, explainQuestion, newerSides, pickLabel as sidePickLabel, SIDE_ACTIONS, SIDE_CLEAR_ASK, SIDE_CLOSE, SIDE_COST_TIP, SIDE_EMPTY, SIDE_PENDING, SIDE_PICK_TIP, SIDE_PICKS, SIDE_PLACEHOLDER, SIDE_REMOVE, SIDE_TITLE, sideModelLabel, sideState, sideWarm, tokensText, WARM_MS, SIDE_FROM_TIP, SIDE_FROM_LINE, SIDE_FROM_SHOW, SIDE_FOLD_TIP, SIDE_UNFOLD_TIP, foldedLine, SIDE_WHOLE_TIP, SIDE_FROM_COMPACTED, fromNote, sideSaw, SIDE_MIN_WIDTH, SIDE_CHAT_ROOM, sideWidth, SIDE_RESIZE, SIDE_RESIZE_TIP, type Side, type SidePart } from "../../../package/contents/ui/sides.mjs";
 
 // The panel sits beside the chat in a view at least this wide (px); narrower, it covers the chat
 // under the tabs
@@ -1532,7 +1547,7 @@ export function sideWidthOf(v: unknown): number | undefined {
 export function sideKeyOk(key: unknown): key is string {
   return typeof key === "string" && /^[A-Za-z0-9_.:@/-]{1,200}$/.test(key) && !key.startsWith("-");
 }
-// Ask from here, Explain this: a key of what's in the chat (not yours on its way, held or answering,
+// Ask from Here, Explain This: a key of what's in the chat (not yours on its way, held or answering,
 // which have keys of this page's own till the transcript has them; one sent while Claude worked keeps its
 // "queued-" key once Claude took it in)
 export function fromKeyOk(key: unknown): key is string {
@@ -1612,14 +1627,14 @@ export function sidesShown(list: readonly Side[], asked: readonly AskedSide[], r
   return out;
 }
 
-// The panel's line under the box (with the model pick): with a part of the chat picked (Ask from here),
+// The panel's line under the box (with the model pick): with a part of the chat picked (Ask from Here),
 // where it starts and what it costs (fromNote, that part's own cache); else what the next question costs
 // (costNote; used: the chat's context). Its tooltip with it
 export function sideLine(part: SidePart | null, sides: readonly Side[], pick: SidePick, now: number, used: number): { text: string; tip: string } {
   return part ? { text: fromNote(part, sideWarm(sides as Side[], pick, now, part.key)), tip: SIDE_FROM_TIP }
     : { text: costNote(used, sideWarm(sides as Side[], pick, now, "")), tip: SIDE_COST_TIP };
 }
-// (Ask from here's answer when side questions see all of the chat: sides.mjs SIDE_FROM_COMPACTED, SIDE_FROM_GONE)
+// (Ask from Here's answer when side questions see all of the chat: sides.mjs SIDE_FROM_COMPACTED, SIDE_FROM_GONE)
 
 // The answer to a side question asked or removed (pane.py --side-question), as the page gets it:
 // each field only as what it can be

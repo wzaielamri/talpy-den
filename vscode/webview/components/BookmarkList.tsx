@@ -22,7 +22,7 @@ const FIRST = 24;   // (made at once: more than the card shows)
 export function BookmarkList({ marks, loaded, more, after, settled, going, current, findOpen, besideOk = true, list, scope, mac, onGo, onRemove, onClose }: {
   marks: readonly Bookmark[];
   loaded: ReadonlySet<string>; // the keys the tab shows now
-  more: boolean; // one not shown can be gone to (Show earlier can read more, or the tab shows the past view)
+  more: boolean; // one not shown can be gone to (Show Earlier can read more, or the tab shows the past view)
   after?: number; // the past view's: the time of its last item (one written after it is further on, not back)
   settled: Readonly<Record<string, "gone">>; // what a read for one found
   going: string; // the one read further back for, now
@@ -89,7 +89,7 @@ Go to it (${steps}: the one before / after)`
         : later ? "Further on than what's shown: a click goes there"
         : state === "earlier" ? "Further back than what's shown: a click reads that part of the chat and goes there"
         : m.from ? "Only in the chat this one is a copy of: a click opens that one, at the message"
-        : "Not in this chat any more: × removes the bookmark";
+        : "Not in this chat anymore: × removes the bookmark";
       return (
         <div key={m.key} data-mark={m.key} class={`pane-bm ${state}${current === m.key ? " current" : ""}`}>
           <button type="button" class="pane-bm-go" title={tip}
@@ -98,11 +98,11 @@ Go to it (${steps}: the one before / after)`
             <span class="pane-bm-text">{m.text}</span>
             <span class="pane-bm-when">
               {reading ? "Going there…"
-                : state === "gone" ? (m.from ? "In the original" : "Not in the chat any more")
+                : state === "gone" ? (m.from ? "In the original" : "Not in the chat anymore")
                 : <>{state === "earlier" ? <Icon name={I.earlier} class={later ? "pane-bm-down" : "pane-bm-up"} /> : null}{m.at ? timeText(m.at, Date.now()) : ""}</>}
             </span>
           </button>
-          <button type="button" class="pane-bm-x" title="Remove this bookmark" aria-label="Remove this bookmark" onClick={() => remove.current(m)}>
+          <button type="button" class="pane-bm-x" title="Remove This Bookmark" aria-label="Remove This Bookmark" onClick={() => remove.current(m)}>
             <Icon name={I.cancel} tone={T.cancel} />
           </button>
         </div>

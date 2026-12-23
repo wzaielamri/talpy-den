@@ -105,8 +105,8 @@ export function Diff({ lines, path = "", max = 0, split = false, onSplit, width:
   return (
     <div class={`cv${sideBySide ? " cv-split" : ""}`} ref={ref}>
       {onSplit && twoSided ? (
-        <button type="button" class="cv-switch" aria-label={split ? "One after the other" : "Side by side"}
-          title={split ? "One after the other: changes as removed and added lines, one after the other." : "Side by side: changes as before | after, where the tab is wide enough."}
+        <button type="button" class="cv-switch" aria-label={split ? "One After the Other" : "Side by Side"}
+          title={split ? "One After the Other: changes as removed and added lines, one after the other." : "Side by Side: changes as before | after, where the tab is wide enough."}
           onClick={(e) => { e.stopPropagation(); onSplit(!split); }}>
           <Icon name={split ? I.aboveBelow : I.sideBySide} />
         </button>

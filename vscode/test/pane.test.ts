@@ -40,6 +40,7 @@ import { toolCallOf } from "../webview/chat/ItemRow";
 import { FRAMES_MAX, unseenAt } from "../webview/util/escapes";
 import { ribbonCss } from "../webview/util/ribbons";
 import { ESC_ORDER, escTarget, KEY_GROUPS, KEYS, keyText, withKey } from "../vendor/keys.mjs";
+import { keyWhat } from "../webview/chat/keys";
 
 const NOW = 1_800_000_000_000;
 
@@ -2524,7 +2525,7 @@ test("since you last looked: Claude's recap, its own after then or the /recap yo
   assert.equal(RECAP_BUTTON, "Recap");
 });
 
-// Quote in reply (quote.mjs, Plasma's too): a selection as a Markdown quote at the top of the box
+// Quote in Reply (quote.mjs, Plasma's too): a selection as a Markdown quote at the top of the box
 test("quote in reply: each line quoted, blank runs one, the cursor under it, what you wrote kept below", () => {
   assert.equal(quoteOf("Use weeksInYear(date)\n\n\n  and a test\n"), "> Use weeksInYear(date)\n>\n>   and a test");
   assert.equal(quoteOf("\n\n  \n"), "");
@@ -2536,8 +2537,8 @@ test("quote in reply: each line quoted, blank runs one, the cursor under it, wha
   assert.equal(kept.text, "> Should I merge?\n\nyes, but first");
   assert.equal(kept.text.slice(kept.cursor), "yes, but first");
   assert.deepEqual(withQuote("draft", "  "), { text: "draft", cursor: 5 });   // (nothing selected: as it was)
-  assert.equal(QUOTE_BUTTON, "Reply to this");
-  assert.equal(QUOTE_MENU, "Quote in reply");
+  assert.equal(QUOTE_BUTTON, "Reply to This");
+  assert.equal(QUOTE_MENU, "Quote in Reply");
 });
 
 test("the selection bar follows its selection's end through a scroll and hides while that end is out of view", () => {
@@ -2822,6 +2823,26 @@ test("a bookmark further back than what's shown: the next read has --reach, and 
   assert.equal(stampFresher("800:4/480", "900:5/480", 480), false, "and an older one at that limit isn't");
 });
 
+test("the list of keys: a row that names a button of Talpy Chat has the button's own words", async () => {
+  const fs = await import("node:fs");
+  const small = new Set(["a", "an", "the", "and", "or", "of", "in", "on", "to", "for", "with", "at", "by", "from", "as"]);
+  // (the buttons and menu items of the chat's page, by their case: two words or more, quoted or between tags)
+  const names = new Set<string>();
+  for (const file of ["chat/ChatView.tsx", "chat/ItemRow.tsx", "components/AskBox.tsx"])
+    for (const m of fs.readFileSync(`webview/${file}`, "utf8").matchAll(/["`>]([A-Z][\w']*(?:,? [\w']+)+)…?\s*["`<]/g))
+      if (m[1].split(/,? /).every((w) => /^[A-Z]/.test(w) || small.has(w))) names.add(m[1]);
+  for (const name of ["Send Now", "Allow Once", "Keep Planning", "Open Its Window"]) assert.ok(names.has(name), name);
+  for (const k of KEYS) {
+    const what = keyWhat(k.what);
+    for (const name of names) {
+      const at = what.toLowerCase().search(new RegExp(`(?<!the )\\b${name.toLowerCase()}\\b`));   // ("the next match": what it goes to)
+      if (at >= 0) assert.equal(what.slice(at, at + name.length), name, `${k.id}: ${what}`);
+    }
+  }
+  assert.equal(keyWhat("Always allow (a plan: Approve, accept edits)"), "Always Allow (a plan: Approve, Accept Edits)");
+  assert.equal(keyWhat("Copy Claude's last reply, as Markdown"), "Copy the last reply, as Markdown");
+});
+
 test("the keys table: each command's key is its default keybinding, in a chat tab only", async () => {
   const fs = await import("node:fs");
   const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
@@ -2864,7 +2885,7 @@ test("the keys table: each command's key is its default keybinding, in a chat ta
   assert.equal(keyText("sendNow", "vscode", true), "Cmd+Enter");
   assert.equal(withKey("Send Now", "sendNow", "plasma"), "Send Now (Ctrl+Enter)");
   assert.equal(withKey("Your other windows", "chats", "vscode"), "Your other windows");   // (none there: VS Code's own)
-  assert.equal(withKey("Bookmark this reply", "bookmark", "vscode", true), "Bookmark this reply (Cmd+D)");
+  assert.equal(withKey("Bookmark This Reply", "bookmark", "vscode", true), "Bookmark This Reply (Cmd+D)");
   // (each command of the tab goes to the page as the id its onKey takes)
   const { CHAT_KEYS } = await import("../../core/src/shared/pane");
   for (const [command, id] of [["toggleBookmark", "bookmark"], ["bookmarks", "bookmarks"], ["previousBookmark", "bookmarkUp"], ["nextBookmark", "bookmarkDown"]])
@@ -3167,7 +3188,7 @@ test("side questions: the panel shows the chat's list, then the ones this tab as
   // one being removed is hidden; one removed while it was on its way, and its own item
   assert.deepEqual(sidesShown([old, twin], [{ ...a1, gone: true }, a2], new Set(["aaaaaaaaaaaa"])).map((x) => x.id), ["local-2"]);
   assert.deepEqual(sidesShown([old], [{ ...a1, gone: true }], new Set()).map((x) => x.id), ["aaaaaaaaaaaa"]);
-  // Ask again: the same question asked again isn't the failed one, asked before it
+  // Ask Again: the same question asked again isn't the failed one, asked before it
   const failed = s("cccccccccccc", "Why 52?", NOW - 10_000, { done: NOW - 5_000, error: "timed out" });
   assert.deepEqual(sidesShown([failed], [a1], new Set(["cccccccccccc"])).map((x) => x.id), ["local-1"]);
   assert.deepEqual(sidesShown([failed], [a1], new Set()).map((x) => x.id), ["cccccccccccc", "local-1"]);
@@ -3179,7 +3200,7 @@ test("side questions: the panel shows the chat's list, then the ones this tab as
   assert.deepEqual(sidesShown([b1, b2], [a1, { ...a1, local: 3, at: NOW + 1 }], new Set()).map((x) => x.id), ["dddddddddddd", "eeeeeeeeeeee"]);
 });
 
-test("side questions: which list is newer, what the next one costs, Explain this's question, the meta line's model, the actions' order", () => {
+test("side questions: which list is newer, what the next one costs, Explain This's question, the meta line's model, the actions' order", () => {
   assert.equal(newerSides([], 5, 4), true);
   assert.equal(newerSides([], 5, 5), false);
   assert.equal(newerSides(undefined, 5, 0), false);
@@ -3200,11 +3221,11 @@ test("side questions: which list is newer, what the next one costs, Explain this
   assert.deepEqual(SIDE_PICKS.map((p) => [p.value, sidePickLabel(p.value)]), [["", "Same model as the chat"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]]);
 });
 
-// Ask from here (a message's right-click menu; Explain this from the message selected): side questions see the
+// Ask from Here (a message's right-click menu; Explain This from the message selected): side questions see the
 // chat from that message's turn on (pane.py --part, --from)
 const PART = { key: "u-1", text: "fix the parser", at: 5, tokens: 52_000, of: 575_000 };
 
-test("Ask from here: since and from taken only as what they can be; which keys can be asked from", () => {
+test("Ask from Here: since and from taken only as what they can be; which keys can be asked from", () => {
   const ok = { id: "0123456789ab", q: "Why?", at: 5, pick: "haiku", model: "claude-haiku-4-5", a: "Because", done: 9, since: "msg_01abc", from: PART };
   assert.deepEqual(sideOf(ok), ok);
   // (on its way, pane.py's own keeps the message it was asked from; the part comes with the answer)
@@ -3234,7 +3255,7 @@ test("Ask from here: since and from taken only as what they can be; which keys c
                    { type: "side", kind: "part", id: 7, chatId: "c1", ok: false, message: "That didn't work", part: null });
 });
 
-test("Ask from here: one asked finds its own (asked from the same message); the panel's line says the part or what the next one costs; the meta line what it saw", () => {
+test("Ask from Here: one asked finds its own (asked from the same message); the panel's line says the part or what the next one costs; the meta line what it saw", () => {
   const s = (id: string, more: Partial<Side> = {}) => ({ id, q: "Why 52?", at: NOW + 300, pick: "", model: "", pending: true, ...more }) as Side;
   const fromHere: AskedSide = { local: 1, q: "Why 52?", pick: "", at: NOW, since: "u-1" };
   const whole: AskedSide = { local: 2, q: "Why 52?", pick: "", at: NOW + 50 };
@@ -3261,7 +3282,7 @@ test("Ask from here: one asked finds its own (asked from the same message); the 
                    ["from “fix the parser”", "whole chat", "", ""]);
 });
 
-test("Ask from here: --part read where the chat is (a host's with --host), a question with --from; what isn't a message's key isn't run", async () => {
+test("Ask from Here: --part read where the chat is (a host's with --host), a question with --from; what isn't a message's key isn't run", async () => {
   const calls: string[][] = [];
   const answer = { id: "0123456789ab", q: "Why?", at: NOW, pick: "haiku", model: "claude-haiku-4-5", a: "A", done: NOW + 5, since: "msg_2", from: PART };
   const backend = { pane: async (args: string[], _ms?: number, _signal?: unknown, texts?: Record<string, string>) => {

@@ -1994,7 +1994,7 @@ class Pane implements Disposable, ReadPlace {
           this.post(sideAnswerOf("ask", m.id, chatId, { ok: false, message: !text ? "Write your question first" : pick === null ? "Not a model side questions can use" : "That question is too long" }));
           break;
         }
-        // (Ask from here, Explain this: about the part of the chat from that message's turn on)
+        // (Ask from Here, Explain This: about the part of the chat from that message's turn on)
         if (m.from !== undefined && !sideKeyOk(m.from)) {
           this.post(sideAnswerOf("ask", m.id, chatId, { ok: false, message: "Which message?" }));
           break;
@@ -2040,7 +2040,7 @@ class Pane implements Disposable, ReadPlace {
         break;
       }
       case "sidePart": {
-        // Ask from here: where a part of the chat from that message's turn on starts and what it costs (pane.py
+        // Ask from Here: where a part of the chat from that message's turn on starts and what it costs (pane.py
         // --side-question --part, read where the chat is: a host's there); one call per message picked
         if (typeof m.id !== "number" || !sideKeyOk(m.key) || this.fresh) break;
         const chatId = this.chatId;

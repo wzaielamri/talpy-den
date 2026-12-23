@@ -73,13 +73,13 @@ export { canHide, canRemove, canShare, canShareRecent, canStop, isBackground, op
 export function stopTitle(c: Pick<ChatRef, "kind" | "pid" | "state" | "entrypoint" | "bgStop">): string {
   if (canEndChat(c))
     return c.entrypoint === "claude-vscode"
-      ? "Stop this chat…\nAsks first. The Claude Code panel shows it as interrupted and continues with your next message."
+      ? "Stop This Chat…\nAsks first. The Claude Code panel shows it as interrupted and continues with your next message."
       : hasTurn(c)
-        ? `Interrupt or stop this chat…\nAsks first. Interrupt works like Ctrl+C (${words(shell).interruptWhere}): the current step and its subagents stop, and the chat stays open. Stop ends the step and quits Claude; the terminal stays open.`
-        : "Stop this chat…\nAsks first. Claude quits and the terminal stays open; the chat stays under Recent chats.";
+        ? `Interrupt or Stop This Chat…\nAsks first. Interrupt works like Ctrl+C (${words(shell).interruptWhere}): the current step and its subagents stop, and the chat stays open. Stop ends the step and quits Claude; the terminal stays open.`
+        : "Stop This Chat…\nAsks first. Claude quits and the terminal stays open; the chat stays under Recent chats.";
   return hasTurn(c) && c.bgStop
-    ? "Interrupt or stop this background chat…\nAsks first. Interrupt works like Esc: the current step and its subagents stop, and the chat waits for your next message. Stop ends its process; the conversation is kept, and claude attach resumes it."
-    : "Stop this background chat…\nAsks first. The conversation is kept, and claude attach resumes it.";
+    ? "Interrupt or Stop This Background Chat…\nAsks first. Interrupt works like Esc: the current step and its subagents stop, and the chat waits for your next message. Stop ends its process; the conversation is kept, and claude attach resumes it."
+    : "Stop This Background Chat…\nAsks first. The conversation is kept, and claude attach resumes it.";
 }
 
 export function sharedTagTitle(s: Session): string {

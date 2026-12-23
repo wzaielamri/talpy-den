@@ -25,7 +25,7 @@ function CopyButton({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       class={copied ? "md-copy copied" : "md-copy"}
-      title="Copy this code"
+      title="Copy This Code"
       onClick={() => {
         onClick();
         setCopied((n) => n + 1);

@@ -6,14 +6,14 @@ import { createContext } from "preact";
 import { useContext } from "preact/hooks";
 import { I, Icon } from "../util/icons";
 
-// Open an agent's own chat (Talpy Chat's agent panel), for an agent's Open its chat (on its line, and unfolded): Talpy Chat opens its panel,
+// Open an agent's own chat (Talpy Chat's agent panel), for an agent's Open Its Chat (on its line, and unfolded): Talpy Chat opens its panel,
 // a dashboard's or a card's row opens the chat's Talpy Chat on it. Given by the page that draws the tree, so a
-// workflow's agents have it too (without one, which no page is today, its old Open the whole run)
+// workflow's agents have it too (without one, which no page is today, its old Open the Whole Run)
 export const AgentChatOpen = createContext<((agentId: string) => void) | null>(null);
 
 // Unfolded under a subagent (click it): what it was asked, the calls it's on
 // now (exact, each with how long it has run), its numbers, its last steps,
-// its report, and Open its chat (its own conversation, live, in Talpy Chat's
+// its report, and Open Its Chat (its own conversation, live, in Talpy Chat's
 // side panel, whose head opens its whole run as Markdown)
 function AgentDetail({ agent: a, now, host, onOpenRun }: { agent: Agent; now: number; host?: string; onOpenRun: (agentId: string) => void }) {
   const openChat = useContext(AgentChatOpen);
@@ -64,7 +64,7 @@ function AgentDetail({ agent: a, now, host, onOpenRun }: { agent: Agent; now: nu
           </button>
         ) : (
           <button type="button" class="link" title={agentRunTitle(host)} onClick={() => onOpenRun(a.id)}>
-            Open the whole run
+            Open the Whole Run
           </button>
         )}
       </div>
@@ -78,7 +78,7 @@ function AgentDetail({ agent: a, now, host, onOpenRun }: { agent: Agent; now: nu
 // (opened: by agentDetailKey) and open an agent's whole run (onOpenRun). There
 // (earlier) it lists them as agentsListed does: on each level the newest first,
 // the running ones before; past the 5 newest (the running ones counted, never
-// hidden), a "Show N earlier subagents" line, which shows the others under it,
+// hidden), a "Show N Earlier Subagents" line, which shows the others under it,
 // indented, as a group of their own (kept in opened, by agentsEarlierKey), made
 // only then; an agent that started others has a fold arrow before it, which
 // folds them up under it (agentKidsFoldedKey). A workflow's phase gives its
@@ -96,9 +96,9 @@ export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun
     <ul class="agents" aria-label="Subagents">
       {lines.map((line) => {
         if ("earlier" in line) {
-          // (a level's earlier ones: "Show N earlier subagents", then, open, "N earlier subagents" over them)
+          // (a level's earlier ones: "Show N Earlier Subagents", then, open, "N earlier subagents" over them)
           const key = agentsEarlierKey(rowKey, line.parent);
-          const words = line.open ? plural(line.earlier, "1 earlier subagent", "%1 earlier subagents") : `Show ${plural(line.earlier, "1 earlier subagent", "%1 earlier subagents")}`;
+          const words = line.open ? plural(line.earlier, "1 earlier subagent", "%1 earlier subagents") : `Show ${plural(line.earlier, "1 Earlier Subagent", "%1 Earlier Subagents")}`;
           const of = line.parent ? tree.find((a) => a.id === line.parent) : undefined;   // (whose they are, for a screen reader)
           return (
             <li key={`${line.parent ?? ""}:earlier`} class="agents-earlier-line" style={indent(line.indent)}>
@@ -163,7 +163,7 @@ export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun
                   ) : null}
                 </button>
                 {openChat ? (
-                  // (Open its chat on its line, without unfolding it: its own conversation in Talpy Chat's side panel; as a
+                  // (Open Its Chat on its line, without unfolding it: its own conversation in Talpy Chat's side panel; as a
                   // row's buttons, over the line's end under the pointer or the keyboard, before the fold arrow)
                   <div class="row-actions">
                     <button type="button" class="icon-btn agent-open-chat" title={`${AGENT_OPEN_CHAT}\n${AGENT_OPEN_CHAT_TIP}`}

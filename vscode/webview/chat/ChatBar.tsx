@@ -2,7 +2,7 @@
 // tile's own buttons after the chat's tools) and on the chat page (VS Code's Talpy Chat tab, the app's chat window:
 // ChatView.tsx). In it, Talpy Chat's icon, the chat's name, its state with the time its state gives (a pill on the
 // editor's ground, in its row's colour; waiting for you, filled with the waiting colour), the machine it runs on, then
-// its tools (the view's: text size, Move to a Claude Code panel, Remote Control, its window or terminal) and its ⋯.
+// its tools (the view's: text size, Move to a Claude Code Panel, Remote Control, its window or terminal) and its ⋯.
 // Nothing goes onto a second row: where it's narrow, its tools hide (styles.css .chat-bar's container queries, the text
 // size first) and its ⋯ has them (hiddenTools, read as the menu opens). Its buttons are VS Code's action bar to the keys
 // (util/actionBar.ts: one Tab stop, ← →, the tools' too). A right-click on it, or Shift+F10 or the ContextMenu key in
@@ -23,8 +23,8 @@ export const BAR_KEYS = { items: ":scope > button, :scope > .chat-bar-tools butt
 
 // Its ⋯'s switch of the conversation's width (talpyDen.chatWidth), for every chat: checked, a column of a reading width
 // in the middle; else the whole width
-export const READABLE_COLUMN = "Readable column";
-export const READABLE_COLUMN_TIP = "Readable column\nThe conversation in a column of a comfortable reading width, in the middle, in every chat. Off, it fills the window. (The Chat width setting.)";
+export const READABLE_COLUMN = "Readable Column";
+export const READABLE_COLUMN_TIP = "Readable Column\nThe conversation in a column of a comfortable reading width, in the middle, in every chat. Off, it fills the window. (The Chat width setting.)";
 
 // Its colour, as its attributes (none without one)
 export function barColor(color: ChatColor | null): { "data-bar-color"?: ChatColor; style?: Record<string, string> } {
