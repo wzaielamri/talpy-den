@@ -1,5 +1,6 @@
 // Install Talpy Den's Copy (Settings → Agents, after your yes): Talpy Den's own copy of it, for your model servers' agents on a
-// machine where you have no OpenCode of your own (find.ts: never the agent OpenCode's). The archive is the registry
+// machine where you have no OpenCode of your own (find.ts: never the agent OpenCode's). An install over an older copy
+// is its update: the older versions' folders go once the new one is in place. The archive is the registry
 // snapshot's for the machine's platform (registry.json: OpenCode's release on GitHub, its sha256), nothing else.
 // - The machine's platform: here its machine (uname -m's) and C library (glibc, or musl where Node's has no glibc and a
 //   /lib/ld-musl-* is there); there remote.py --agent-platform's (uname -m; ldd --version says musl, or a
@@ -36,6 +37,7 @@ import { hostLabel } from "../../shared/model";
 import { xdgDir } from "../../settings";
 import { COPY_DIR, copyPath, forgetFound, OPENCODE_VERSION } from "./find";
 import { AGENT_MARK, homeOf, type Machine, type MachineDeps } from "./machine";
+import { versionOrder } from "./opencode";
 import { KILL_AFTER_MS } from "./process";
 import { registryAgent, type Distribution } from "./registry";
 
@@ -190,10 +192,18 @@ async function unpackHere(read: ArchiveRead, sum: string, home: string): Promise
       if ((code !== "ENOTEMPTY" && code !== "EEXIST") || !(await lstat(join(version, "opencode")).then((s) => s.isFile(), () => false))) throw error;
       await rm(temp, { recursive: true, force: true });
     }
+    await removeOlder(dir);
     return copyPath(home);
   } catch (error) {
     await rm(temp, { recursive: true, force: true });
     throw error;
+  }
+}
+
+// The copies of older versions here gone, once this one is in place (one that's newer, another Talpy Den's, stays)
+async function removeOlder(dir: string): Promise<void> {
+  for (const name of await readdir(dir).catch(() => [] as string[])) {
+    if (/^[0-9]/.test(name) && versionOrder(name, OPENCODE_VERSION) < 0) await rm(join(dir, name), { recursive: true, force: true }).catch(() => undefined);
   }
 }
 

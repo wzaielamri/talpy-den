@@ -406,6 +406,7 @@ These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode,
 - **Where it's unpacked:** `~/.local/share/talpy-den/agents/opencode/<version>/` (folders 0700).
   - Only regular files and folders with relative paths are taken. Links, devices, FIFOs, absolute paths and `..` are refused, and so are more than 1,000 entries or more than 2 GiB unpacked.
   - On a host or in a container, the archive is checked on this computer first. It is then sent on the input of Talpy Den's helper there (`remote.py --agent-install`), which keeps it in a new folder, checks its sha256 again (`sha256sum`), unpacks it with `tar` and moves the copy into place. Each folder on the way must be yours and not a link. If that takes more than 10 minutes, the connection is ended.
+- **Which copy is used, and updates:** your servers' chats use the newest copy there of a version in the same range as your own OpenCode's (2.5.1 or later, before 3.0). When a later Talpy Den installs a newer version, the copy that's there goes on working, and Settings → Agents offers **Update Talpy Den's Copy…**, which installs the newer one the same way. Once it's in place, the copies of older versions on that machine are deleted.
 - **What's logged:** only that OpenCode was installed, and on which machine.
 
 ## Keys of servers no longer listed

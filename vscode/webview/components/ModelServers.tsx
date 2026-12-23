@@ -8,8 +8,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { LocalAddresses, OpenCodeThere, WebviewMessage } from "../../../core/src/shared/types";
 import {
-  type AgentsAsk, type AgentsTold, canInstallOpenCode, CHECKING, DELETE_KEYS, INSTALL_OPENCODE, INSTALLING, keptNote, LOCAL_NAMES, LOCAL_TITLE, localEdited, localNote,
-  NO_KEYRING, OPENCODE_NOTE, OPENCODE_TITLE, openCodeLine, orphanNote, serverLines, SERVERS_TITLE, type ServersTold,
+  type AgentsAsk, type AgentsTold, canInstallOpenCode, canUpdateOpenCode, CHECKING, DELETE_KEYS, INSTALL_OPENCODE, INSTALLING, keptNote, LOCAL_NAMES, LOCAL_TITLE, localEdited, localNote,
+  NO_KEYRING, OPENCODE_NOTE, OPENCODE_TITLE, openCodeLine, orphanNote, serverLines, SERVERS_TITLE, type ServersTold, UPDATE_OPENCODE,
 } from "../util/agentsPage";
 import { withEscapes } from "../util/escapes";
 import { AGENT_ICON, Icon } from "../util/icons";
@@ -120,7 +120,7 @@ export function ModelServers({ shown, names, told, post, fileBroken, openCode, o
 // OpenCode on the machine shown: yours, Talpy Den's copy, or Install Talpy Den's Copy… where there's neither, or yours is of a
 // version a chat's start there found can't run your model servers' chats (asked first, by the core; off while the
 // machine is checked again, there all the same, so the page doesn't move); Installing… while it runs there, then what
-// it came to
+// it came to. Update Talpy Den's Copy… where the copy they use is older than the one installed now
 function OpenCodeRow({ shown, post }: { shown: OpenCodeShown; post: (m: WebviewMessage) => void }) {
   const o = shown.there;
   const line = openCodeLine(o, shown.host, shown.checking);
@@ -133,20 +133,21 @@ function OpenCodeRow({ shown, post }: { shown: OpenCodeShown; post: (m: WebviewM
       <div class="setting-item-description">{OPENCODE_NOTE}</div>
       <div class="setting-item-said">{line.text}</div>
       {line.path ? <div class="agents-where code agents-path" title={line.path}>{withEscapes(line.path)}</div> : null}
-      <OpenCodeInstall shown={shown} post={post} />
+      <OpenCodeInstall shown={shown} post={post} update />
     </div>
   );
 }
 
-// Its button and what the install says (the Add Agent window's too)
-export function OpenCodeInstall({ shown, post }: { shown: OpenCodeShown; post: (m: WebviewMessage) => void }) {
+// Its button and what the install says (the Add Agent window's too, there no update)
+export function OpenCodeInstall({ shown, post, update = false }: { shown: OpenCodeShown; post: (m: WebviewMessage) => void; update?: boolean }) {
   const o = shown.there;
+  const button = canInstallOpenCode(o) ? INSTALL_OPENCODE : update && canUpdateOpenCode(o) ? UPDATE_OPENCODE : null;
   return (
     <>
-      {canInstallOpenCode(o) ? (
+      {button ? (
         <div class="setting-item-actions">
-          <button type="button" class="btn secondary setting-item-action" disabled={o!.installing || shown.checking} title={INSTALL_OPENCODE.tip}
-            onClick={() => post({ type: "agentsPage", act: "installOpenCode", host: shown.host })}>{INSTALL_OPENCODE.text}</button>
+          <button type="button" class="btn secondary setting-item-action" disabled={o!.installing || shown.checking} title={button.tip}
+            onClick={() => post({ type: "agentsPage", act: "installOpenCode", host: shown.host })}>{button.text}</button>
         </div>
       ) : null}
       {o?.installing ? <div class="setting-item-said" aria-live="polite">{INSTALLING}</div> : null}

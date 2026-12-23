@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, mock, test } from "node:test";
 import * as assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_DIRS, agentDirs, HERE, machineKey, machineOf, runLine } from "../src/agents/acp/machine";
@@ -223,6 +223,14 @@ test("Talpy Den's copy of OpenCode never makes the agent OpenCode found: your se
   assert.deepEqual(await findAgents(HERE, [opencode], d), []);
   rmSync(copy);
   put(join(home, ".local", "share", "talpy-den", "agents", "opencode", OPENCODE_VERSION), "opencode");
+  // (another version's: the newest of those your servers' chats may run; Talpy Den's own version changed, the copy stays)
+  const versions = join(home, ".local", "share", "talpy-den", "agents", "opencode");
+  for (const [version, used] of [["2.6.0", "2.6.0"], ["2.10.0", "2.10.0"], ["2.9.9", "2.10.0"], ["3.0.0", "2.10.0"], ["2.11.0-beta.1", "2.11.0-beta.1"], ["2.11.0", "2.11.0"]]) {
+    put(join(versions, version), "opencode");
+    forgetFound();
+    assert.deepEqual((await findAgents(HERE, [opencode], d)).map((f) => f.path), [join(versions, used, "opencode")], version);
+  }
+  for (const name of readdirSync(versions)) if (name !== OPENCODE_VERSION) rmSync(join(versions, name), { recursive: true });
   // your own and the copy: OpenCode is yours, and so are the servers' agents'
   const own = put(join(home, ".opencode", "bin"), "opencode");
   forgetFound();
@@ -236,22 +244,22 @@ test("Talpy Den's copy of OpenCode never makes the agent OpenCode found: your se
 
   // on a host: --copy, and its answer
   const there = "/home/u/.local/share/talpy-den/agents/opencode/" + OPENCODE_VERSION + "/opencode";
-  let answer: Record<string, unknown> = { found: { opencode: null }, copy: there };
+  let answer: Record<string, unknown> = { found: { opencode: null }, copies: [there.replace(OPENCODE_VERSION, "0.0.1"), there] };
   const r = deps({}, () => answer);
   found = await findAgents(lab, [opencode], r);
-  assert.deepEqual(r.calls[0][0], ["remote.py", "--agent-which", "lab", "opencode", "--copy", "opencode", OPENCODE_VERSION]);
+  assert.deepEqual(r.calls[0][0], ["remote.py", "--agent-which", "lab", "opencode", "--copy", "opencode"]);
   assert.deepEqual(found, [{ agentId: COPY_ID, bin: "talpy-den:opencode", path: there }]);
   // (there: the copy that host's search found, under its home folder; not another host's, nor another path of that shape)
   assert.equal(askFirst(there, lab, {}), false);
   assert.equal(askFirst(there, machineOf("box"), {}), true);
   assert.equal(askFirst("/srv/x/.local/share/talpy-den/agents/opencode/" + OPENCODE_VERSION + "/opencode", lab, {}), true);
   assert.equal(await launchThere(lab, "acp:opencode", r), null);
-  answer = { found: { opencode: "/usr/bin/opencode" }, copy: there };
+  answer = { found: { opencode: "/usr/bin/opencode" }, copies: [there] };
   forgetFound();
   assert.deepEqual(openCodeIn(await findAgents(lab, [opencode], r)), { path: "/usr/bin/opencode", copy: false });
   // (an answer that isn't a copy's path: none)
   for (const odd of ["/etc/passwd", "relative/.local/share/talpy-den/agents/opencode/1/opencode", 42]) {
-    answer = { found: { opencode: null }, copy: odd };
+    answer = { found: { opencode: null }, copies: [odd] };
     forgetFound();
     assert.deepEqual(await findAgents(lab, [opencode], r), [], String(odd));
   }
@@ -380,7 +388,7 @@ test("agents on a host: remote.py --agent-which, kept as here", async () => {
   const d = deps({}, () => ({ found: { gemini: "/home/u/.local/bin/gemini", goose: null, opencode: "opencode" } }));
   const found = [{ agentId: "gemini", bin: "gemini", path: "/home/u/.local/bin/gemini" }];
   assert.deepEqual(await findAgents(lab, [gemini, goose, opencode, kimi], d), found);
-  assert.deepEqual(d.calls, [[["remote.py", "--agent-which", "lab", "gemini", "goose", "npx", "opencode", "--copy", "opencode", OPENCODE_VERSION], 85000]]);
+  assert.deepEqual(d.calls, [[["remote.py", "--agent-which", "lab", "gemini", "goose", "npx", "opencode", "--copy", "opencode"], 85000]]);
   // the Agents page's list, then a start of one of them: one search; one not searched then: another
   assert.deepEqual(await findAgents(lab, [gemini], d), found);
   assert.deepEqual(await findAgents(lab, [goose, opencode], d), []);

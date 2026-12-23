@@ -12,12 +12,14 @@
 // VS Code puts a `copilot` of its own on PATH that only offers to install the Copilot CLI (isShim): it's looked past for
 // the real one, here and there (remote.py AGENT_SHIMS).
 // Talpy Den's own copy of OpenCode (install.ts: Install Talpy Den's Copy, after your yes) is looked for with OpenCode's command,
-// at ~/.local/share/talpy-den/agents/opencode/<the registry's version>/opencode (a runnable file, not a link), here
-// and there (--agent-which --copy). It's found as a Found of its own (COPY_ID), for your model servers' agents alone
-// (openCodeIn): never the agent OpenCode's, which is your own OpenCode or none.
+// at ~/.local/share/talpy-den/agents/opencode/<version>/opencode (a runnable file, not a link), here and there
+// (--agent-which --copy): the newest of the versions there that may run your model servers' chats (newestCopy), so a
+// Talpy Den whose registry names another version goes on with the copy that's there till you update it. It's found as
+// a Found of its own (COPY_ID), for your model servers' agents alone (openCodeIn): never the agent OpenCode's, which is
+// your own OpenCode or none.
 
 import { constants } from "node:fs";
-import { access, lstat, realpath, stat } from "node:fs/promises";
+import { access, lstat, readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { registryIdOf, type AcpAgentId } from "../../agents";
 import { launch, ownCommand, packageLaunches, registryAgent } from "./registry";
@@ -27,7 +29,7 @@ import type { Machine, MachineDeps } from "./machine";
 import type { LeftThere } from "./left";
 import type { RecordedLaunch } from "./records";
 import type { OwnOpenCode } from "../../shared/types";
-import { serverIdOf, serverLaunch } from "./opencode";
+import { ownOpenCode, serverIdOf, serverLaunch, versionIn, versionOrder } from "./opencode";
 
 export interface Found {
   agentId: string;
@@ -50,7 +52,7 @@ export const SHIM_GLOBS: readonly string[] = Object.freeze(["*/copilot-shim/*", 
 const RUNNERS: readonly string[] = ["npx", "uvx"];
 
 // Talpy Den's copy of OpenCode: its Found's agentId; its key among a search's commands (no command's name); where it
-// is under a home folder (COPY_DIR/<version>/opencode); the version it's of (the registry's)
+// is under a home folder (COPY_DIR/<version>/opencode); the version an install puts there (the registry's)
 export const COPY_ID = "talpy-den/opencode";
 const COPY_BIN = "talpy-den:opencode";
 export const COPY_DIR: readonly string[] = Object.freeze([".local", "share", "talpy-den", "agents", "opencode"]);
@@ -63,6 +65,28 @@ const COPY_TAIL = /^[0-9][0-9A-Za-z.+-]*\/opencode$/; // (under COPY_DIR: <versi
 /** Talpy Den's copy of OpenCode under home: COPY_DIR/<version>/opencode */
 export function copyPath(home: string, version = OPENCODE_VERSION): string {
   return join(home, ...COPY_DIR, version, "opencode");
+}
+
+/** The version of the copy at path (…/<version>/opencode) */
+export const copyVersion = (path: string): string => path.split("/").at(-2) ?? "";
+
+/** Of Talpy Den's copies of OpenCode at paths, the newest whose version may run your model servers' chats
+ * (ownOpenCode's, as your own's), or "" */
+export function newestCopy(paths: readonly string[]): string {
+  return paths.filter((p) => ownOpenCode(versionIn(copyVersion(p))).usable)
+    .reduce((best, p) => (!best || versionOrder(copyVersion(best), copyVersion(p)) < 0 ? p : best), "");
+}
+
+/** Talpy Den's copy of OpenCode here to use (newestCopy, of those that can run, none of them a link), or "" */
+export async function copyHere(env: Readonly<NodeJS.ProcessEnv>): Promise<string> {
+  const dir = join(homeOf(env), ...COPY_DIR);
+  const all: string[] = [];
+  for (const name of (await readdir(dir).catch(() => [] as string[])).filter((n) => COPY_TAIL.test(`${n}/opencode`))) {
+    const path = join(dir, name, "opencode");
+    const plain = (await lstat(join(dir, name)).then((s) => s.isDirectory(), () => false)) && (await lstat(path).then((s) => s.isFile(), () => false));
+    if (plain && (await runnable(path))) all.push(path);
+  }
+  return newestCopy(all);
 }
 
 /** OpenCode for your model servers' agents, of what a search found: your own (the agent OpenCode's command), else
@@ -281,8 +305,8 @@ async function searchHere(bins: string[], env: Readonly<NodeJS.ProcessEnv>): Pro
   await Promise.all(
     bins.map(async (bin) => {
       if (bin === COPY_BIN) {
-        const copy = copyPath(homeOf(env));
-        if ((await runnable(copy)) && !(await lstat(copy)).isSymbolicLink()) out.set(bin, copy);
+        const copy = await copyHere(env);
+        if (copy) out.set(bin, copy);
         return;
       }
       for (const dir of dirs) {
@@ -318,7 +342,7 @@ async function searchThere(ident: string, bins: string[], deps: MachineDeps, end
   const copy = bins.includes(COPY_BIN);
   const names = bins.filter((b) => b !== COPY_BIN);
   if (!names.length) return out;
-  const r = (await deps.backendJson(["remote.py", "--agent-which", ident, ...names, ...(copy ? ["--copy", "opencode", OPENCODE_VERSION] : []),
+  const r = (await deps.backendJson(["remote.py", "--agent-which", ident, ...names, ...(copy ? ["--copy", "opencode"] : []),
     ...(ends.length ? ["--end", ...ends] : [])], WHICH_MS)) as Record<string, unknown> | null;
   const found = r?.found;
   if (!found || typeof found !== "object" || Array.isArray(found)) throw new Error(answerError(r, ident));
@@ -328,8 +352,15 @@ async function searchThere(ident: string, bins: string[], deps: MachineDeps, end
     const path = (found as Record<string, unknown>)[bin];
     if (typeof path === "string" && path.startsWith("/")) out.set(bin, path);
   }
-  if (copy && typeof r?.copy === "string" && COPY_PATH.test(r.copy) && r.copy.startsWith("/")) out.set(COPY_BIN, r.copy);
+  const there = copy ? copyThere(r?.copies) : "";
+  if (there) out.set(COPY_BIN, there);
   return out;
+}
+
+/** Talpy Den's copy of OpenCode there to use (newestCopy), of the paths remote.py's "copies" says (anything else in it
+ * left out), or "" */
+export function copyThere(copies: unknown): string {
+  return newestCopy((Array.isArray(copies) ? copies : []).filter((p): p is string => typeof p === "string" && p.startsWith("/") && COPY_PATH.test(p) && !/[\0-\x1f]/.test(p)));
 }
 
 /** How agent a starts on a machine, in this order: your own command (talpyDen.agentCommands, an argv), as it is;

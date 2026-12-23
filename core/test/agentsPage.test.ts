@@ -632,6 +632,20 @@ test("Install OpenCode: asked first, run on the machine shown, told while it run
   assert.equal(agentsAsk({ type: "agentsPage", act: "installOpenCode", host: 3 }), null);
 });
 
+// Talpy Den's copy there of an older version than the one it installs now: said, and the same button is its update
+test("Talpy Den's copy of an older version: the page is told it can be updated; asked first as an update, its version named", async () => {
+  const older = path.join(root, ".local", "share", "talpy-den", "agents", "opencode", "2.0.0", "opencode");
+  const installs: string[] = [];
+  const { hear, fake } = pageOf({ found: [{ agentId: COPY_ID, bin: "talpy-den:opencode", path: older }], install: async () => (installs.push("here"), { ok: true, path: older }) });
+  const t = lastAgents(await hear({ type: "agentsPage", act: "load", host: null }));
+  assert.deepEqual(t.opencode, { own: "", copy: older, installing: false, update: true });
+  fake.answer.message = (_text, actions) => (actions.includes("Update") ? "Update" : undefined);
+  await hear({ type: "agentsPage", act: "installOpenCode", host: null });
+  assert.equal(fake.recorded.messages.at(-1)?.text, "Update Talpy Den's copy of OpenCode on this computer?");
+  assert.match(fake.recorded.messages.at(-1)?.options?.detail ?? "", /puts it in ~\/\.local\/share\/talpy-den\/agents\/opencode, in place of 2\.0\.0\. Only/);
+  assert.deepEqual(installs, ["here"]);
+});
+
 // Add and Remove are a setting's alone: an act that runs on the machine (a download, a sign-in) never drops one
 test("Add and Remove go through while another act runs on that machine; other acts wait their turn", async () => {
   let go!: () => void;

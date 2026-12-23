@@ -40,13 +40,13 @@ import { type AgentOptions, CLAUDE_OPTIONS, listOf, OPTION_KINDS, type OptionKin
 import { agentUsageOf, containerOf, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import type { AccountsOn, AgentAct, AgentRow, HostMessage, LocalAddresses, OpenCodeThere, ServerRow, ViewState, WebviewMessage } from "../shared/types";
 import { Consent, CONSENT_FILE } from "./acp/consent";
-import { askFirst, askWhy, COPY_ID, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
+import { askFirst, askWhy, COPY_ID, copyVersion, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
 import type { AcpHost } from "./acp/host";
 import { downloadWith, installOpenCode } from "./acp/install";
 import { NO_KEY_FOUND, secretToolKeyring, type Keyring } from "./acp/keyring";
 import { machineOf, type Machine } from "./acp/machine";
 import { installCommandOf, installPageOf } from "./acp/installs";
-import { removeConfig, serverAgentId, serverAgentName } from "./acp/opencode";
+import { removeConfig, serverAgentId, serverAgentName, versionOrder } from "./acp/opencode";
 import { KeptOptions } from "./acp/options";
 import { vsCodeDataFolders } from "./acp/vscodeCopilot";
 import { FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
@@ -494,7 +494,8 @@ export class AgentsPage {
   }
 
   // OpenCode for your model servers there, as last found: your own (the agent OpenCode's command), and its version as
-  // a chat's start there last checked it (none before: it's never run for the page); Talpy Den's copy
+  // a chat's start there last checked it (none before: it's never run for the page); Talpy Den's copy, and whether
+  // it's older than the one an install puts there now
   private openCodeOn(machine: string): OpenCodeThere {
     const found = this.foundOn(machine);
     const pathOf = (id: string) => showControls(found.find((f) => f.agentId === id)?.path ?? "");
@@ -502,10 +503,16 @@ export class AgentsPage {
     const checked = own && ownKept(machineOf(machine), own.path);
     const said = this.installed.get(machine);
     return { own: pathOf("opencode"), copy: pathOf(COPY_ID), installing: this.installing.has(machine), ...(said ? { said } : {}),
-             ...(checked ? { checked: { ...checked } } : {}) };
+             ...(checked ? { checked: { ...checked } } : {}), ...(this.olderCopy(machine) ? { update: true as const } : {}) };
   }
 
-  // Install Talpy Den's Copy on the machine shown: asked first (where it comes from, where it goes), then installed (one at a
+  // The version of Talpy Den's copy there when it's older than the one an install puts there now, else ""
+  private olderCopy(machine: string): string {
+    const version = copyVersion(this.foundOn(machine).find((f) => f.agentId === COPY_ID)?.path ?? "");
+    return versionOrder(version, OPENCODE_VERSION) < 0 ? version : "";
+  }
+
+  // Install Talpy Den's Copy on the machine shown (or Update, over an older one): asked first (where it comes from, where it goes), then installed (one at a
   // time there: an ask while it runs, or while it's asked about, is told the one running), then the machine searched
   // again, its copy found
   private async install(host: string | null, tell: (told: AgentsTold) => void): Promise<void> {
@@ -515,13 +522,15 @@ export class AgentsPage {
     let asked = false;
     try {
       const where = machine ? hostWhere(machine) : "on this computer";
-      const sure = await this.p.host.message("info", `Install Talpy Den's copy of OpenCode ${where}?`, {
+      const older = this.olderCopy(machine);
+      const act = older ? "Update" : "Install";
+      const sure = await this.p.host.message("info", `${act} Talpy Den's copy of OpenCode ${where}?`, {
         modal: true,
         detail: `Talpy Den downloads OpenCode ${OPENCODE_VERSION} ${machine ? "to this computer " : ""}from its release on GitHub, checks it against the checksum Talpy Den has for it, and ` +
-          `puts it in ~/.local/share/talpy-den/agents/opencode${machine ? ` ${where}` : ""}. Only your model servers' chats use it, where your own OpenCode isn't installed, ` +
+          `puts it in ~/.local/share/talpy-den/agents/opencode${machine ? ` ${where}` : ""}${older ? `, in place of ${older}` : ""}. Only your model servers' chats use it, where your own OpenCode isn't installed, ` +
           `or isn't version ${OPENCODE_FLOOR} or later (before ${OPENCODE_BEFORE.replace(/\.0$/, "")}). The agent OpenCode in New chat needs an install of its own.`,
-      }, "Install");
-      if (sure !== "Install") return;
+      }, act);
+      if (sure !== act) return;
       asked = true;
       this.installed.delete(machine);
       tell(this.agentsTold(host));

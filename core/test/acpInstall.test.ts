@@ -165,6 +165,16 @@ test("an archive that matches: unpacked into Talpy Den's copy (0700 folders, its
   assert.equal((await installOpenCode(HERE, d)).ok, true);
   assert.deepEqual(readdirSync(join(copyPath(d.home), "..")).sort(), ["LICENSE", "opencode"]);
   assert.deepEqual(readdirSync(join(copyPath(d.home), "..", "..")), [OPENCODE_VERSION]);
+  // (an update: the older versions' copies go once it's in place, a newer one stays; none goes with an install that failed)
+  const versions = join(copyPath(d.home), "..", "..");
+  for (const v of ["2.5.0", "2.4.10", "99.0.0", "notes"]) {
+    mkdirSync(join(versions, v));
+    writeFileSync(join(versions, v, "opencode"), "x", { mode: 0o700 });
+  }
+  assert.equal((await installOpenCode(HERE, { ...d, binary: { "linux-x86_64": { ...d.binary!["linux-x86_64"], sha256: "0".repeat(64) } } })).ok, false);
+  assert.equal(readdirSync(versions).length, 5);
+  assert.equal((await installOpenCode(HERE, d)).ok, true);
+  assert.deepEqual(readdirSync(versions).sort(), [OPENCODE_VERSION, "99.0.0", "notes"]);
   // (an archive whose opencode isn't marked to run: it runs all the same)
   const plain = depsOf("plain", archive([{ name: "./", type: "5", mode: 0o755 }, { name: "./opencode", data: OPENCODE, mode: 0o644 }]));
   assert.equal((await installOpenCode(HERE, plain)).ok, true);

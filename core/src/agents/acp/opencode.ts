@@ -280,6 +280,13 @@ function compared(a: number[], b: number[]): number {
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i];
   return 0;
 }
+/** Two versions in order (below 0: a before b), a pre-release before its version; one that isn't a version: 0 */
+export function versionOrder(a: string, b: string): number {
+  const [x, y] = [versionIn(a), versionIn(b)];
+  if (!x || !y) return 0;
+  const pre = (v: string) => (v.split("+")[0].includes("-") ? 0 : 1);
+  return compared(numbers(x), numbers(y)) || pre(x) - pre(y);
+}
 const BEFORE_SHORT = OPENCODE_BEFORE.replace(/\.0$/, ""); // ("3.0")
 
 /** Whether your own OpenCode, of the version its --version said (null: none it could read), may run your model servers'

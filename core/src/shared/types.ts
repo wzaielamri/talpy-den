@@ -1626,8 +1626,9 @@ export interface OwnOpenCode { version: string; usable: boolean; why: string }
 
 // OpenCode on a machine, as the Agents section's Model servers part shows it: your own OpenCode's path (shown as found),
 // Talpy Den's copy's ("" for none), Install Talpy Den's Copy running there, and what it last came to; checked: your own's
-// version, once a chat's start there checked it (none before)
-export interface OpenCodeThere { own: string; copy: string; installing: boolean; said?: string; checked?: OwnOpenCode }
+// version, once a chat's start there checked it (none before); update: the copy there is older than the one Talpy Den
+// installs now
+export interface OpenCodeThere { own: string; copy: string; installing: boolean; said?: string; checked?: OwnOpenCode; update?: true }
 
 // A model server as the Agents section lists it: yours (talpyDen.modelServers: its id, the sha256 of its address) or
 // a local one found (local: which; no id). key: "stored" once the keyring gave one, "none" for a local one, else what

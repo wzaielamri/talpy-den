@@ -957,30 +957,35 @@ class AgentCopyTests(AgentTests):
                 tar.addfile(info, io.BytesIO(data))
         return out.getvalue()
 
-    def test_its_copy_found(self):
-        self.assertEqual(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.1"),
-                         {"found": {"opencode": None}, "copy": None})
+    def copies(self):
+        return self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode")
+
+    def test_its_copies_found(self):
+        self.assertEqual(self.copies(), {"found": {"opencode": None}, "copies": []})
         copy = self.installed(self.fake_home, str(Path(self.COPY).parent), "opencode")
-        self.assertEqual(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.1"),
-                         {"found": {"opencode": None}, "copy": str(copy)})
+        self.assertEqual(self.copies(), {"found": {"opencode": None}, "copies": [str(copy)]})
         # (never the user's own OpenCode: that one's found as before)
         own = self.installed(self.fake_home, ".opencode/bin", "opencode")
-        self.assertEqual(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.1"),
-                         {"found": {"opencode": str(own)}, "copy": str(copy)})
-        # (another version's isn't it; nor a link, nor a file that can't run)
-        self.assertIsNone(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.2")["copy"])
+        self.assertEqual(self.copies(), {"found": {"opencode": str(own)}, "copies": [str(copy)]})
+        # (each version's, which one is used the core's to say; none of an install under way, nor through a link)
+        versions = copy.parent.parent
+        newer = self.installed(versions, "2.10.0", "opencode")
+        self.installed(versions, ".install-123/c", "opencode")
+        (versions / "2.9.0").symlink_to(own.parent)
+        self.assertEqual(sorted(self.copies()["copies"]), sorted([str(copy), str(newer)]))
+        shutil.rmtree(newer.parent)
+        # (nor a link itself, nor a file that can't run)
         copy.unlink()
         copy.symlink_to(own)
-        self.assertIsNone(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.1")["copy"])
+        self.assertEqual(self.copies()["copies"], [])
         copy.unlink()
         copy.write_text("#!/bin/sh\n")
-        self.assertIsNone(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.1")["copy"])
-        # (without --copy: no word of it)
-        self.assertNotIn("copy", self.run_main("--agent-which", "lab", "opencode"))
+        self.assertEqual(self.copies()["copies"], [])
+        # (without --copy: no word of them)
+        self.assertNotIn("copies", self.run_main("--agent-which", "lab", "opencode"))
 
     def test_odd_copies_refused(self):
-        for odd in (["gemini", "1.0.0"], ["opencode", "../x"], ["opencode", "2.5.1/x"], ["opencode", "$(id)"],
-                    ["opencode", ""], ["opencode"]):
+        for odd in (["gemini"], ["../x"], ["$(id)"], [""], []):
             with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()), \
                     contextlib.redirect_stdout(io.StringIO()):
                 remote.main(["--agent-which", "lab", "opencode", "--copy", *odd])
@@ -1033,6 +1038,14 @@ class AgentCopyTests(AgentTests):
         self.assertEqual(sorted(p.name for p in copy.parent.parent.iterdir()), ["2.5.1"])
         self.assertEqual(sorted(p.name for p in copy.parent.iterdir()), ["opencode"])
         self.assertEqual(subprocess.run([str(copy)], capture_output=True, text=True).stdout, "new\n")
+        # (the copies of older versions go once it's in place; a newer one, and what isn't a copy, stay)
+        for name in ("2.4.12", "2.5.0", "1.9.9", "2.5.10", "2.10.0", "notes"):
+            self.installed(copy.parent.parent, name, "opencode")
+        self.assertEqual(self.install(b"not an archive").returncode, 1)
+        self.assertEqual(len(list(copy.parent.parent.iterdir())), 7)
+        r = self.install(self.archive())
+        self.assertEqual((r.returncode, r.stdout.decode()), (0, f"{remote.AGENT_MARK} copy {copy}\n"), r.stderr)
+        self.assertEqual(sorted(p.name for p in copy.parent.parent.iterdir()), ["2.10.0", "2.5.1", "2.5.10", "notes"])
 
     def owned_archive(self):
         """An archive as one built elsewhere: its folder and its program another user's, open to everyone."""
@@ -1069,7 +1082,7 @@ class AgentCopyTests(AgentTests):
         self.assertEqual([(p.stat().st_uid, stat_mode(p)) for p in (copy, copy.parent)], [(0, 0o700), (0, 0o700)])
         # (a copy another user owns there, however it came: not Talpy Den's)
         os.chown(copy, 1001, 1001)
-        self.assertIsNone(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.1")["copy"])
+        self.assertEqual(self.copies()["copies"], [])
 
     def test_an_archive_without_it(self):
         # (no opencode in it, or one that isn't an archive: nothing kept, the copy of before as it was)
@@ -1124,8 +1137,8 @@ class AgentCopyTests(AgentTests):
         copy = self.homes / "web" / self.COPY
         self.assertEqual((r.returncode, r.stdout.decode()), (0, f"{remote.AGENT_MARK} copy {copy}\n"), r.stderr)
         self.assertTrue(copy.is_file())
-        self.assertEqual(self.run_main("--agent-which", "docker:web", "opencode", "--copy", "opencode", "2.5.1"),
-                         {"found": {"opencode": None}, "copy": str(copy)})
+        self.assertEqual(self.run_main("--agent-which", "docker:web", "opencode", "--copy", "opencode"),
+                         {"found": {"opencode": None}, "copies": [str(copy)]})
         self.put({})
         self.assertFalse(self.run_main("--agent-install", "docker:web", "2.5.1", "a" * 64)["ok"])
 
@@ -1158,24 +1171,24 @@ class AgentVersionTests(AgentTests):
         return f"{int(s.st_mtime)}:{s.st_size}:{s.st_ino}"
 
     def ask(self, path, *more, ident="lab"):
-        return self.run_main("--agent-version", ident, str(path), *more, "--copy", "opencode", "2.5.1")
+        return self.run_main("--agent-version", ident, str(path), *more, "--copy", "opencode")
 
     def test_its_version_said(self):
         # (OpenCode 2.5.1's own words, colour off whatever the login's FORCE_COLOR says)
         os.environ["FAKE_REMOTE_ENV"] = "FORCE_COLOR=1"
         own = self.own("opencode v2.5.1\n")
-        self.assertEqual(self.ask(own), {"stamp": self.stamp(own), "said": "opencode v2.5.1", "copy": None})
+        self.assertEqual(self.ask(own), {"stamp": self.stamp(own), "said": "opencode v2.5.1", "copies": []})
         # (in the home folder, never a project's, with a project's OpenCode config off; asked nothing else)
         self.assertEqual(self.asked.read_text(), f"{self.fake_home}|1|1|--version\n")
         self.assertEqual([host for host, _command in self.calls()], ["lab"])  # (one sh there)
         # (Talpy Den's copy there said beside it)
         copy = self.installed(self.fake_home, str(Path(self.COPY).parent), "opencode")
-        self.assertEqual(self.ask(own)["copy"], str(copy))
+        self.assertEqual(self.ask(own)["copies"], [str(copy)])
 
     def test_not_asked_again_while_the_file_is_the_same(self):
         own = self.own()
         stamp = self.ask(own)["stamp"]
-        self.assertEqual(self.ask(own, "--stamp", stamp), {"stamp": stamp, "same": True, "copy": None})
+        self.assertEqual(self.ask(own, "--stamp", stamp), {"stamp": stamp, "same": True, "copies": []})
         self.assertEqual(len(self.asked.read_text().splitlines()), 1)
         # (a file changed since, an update: asked again)
         own = self.own("2.6.10")
@@ -1211,7 +1224,7 @@ class AgentVersionTests(AgentTests):
                                    (f"{mark} stamp 1", "", f"{mark} stamp 1"), ("Error: unknown option\n", "exit 1\n", "Error: unknown option")):
             own = self.own(prints, then)
             out = self.ask(own, "--stamp", "1:2:3")
-            self.assertEqual(out, {"stamp": self.stamp(own), "said": said, "copy": None}, prints)
+            self.assertEqual(out, {"stamp": self.stamp(own), "said": said, "copies": []}, prints)
 
     def test_one_that_doesnt_answer(self):
         own = self.own("", "exec sleep 30\n")
@@ -1223,10 +1236,10 @@ class AgentVersionTests(AgentTests):
 
     def test_a_file_that_isnt_there_or_cant_run(self):
         own = self.fake_home / self.OWN / "opencode"
-        self.assertEqual(self.ask(own), {"stamp": "", "copy": None})
+        self.assertEqual(self.ask(own), {"stamp": "", "copies": []})
         own = self.own()
         own.chmod(0o644)
-        self.assertEqual(self.ask(own), {"stamp": "", "copy": None})
+        self.assertEqual(self.ask(own), {"stamp": "", "copies": []})
         self.assertFalse(self.asked.exists())
 
     def test_odd_arguments_refused(self):
@@ -1254,7 +1267,7 @@ class AgentVersionTests(AgentTests):
         own.parent.mkdir(parents=True)
         own.write_text("#!/bin/sh\necho 2.5.1\n")
         own.chmod(0o755)
-        self.assertEqual(self.ask(own, ident="docker:web"), {"stamp": self.stamp(own), "said": "2.5.1", "copy": None})
+        self.assertEqual(self.ask(own, ident="docker:web"), {"stamp": self.stamp(own), "said": "2.5.1", "copies": []})
 
 
 class CopilotTests(AgentTests):
