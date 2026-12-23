@@ -23,7 +23,7 @@ import {
 } from "../src/agents/acp/opencode";
 import { COPY_ID, copyPath, forgetOwn, keepOwn, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, type Found } from "../src/agents/acp/find";
 import { earlierIds, noteMoved, serverOf } from "../src/agents/acp/movedServers";
-import { AgentSearch, OLLAMA_MODELS_MAX } from "../src/agents/acp/offers";
+import { AgentSearch } from "../src/agents/acp/offers";
 import { commandLine, launch, type Launch } from "../src/agents/acp/registry";
 import { addressIsLocal, HttpStatus, listModels, serverId, type FetchJson, type ModelServer } from "../src/agents/acp/servers";
 import type { FakeScenario } from "./support/fakeAcpAgent";
@@ -538,19 +538,24 @@ test("New chat: each model server an agent of its own, \"<name> (OpenCode)\", wh
 test("New chat: Goose with each model of a local Ollama, \"goose · <model> (Ollama)\", on this computer where Goose is found: its command, and GOOSE_PROVIDER, GOOSE_MODEL and OLLAMA_HOST alone; Ollama asked only once Goose is found", async () => {
   const goose: Found = { agentId: "goose", bin: "goose", path: "/home/u/.local/bin/goose" };
   let asked = 0;
-  const models = Array.from({ length: OLLAMA_MODELS_MAX + 5 }, (_, i) => `model-${i}`);
+  const models = Array.from({ length: 25 }, (_, i) => `model-${i}`);
   models[0] = "qwen2.5-coder:7b";
   const ollama = async () => (asked++, { url: "http://127.0.0.1:11434/v1", models });
   const search = searchOf(["acp:goose"], ["", "lab"], { "": [goose], lab: [{ ...goose, path: "/home/u/.local/bin/goose" }] }, { ollama });
   await until(() => !search.busy && search.offers().length > 2);
   assert.equal(asked, 1);
   const variants = search.offers().filter((o) => o.id !== "acp:goose");
-  assert.equal(variants.length, OLLAMA_MODELS_MAX);
+  assert.equal(variants.length, models.length, "every one it listed");
   const first = variants[0];
   assert.deepEqual([first.id, first.agent, first.name, first.machine, first.ready], ["acp:goose#ollama:qwen2.5-coder:7b", "acp:goose", "goose · qwen2.5-coder:7b (Ollama)", "", true]);
   assert.deepEqual(first.launch?.argv, ["/home/u/.local/bin/goose", "acp"]);
   assert.deepEqual(first.launch?.env, { GOOSE_PROVIDER: "ollama", GOOSE_MODEL: "qwen2.5-coder:7b", OLLAMA_HOST: "http://127.0.0.1:11434" });
   assert.ok(variants.every((o) => o.machine === ""), "this computer's alone");
+  // (one you picked earlier, however far down Ollama's list it is by now)
+  const plain = search.offers().find((o) => o.id === "acp:goose" && !o.machine)!;
+  const late = await search.ollamaOffer(plain, "model-22");
+  assert.equal(typeof late === "string" ? late : late.launch?.env.GOOSE_MODEL, "model-22");
+  assert.match(String(await search.ollamaOffer(plain, "model-30")), /has no model model-30 any more/);
   assert.deepEqual(search.offers().filter((o) => o.id === "acp:goose").map((o) => [o.machine, o.launch?.env]), [["", {}], ["lab", {}]]);
   // (no Goose here: Ollama never asked; no Ollama: none offered)
   asked = 0;
