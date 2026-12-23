@@ -3744,6 +3744,28 @@ def fold_ultra(rec, e):
         rec["ultra"] = kind == "ultra_effort_enter"
 
 
+def mode_named_at(path):
+    """When you sent the last prompt in the mode a transcript names last (ms), or None: a record of a mode alone
+    says no time (one that repeats the mode, as a session ends, says nothing new)."""
+    mode = at = None
+    try:
+        with open(path, "rb") as f:
+            for line in f:
+                if b'"permissionMode"' not in line:
+                    continue
+                try:
+                    e = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                named = names_mode(e) if isinstance(e, dict) else None
+                if named:
+                    at = to_ms(e.get("timestamp")) or (at if named == mode else None)
+                    mode = named
+    except OSError:
+        return None
+    return at
+
+
 def scan_mode(path, end):
     """The newest permission mode the transcript names up to byte offset end, or None."""
     return scan_named(path, end)["mode"]
@@ -6186,8 +6208,9 @@ def ran_on(home, profiles, chat_id):
 def ran_with(home, profile, chat_id, settings=False):
     """{"mode", "model", "effort"} a chat last ran with on an account (None:
     not known): its background job's saved options (Claude rewrites them on a
-    mode change, /model and /effort in it), or the model and effort its status
-    line named since, when it ran in a terminal after the job; else its
+    mode change, /model and /effort in it), or, when it ran in a terminal
+    after the job, the model and effort its status line named since and the
+    mode of your prompts since (latest_mode); else its
     transcript and its status line. "ultracode" where the chat noted it as
     on. settings: with no effort known, the one the account's settings give
     it (account_effort), for a chat that goes on on another account."""
@@ -6207,8 +6230,28 @@ def ran_with(home, profile, chat_id, settings=False):
         if model and saved and saved.split("[")[0] not in model:   # (an alias of the same model stays the alias)
             flags["model"] = model
         flags["effort"] = effort or flags.get("effort")
-    return {"mode": flags.get("mode") or peek.get("mode") or scan_mode(path, file_size(path)), "model": flags.get("model") or model,
+    mode = peek.get("mode") or scan_mode(path, file_size(path))
+    if flags.get("mode") and mode:
+        mode = latest_mode(flags["mode"], mtime(state), mode, path, bool(snaps and snaps[0][0] > (mtime(state) or 0)))
+    return {"mode": mode or flags.get("mode"), "model": flags.get("model") or model,
             "effort": flags.get("effort") or effort or (account_effort(profile.path, model or flags.get("model")) if settings else None)}
+
+
+ASKS_MORE = ("default", "manual", "plan", "dontAsk", "acceptEdits", "auto", "bypassPermissions")  # (first to last)
+
+
+def latest_mode(saved, saved_at, named, path, terminal):
+    """The permission mode a chat was in last: the one its background job saved (at saved_at, seconds) or the one its
+    transcript names; when which came last isn't known (terminal: it may have run in one since), the one that asks more."""
+    if saved == named:
+        return saved
+    named_at = mode_named_at(path)
+    if named_at is not None and saved_at is not None:
+        if named_at > saved_at * 1000:
+            return named
+        if not terminal:
+            return saved
+    return min((saved, named), key=lambda m: ASKS_MORE.index(m) if m in ASKS_MORE else len(ASKS_MORE))
 
 
 def ran_last(home, profiles, chat_id, profile):

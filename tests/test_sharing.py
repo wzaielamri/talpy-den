@@ -1308,6 +1308,38 @@ class RunsAsItDidTests(SharedFixture):
         flags = td.saved_flags(json.loads(job.read_text())["respawnFlags"])
         self.assertEqual((flags["model"], flags["effort"]), ("opus", "ultracode"))
 
+    def test_the_mode_it_was_last_in_not_an_older_background_jobs(self):
+        # (its job's saved options name the mode it had there; you ran it in a terminal, or changed the mode there, since)
+        job = self.home / WORK / "jobs/9a8b7c6d/state.json"
+        said = lambda mode, at: dict(self.said[0], permissionMode=mode, timestamp=iso(at), uuid=f"p{at}")
+        unsaid = lambda mode: {"type": "permission-mode", "permissionMode": mode, "sessionId": self.CHAT}
+        old, late = self.now - 900, self.now - 100
+        work = lambda: sharing.named(self.profiles(), WORK)
+        for more, saved, status, mode in (
+                ([said("default", late)], "auto", None, "default"),
+                ([said("default", late), unsaid("default")], "acceptEdits", None, "default"),
+                ([said("acceptEdits", late)], "default", None, "acceptEdits"),
+                ([said("acceptEdits", old)], "default", None, "default"),   # (changed in the background, no message since)
+                ([said("default", old)], "acceptEdits", None, "acceptEdits"),
+                ([said("default", old), said("default", late)], "acceptEdits", None, "default"),
+                # which came last isn't known: the one that asks
+                ([said("acceptEdits", old), unsaid("default")], "acceptEdits", None, "default"),
+                ([said("default", old)], "acceptEdits", late, "default"),
+                ([said("acceptEdits", old)], "default", late, "default")):
+            with self.subTest(more=more, saved=saved, status=status):
+                self.replied(*more)
+                write(job, {"state": "done", "sessionId": self.CHAT, "respawnFlags": ["--permission-mode", saved, "--model", "opus"]})
+                os.utime(job, (self.now - 500, self.now - 500))
+                if status:
+                    self.ran(WORK, "claude-opus-5-5", "xhigh", status)
+                self.assertEqual(td.ran_with(self.home, work(), self.CHAT)["mode"], mode)
+        # (and so once it's shared)
+        self.replied(said("default", late))
+        write(job, {"state": "done", "sessionId": self.CHAT, "respawnFlags": ["--permission-mode", "auto"]})
+        os.utime(job, (self.now - 500, self.now - 500))
+        self.assertTrue(sharing.share_with_all(self.profiles(), self.CHAT, self.root, WORK, self.home)[0])
+        self.assertEqual(self.goes_on(PERSONAL)[0][:2], ["--permission-mode", "default"])
+
     def test_one_that_is_just_starting_counts_as_open(self):
         self.move(PERSONAL)
         # (as Claude is before it has a session file: its command line alone names the chat)
