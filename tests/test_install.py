@@ -81,6 +81,16 @@ class InstallTests(unittest.TestCase):
         self.assertIn("No Claude profile runs a status-line script", out.stdout)
         self.assertNotIn("not found:", out.stdout)
 
+    def test_it_says_whose_chats_it_shows_and_asks_where_claude_code_isnt(self):
+        env = {"HOME": str(self.home), "PATH": f"{self.bin}:{os.environ['PATH']}", "STUB_LOG": str(self.log),
+               "XDG_CURRENT_DESKTOP": "KDE", "TALPY_DEN_SYSTEM_UNITS": str(self.system_units)}
+        asked = subprocess.run(["bash", str(ROOT / "install.sh")], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+        self.assertEqual((asked.returncode, self.log.exists()), (0, False), asked.stderr)  # (nobody to say yes: nothing done)
+        self.assertIn("The Plasma widget shows Claude Code's chats only", asked.stdout)
+        self.assertIn("No Claude Code folder found here", asked.stdout)
+        (self.home / ".claude").mkdir()
+        self.assertNotIn("No Claude Code folder", self.install().stdout)
+
     def test_home_variable_and_no_last_newline(self):
         script = self.statusline("bash $HOME/.claude/statusline.sh", "#!/bin/bash\ninput=\"$(cat)\"")
         out = self.install()

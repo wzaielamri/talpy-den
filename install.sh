@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Install or upgrade Talpy Den (the Plasma widget, or the GNOME Shell
-# extension) and hook the Claude status line.
+# Install or upgrade Talpy Den's Plasma widget or GNOME Shell extension and hook
+# the Claude status line. Both are on hold and show Claude Code's chats only; the
+# app and the VS Code extension show every agent's: README.md, "Get it".
 #   ./install.sh              install/upgrade; add the status-line snippet and
 #                             (Plasma) the permission hook (asks first)
 #   ./install.sh --yes        same, without asking
@@ -40,7 +41,7 @@ for arg in "$@"; do
     --plasma) target=plasma ;;
     --gnome) target=gnome ;;
     --core) core_only=1 ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -227,6 +228,8 @@ if [ "$core_only" = 1 ]; then
   exit 0
 fi
 
+get_it="https://github.com/wzaielamri/talpy-den#get-it"
+
 # Plasma unless only GNOME is here, or both are and this is a GNOME session
 if [ -z "$target" ]; then
   if command -v kpackagetool6 >/dev/null; then
@@ -242,15 +245,16 @@ if [ -z "$target" ]; then
 fi
 
 if [ "$target" = plasma ] && ! command -v kpackagetool6 >/dev/null; then
-  echo "kpackagetool6 not found: Talpy Den needs KDE Plasma 6 (Plasma 5 isn't supported)," >&2
-  echo "or GNOME Shell 43/44 or 49 or newer (./install.sh --gnome)." >&2
+  echo "kpackagetool6 not found: the widget needs KDE Plasma 6 (Plasma 5 isn't supported)," >&2
+  echo "the GNOME extension GNOME Shell 43/44 or 49 or newer (./install.sh --gnome)." >&2
+  echo "The Talpy Den app runs on any desktop: $get_it" >&2
   exit 1
 fi
 if [ "$target" = gnome ] && ! command -v gnome-extensions >/dev/null; then
   echo "gnome-extensions not found: the GNOME version needs GNOME Shell 43/44 or 49 or newer." >&2
   exit 1
 fi
-command -v python3 >/dev/null || echo "warning: python3 not found; Talpy Den needs it to read Claude's files" >&2
+command -v python3 >/dev/null || echo "warning: python3 not found; Talpy Den needs it" >&2
 
 confirm() {
   [ "$yes" = 1 ] && return 0
@@ -261,6 +265,31 @@ confirm() {
   read -r -p "$1 [y/N] " reply
   [[ "$reply" =~ ^[Yy] ]]
 }
+
+# Whether a Claude Code folder is here
+claude_here() {
+  local dir
+  for dir in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$HOME"/.claude "$HOME"/.claude-*; do
+    [ -d "$dir" ] && return 0
+  done
+  return 1
+}
+
+# Said before either is installed: whose chats it shows, and that it has none to show here (one that's installed
+# already is upgraded without asking)
+if [ "$uninstall" = 0 ]; then
+  if [ "$target" = gnome ]; then
+    what="GNOME extension" installed="$HOME/.local/share/gnome-shell/extensions/$uuid"
+  else
+    what="Plasma widget" installed="$HOME/.local/share/plasma/plasmoids/$id"
+  fi
+  echo "The $what shows Claude Code's chats only (it's on hold at 1.24.1). For Codex, Gemini CLI,"
+  echo "GitHub Copilot and every other agent, install the Talpy Den app or the VS Code extension: $get_it"
+  if ! claude_here && [ ! -d "$installed" ]; then
+    echo "No Claude Code folder found here (~/.claude): the $what stays empty unless you show an SSH host or a container that has one."
+    confirm "Install the $what all the same?" || { echo "Nothing installed."; exit 0; }
+  fi
+fi
 
 # Whether VS Code has the extension $1 (publisher.name): a folder of it that
 # VS Code hasn't uninstalled (it keeps that one, named in .obsolete, until it
