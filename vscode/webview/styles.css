@@ -8372,6 +8372,12 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   z-index: 2001;
 }
 
+/* (the toasts: under every dialog over the page, the Agents page's (agents-dialog) too, whose buttons they'd cover in a
+   small window) */
+.dialog-layer.dialog-toast-layer {
+  z-index: 1980;
+}
+
 /* VS Code's live regions (util/aria.ts): off screen, as .monaco-aria-container (workbench.desktop.main.css) */
 .monaco-aria-container {
   position: absolute;

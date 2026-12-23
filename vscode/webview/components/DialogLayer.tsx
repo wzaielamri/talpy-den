@@ -11,7 +11,9 @@
 // - a message that isn't modal, and a task's progress: VS Code's toasts at the bottom right, the newest on top,
 //   TOASTS_SHOWN at once (older ones wait for room); one with no action, folded, goes after its level's TOAST_MS,
 //   counted from when it came while the page is visible (one with actions stays till it's answered: toastExpires);
-//   each said as it comes through VS Code's alert region, as its notifications are (util/aria.ts);
+//   each said as it comes through VS Code's alert region, as its notifications are (util/aria.ts); in a layer of their
+//   own, under every dialog over the page (the Agents page's too, AddAgent.tsx), whose buttons they'd cover in a small
+//   window, and none goes unseen there: they're still shown once it closes;
 // - a status message, and a task's progress in the "window": VS Code's status bar text, at the bottom left;
 // - the New Chat dialog (NewChatDialog.tsx), over the dimmed page as a modal message: its own keys. It's the one dialog VS
 //   Code's pages draw too (the rest are VS Code's own there).
@@ -163,7 +165,7 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
     if (soonest === null) return undefined;
     const timer = setTimeout(() => s.expire(Date.now(), (id) => {
       const el = toastEls.current.get(id);
-      return !!el && (el.matches(":hover") || el.contains(document.activeElement));
+      return !!el && (el.matches(":hover") || el.contains(document.activeElement) || !!document.querySelector("[aria-modal=true]"));
     }), soonest);
     return () => clearTimeout(timer);
   });
@@ -173,30 +175,35 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
   const windowProgress = s.status.filter((x) => x.d.kind === "progress");
   const message = [...s.status].reverse().find((x) => x.d.kind === "status");
   if (!s.picker && !s.newChat && !modal && !toasts.length && !s.status.length) return null;
+  const status = windowProgress.length > 0 || !!message;
   return (
-    <div class={"dialog-layer" + (windowProgress.length || message ? " with-status" : "") + (modal ? " with-modal" : "")} ref={layer}>
-      {windowProgress.length || message ? (
-        <div class="dialog-status" role="status">
-          {windowProgress.map((x) => (
-            <span class="dialog-status-item" key={x.d.id}>
-              <Spin />
-              <span>{x.d.kind === "progress" ? x.d.title : ""}</span>
-            </span>
-          ))}
-          {message && message.d.kind === "status" ? <StatusText key={message.d.id} text={message.d.text} /> : null}
-        </div>
-      ) : null}
+    <>
       {toasts.length ? (
-        <div class="dialog-toasts">
-          {toasts.map((t) => (
-            <Toast key={t.d.id} t={t} s={s} el={(el) => (el ? toastEls.current.set(t.d.id, el) : toastEls.current.delete(t.d.id))} />
-          ))}
+        <div class={"dialog-layer dialog-toast-layer" + (status ? " with-status" : "")}>
+          <div class="dialog-toasts">
+            {toasts.map((t) => (
+              <Toast key={t.d.id} t={t} s={s} el={(el) => (el ? toastEls.current.set(t.d.id, el) : toastEls.current.delete(t.d.id))} />
+            ))}
+          </div>
         </div>
       ) : null}
-      {s.picker ? <QuickInput key={s.picker.d.id} p={s.picker} s={s} under={!!modal} /> : null}
-      {s.newChat ? <NewChatDialog key={s.newChat.d.id} n={s.newChat} s={s} under={!!modal} /> : null}
-      {modal ? <ModalBox key={modal.id} d={modal} s={s} /> : null}
-    </div>
+      <div class={"dialog-layer" + (modal ? " with-modal" : "")} ref={layer}>
+        {status ? (
+          <div class="dialog-status" role="status">
+            {windowProgress.map((x) => (
+              <span class="dialog-status-item" key={x.d.id}>
+                <Spin />
+                <span>{x.d.kind === "progress" ? x.d.title : ""}</span>
+              </span>
+            ))}
+            {message && message.d.kind === "status" ? <StatusText key={message.d.id} text={message.d.text} /> : null}
+          </div>
+        ) : null}
+        {s.picker ? <QuickInput key={s.picker.d.id} p={s.picker} s={s} under={!!modal} /> : null}
+        {s.newChat ? <NewChatDialog key={s.newChat.d.id} n={s.newChat} s={s} under={!!modal} /> : null}
+        {modal ? <ModalBox key={modal.id} d={modal} s={s} /> : null}
+      </div>
+    </>
   );
 }
 

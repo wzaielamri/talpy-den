@@ -1656,6 +1656,38 @@ test("a toast is said through VS Code's alert region, there before it", skip, as
   await toast.waitFor({ state: "detached", timeout: 5000 });
 });
 
+// Add Agent… in a small window, as a question comes meanwhile (Keep all your chats? is one): it lies under the dialog,
+// which keeps its buttons, and is there to answer once the dialog is closed
+test("no toast covers the buttons of the Agents page's dialog in a small window; it's there once the dialog is closed", skip, async () => {
+  await page.locator(".empty-title").waitFor({ timeout: 30000 });
+  await gear();
+  await page.locator(".settings-page").waitFor({ timeout: 10000 });
+  await dashTo(440, 340);
+  try {
+    const open = page.locator(".agents-add");
+    await open.scrollIntoViewIfNeeded();
+    await open.click({ timeout: 20000 });
+    const add = page.locator(".agents-dialog .add-agent");
+    await add.locator('[data-agent="claude-code"]').click({ timeout: 20000 });
+    const signIn = add.getByRole("button", { name: "Sign In…", exact: true });
+    await signIn.waitFor({ timeout: 5000 });
+    await drawDialog({ kind: "message", id: 900041, level: "info", modal: false, text: "Claude Code deletes chats that haven't been used for 30 days. Keep all your chats instead?", actions: ["Keep All", "Not Now"] });
+    const toast = page.locator(".dialog-toast", { hasText: "Keep all your chats instead?" });
+    await toast.waitFor({ timeout: 10000 });
+    const [t, b] = [await rectOf(toast), await rectOf(signIn)];
+    assert.ok(t.top < b.bottom && t.bottom > b.top, `they share their place: ${JSON.stringify([t, b])}`);
+    await signIn.click({ trial: true, timeout: 2000 });
+    await add.getByRole("button", { name: "Close", exact: true }).last().click({ timeout: 2000 });
+    await add.waitFor({ state: "detached", timeout: 5000 });
+    await toast.getByRole("button", { name: "Not Now" }).click({ timeout: 2000 });
+    await toast.waitFor({ state: "detached", timeout: 5000 });
+  } finally {
+    if (await page.locator(".agents-dialog").count()) await page.keyboard.press("Escape");
+    await dashTo(440, 780);
+    await back().click();
+  }
+});
+
 // In the command menu Tab reaches what VS Code's quick input reaches (it has no Tab handler of its own: the
 // page's order; its active row shows its buttons, .monaco-list-row.focused .quick-input-list-entry-action-bar): the
 // list, then the active row's Remove from Recently Used, then round to the box; Enter there removes it
