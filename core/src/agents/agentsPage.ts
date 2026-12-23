@@ -55,7 +55,7 @@ import { vsCodeDataFolders } from "./acp/vscodeCopilot";
 import { FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
 import { stateDirOf } from "./acp/recordsPath";
 import { checkUrl, fetchJsonWith, findLocalServers, isLoopback, listModels, LOCAL_NAMES, serverId, serversOf, type FetchJson, type LocalKind, type ModelServer } from "./acp/servers";
-import { modelsUsed, moveChoices, setAdded, setDefaultAgent, setStarred, setStartsWith } from "./choices";
+import { modelsUsed, moveChoices, noteAdded, setAdded, setDefaultAgent, setStarred, setStartsWith } from "./choices";
 import { helperEnv } from "./claudeCode/backend";
 import { nameServerAgents } from "./info";
 
@@ -445,7 +445,8 @@ export class AgentsPage {
       case "add":
       case "remove":
         await setAdded(this.p.host, a.id, ask.act === "add");
-        if (ask.act === "remove") {
+        if (ask.act === "add") await noteAdded(this.p.host, a.id);
+        else {
           await moveChoices(this.p.host, a.id);
           this.options().forget([acpId(a.id)]);
         }
@@ -832,6 +833,7 @@ export class AgentsPage {
         if (ask.key) await keyring.clear(id).catch(() => false);
         throw e;
       }
+      await noteAdded(this.p.host, agentKeyOf(serverAgentId(id)));
       return "";
     }
     const was = mine.find((x) => x.id === ask.id);

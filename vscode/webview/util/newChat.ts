@@ -132,7 +132,7 @@ export function withEntry(form: NewChatForm, s: NewChatState, id: string): NewCh
   return !to || form.fixed || id === s.entry ? s : { ...on(form, s, to, to.machine), touched: true };
 }
 
-// Another machine: the same agent there (a Claude account by its name, else any of Claude's), else the default one
+// Another machine: the same agent there (a Claude account by its name, else any of Claude's), else the one it opens on
 // there, else its first
 export function withMachine(form: NewChatForm, s: NewChatState, id: string): NewChatState {
   if (form.fixed || id === s.machine || !form.machines.some((m) => m.id === id)) return s;

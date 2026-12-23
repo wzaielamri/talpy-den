@@ -2,7 +2,8 @@
 // chat starts with (newChatAgent), what each one's new chats start with (agentStartsWith; Claude's: its own three
 // settings) and the models starred (starredModels). An agent goes by its key (agents.ts agentKeyOf). Each write changes
 // that agent's entry alone: the others, one written by hand that isn't a value too, stay as they are. And, in the
-// window's state, the models its chats used last (modelsUsed) and whose the last chats were (lastUsed).
+// window's state, the models its chats used last (modelsUsed), whose the last chats were (lastUsed) and the agent added
+// last (lastAdded).
 
 import { CLAUDE_CODE } from "../agents";
 import type { HostServices } from "../host";
@@ -65,6 +66,17 @@ export async function noteUsed(host: StateHost, entry: string): Promise<void> {
   if (was[0] !== entry) await host.state.update(LAST_USED, [entry, ...was.filter((id) => id !== entry)].slice(0, LAST_KEPT));
 }
 
+// The agent you added last with Add Agent… (a Claude account: Claude Code), by its key ("": none): what New Chat opens on
+// till one was used
+const LAST_ADDED = "talpyDen.newChat.added";
+export function lastAdded(host: StateHost): string {
+  const v = host.state.get<unknown>(LAST_ADDED, "");
+  return typeof v === "string" ? v : "";
+}
+export async function noteAdded(host: StateHost, key: string): Promise<void> {
+  await host.state.update(LAST_ADDED, key || undefined);
+}
+
 // The models each agent's chats used last, by its key, newest first (MODELS_KEPT of each: some may be starred, or gone)
 const MODELS_USED = "talpyDen.modelsUsed";
 const MODELS_KEPT = 8;
@@ -91,14 +103,15 @@ export function setStarred(host: Host, key: string, model: string, on: boolean):
   });
 }
 
-/** What's chosen about an agent goes with it: under a new key (to: a model server's new address), the default and what
- * was used last with it; none: it's removed, and New Chat starts with the one used last where it started with it */
+/** What's chosen about an agent goes with it: under a new key (to: a model server's new address), the default, what was
+ * used last with it and that it was added last; none: it's removed, and New Chat starts with the one used last where it started with it */
 export async function moveChoices(host: Host & StateHost, from: string, to?: string): Promise<void> {
   if (host.settings.inspect("newChatAgent")?.global === from) await setDefaultAgent(host, to ?? "");
   const ofIt = `\tacp:${from}`;
   const last = lastUsed(host);
   if (last.some((id) => id.endsWith(ofIt)))
     await host.state.update(LAST_USED, last.flatMap((id) => (!id.endsWith(ofIt) ? id : to === undefined ? [] : `${id.slice(0, -ofIt.length)}\tacp:${to}`)));
+  if (lastAdded(host) === from) await noteAdded(host, to ?? "");
   const { [from]: used, ...others } = usedOf(host);
   if (used !== undefined) await host.state.update(MODELS_USED, to === undefined ? others : { ...others, [to]: used });
   for (const setting of ["agentStartsWith", "starredModels"]) {

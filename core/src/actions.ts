@@ -22,7 +22,7 @@ import { filedUnder } from "./agents/claudeCode/claudePanel";
 import { sessionDirs } from "./agents/claudeCode/live";
 import type { AgentChats, ClaudeRow } from "./agents/newChat";
 import type { AgentSearch } from "./agents/acp/offers";
-import { keepStarts, lastUsed, modelsUsed, noteModel, noteUsed, setStarred } from "./agents/choices";
+import { keepStarts, lastAdded, lastUsed, modelsUsed, noteModel, noteUsed, setStarred } from "./agents/choices";
 import { NewChatDialogForms, type OpensOn } from "./newChatForms";
 import { CLAUDE_OPTIONS } from "./shared/agentOptions";
 import { allShown, foundLines, showAll, wordsToFind } from "./agents/claudeCode/found";
@@ -1571,7 +1571,8 @@ export class Actions {
   // agent starts with too (keepStarts); another agent's starts its own there.
   // A task typed is offered again next time when it's cancelled, or its page goes; where it opened, too: but Claude Code's
   // tab, whose folder is the window's own (NewChatPlaceOffer), isn't what a dialog for another folder opens on. It opens on
-  // the agent and account the last one started with, unless a default agent is set. plan: its account's alone (given).
+  // the agent and account the last one started with, unless a default agent is set (none started yet: the agent added
+  // last, else the first by name). plan: its account's alone (given).
   // The agents are looked for as it opens: this computer's answer waited for briefly, each host's told to the dialog as
   // it comes. While it's open it follows the dashboard: an account that comes in, or can't start one any more, and a
   // machine that answers it (again), looked at then. on: what it opens on, else the default; first: a project's folder,
@@ -1626,7 +1627,7 @@ export class Actions {
       place: !elsewhere && NEW_CHAT_PLACES.includes(kept as NewChatPlace) ? (kept as NewChatPlace) : "talpy",
     }, claude, agents && search ? {
       entries: () => agents.entries(search, first && { host: host ?? "", folder: first }, asked), machines: search.machines, noteOn: (m) => search.noteOn(m),
-    } : undefined, this.settings.newChatAgent() ? on : { ...on, last: lastUsed(this.host) }, (e, model, starred) => setStarred(this.host, agentKeyOf(e.agent), model, starred), gone);
+    } : undefined, this.settings.newChatAgent() ? on : { ...on, last: lastUsed(this.host), added: lastAdded(this.host) }, (e, model, starred) => setStarred(this.host, agentKeyOf(e.agent), model, starred), gone);
     if (!plan && !going)
       forms.typed = (raw) => {
         const text = typedTask({ task: raw });

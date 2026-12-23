@@ -134,8 +134,8 @@ test("another machine: the same agent there, else the default one; nothing ready
   assert.equal(answerOf({ ...add, go: true }, f), null);
 });
 
-test("another machine where the agent New Chat starts with isn't ready: its default Claude account", () => {
-  const two = [claude("lab", "Claude (work)", lab), { ...claude("lab", "Claude (personal)", lab), defaultAccount: true as const }];
+test("another machine where the agent New Chat starts with isn't ready: the first one listed there", () => {
+  const two = [{ ...claude("lab", "Claude (personal)", lab), defaultAccount: true as const }, claude("lab", "Claude (work)", lab)];
   const f = form({ entries: [copilot, ...two], entry: COPILOT });
   const s = withMachine(f, initialState(f), "lab");
   assert.equal(s.entry, entryId("lab", "Claude (personal)"));

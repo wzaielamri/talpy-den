@@ -18,7 +18,7 @@ import { KEYRING_GONE, NO_KEY_FOUND, type Keyring } from "../src/agents/acp/keyr
 import { FEATURED, REGISTRY_FETCHED, REGISTRY_VERSION } from "../src/agents/acp/registry";
 import { KeptOptions } from "../src/agents/acp/options";
 import { serverId, type FetchJson } from "../src/agents/acp/servers";
-import { lastUsed, modelsUsed, noteModel, noteUsed } from "../src/agents/choices";
+import { lastAdded, lastUsed, modelsUsed, noteModel, noteUsed } from "../src/agents/choices";
 import { agentInfo } from "../src/agents/info";
 import type { HostState } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
@@ -184,7 +184,9 @@ test("Add and Remove write that agent's entry alone, whatever the machine shown,
   await hear({ type: "agentsPage", act: "load", host: "lab" });
   t = lastAgents(await hear({ type: "agentsPage", act: "add", host: "lab", agent: "goose" }));
   assert.deepEqual([fake.values.get("agents"), t.host, row(t, "goose").added], [{ cline: true, goose: true }, "lab", true], "on every machine");
+  assert.equal(lastAdded(fake), "goose");
   t = lastAgents(await hear({ type: "agentsPage", act: "remove", host: null, agent: "goose" }));
+  assert.equal(lastAdded(fake), "", "one removed isn't what New Chat opens on");
   t = lastAgents(await hear({ type: "agentsPage", act: "remove", host: null, agent: "cline" }));
   assert.deepEqual([fake.values.has("agents"), t.agents.some((a) => a.added)], [false, false], "its entry taken out, none left");
   // (an entry written by hand that isn't true: not added, and kept as it is)
@@ -850,6 +852,7 @@ test("model servers: a new address keeps the default, what its new chats start w
   fake.values.set("newChatAgent", was);
   fake.values.set("agentStartsWith", { [was]: { mode: "plan", model: "qwen" }, goose: { model: "g" } });
   fake.values.set("starredModels", { [was]: ["qwen"] });
+  assert.equal(lastAdded(fake), was);
   await noteModel(fake, was, "qwen");
   for (const id of ["\tw", `lab\tacp:${was}`]) await noteUsed(fake, id);
   const chosen = () => [fake.values.get("newChatAgent"), fake.values.get("agentStartsWith"), fake.values.get("starredModels")];
@@ -862,7 +865,7 @@ test("model servers: a new address keeps the default, what its new chats start w
   const told = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(a), name: "Box", url: b, key: null }));
   assert.deepEqual(chosen(), [now, { goose: { model: "g" }, [now]: { mode: "plan", model: "qwen" } }, { [now]: ["qwen"] }]);
   assert.deepEqual([told.servers[0].starts, told.servers[0].starred], [{ model: "qwen", effort: "", mode: "plan" }, ["qwen"]]);
-  assert.deepEqual([lastUsed(fake), modelsUsed(fake, was), modelsUsed(fake, now)], [[`lab\tacp:${now}`, "\tw"], [], ["qwen"]]);
+  assert.deepEqual([lastUsed(fake), modelsUsed(fake, was), modelsUsed(fake, now), lastAdded(fake)], [[`lab\tacp:${now}`, "\tw"], [], ["qwen"], now]);
 });
 
 // What an edit came to: a note of one that's done (ok: the page's window closes, the note on the page) or why it wasn't

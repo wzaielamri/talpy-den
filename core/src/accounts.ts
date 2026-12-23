@@ -12,6 +12,8 @@
 // isn't on runs at once (accounts.py --default there), as the widget's does.
 
 import type { AccountSwitch } from "./accountSwitch";
+import { CLAUDE_CODE } from "./agents";
+import { noteAdded } from "./agents/choices";
 import type { Backend } from "./agents/claudeCode/backend";
 import { DEMO_ONLY, demoOnly, wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
@@ -269,7 +271,10 @@ export class Accounts {
   // account there yet, Sign In… on ~/.claude is the first one's (Add Agent…'s Claude Code)
   async act(act: AccountAct, key: string, host?: string): Promise<void> {
     const listed = await this.known(host);
-    if (act === "login" && key === FIRST_ACCOUNT && listed && !listed.accounts.length && listed.canCheck) return this.login(key, host);
+    if (act === "login" && key === FIRST_ACCOUNT && listed && !listed.accounts.length && listed.canCheck) {
+      await noteAdded(this.host, CLAUDE_CODE.id);
+      return this.login(key, host);
+    }
     const a = listed?.accounts.find((o) => o.key === key);
     if (!listed || !a) return;
     if (act === "logout") return a.loggedIn ? this.logout(a, host) : undefined;
@@ -406,6 +411,7 @@ export class Accounts {
       host,
     );
     if (!this.said(r, `Couldn't add ${name}`, host) || typeof r.command !== "string") return;
+    await noteAdded(this.host, CLAUDE_CODE.id);
     if (!(await this.inTerminal(`login|${host ?? ""}|${r.key}`, `sign in to ${name}`, r.command, this.place(host)))) return;
     void this.host.message("info",
       noLinks(

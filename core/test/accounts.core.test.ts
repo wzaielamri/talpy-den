@@ -9,6 +9,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { Accounts, accountsAsk, type AccountInfo, type AccountsAsk, type AccountsTold } from "../src/accounts";
 import { AccountSwitch, type AccountsOpener } from "../src/accountSwitch";
+import { lastAdded } from "../src/agents/choices";
 import type { Backend } from "../src/agents/claudeCode/backend";
 import { DEMO_ONLY } from "../src/clientWords";
 import type { Dashboard } from "../src/dashboard";
@@ -214,7 +215,7 @@ test("act runs accounts.py's flag for each act; logout and remove ask first and 
   await first.act("login", ".claude");
   await first.act("login", ".claude", "lab");
   assert.deepEqual(none.calls.filter((c) => c.args[0] !== "--list"), [{ args: ["--login", ".claude", "--print-command"] }]);
-  assert.equal(terminals.runs.at(-1)?.key, "login||.claude");
+  assert.deepEqual([terminals.runs.at(-1)?.key, lastAdded(fake)], ["login||.claude", "claude-code"], "what New Chat opens on till one was used");
 });
 
 // Add and Log In…: the name (trimmed), the account to share with and the command, as Add Account… asks them, then the

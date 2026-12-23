@@ -193,8 +193,8 @@ test("one group per agent on the machine: its registry name, the featured agents
   ];
   const groups = acpGroups(chats, [], new Map(), "", NOW);
   assert.deepEqual(groups.map((g) => [g.id, g.name, g.title, g.agent, g.agentName]),
-                   [["acp:gemini@", "Gemini CLI", "Gemini CLI", GEMINI, "Gemini CLI"], ["acp:codex-acp@", "Codex", "Codex", CODEX, "Codex"]]);
-  const [gemini, codex] = groups;
+                   [["acp:codex-acp@", "Codex", "Codex", CODEX, "Codex"], ["acp:gemini@", "Gemini CLI", "Gemini CLI", GEMINI, "Gemini CLI"]]);
+  const [codex, gemini] = groups;
   assert.deepEqual(gemini.sessions.map((s) => s.chatId), ["g2", "g3", "g1"], "waiting first, then by start; a closed chat not listed");
   assert.equal(gemini.host, undefined);
   assert.ok(!("host" in gemini), "this computer's: no host");
@@ -221,7 +221,7 @@ test("an agent's recent chats: its own list and Talpy Den's records, the open on
   assert.equal(gemini.recentCount, 3);
   assert.deepEqual(gemini.recent[1], { key: chatKeyOf(HERE, GEMINI, "r1"), sessionId: "r1", name: "Its own title", cwd: "/work/api", cwdShort: "/work/api",
                                        lastActive: NOW - 4000, profile: "Gemini CLI", profileDir: GEMINI, shared: false });
-  assert.deepEqual(groups.map((g) => g.agent), [GEMINI, CODEX], "a record alone makes its agent's group");
+  assert.deepEqual(groups.map((g) => g.agent), [CODEX, GEMINI], "a record alone makes its agent's group");
   assert.equal(acpGroups([], records, new Map(), "", NOW, { recentMax: 1 })[0].recent.length, 1);
   // an agent you added, with nothing yet: its group, empty
   assert.deepEqual(acpGroups([], [], new Map(), "", NOW, { enabled: ["acp:opencode"] }).map((g) => [g.id, g.name, g.sessions.length, g.recent.length]),

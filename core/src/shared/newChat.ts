@@ -1,11 +1,11 @@
 // The New Chat dialog, the app's and VS Code's: what the core offers it (NewChatForm, built by actions.ts and agents/newChat.ts) and the one
-// answer the page gives back (NewChatAnswer), which the core starts. One list of agents for every machine: each Claude
-// account an entry of its own, then every other agent you added, each only where a chat with it can start now (it's
+// answer the page gives back (NewChatAnswer), which the core starts. One list of agents for every machine, by name: every
+// agent you added, each Claude account an entry of its own among them, then your model servers, each only where a chat with it can start now (it's
 // installed there and signed in); Add Agent… gets another one ready. The page (vscode/webview/components/
 // NewChatDialog.tsx) only draws the choices; the words about what happens where come from the core. Pure: the page
 // bundles it.
 
-import { isAcp, type AgentId } from "../agents";
+import { agentKeyOf, CLAUDE_CODE, isAcp, type AgentId } from "../agents";
 import { type AgentOptions, listOf, OPTION_KINDS, type StartsWith } from "./agentOptions";
 
 // Where the chat opens: Talpy Chat, a terminal, Claude Code's chat tab in VS Code
@@ -85,18 +85,29 @@ export const byName = <T extends { name: string }>(agents: readonly T[]): T[] =>
 
 export const entryId = (machine: string, what: string): string => `${machine}\t${what}`;
 
-// Which of those that can start, in their order, New Chat opens on: the default agent; where that one can't start (or it's
-// the one used last, and there's none yet), the machine's default Claude account; else the first
-type Startable = Pick<NewChatEntry, "id" | "machine" | "isDefault" | "defaultAccount">;
-export function defaultOf<T extends Startable>(ready: readonly T[]): T | undefined {
-  return ready.find((e) => e.isDefault) ?? ready.find((e) => e.defaultAccount) ?? ready[0];
+// A machine's entries as they're listed: the one New Chat starts with first (the default agent; else, last: the ones used
+// last, newest first, the last of them here), then by name, Claude's accounts side by side, the default one first, then
+// your model servers
+type Listed = Pick<NewChatEntry, "id" | "agent" | "name" | "isDefault" | "defaultAccount">;
+export function listed<T extends Listed>(entries: readonly T[], last: readonly string[] = []): T[] {
+  const top = entries.find((e) => e.isDefault)?.id ?? last.find((id) => entries.some((e) => e.id === id));
+  const rank = (e: T) => (e.id === top ? 0 : e.agent.startsWith("acp:server-") ? 2 : 1);
+  const own = (e: T) => (e.agent === CLAUDE_CODE.id ? CLAUDE_CODE.name : e.name);
+  return [...entries].sort((a, b) => rank(a) - rank(b) || own(a).localeCompare(own(b), "en") || Number(!!b.defaultAccount) - Number(!!a.defaultAccount));
+}
+
+// Which of those that can start, as listed, New Chat opens on: the default agent; where that one can't start (or it's the
+// one used last, and there's none yet), the agent added last (added: its settings' key), else the first
+type Startable = Pick<NewChatEntry, "id" | "agent" | "machine" | "isDefault">;
+export function defaultOf<T extends Startable>(ready: readonly T[], added = ""): T | undefined {
+  return ready.find((e) => e.isDefault) ?? ready.find((e) => agentKeyOf(e.agent) === added) ?? ready[0];
 }
 
 // So on a machine (none asked for: this computer, or another where nothing here can start); not: the entry left out while
 // another there can start (the chat's own, for Continue With…)
-export function opensOnOf<T extends Startable>(ready: readonly T[], machine?: string, not?: string): T | undefined {
+export function opensOnOf<T extends Startable>(ready: readonly T[], machine?: string, not?: string, added?: string): T | undefined {
   const there = ready.filter((e) => e.machine === (machine ?? ""));
-  return defaultOf(there.filter((e) => e.id !== not)) ?? there[0] ?? (machine === undefined ? defaultOf(ready) : undefined);
+  return defaultOf(there.filter((e) => e.id !== not), added) ?? there[0] ?? (machine === undefined ? defaultOf(ready, added) : undefined);
 }
 
 // A machine of the dialog's Machine menu; note: why nothing (more) is listed there yet ("Checking…", "Didn't answer")
@@ -111,7 +122,7 @@ export interface NewChatForm {
   plan: boolean; // a plan it carries out: its first message is the plan's (so a task is there already)
   task: string; // the task to start with as the box opens (the one left unsent last time)
   machines: NewChatMachine[]; // this computer first
-  entries: NewChatEntry[]; // by machine, in their order; Claude's accounts first on each
+  entries: NewChatEntry[]; // by machine, in their order, each machine's as listed
   entry: string; // the entry it opens on ("": none can start yet, or the one asked for isn't known yet)
   machine: string; // the machine it opens on
   fixed: boolean; // the agent can't change (a plan's: its Claude account's)
