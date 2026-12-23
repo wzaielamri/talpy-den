@@ -99,7 +99,7 @@ const FOLDERS_KEPT = 4; // (the newest: a folder may have 20000 files)
 // memory), its folder's files after @, and your prompts there after your own of the chat (pane.py --complete for the
 // folder on its machine, no chat named; kept as last read, for the chat's other page and while they're read again)
 export class AgentFolders {
-  private readonly kept = new Map<string, { files: string[]; history: string[] }>();
+  private readonly kept = new Map<string, { files: string[]; linked: string[]; history: string[] }>();
 
   constructor(private readonly p: { pane(args: string[], timeout: number): Promise<Record<string, any>>; configDirArgs(): string[] }) {}
 
@@ -117,15 +117,17 @@ export class AgentFolders {
       if (r.ok) {
         const texts = (list: unknown) => (Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : []);
         this.kept.delete(key);
-        this.kept.set(key, { files: texts(r.files), history: texts(r.history) });
+        const files = texts(r.files), none = Array.isArray(r.noLink) ? new Set(texts(r.noLink)) : null;
+        this.kept.set(key, { files, linked: none ? files.filter((f) => !none.has(f)) : [], history: texts(r.history) });
         if (this.kept.size > FOLDERS_KEPT) this.kept.delete(this.kept.keys().next().value!);
       }
     }
     return this.offers(driver, chat);
   }
 
-  files(driver: ChatDriver, chat: ChatRef): readonly string[] {
-    return this.kept.get(folderKey(driver, chat))?.files ?? [];
+  // Those a message that names them goes with a link to, on a host or in a container (links.ts: here, it looks itself)
+  linked(driver: ChatDriver, chat: ChatRef): readonly string[] {
+    return this.kept.get(folderKey(driver, chat))?.linked ?? [];
   }
 }
 
@@ -136,8 +138,8 @@ function folderKey(driver: ChatDriver, chat: ChatRef): string {
 // Your message to another agent's chat, through its driver: your pictures in it ([Image: path], as the box puts them:
 // picturesIn) go with it, read from Talpy Den's pictures folder (dir), "[Image #1]" where each was; a path elsewhere
 // stays as it is. Each is looked at before any is read: an agent that takes none, one gone, one too big, all of them
-// too big together, refused first. The files it names go with it as links (links.ts; listed: its folder's, as last
-// read). What you wrote goes with it as its draft (the box gets it back should it not go)
+// too big together, refused first. The files it names go with it as links (links.ts; listed: AgentFolders.linked).
+// What you wrote goes with it as its draft (the box gets it back should it not go)
 export async function sendThrough(driver: ChatDriver, chat: ChatRef, text: string, how: SendHow, dir: string, listed: readonly string[] = []): Promise<SendResult> {
   const files = picturesIn(text).map((p) => ({ token: `[Image: ${p}]`, file: path.resolve(p), mime: PICTURE_MIME[path.extname(p).toLowerCase()] }))
     .filter((x) => !!x.mime && x.file.startsWith(dir + path.sep));

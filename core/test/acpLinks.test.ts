@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { fileLinks, withoutLinks } from "../src/agents/acp/links";
+import { fileLinks, LINK_BYTES, withoutLinks } from "../src/agents/acp/links";
 
 test("a file named with @ in the chat's folder is a link, once; another word, a folder, a file outside it: none", async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-links-")));
@@ -19,6 +19,10 @@ test("a file named with @ in the chat's folder is a link, once; another word, a 
                      [["app.ts", "src/app.ts"], ["README.md", "README.md"], ["my notes.md", "src/my%20notes.md"]]);
     assert.deepEqual(await named(`Ask @someone about @src, @types/node, me@Makefile, @../secret.txt, @${root}/secret.txt and @out.txt`), []);
     assert.deepEqual(await named(`See @${cwd}/README.md`), [["README.md", "README.md"]]);
+    // (one an agent could fill the chat's context with goes by its name alone)
+    fs.writeFileSync(path.join(cwd, "server.log"), "x".repeat(LINK_BYTES + 1));
+    fs.writeFileSync(path.join(cwd, "data.csv"), "x".repeat(LINK_BYTES));
+    assert.deepEqual(await named("Why does @server.log show timeouts, not @data.csv?"), [["data.csv", "data.csv"]]);
     // on another machine: the files its folder is known to have
     assert.deepEqual(await fileLinks("See @lib/x.py and @README.md", "/srv/app", "lab", ["lib/x.py"]), [{ uri: "file:///srv/app/lib/x.py", name: "x.py" }]);
     assert.deepEqual(await fileLinks("See @lib/x.py", "", ""), []);

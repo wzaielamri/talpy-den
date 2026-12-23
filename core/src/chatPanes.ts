@@ -868,7 +868,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
 
   // Your message to another agent's chat, through its driver, with your pictures in it (agents/acp/panes.ts sendThrough)
   private driverSend(driver: ChatDriver, chat: ChatRef, text: string, how: SendHow): Promise<SendResult> {
-    return acpPanes().sendThrough(driver, chat, text, how, picturesDir(this.host.environment.variables), this.folders().files(driver, chat));
+    return acpPanes().sendThrough(driver, chat, text, how, picturesDir(this.host.environment.variables), this.folders().linked(driver, chat));
   }
 
   // Your message to a chat as pane.py --send sends it (session and movedTo: its row now, findPaneRow's)

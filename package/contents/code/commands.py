@@ -18,6 +18,8 @@ Python 3.7+ and the standard library only (the SSH host backend too).
 """
 import os
 import re
+import stat
+import time
 from pathlib import Path
 
 import talpy_den as td
@@ -126,6 +128,8 @@ def typed_kinds():
 COMPLETE_FILES_MAX = 20000
 COMPLETE_HISTORY_MAX = 200
 COMMAND_FILES_MAX = 500
+LINK_BYTES = 256 * 1024   # (a longer file goes by its name alone: core's agents/acp/links.ts)
+LINK_LOOK_S = 2.0
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache", "dist", "build", ".tox",
              ".cache", "target", ".gradle", ".idea"}
 
@@ -220,6 +224,35 @@ def project_files(cwd):
     return files, False
 
 
+def not_linked(cwd, files):
+    """Those of files (project_files') that a message to another agent has no
+    link to, as on this computer (core: agents/acp/links.ts): a link that
+    leads out of the folder, no plain file, one that's gone, one over
+    LINK_BYTES. On a slow disk also those not looked at within LINK_LOOK_S."""
+    root = os.path.realpath(cwd)
+    inside, folders, out = root.rstrip("/") + "/", {}, []
+    end = time.monotonic() + LINK_LOOK_S
+    for i, name in enumerate(files):
+        if i % 256 == 0 and time.monotonic() > end:
+            return out + files[i:]
+        folder, path = os.path.dirname(name), os.path.join(root, name)
+        try:
+            st = os.lstat(path)
+            if stat.S_ISLNK(st.st_mode):
+                real = os.path.realpath(path)
+                st, ok = os.stat(real), real.startswith(inside)
+            else:
+                if folder not in folders:   # (one git still names a file in can be a link by now)
+                    folders[folder] = (os.path.realpath(os.path.join(root, folder)) + "/").startswith(inside)
+                ok = folders[folder]
+            if ok and stat.S_ISREG(st.st_mode) and st.st_size <= LINK_BYTES:
+                continue
+        except OSError:
+            pass
+        out.append(name)
+    return out
+
+
 def past_prompts(profiles, cwd):
     """Your prompts in that folder (or the one it's in: a chat that started
     there and went into it), newest first, each once (the history.jsonl of
@@ -283,13 +316,16 @@ def completions(profile, cwd, started=None):
             "files": files, "filesCut": cut, "history": past_prompts([profile], cwd)}
 
 
-def folder_completions(profiles, cwd):
+def folder_completions(profiles, cwd, remote=False):
     """--complete - for a folder, no profile named: what the box of any
     agent's chat there offers (its / commands are its agent's own), with no
     Claude on that computer too: the folder's files, and your prompts there
-    from every Claude account (profiles)."""
+    from every Claude account (profiles). remote: on a host or in a
+    container, whose files can't be looked at as a message goes: noLink has
+    those it gets no link to (not_linked)."""
     files, cut = project_files(cwd)
-    return {"ok": True, "cwd": cwd, "commands": [], "typed": {}, "files": files, "filesCut": cut, "history": past_prompts(profiles, cwd)}
+    return {"ok": True, "cwd": cwd, "commands": [], "typed": {}, "files": files, "filesCut": cut, "history": past_prompts(profiles, cwd),
+            **({"noLink": not_linked(cwd, files)} if remote else {})}
 
 
 # ---------------------------------------------------------------- commands in the conversation

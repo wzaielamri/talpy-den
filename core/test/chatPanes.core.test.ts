@@ -2938,7 +2938,7 @@ test("an agent's chat: @ offers its folder's files, / its own commands before th
     args[0] === "--complete" ? (asked.push(args), new Promise((done) => answers.push(done))) : pane(args);
   panes.agents = () => agents.host;
   const commands = [{ name: "/review", about: "Review the changes", kind: "Gemini CLI" }];
-  const there = { commands, files: ["src/app.ts", "a b.md"], history: ["Fix the tests", "Run them"] };
+  const there = { commands, files: ["src/app.ts", "a b.md", "out.md"], history: ["Fix the tests", "Run them"] };
   try {
     panes.open(agentRef(agents, { host: "lab" }));
     const page = surfaces.opened[0];
@@ -2947,7 +2947,7 @@ test("an agent's chat: @ offers its folder's files, / its own commands before th
     await until(() => answers.length === 1, 2000);
     assert.deepEqual(asked, [["--complete", "-", "--cwd", "/w/app", "--host", "lab"]]);
     assert.deepEqual(page.of("offers").map((o) => o.offers), [{ commands, files: [], history: ["Fix the tests"] }]);
-    answers[0]({ ok: true, commands: [{ name: "/config" }], files: there.files, history: ["Run them", "Fix the tests"] });
+    answers[0]({ ok: true, commands: [{ name: "/config" }], files: there.files, noLink: ["out.md"], history: ["Run them", "Fix the tests"] });
     await until(() => page.of("offers").length === 2, 2000);
     assert.deepEqual(page.of("offers")[1].offers, there);
     page.say({ type: "complete" });
@@ -2955,10 +2955,18 @@ test("an agent's chat: @ offers its folder's files, / its own commands before th
     answers[1]({ ok: false, message: "lab didn't answer" });
     await until(() => page.of("offers").length === 3, 2000);
     assert.deepEqual(page.of("offers")[2].offers, there);
-    // (a message that names one goes with its link; one of a name that isn't there, without)
-    await panes.send(agentRef(agents, { host: "lab" }), 'See @src/app.ts, @"a b.md" and @types/node', "auto", false);
+    // (a message that names one goes with its link; one that gets none there, or of a name that isn't there, without)
+    await panes.send(agentRef(agents, { host: "lab" }), 'See @src/app.ts, @"a b.md", @out.md and @types/node', "auto", false);
     assert.deepEqual(agents.files, ["file:///w/app/src/app.ts", "file:///w/app/a%20b.md"]);
-    assert.equal(agents.asked.at(-1)![2], 'See @src/app.ts, @"a b.md" and @types/node');
+    assert.equal(agents.asked.at(-1)![2], 'See @src/app.ts, @"a b.md", @out.md and @types/node');
+    // (which get one isn't known, from an answer that doesn't say: none)
+    page.say({ type: "complete" });
+    await until(() => answers.length === 3, 2000);
+    answers[2]({ ok: true, commands: [], files: there.files, history: [] });
+    await until(() => page.of("offers").length === 4, 2000);
+    agents.files.length = 0;
+    await panes.send(agentRef(agents, { host: "lab" }), "See @src/app.ts", "auto", false);
+    assert.deepEqual(agents.files, []);
   } finally {
     panes.dispose();
   }

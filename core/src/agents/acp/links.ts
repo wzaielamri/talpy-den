@@ -3,8 +3,11 @@
 // where the text alone has it look for it; the text stays as you typed it.
 // - Only a file that's there, in the chat's folder: on this computer as the file system has it (a link in the folder
 //   that leads out of it: none), on a host or in a container by the folder's files as Talpy Den last read them there
-//   (listed). Any other @word, a folder, a file elsewhere: its text alone. A message may hold words that aren't yours (a
-//   summary Continue With… made), so a name in it never points an agent out of the chat's own folder.
+//   (listed: without what would have no link here, commands.py not_linked). Any other @word, a folder, a file elsewhere:
+//   its text alone. A message may hold words that aren't yours (a summary Continue With… made), so a name in it never
+//   points an agent out of the chat's own folder.
+// - None for a file over LINK_BYTES: an agent may put a linked file whole into the message (goose does), and a long log
+//   would fill the chat's context. From its name the agent reads the part it needs.
 // - Each file once, LINKS_MAX of them.
 // An agent gives them back as it repeats or replays your message, as links or as the text it made of them: that adds
 // nothing to your words (isNamed, withoutLinks).
@@ -16,6 +19,7 @@ import type { FileLink } from "../../chatDriver";
 import { fileMentions } from "../../shared/pane";
 
 export const LINKS_MAX = 50;
+export const LINK_BYTES = 256 * 1024; // (commands.py's too)
 
 export async function fileLinks(text: string, cwd: string, machine: string, listed: readonly string[] = []): Promise<FileLink[]> {
   const named = fileMentions(text);
@@ -39,7 +43,9 @@ export async function fileLinks(text: string, cwd: string, machine: string, list
 async function fileIn(folder: string, file: string): Promise<boolean> {
   try {
     const real = await fs.promises.realpath(file);
-    return !!folder && real.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep) && (await fs.promises.stat(real)).isFile();
+    if (!folder || !real.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep)) return false;
+    const st = await fs.promises.stat(real);
+    return st.isFile() && st.size <= LINK_BYTES;
   } catch {
     return false; // (not there)
   }

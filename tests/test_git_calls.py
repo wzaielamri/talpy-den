@@ -179,6 +179,38 @@ class GitCallsTests(PaneFixture):
         self.assertEqual(sorted(commands_py.project_files(str(self.folder))[0]),
                          [".gitignore", "readme.md", "src/a.py", "src/deep/b.py", "src/new.py"])
 
+    def test_the_files_a_message_has_no_link_to(self):
+        # (an agent's chat on a host or in a container: as on this computer, nothing that leads out of the folder)
+        secret = self.home / "out/key.txt"
+        write(secret, "x\n")
+        write(self.home / "out/deep/b.py", "x\n")
+        (self.folder / "notes.md").symlink_to(secret)
+        (self.folder / "outdir").symlink_to(secret.parent)
+        (self.folder / "near.md").symlink_to("a.py")
+        write(self.folder / "a.py", "x\n")
+        write(self.folder / "deep/b.py", "x\n")
+        write(self.folder / "gone.py", "x\n")
+        write(self.folder / "server.log", "x" * (commands_py.LINK_BYTES + 1))
+        os.mkfifo(str(self.folder / "pipe.md"))
+        self.git(self.folder, "init", "-q")
+        self.git(self.folder, "add", "-A")
+        (self.folder / "gone.py").unlink()
+        shutil.rmtree(str(self.folder / "deep"))
+        (self.folder / "deep").symlink_to(secret.parent / "deep")   # (git names the file in it still)
+        for args, listed in (((), None), (("--remote",), ["deep/b.py", "gone.py", "notes.md", "outdir", "server.log"])):
+            got = self.cli("--complete", "-", "--cwd", str(self.folder), *args)
+            self.assertIn("notes.md", got["files"])
+            self.assertEqual(sorted(f for f in got["noLink"] if f != "deep") if "noLink" in got else None, listed)
+        # no git: a walk, which has the pipe
+        with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}):
+            got = self.cli("--complete", "-", "--cwd", str(self.folder), "--remote")
+        self.assertEqual(set(got["files"]) - set(got["noLink"]), {f for f in got["files"] if f in ("a.py", "near.md") or f.startswith(".git/")})
+        self.assertIn("pipe.md", got["noLink"])
+        # (a slow disk: the ones not looked at in time)
+        files = ["a.py"] * 300
+        with mock.patch.object(commands_py, "LINK_LOOK_S", -1):
+            self.assertEqual(commands_py.not_linked(str(self.folder), files), files)
+
 
 if __name__ == "__main__":
     unittest.main()
