@@ -42,7 +42,7 @@ The folders are `$XDG_CACHE_HOME`, `$XDG_STATE_HOME`, `$XDG_DATA_HOME` and `$XDG
 | `reviewed.json` | The chats you marked reviewed, and when | 60 days |
 | `seen.json`, `bookmarks/`, `side-questions/` | *Since you last looked*, bookmarks and side questions (above) | The newest 500; until you remove them or delete the chat |
 | `find-replies/`, `replies/` | The replies **Find a Chat** searches, and your short messages for *Suggest replies* (above) | Until the transcript is gone; 60 days |
-| `turns/`, `shells/` | Where a long turn's message is in the transcript; the commands a chat left running in the background | 30 days; `shells/` stays |
+| `turns/`, `shells/` | Where a long turn's message is in the transcript; the commands a chat left running in the background | 30 days |
 | `images/` | Pictures you paste, and those Talpy Chat shows (above) | 30 days |
 | `changes/`, `agent-runs/` | The files of a comparison; the subagent runs and plans you opened (above) | A day |
 | `dictation/` | A recording while you dictate | Until it's written down, an hour at most |
