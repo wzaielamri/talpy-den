@@ -59,7 +59,7 @@ function spyKeyring(o: { available?: boolean; lookupFails?: boolean; clearFails?
 // The section's core over a FakeHost: this computer found as found says (a stand-in search; lab answers with labFound),
 // the hosts shown (lab), its own state folder, a keyring and a fetch of its own (models: each address's model list)
 function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; models?: Record<string, string[]>; acp?: Partial<AcpHost>; runners?: string[];
-                     install?: AgentsPagePorts["install"]; slow?: Record<string, Promise<void>>; client?: "app" | "vscode" } = {}) {
+                     install?: AgentsPagePorts["install"]; slow?: Record<string, Promise<void>>; client?: "app" | "vscode"; demo?: boolean } = {}) {
   forgetFound();
   const fake = new FakeHost({ client: o.client ?? "app" });
   fake.answer.message = (_text, actions) => (actions.includes("Remove") ? "Remove" : undefined); // (a server's Remove…: yes)
@@ -80,6 +80,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
   const ports: AgentsPagePorts = {
     host: fake,
     state: () => ({ status: null, hosts: [{ name: "lab", ok: true, result: { groups: [] } } as unknown as HostState] }),
+    demo: () => !!o.demo,
     backendJson: async () => null,
     env: () => ({ PATH: "", HOME: root, XDG_CONFIG_HOME: config }),
     stateDir: () => stateDir,
@@ -900,4 +901,25 @@ test("model servers: one added while a slow one is asked for its models is liste
   go();
   const last = [lastServers(await loading), lastServers(await adding)];
   for (const t of last) assert.deepEqual([t.checking, t.servers.map((s) => [s.name, s.models])], [false, [["Slow", ["big"]], ["Fast", ["qwen"]]]]);
+});
+
+test("with the demo data on, the page says so: none of your agents or servers, nothing looked for, asked or done", async () => {
+  const url = "https://models.example/v1";
+  const { hear, fake, fetched, signIns } = pageOf({ demo: true, found: [], models: { [url]: ["m"] } });
+  fake.values.set("agents", { gemini: true });
+  fake.values.set("modelServers", [{ name: "Work", url }]);
+  const demo = /^Demo mode:/;
+  for (const host of [null, "lab"]) {
+    const [t, ...more] = await hear({ type: "agentsPage", act: "load", host });
+    assert.ok(t.type === "agentsPage" && !more.length);
+    assert.deepEqual([t.host, t.agents, t.servers, t.checking, demo.test(t.problem ?? "")], [host, [], [], false, true]);
+  }
+  const [s] = await hear({ type: "agentServers", act: "load" });
+  assert.ok(s.type === "agentServers");
+  assert.deepEqual([s.servers, s.local, s.said], [[], [], undefined]);
+  const [added] = await hear({ type: "agentServers", act: "add", name: "New", url, key: "" });
+  assert.match(added.said ?? "", demo);
+  await hear({ type: "agentsPage", act: "signIn", host: null, agent: "gemini" });
+  await hear({ type: "agentsPage", act: "remove", host: null, agent: "gemini" });
+  assert.deepEqual([fetched, signIns, fake.values.get("agents"), (fake.values.get("modelServers") as unknown[]).length], [[], [], { gemini: true }, 1]);
 });

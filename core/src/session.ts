@@ -18,6 +18,7 @@ import type { AcpHost } from "./agents/acp/host";
 import type { AgentsPage } from "./agents/agentsPage";
 import type { WorkerPool } from "./agents/claudeCode/worker";
 import { ChatPanes } from "./chatPanes";
+import { demoOnly } from "./clientWords";
 import { Dashboard } from "./dashboard";
 import { CHAT_ID, chatProfileOf, DashboardPages } from "./dashboardPages";
 import { dictationModels } from "./dictation";
@@ -225,7 +226,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     if (agentsPage) return agentsPage;
     const { agentsPageOf: pageOf } = require("./agents/agentsPage") as typeof import("./agents/agentsPage");
     return (agentsPage = pageOf({
-      host, state: () => dash.state(), backendJson: (argv, ms) => backend.helperJson(argv, ms),
+      host, state: () => dash.state(), demo: () => dash.demo, backendJson: (argv, ms) => backend.helperJson(argv, ms),
       agents: () => options.agents?.(), agentsIfMade: () => options.agentsIfMade?.(),
       signIn: (agent, methodId, h) => actions.agentSignIn(agent, methodId, h),
       installAgent: (id, name, h) => actions.agentInstall(id, name, h),
@@ -235,7 +236,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   };
   // Default Agent…, a pick list (agents/defaultAgent.ts): none, said, where the agents' code can't be loaded
   const pickDefaultAgent = async (): Promise<void> => {
-    if (!actions.withAgents) return;
+    if (demoOnly(dash, host) || !actions.withAgents) return;
     const { pickDefaultAgent: pick } = require("./agents/defaultAgent") as typeof import("./agents/defaultAgent");
     return pick({ host, page: agentsPageOf(), claude: () => actions.claudeRows(true), makeDefaultAccount: async (group) => void (await account.switchTo(group)) });
   };

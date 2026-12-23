@@ -189,7 +189,7 @@ export function AgentsPage({ shown, adding = null, post, hidden = false, fileBro
       </div>
       {now?.problem ? <div class="agent-card-line outside error" role="alert">{now.problem}</div> : null}
       {now?.said && !saidOn && !window_ ? <div class="agent-card-line outside" aria-live="polite">{now.said}</div> : null}
-      <ClaudeCard host={host} told={accounts[host ?? ""]} claude={last?.claude} post={post} onAdd={() => openWindow({ step: "claude" }, "claude-code")}
+      <ClaudeCard host={host} told={accounts[host ?? ""]} claude={last?.claude} above={now?.problem} post={post} onAdd={() => openWindow({ step: "claude" }, "claude-code")}
         onPick={(kind, value) => choose({ act: "startsWith", key: "claude-code", kind, value })} onStar={(model, starred) => choose({ act: "star", key: "claude-code", model, on: starred })} />
       {added.map((r) => {
         const working = acting === r.id || now?.busy === r.id;

@@ -963,6 +963,62 @@ test("the dialog keeps a cancelled task and where it opened last; its options ar
   assert.deepEqual([starred, app.fake.values.get("starredModels")], [["sonnet"], { "claude-code": ["sonnet"] }]);
 });
 
+// The task as it's typed is kept when its page goes before the dialog is answered (moved, closed, loaded again), and is in
+// the next one, asked for while that's open too; a plan's and a chat's summary (Continue With…) aren't told
+test("the task typed is kept though the dialog's page goes, and while another New Chat is asked for", async () => {
+  const s = setup({ groups: [withFolders()] });
+  const typing: NewChatForms[] = [];
+  const gone: (() => void)[] = [];
+  s.fake.answer.newChat = (_, later) => (typing.push(later!), new Promise((done) => gone.push(() => done(undefined))));
+  const first = s.actions.newChat();
+  await until(() => typing.length === 1);
+  typing[0].typed!("Fix the fl");
+  typing[0].typed!("Fix the flaky test\n");
+  typing[0].typed!({ not: "text" });
+  const second = s.actions.newChat();
+  await until(() => typing.length === 2);
+  assert.equal(s.fake.recorded.newChats[1].task, "Fix the flaky test");
+  gone.forEach((go) => go());
+  await Promise.all([first, second]);
+  s.fake.answer.newChat = (form, later) => {
+    assert.equal(later!.typed, undefined, "a plan's own words stay its own");
+    return answer(form, { go: false, task: "with tests" });
+  };
+  await s.actions.newChat("w", undefined, { slug: "p", title: "Split it", profileDir: ".claude-work", cwd: "/w/app" } as never);
+  s.fake.answer.newChat = () => undefined;
+  await s.actions.newChat();
+  assert.deepEqual([s.fake.recorded.newChats.at(-1)!.task, s.errors], ["Fix the flaky test", []]);
+});
+
+// VS Code: Claude Code's chat tab always starts in the window's own folder, so a New Chat asked for in another one (a
+// project's New Chat Here, a plan's) doesn't open on it though it was picked last, which it still was for the next one
+test("VS Code: a New Chat for another folder than the window's doesn't open on Claude Code's tab", async () => {
+  const s = setup({ groups: [withFolders()] });
+  s.editor.claudePanelAvailable = async () => true;
+  s.fake.folders = [{ name: "app", path: "/w/app", remote: false, uri: "file:///w/app" }];
+  const { forms, answers } = answering(s.fake);
+  const panel = (form: NewChatForm) => answer(form, { place: "panel" });
+  answers.push(panel);
+  await s.actions.newChat();
+  assert.deepEqual([forms[0].place, s.opened], ["talpy", []]);
+  // the project's folder: in Talpy Chat, there
+  const notes = { path: "/w/notes", short: "~/notes" };
+  answers.push((form) => answer(form, { place: form.place }));
+  await s.actions.newChat(undefined, "", undefined, undefined, notes);
+  assert.deepEqual([forms[1].place, forms[1].entries[0].account.folders[0].path], ["talpy", "/w/notes"]);
+  answers.push(panel);
+  await s.actions.newChat("w", undefined, { slug: "p", title: "Split it", profileDir: ".claude-work", cwd: "/w/notes" } as never);
+  // the window's own, and none asked for: where the last one opened
+  await s.actions.newChat(undefined, "", undefined, undefined, { path: "/w/app", short: "~/app" });
+  await s.actions.newChat();
+  assert.deepEqual(forms.slice(2).map((f) => f.place), ["talpy", "panel", "panel"]);
+  // another place picked there: the last one from then on
+  answers.push((form) => answer(form, { place: "terminal" }));
+  await s.actions.newChat(undefined, "", undefined, undefined, notes);
+  await s.actions.newChat();
+  assert.equal(forms.at(-1)!.place, "terminal");
+});
+
 // Ultracode, right after Max, is an effort a new chat starts with: claude --effort ultracode (Extra high
 // with ultracode on, as Claude Code takes it), on every way one starts: the app's dialog (Talpy Chat, a terminal, a task
 // with no window, an SSH host's) and by the newChatEffort setting (New Chat Here); the setting's

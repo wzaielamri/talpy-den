@@ -64,7 +64,8 @@ export type DialogPageMessage =
   // after its time). A live pick's: Enter (its indices: what's picked, told just before as dialogSelection), or null:
   // hidden. A New Chat dialog's: newChat (go false: cancelled), or none (gone with its page)
   | { type: "dialogAnswer"; id: number; index?: number | null; indices?: number[] | null; value?: string | null; newChat?: NewChatAnswer }
-  // typed: an input's (to validate) or a live pick's
+  // typed: an input's (to validate), a live pick's, or a New Chat dialog's task so far (a moment after the last key):
+  // kept should its page go
   | { type: "dialogValue"; id: number; value: string }
   // a live pick's: the row under the cursor, the rows ticked (or picked), of the items of that version
   | { type: "dialogActive"; id: number; version: number; indices: number[] }

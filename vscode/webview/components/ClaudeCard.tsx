@@ -26,8 +26,9 @@ export function gotAccountsPage(m: AccountsTold): void {
   accountsTold.set({ ...accountsTold.get(), [m.host ?? ""]: m });
 }
 
-export function ClaudeCard({ host, told, claude, post, onAdd, onPick, onStar }: {
-  host: string | null; told: AccountsTold | undefined; claude: AgentsTold["claude"] | undefined; post: (m: WebviewMessage) => void; onAdd(): void;
+// (above: the page's own problem line, which isn't said twice)
+export function ClaudeCard({ host, told, claude, above, post, onAdd, onPick, onStar }: {
+  host: string | null; told: AccountsTold | undefined; claude: AgentsTold["claude"] | undefined; above?: string; post: (m: WebviewMessage) => void; onAdd(): void;
   onPick(kind: OptionKind, value: string): void; onStar(model: string, on: boolean): void;
 }) {
   const [acting, setActing] = useState<string | null>(null); // (the account an act was asked for)
@@ -45,7 +46,7 @@ export function ClaudeCard({ host, told, claude, post, onAdd, onPick, onStar }: 
         <span class="agent-card-name">Claude</span>
         <span class="agent-card-about">{told?.version}</span>
       </div>
-      {told?.problem ? <div class="agent-card-line error" role="alert">{told.problem}</div>
+      {told?.problem ? (told.problem === above ? null : <div class="agent-card-line error" role="alert">{told.problem}</div>)
         : !told?.accounts ? <div class="agent-card-line" aria-live="polite">{CHECKING}</div>
         : gone ? <div class="agent-card-line">Claude Code isn't installed {host ? hostWhere(host) : "on this computer"}.</div> : null}
       {accounts.map((a) => (

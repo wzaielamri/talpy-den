@@ -511,6 +511,34 @@ test("newChat: a newer form is told while it's open, none after", async () => {
   dialogs.dispose();
 });
 
+// The task as it's typed is told to its caller while it's open; New Chat… asked for again closes the one that told it (its
+// page may be hidden, or another one), and no other's
+test("newChat: the task typed is told; another one that's told closes it", async () => {
+  const { page, dialogs } = setup();
+  const form = { title: "New Chat", entries: [] } as unknown as NewChatForm;
+  const typed: unknown[] = [];
+  const none = new Emitter<NewChatForm>().event;
+  const told = () => ({ last: form, onDidChange: none, typed: (task: unknown) => void typed.push(task) });
+  const plan = dialogs.newChat(form, async () => undefined, { last: form, onDidChange: none });
+  await turns();
+  const other = page.last("newChat");
+  page.say({ type: "dialogValue", id: other.id, value: "a plan's" });
+  const first = dialogs.newChat(form, async () => undefined, told());
+  await turns();
+  const d = page.last("newChat");
+  page.say({ type: "dialogValue", id: d.id, value: "Fix it" });
+  const second = dialogs.newChat(form, async () => undefined, told());
+  assert.equal(await first, undefined);
+  await turns();
+  page.say({ type: "dialogValue", id: d.id, value: "too late" });
+  assert.deepEqual([typed, page.closes(d.id), page.closes(other.id)], [["Fix it"], 1, 0]);
+  const go = { go: false } as NewChatAnswer;
+  page.say({ type: "dialogAnswer", id: page.last("newChat").id, newChat: go });
+  page.say({ type: "dialogAnswer", id: other.id, newChat: go });
+  assert.deepEqual([await second, await plan], [go, go]);
+  dialogs.dispose();
+});
+
 // What the core takes of the New Chat dialog's answer: only what its form offered
 test("newChat: an answer with anything the form didn't offer is refused", () => {
   const account = { folders: [{ path: "/w/app", short: "~/app", talpy: "", background: true }], home: null, other: "type", homeDir: "/home/me" };

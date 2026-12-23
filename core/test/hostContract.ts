@@ -152,8 +152,20 @@ export function hostContract(label: string, make: MakeHostWorld): void {
       later.fire((forms.last = { ...form, task: "second" }));
       await settle();
       assert.deepEqual([heard, seen!.last.task], [["second"], "second"]);
+      assert.equal(seen!.typed, undefined, "its caller doesn't want the task as it's typed");
       answered(answer);
       assert.deepEqual(await asking, answer);
+
+      // the task as it's typed, and a model starred, told to its caller
+      const said: unknown[] = [];
+      const telling = host.newChatDialog?.(form, { ...forms, typed: (task) => void said.push(task), star: (star) => void said.push(star) });
+      await settle();
+      seen!.typed!("Fix it");
+      seen!.star!({ model: "opus" });
+      await settle();
+      assert.deepEqual(said, ["Fix it", { model: "opus" }]);
+      answered(undefined);
+      assert.equal(await telling, undefined);
     });
 
     test("saveTo returns the path picked, undefined on Escape", async () => {

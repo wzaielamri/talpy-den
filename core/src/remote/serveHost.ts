@@ -131,10 +131,13 @@ export function serveHost(conn: Connection, host: HostServices, settingKeys: rea
     }),
     handle(conn, "host.choose", async ({ options }) => (await host.choose(options)) ?? null),
     // (id: its newer forms come as host.newChatForm)
-    handle(conn, "host.newChat", async ({ form, id }) => {
+    handle(conn, "host.newChat", async ({ form, id, typed }) => {
       if (typeof id !== "number") return (await host.newChatDialog(form)) ?? null;
       const later = new Emitter<NewChatForm>();
-      const forms = { last: form, onDidChange: later.event, star: (star: unknown) => void tellCore(conn, "newChat.star", { id, star }) };
+      const forms = {
+        last: form, onDidChange: later.event, star: (star: unknown) => void tellCore(conn, "newChat.star", { id, star }),
+        ...(typed ? { typed: (task: unknown) => void tellCore(conn, "newChat.typed", { id, task }) } : {}),
+      };
       newChats.set(id, (f) => {
         forms.last = f;
         later.fire(f);

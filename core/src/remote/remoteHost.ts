@@ -163,7 +163,7 @@ export class RemoteHost implements HostServices, Disposable {
   private remoteAuthority: string | undefined;
   // (what's open)
   private readonly validators = new Map<number, NonNullable<InputOptions["validateInput"]>>(); // input boxes', by id
-  private readonly newChatStars = new Map<number, (ask: unknown) => void>(); // (a model starred in an open New Chat dialog, by the dialog's id)
+  private readonly newChats = new Map<number, NewChatForms>(); // (each open New Chat dialog's caller, by the dialog's id)
   private readonly pickLists = new Map<number, RemotePickList<PickItem>>();
   private nextId = 1; // (of input boxes, progress and pick lists)
   private readonly warned = new Set<string>();
@@ -204,7 +204,8 @@ export class RemoteHost implements HostServices, Disposable {
         return (validate && (await validate(value))) || null;
       }),
       hearCore(conn, "window.focus", (p) => this.focusTold(p)),
-      hearCore(conn, "newChat.star", ({ id, star }) => this.newChatStars.get(id)?.(star)),
+      hearCore(conn, "newChat.star", ({ id, star }) => this.newChats.get(id)?.star?.(star)),
+      hearCore(conn, "newChat.typed", ({ id, task }) => this.newChats.get(id)?.typed?.(task)),
       hearCore(conn, "window.settings", ({ keys, values, inspect }) => {
         for (const key of keys) {
           setOrDelete(this.values, key, own(values, key));
@@ -300,13 +301,13 @@ export class RemoteHost implements HostServices, Disposable {
   async newChatDialog(form: NewChatForm, later?: NewChatForms): Promise<NewChatAnswer | undefined> {
     const id = this.nextId++;
     const told = later?.onDidChange((f) => tell(this.conn, "host.newChatForm", { id, form: f }));
-    if (later?.star) this.newChatStars.set(id, (ask) => later.star?.(ask));
+    if (later) this.newChats.set(id, later);
     try {
-      const answer = await this.dialog(call(this.conn, "host.newChat", { form: later?.last ?? form, ...(later ? { id } : {}) }));
+      const answer = await this.dialog(call(this.conn, "host.newChat", { form: later?.last ?? form, ...(later ? { id } : {}), ...(later?.typed ? { typed: true } : {}) }));
       return answer && typeof answer === "object" ? answer : undefined;
     } finally {
       told?.dispose();
-      this.newChatStars.delete(id);
+      this.newChats.delete(id);
     }
   }
 

@@ -72,8 +72,9 @@ export interface ToWindow {
   "host.input": { p: { id: number; options: Omit<InputOptions, "validateInput">; validates: boolean }; r: string | null };
   "host.choose": { p: { options: ChooseOptions }; r: string[] | null };
   // the New Chat dialog: the page's answer (the core checks it: shared/newChat.ts answerOf), null when it went;
-  // id: what host.newChatForm names it by (a newer form told while it's open)
-  "host.newChat": { p: { form: NewChatForm; id?: number }; r: NewChatAnswer | null };
+  // id: what host.newChatForm names it by (a newer form told while it's open); typed: the task is told as it's typed
+  // (newChat.typed)
+  "host.newChat": { p: { form: NewChatForm; id?: number; typed?: true }; r: NewChatAnswer | null };
   "host.saveTo": { p: { options: SaveOptions }; r: string | null };
   "host.clipboard.read": { p: Record<string, never>; r: string };
   "host.clipboard.write": { p: { text: string }; r: void };
@@ -164,6 +165,8 @@ export interface CoreEvents {
   "window.focus": { focused: boolean; inUse: boolean; viewFocused?: boolean };
   // a model starred in an open New Chat dialog, or not any more (host.newChat's id; NewChatForms.star)
   "newChat.star": { id: number; star: unknown };
+  // the task typed in one so far (NewChatForms.typed)
+  "newChat.typed": { id: number; task: unknown };
   // keys: the talpyDen keys a change touched (as settings.get takes them); values and inspect: theirs, after
   "window.settings": { keys: string[]; values: Record<string, unknown>; inspect: Record<string, Inspected> };
   // keys: those of OTHER_SETTINGS a change touched; values: theirs, after

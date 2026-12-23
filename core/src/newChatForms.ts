@@ -26,6 +26,7 @@ export class NewChatDialogForms implements NewChatForms {
   last: NewChatForm;
   private readonly changed = new Emitter<NewChatForm>();
   readonly onDidChange = this.changed.event;
+  typed?: (task: unknown) => void; // (where the task typed is kept, should the dialog go: its caller's)
 
   constructor(private readonly base: Pick<NewChatForm, "title" | "plan" | "task" | "fixed" | "place">, private readonly claude: () => NewChatEntry[],
               private readonly others: OtherAgents | undefined, private readonly opensOn: OpensOn,

@@ -104,6 +104,11 @@ export class Shown {
     if (this.newChat === n) this.post({ type: "dialogChoose", id: n.d.id, entry });
   }
 
+  // The task typed in it so far: kept by the core should this page go before it's answered
+  newChatTyped(n: NewChatOpen, task: string): void {
+    if (this.newChat === n) this.post({ type: "dialogValue", id: n.d.id, value: task });
+  }
+
   // A model starred in its list, or not any more (told back as a newer form)
   newChatStar(n: NewChatOpen, star: NewChatStar): void {
     if (this.newChat === n) this.post({ type: "dialogStar", id: n.d.id, star });

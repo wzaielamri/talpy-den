@@ -214,6 +214,9 @@ test("a task with no window: only with a task, in a folder Claude trusts; after 
   assert.deepEqual(laterChoices(f, task).map((l) => [l.when, !!l.problem]), [["background", false], ["schedule", false]]);
   assert.ok(startProblem(f, { ...task, folder: { kind: "listed", path: "/home/me/notes" } }, "background"), "a folder it doesn't trust");
   assert.deepEqual(laterChoices(only({ ...here, limit: "in 1h, at 14:00" }), task).map((l) => l.when), ["background", "queue", "schedule"]);
+  // (Claude Code's own tab: neither the folder nor the mode a task with no window would start with shows)
+  const tab = only({ ...here, places: [...here.places.filter((p) => p.place !== "panel"), { place: "panel", hint: "", task: "", folder: "app" }] });
+  assert.deepEqual([laterChoices(tab, { ...task, place: "panel" }), laterChoices(tab, { ...task, place: "terminal" }).length], [[], 2]);
   assert.equal(startProblem(form({ plan: true }), s, "background"), "", "a plan is a task already");
 });
 
@@ -319,6 +322,10 @@ test("the layer shows it, takes the chosen folder, and answers once", () => {
   // a model starred goes to the core, for this dialog
   shown.newChatStar(n, { entry: COPILOT, model: "gpt-5", on: true });
   assert.deepEqual(posted.splice(1), [{ type: "dialogStar", id: 1, star: { entry: COPILOT, model: "gpt-5", on: true } }]);
+  // the task typed so far, too
+  shown.newChatTyped(n, "Fix");
+  shown.newChatTyped({ ...n }, "another's");
+  assert.deepEqual(posted.splice(1), [{ type: "dialogValue", id: 1, value: "Fix" }]);
   // a pick in its place: dismissed with what's typed
   n.answer = () => ({ ...answerFor(f, initialState(f), false), task: "Fix it" });
   shown.told({ type: "dialog", dialog: { kind: "pick", id: 2, many: false, live: false, version: 1, items: [{ label: "One" }] } });

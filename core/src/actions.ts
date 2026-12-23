@@ -1559,7 +1559,9 @@ export class Actions {
   // ready there: agents/newChat.ts), the task, the folder, where it opens and what it starts with. A Claude account's
   // answer (dialogStart) starts its chat (startNewChat) with that model, effort and mode for this chat alone; another
   // agent's starts its own there.
-  // A task typed and cancelled is offered again next time; where it opened, too. plan: its account's alone (given).
+  // A task typed is offered again next time when it's cancelled, or its page goes; where it opened, too: but Claude Code's
+  // tab, whose folder is the window's own (NewChatPlaceOffer), isn't what a dialog for another folder opens on. plan: its
+  // account's alone (given).
   // The agents are looked for as it opens: this computer's answer waited for briefly, each host's told to the dialog as
   // it comes. While it's open it follows the dashboard: an account that comes in, or can't start one any more, and a
   // machine that answers it (again), looked at then. on: what it opens on, else the default; first: a project's folder,
@@ -1606,12 +1608,19 @@ export class Actions {
       return agents!.whyNot(search, asked.agent, asked.machine);
     }
     const kept = this.host.state.get<unknown>(NEW_CHAT_PLACE, "talpy");
+    const folder = first?.path || plan?.cwd;
+    const elsewhere = kept === "panel" && !!folder && folder !== this.host.workspaceFolders()[0]?.path && offers.some((o) => o.offer.panel?.folder !== undefined);
     const forms = new NewChatDialogForms({
       title: going ?? (plan ? `Carry out “${plan.title}”` : "New Chat"), plan: !!plan, task: task ?? (plan ? "" : this.unsentTask), fixed: !!plan && !!given,
-      place: NEW_CHAT_PLACES.includes(kept as NewChatPlace) ? (kept as NewChatPlace) : "talpy",
+      place: !elsewhere && NEW_CHAT_PLACES.includes(kept as NewChatPlace) ? (kept as NewChatPlace) : "talpy",
     }, claude, agents && search ? {
       entries: () => agents.entries(search, first && { host: host ?? "", folder: first }, asked), machines: search.machines, noteOn: (m) => search.noteOn(m),
     } : undefined, on, (e, model, starred) => setStarred(this.host, agentKeyOf(e.agent), model, starred), gone);
+    if (!plan && !going)
+      forms.typed = (raw) => {
+        const text = typedTask({ task: raw });
+        if (text !== null) this.unsentTask = text.trim();
+      };
     const heard = search?.onDidChange(() => forms.tell());
     let open = true;
     const followed = plan ? undefined : this.followDashboard(search, readClaude, () => open && forms.tell(), going ? on.machine : undefined);
@@ -1647,7 +1656,7 @@ export class Actions {
     const hasTask = !!text || !!plan;
     const why = hasTask ? "" : o.needsTask;
     if (why) return this.fail(why);
-    void this.host.state.update(NEW_CHAT_PLACE, answer.place);
+    if (!elsewhere || answer.place !== this.dialogAccount(o).places[0]?.place) void this.host.state.update(NEW_CHAT_PLACE, answer.place); // (the one it opened on: not picked)
     const start = this.dialogStart(o, answer, hasTask);
     if (typeof start === "string") return this.fail(start);
     return started(this.startNewChat(o, start, text || undefined, plan, { model: answer.model, effort: answer.effort, mode: answer.mode }));

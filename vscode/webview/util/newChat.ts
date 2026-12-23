@@ -275,10 +275,12 @@ export function startProblem(form: NewChatForm, s: NewChatState, when: NewChatWh
 }
 
 // The Start button's other ways (its ▾): with no window now, after the limit resets (only while the account is at
-// one), later; each with what it means, or why not now
+// one), later; each with what it means, or why not now. None where Claude Code's own chat tab is picked: it has no
+// permission mode here, nor another folder than the window's in VS Code, so neither shows, and a task with no window
+// would start with both unseen
 export function laterChoices(form: NewChatForm, s: NewChatState): { when: Exclude<NewChatWhen, "now">; label: string; detail: string; problem: string }[] {
   const a = accountOf(form, s);
-  if (!a.later) return [];
+  if (!a.later || placeShown(a, s) === "panel") return [];
   const whens: Exclude<NewChatWhen, "now">[] = a.limit ? ["background", "queue", "schedule"] : ["background", "schedule"];
   return whens.map((when) => {
     const [label, detail] = WORDS.later[when];

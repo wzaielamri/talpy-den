@@ -12,7 +12,7 @@
 // Cancel → the agent → the machine, ← → pick where it opens, ↓ opens a menu, ↑ ↓ Enter in it (ChoiceMenu.tsx). Over the
 // dimmed page, as a modal message is.
 
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { OptionKind } from "../../../core/src/shared/agentOptions";
 import { containerOf } from "../../../core/src/shared/model";
 import type { NewChatPlace, NewChatWhen } from "../../../core/src/shared/newChat";
@@ -30,6 +30,7 @@ type MenuId = "agent" | "machine" | "folder" | OptionKind | "later";
 const machineIcon = (id: string): IconName => (!id ? I.computer : containerOf(id) ? I.container : I.host);
 const LINES_MAX = 8; // (the task box grows to this many lines, then scrolls; in a taller window to two fifths of it, REST left for the other rows)
 const REST = 440;
+const TASK_TOLD_MS = 300; // (the typing paused this long: the task so far is told)
 
 export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under: boolean }) {
   const form = n.d.form;
@@ -68,6 +69,18 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     wasForm.current = form;
     if (was !== form) setSt((x) => followForm(form, x, was));
   }, [form]);
+
+  // The task so far, told as the typing pauses: kept should this page go
+  const toldTask = useRef(st.task);
+  useEffect(() => {
+    const task = st.task;
+    if (task === toldTask.current) return;
+    const t = setTimeout(() => {
+      toldTask.current = task;
+      s.newChatTyped(n, task);
+    }, TASK_TOLD_MS);
+    return () => clearTimeout(t);
+  }, [st.task]);
 
   // The keyboard in the task as it shows, the caret at its end; again once a modal message over it is gone
   useLayoutEffect(() => {
@@ -272,10 +285,10 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
           <span class="nc-title" id={id("title")} title={form.title}>{form.title}</span>
           <span class="nc-who">
             {form.fixed ? (
-              <span class="nc-account nc-plain"><Icon name={AGENT_ICON} /><span class="nc-text">{agentName}</span></span>
+              <span class="nc-account nc-plain" title={agentName}><Icon name={AGENT_ICON} /><span class="nc-text">{agentName}</span></span>
             ) : (
               <span class="nc-wrap">
-                <button type="button" class="nc-account nc-ghost" title={entry?.command ? `${WORDS.agent}\n${entry.command}` : WORDS.agent} aria-label={`${WORDS.agent}: ${agentName}`} {...menuButton("agent")}>
+                <button type="button" class="nc-account nc-ghost" title={`${WORDS.agent}: ${agentName}${entry?.command ? `\n${entry.command}` : ""}`} aria-label={`${WORDS.agent}: ${agentName}`} {...menuButton("agent")}>
                   <Icon name={AGENT_ICON} />
                   <span class="nc-text">{agentName}</span>
                   <Icon name={I.unfolded} class="turned nc-chevron" />
@@ -285,7 +298,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
             )}
             {form.machines.length > 1 && !form.fixed ? (
               <span class="nc-wrap">
-                <button type="button" class="nc-account nc-ghost" title={WORDS.machine} aria-label={`${WORDS.machine}: ${machine}`} {...menuButton("machine")}>
+                <button type="button" class="nc-account nc-ghost" title={`${WORDS.machine}: ${machine}`} aria-label={`${WORDS.machine}: ${machine}`} {...menuButton("machine")}>
                   <Icon name={machineIcon(st.machine)} />
                   <span class="nc-text">{machine}</span>
                   <Icon name={I.unfolded} class="turned nc-chevron" />
@@ -293,7 +306,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
                 {menuFor("machine", WORDS.machine)}
               </span>
             ) : (
-              <span class="nc-account nc-plain"><Icon name={machineIcon(st.machine)} /><span class="nc-text">{machine}</span></span>
+              <span class="nc-account nc-plain" title={machine}><Icon name={machineIcon(st.machine)} /><span class="nc-text">{machine}</span></span>
             )}
           </span>
           <button type="button" class="dialog-tool nc-close" title={WORDS.close} aria-label={WORDS.close} tabIndex={-1} onClick={cancel}>

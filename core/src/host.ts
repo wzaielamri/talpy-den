@@ -134,8 +134,10 @@ export interface HostSettings {
 export interface HostAnswers { readonly answering: boolean; readonly lastHeard: number; readonly onDidChange: Event<void> }
 
 // A New Chat dialog's form while it's open: the last one, and each newer one as it comes; star: a model starred in its
-// list, or not any more (shared/newChat.ts starOf checks it), told back as a newer form
-export interface NewChatForms { readonly last: NewChatForm; readonly onDidChange: Event<NewChatForm>; star?(ask: unknown): void }
+// list, or not any more (shared/newChat.ts starOf checks it), told back as a newer form; typed: the task typed so far
+// (shared/newChat.ts typedTask checks it), for a caller that keeps it should the dialog go: another New Chat that has it
+// closes this one
+export interface NewChatForms { readonly last: NewChatForm; readonly onDidChange: Event<NewChatForm>; star?(ask: unknown): void; typed?(task: unknown): void }
 
 export interface HostServices {
   // Resolves to the action clicked, or undefined when dismissed; an action is its text or an item with a

@@ -100,6 +100,7 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
       s.dispose();
     };
   }, []);
+  useLayoutEffect(followLeaving, []);
 
   // (each toast said once, as it comes)
   useEffect(() => {
@@ -205,11 +206,36 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
 // give it back as the box closes: focused again while it's on the page and not off, else fallback's (the Agents page's
 // dialog: its agent's row, when the button that opened it is off now)
 export function holdFocus(inside: Element | null, fallback?: () => HTMLElement | null): (() => void) | null {
-  const at = document.activeElement;
+  const at = document.activeElement === document.body && leftAt ? leftAt : document.activeElement;
   if (!(at instanceof HTMLElement) || at === document.body || inside?.contains(at)) return null;
   return () => {
     if (at.isConnected && !(at as HTMLButtonElement).disabled) at.focus();
     else fallback?.()?.focus();
+  };
+}
+
+// In VS Code a page is a frame: its element with the keyboard loses it for good as the keyboard goes to VS Code itself (the
+// Command Palette, from which New Chat… is run), so what had it then is kept till something else on the page gets it, or a
+// click on the page
+let leftAt: HTMLElement | null = null;
+export function followLeaving(): () => void {
+  let out: HTMLElement | null = null;
+  const onOut = (e: FocusEvent) => {
+    out = e.target instanceof HTMLElement ? e.target : null;
+    setTimeout(() => (out = null), 0);
+  };
+  const onBlur = () => void (leftAt = out ?? leftAt);
+  const forget = () => void (leftAt = null);
+  document.addEventListener("focusout", onOut, true);
+  window.addEventListener("blur", onBlur);
+  document.addEventListener("focusin", forget, true);
+  document.addEventListener("pointerdown", forget, true);
+  return () => {
+    document.removeEventListener("focusout", onOut, true);
+    window.removeEventListener("blur", onBlur);
+    document.removeEventListener("focusin", forget, true);
+    document.removeEventListener("pointerdown", forget, true);
+    forget();
   };
 }
 

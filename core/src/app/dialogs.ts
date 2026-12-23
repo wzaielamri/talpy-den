@@ -69,6 +69,7 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
   private readonly open = new Map<number, () => void>(); // (each open dialog's dismissal: resolves its caller, closes it)
   private readonly modals = new Map<number, DialogTarget>(); // (each open modal message box's page)
   private readonly pickLists = new Set<DialogPickList<PickItem>>();
+  private newChatId = 0; // (the New Chat dialog open whose task is told as it's typed)
   private disposed = false;
 
   // target: where each one shows, asked as it opens (modal: over the page, one at a time; not: a toast or a status
@@ -168,9 +169,14 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
   // core checks it: newChat.ts answerOf), or undefined when its page went. Its Choose a Folder… asks choose (the host's
   // folder dialog, while the dialog stays) for the entry picked, where the form has its folders chosen, and the folder
   // picked is told back (dialogUpdate's chosen). later: the form shown is its last as the dialog shows, and each newer
-  // one is told (dialogUpdate's form)
+  // one is told (dialogUpdate's form); one that hears the task as it's typed (typed) closes the one before it, whose
+  // page may be hidden: nothing typed is lost with it
   async newChat(form: NewChatForm, choose: (entry: NewChatEntry) => Promise<string | undefined>, later?: NewChatForms): Promise<NewChatAnswer | undefined> {
-    const answer = await this.ask<NewChatAnswer>(true, (id) => ({ kind: "newChat", id, form: later?.last ?? form }), (m, done, page, open) => {
+    if (later?.typed) this.open.get(this.newChatId)?.();
+    const answer = await this.ask<NewChatAnswer>(true, (id) => {
+      if (later?.typed) this.newChatId = id;
+      return { kind: "newChat", id, form: later?.last ?? form };
+    }, (m, done, page, open) => {
       if (m.type === "dialogChoose") {
         const entry = (later?.last ?? form).entries.find((e) => e.id === m.entry);
         if (entry?.account.other !== "choose") return;
@@ -178,6 +184,7 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
           if (path && open()) page.post({ type: "dialogUpdate", id: m.id, chosen: { machine: entry.machine, path } });
         }, () => undefined);
       } else if (m.type === "dialogStar") later?.star?.(m.star);
+      else if (m.type === "dialogValue") later?.typed?.(m.value);
       else if (m.type === "dialogAnswer") done(m.newChat && typeof m.newChat === "object" ? m.newChat : undefined);
     }, later && ((page, id, open) => later.onDidChange((f) => {
       if (open()) page.post({ type: "dialogUpdate", id, form: f });

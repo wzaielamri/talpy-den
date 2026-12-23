@@ -35,6 +35,7 @@ import { acpId, agentKeyOf, CLAUDE_CODE, type AcpAgentId, type AgentId } from ".
 import { stripJsonc } from "../app/importSettings";
 import { problemWith, specOf } from "../app/schema";
 import { settingsPath } from "../app/settingsFile";
+import { DEMO_ONLY } from "../clientWords";
 import type { HostServices } from "../host";
 import { AGENT_KEY, settingsOf } from "../settings";
 import { type AgentOptions, CLAUDE_OPTIONS, listOf, OPTION_KINDS, type OptionKind } from "../shared/agentOptions";
@@ -81,6 +82,8 @@ const GOOSE = "goose"; // (its chats here can run on the local Ollama's models)
 // (a server's name as two are compared: "Work models" and "work  Models" read alike)
 const plainName = (name: string) => name.replace(/\s+/g, "").toLowerCase();
 
+const HERE = "This computer"; // (its name in the machines' list)
+
 // What an edit that's done has to say all the same (a key left where it was)
 interface Note { note: string }
 
@@ -92,6 +95,7 @@ interface Note { note: string }
 export interface AgentsPagePorts {
   host: HostServices;
   state(): Pick<ViewState, "hosts" | "status">;
+  demo?(): boolean; // (the demo data shows: its hosts are made up, and your own agents and servers stay out of a picture)
   backendJson(argv: string[], timeoutMs: number): Promise<unknown>;
   env(): Readonly<NodeJS.ProcessEnv>;
   stateDir(): string;
@@ -179,7 +183,7 @@ function argvOf(v: unknown): string[] | null {
 
 // The section as a window's session makes it (session.ts, as the page first asks): the agents' environment and
 // state folder, the desktop keyring and the model servers' fetch this process's
-export function agentsPageOf(o: Pick<AgentsPagePorts, "host" | "state" | "backendJson" | "agents" | "agentsIfMade" | "signIn" | "installAgent" | "newChat" | "log">): AgentsPage {
+export function agentsPageOf(o: Pick<AgentsPagePorts, "host" | "state" | "demo" | "backendJson" | "agents" | "agentsIfMade" | "signIn" | "installAgent" | "newChat" | "log">): AgentsPage {
   const env = helperEnv(process.env);
   return new AgentsPage({ ...o, env: () => env, stateDir: () => stateDirOf(env), keyring: () => secretToolKeyring({ env }), fetchJson: () => fetchJsonWith() });
 }
@@ -209,13 +213,30 @@ export class AgentsPage {
    * answered with REFUSED (for a machine shown); any other does nothing */
   async hear(m: unknown, tell: (told: AgentsTold | ServersTold) => void): Promise<void> {
     const a = agentsAsk(m);
+    const s = a ? null : serversAsk(m);
+    if ((a || s) && this.p.demo?.()) return tell(a ? this.demoAgents(a.host) : this.demoServers(s!));
     if (a) return this.agentsPage(a, tell);
-    const s = serversAsk(m);
     if (s) return this.serversPage(s, tell);
     const r = m && typeof m === "object" ? (m as Record<string, unknown>) : {};
     if (r.type === "agentServers") return tell(this.serversTold(REFUSED));
     const host = r.host === null ? null : typeof r.host === "string" ? r.host : undefined;
     if (r.type === "agentsPage" && host !== undefined && (host === null || this.on().some((o) => o.host === host))) tell(this.agentsTold(host, REFUSED));
+  }
+
+  // With the demo data on, nothing is listed, looked for or done, here or on a host: so
+  private demoAgents(host: string | null): AgentsTold {
+    return {
+      type: "agentsPage", host, on: [{ host: null, label: HERE, container: false }, ...(host === null ? [] : [{ host, label: hostLabel(host), container: !!containerOf(host) }])], agents: [], newChatAgent: "",
+      claude: { starts: { model: "", effort: "", mode: "" }, starred: [], install: installCommandOf(CLAUDE_CODE.id)!.command }, servers: [], checking: false, busy: null,
+      registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED }, problem: DEMO_ONLY, opencode: { own: "", copy: "", installing: false },
+    };
+  }
+
+  private demoServers(ask: ServersAsk): ServersTold {
+    return {
+      type: "agentServers", servers: [], local: [], addresses: specOf("localModels")!.default as LocalAddresses, keyring: true, checking: false, busy: false, kept: 0, orphans: 0,
+      ...(ask.act === "load" || ask.act === "refresh" ? {} : { said: DEMO_ONLY }),
+    };
   }
 
   // ---------------------------------------------------------------- the agents
@@ -300,7 +321,7 @@ export class AgentsPage {
   // is on, which stays in the list while it doesn't answer
   private on(picked: string | null = null): AccountsOn[] {
     return [
-      { host: null, label: "This computer", container: false },
+      { host: null, label: HERE, container: false },
       ...this.p.state().hosts.filter((h) => (h.result && !h.error) || h.name === picked).map((h) => ({ host: h.name, label: hostLabel(h.name), container: !!containerOf(h.name) })),
     ];
   }
