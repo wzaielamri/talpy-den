@@ -10,7 +10,7 @@ import { hostWhere, showControls, wordList } from "../../shared/model";
 import { linkLine } from "../../shared/pane";
 import type { Place } from "../../terminal";
 import { agentInfo } from "../info";
-import type { SignInLink } from "./auth";
+import { keyStepOf, type AuthAction, type SignInLink } from "./auth";
 import { RISKY_ENV } from "./consent";
 import type { AcpHost } from "./host";
 import { AGENT_PATH, lineInWindow, type Machine } from "./machine";
@@ -41,6 +41,8 @@ export class AgentSignIns {
   // the ways its process there offered (AcpHost.signInActions, by methodId: what runs is the core's, never a page's),
   // through the agents' host (acp).
   // - agent: the agent signs in itself (its browser opens); a link it asks to open meanwhile is shown first, to open.
+  //   With an API key, where the agent keeps one itself: how, first (auth.ts keyStepOf), and its own command in a
+  //   terminal for it (Open Terminal, which shows the command).
   // - terminal: its command in Talpy Den's terminal for the machine (a host's or a container's as a chat's, closing
   //   once the command ended well, as a host's login does), after your yes to the command (shown with its control
   //   characters escaped) and the variables it sets ("… change how programs start" for those that do). The agent's
@@ -68,27 +70,17 @@ export class AgentSignIns {
       const asked = await this.p.host.message("warning", `Sign in to ${name} in a terminal${host ? ` ${hostWhere(host)}` : ""}?`,
         { modal: true, detail: `It runs:\n${showControls(a.shown)}${sets}` }, run);
       if (asked !== run || this.p.disposed()) return { ok: false, message: "" };
-      const place = this.p.place(host);
-      // (closes once its command ended well; stays when it didn't, with what it said: the line here for a host's or a
-      // container's, the command there on the PATH an agent's start finds it on there, AGENT_PATH, which drops an SSH
-      // agent's socket and an X display first, its ssh forwarding neither: the command may be a package's. The
-      // window's own host's or container's terminal runs it there, in the home folder: lineInWindow)
-      const line = place.kind === "ssh" ? this.p.sshLine(place, AGENT_PATH + a.shown)
-        : place.kind === "windowHost" ? lineInWindow(a.shown) : a.shown;
-      let terminal: TerminalHandle;
-      try {
-        terminal = await this.p.terminals.run(`agent-sign-in|${host ?? ""}|${id}|${a.methodId}`, "sign in", `${line} && exit`,
-          place.kind === "ssh" ? { kind: "local" } : place, { private: true, agent: name });
-      } catch (e) {
-        const message = `Couldn't open a terminal: ${e instanceof Error ? e.message : String(e)}`;
-        this.p.fail(message);
-        return { ok: false, message };
-      }
-      const restart = (): void => void acp.signIn(machine, id, a);
-      restart();
-      // (the app's desktop terminal's end isn't seen; a window gone as it opened waits for none)
-      if (!this.p.app() && !this.p.disposed()) this.whenClosed(terminal, restart);
-      return { ok: true, message: "" };
+      return this.inTerminal(acp, id, machine, a, host);
+    }
+    const key = keyStepOf(id, a, acp.lastLaunch(machine, id));
+    if (key) {
+      const terminal = "Open Terminal", go = "Continue";
+      const asked = await this.p.host.message("info", `Sign in to ${name} with an API key`, {
+        modal: true, detail: `${key.how} (see Agents → A variable for an agent).\n\nIf the key is there already, choose Continue.${key.own ? `\n\nOpen Terminal runs:\n${showControls(key.own.shown)}` : ""}`,
+      }, ...(key.own ? [terminal] : []), go);
+      if (this.p.disposed()) return { ok: false, message: "" };
+      if (asked === terminal && key.own) return this.inTerminal(acp, id, machine, key.own, host);
+      if (asked !== go) return { ok: false, message: "" };
     }
     const r = await acp.signIn(machine, id, a, a.kind === "agent" ? (l) => this.signInLink(name, l) : undefined);
     if (this.p.disposed()) return r; // (the window's gone)
@@ -99,6 +91,31 @@ export class AgentSignIns {
       if (!this.p.dash.isVisible()) void this.p.host.message("info", noLinks(r.message));
     }
     return r;
+  }
+
+  // A sign-in's command run in Talpy Den's terminal for the machine (you said yes to it)
+  private async inTerminal(acp: AcpHost, id: AcpAgentId, machine: Machine, a: Extract<AuthAction, { kind: "terminal" }>, host?: string): Promise<{ ok: boolean; message: string }> {
+    const place = this.p.place(host);
+    // (closes once its command ended well; stays when it didn't, with what it said: the line here for a host's or a
+    // container's, the command there on the PATH an agent's start finds it on there, AGENT_PATH, which drops an SSH
+    // agent's socket and an X display first, its ssh forwarding neither: the command may be a package's. The
+    // window's own host's or container's terminal runs it there, in the home folder: lineInWindow)
+    const line = place.kind === "ssh" ? this.p.sshLine(place, AGENT_PATH + a.shown)
+      : place.kind === "windowHost" ? lineInWindow(a.shown) : a.shown;
+    let terminal: TerminalHandle;
+    try {
+      terminal = await this.p.terminals.run(`agent-sign-in|${host ?? ""}|${id}|${a.methodId}`, "sign in", `${line} && exit`,
+        place.kind === "ssh" ? { kind: "local" } : place, { private: true, agent: agentInfo(id).name });
+    } catch (e) {
+      const message = `Couldn't open a terminal: ${e instanceof Error ? e.message : String(e)}`;
+      this.p.fail(message);
+      return { ok: false, message };
+    }
+    const restart = (): void => void acp.signIn(machine, id, a);
+    restart();
+    // (the app's desktop terminal's end isn't seen; a window gone as it opened waits for none)
+    if (!this.p.app() && !this.p.disposed()) this.whenClosed(terminal, restart);
+    return { ok: true, message: "" };
   }
 
   // A link an agent asks to open as it signs in (its device code's page, the code in its message): shown (its

@@ -69,9 +69,25 @@ Each agent keeps its own login, as it does in a terminal. Talpy Den never stores
 
 - **The agent signs in by itself**, usually in your browser. On this computer, Talpy Den asks the agent to sign in with the way you pick and waits up to 5 minutes. A link the agent asks to open meanwhile (a device code's page, say) is shown to you first.
 - **In a terminal:** Talpy Den runs the agent's sign-in command (the agent's own command with the arguments it names, such as `opencode acp --login`) in a terminal on that machine. The next chat starts the agent again, so it reads the new login.
+- **With an API key:** where the agent can keep one itself, that's the way to try first (see [An API key](#an-api-key)). **Sign In…** says how before it goes on: **Open Terminal** opens the agent's own command for it (Gemini CLI), **Continue** signs in with a key that's there already.
 - **With a variable:** the agent reads a key from its environment, and Talpy Den says which one: *Set `NAME` in Talpy Den's environment, then restart Talpy Den's core* (in a VS Code window that runs the core itself: *in VS Code's environment, then restart VS Code*; in the app with its core service off: *in the environment Talpy Den starts from, then quit and reopen Talpy Den*). Keys are never kept in Talpy Den's settings. See [A variable for an agent](#a-variable-for-an-agent).
 
 **On an SSH host or in a container**, a browser would open there, not here. So **Sign In…** there is one terminal on that machine (*Sign in on lab in a terminal*) that runs the agent's own command without its ACP arguments, so its own sign-in can ask you there. For an agent whose command is an ACP adapter (Codex, Mistral Vibe, pi ACP), that terminal is a login shell, where you sign in by hand. A sign-in in a terminal works there as here. A variable an agent names in its sign-in is read from your `~/.profile` there: *Set `NAME` in ~/.profile on lab, then start a chat again.*
+
+### An API key
+
+Keep the key in the agent itself, where it can. Its chats in Talpy Den and in a terminal then use the same one, and Talpy Den never sees it:
+
+- **Codex:** `codex login --with-api-key` keeps a key. It needs Codex's own `codex` command, and reads the key from its input, so give it the key without putting it on a command line or in your shell's history:
+
+  ```bash
+  read -rs KEY && printf %s "$KEY" | codex login --with-api-key    # paste the key, then Enter: it isn't shown
+  unset KEY
+  ```
+
+- **Gemini CLI:** run `gemini` in a terminal once, type `/auth`, choose *Use Gemini API key* and paste it. Gemini CLI keeps it in your keychain, and Talpy Den's chats use it.
+
+On an SSH host or in a container, do the same in a terminal there. An agent that can't keep a key, or a key you'd rather not keep there, needs a variable.
 
 ### A variable for an agent
 
@@ -259,7 +275,7 @@ The commands, sign-ins and links were last compared with the makers' own pages o
 
 - **Command:** `codex-acp`, Codex's ACP adapter. Registry: `codex-acp` 2.15.0, Apache-2.0, through npx (`@agentclientprotocol/codex-acp@2.15.0`). The package brings Codex with it (`CODEX_PATH` points it at another).
 - **Chats:** loads, lists, resumes and closes chats, and takes the name you give one (since 2.17.0). Takes pictures. Tells its sign-in state (*Signed in* in Settings → Agents).
-- **Sign-in:** *ChatGPT* (your browser; not offered when `NO_BROWSER` is set), *ChatGPT (device code)* (a page and a code to type there, shown as a link), and *API Key* (`CODEX_API_KEY`, else `OPENAI_API_KEY`, in Talpy Den's environment). Its *Custom model gateway* isn't offered to Talpy Den.
+- **Sign-in:** *ChatGPT* (your browser; not offered when `NO_BROWSER` is set), *ChatGPT (device code)* (a page and a code to type there, shown as a link), and *API Key* (`CODEX_API_KEY`, else `OPENAI_API_KEY`, in Talpy Den's environment). A key kept with `codex login --with-api-key` needs none of these: Codex is signed in with it (see [An API key](#an-api-key)). Its *Custom model gateway* isn't offered to Talpy Den.
 - **Settings in Talpy Chat:** *Model* (category `model`), its reasoning effort (`thought_level`), *Mode* (an approval and sandbox preset), its collaboration mode (Default or Plan), and its speed where the model has more than one (*Speed*: Standard, Fast or Ultrafast; a Fast switch before 2.16.0).
 - **Good to know:** a chat stays on the model provider it was started with; resuming it on another provider fails.
 - **Source:** [agentclientprotocol/codex-acp](https://github.com/agentclientprotocol/codex-acp) `v2.15.0`, `src/`.
@@ -268,7 +284,7 @@ The commands, sign-ins and links were last compared with the makers' own pages o
 
 - **Command:** `gemini --acp`. Registry: `gemini` 0.73.0, Apache-2.0, through npx (`@google/gemini-cli@0.73.0 --acp`).
 - **Chats:** loads chats; can't list or resume them; closes them. Takes pictures. Recent chats show only the chats Talpy Den started.
-- **Sign-in:** *Log in with Google* (your browser), *Gemini API key* (`GEMINI_API_KEY` in Talpy Den's environment), *Vertex AI* and *AI API Gateway*, each one Gemini CLI handles itself. *Log in with Google* works only with a Gemini Code Assist Standard or Enterprise license: Google ended it for personal accounts on June 18, 2026, free ones and those with Google AI Pro or Ultra alike. Those need a Gemini API key, Vertex AI (`GOOGLE_API_KEY`, or `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`), or [Antigravity CLI](https://antigravity.google/docs/cli/acp/), which Google replaced it with (see [How an agent starts](#how-an-agent-starts)). The way you pick is kept in Gemini CLI's own user settings (`security.auth.selectedType`), as its terminal keeps it; reopening a chat needs one picked.
+- **Sign-in:** *Log in with Google* (your browser), *Gemini API key* (kept by Gemini CLI: run `gemini` in a terminal once, type `/auth`, choose *Use Gemini API key* and paste it; or `GEMINI_API_KEY` in Talpy Den's environment), *Vertex AI* and *AI API Gateway*, each one Gemini CLI handles itself. *Log in with Google* works only with a Gemini Code Assist Standard or Enterprise license: Google ended it for personal accounts on June 18, 2026, free ones and those with Google AI Pro or Ultra alike. Those need a Gemini API key, Vertex AI (`GOOGLE_API_KEY`, or `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`), or [Antigravity CLI](https://antigravity.google/docs/cli/acp/), which Google replaced it with (see [How an agent starts](#how-an-agent-starts)). The way you pick is kept in Gemini CLI's own user settings (`security.auth.selectedType`), as its terminal keeps it; reopening a chat needs one picked.
 - **Settings in Talpy Chat:** its modes, *Default*, *Auto Edit*, *YOLO*, and *Plan* where its plan mode is on. Its model too, from Gemini CLI's own list (see [What Talpy Den relies on](#what-talpy-den-relies-on)).
 - **Source:** [google-gemini/gemini-cli](https://github.com/google-gemini/gemini-cli) `v0.73.0`, `packages/cli/src/acp/`.
 

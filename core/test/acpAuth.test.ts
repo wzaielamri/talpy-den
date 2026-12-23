@@ -551,6 +551,7 @@ function actionsOf(o: { ways?: Record<string, AuthAction[]>; answer?: { ok: bool
   let made = 0;
   const acp = {
     signInActions: (m: Machine) => o.ways?.[m.kind === "here" ? "" : m.ident] ?? [],
+    lastLaunch: () => own(["/usr/bin/gemini", "--acp"]),
     signIn: async (machine: Machine, agent: string, a: AuthAction, link?: (l: SignInLink) => Promise<boolean>) => {
       signIns.push({ machine, agent, a, link: !!link });
       links = link;
@@ -565,6 +566,34 @@ const TERMINAL: AuthAction = {
   kind: "terminal", methodId: "tty", label: "Log in", argv: ["/usr/bin/gemini", "--acp", "--login\nrm -rf ~"], env: { GEMINI_CLI_IDE: "1", NODE_OPTIONS: "--x" },
   shown: commandLine(["/usr/bin/gemini", "--acp", "--login\nrm -rf ~"], { GEMINI_CLI_IDE: "1", NODE_OPTIONS: "--x" }),
 };
+
+// With an API key, where the agent keeps one itself: how, before its way is taken; Open Terminal runs the agent's own
+// command there, Continue signs in as before (the key is there), closing it neither
+test("a sign-in with an API key says the agent's own place for it first, its own command in a terminal for it", async () => {
+  const key: AuthAction = { kind: "agent", methodId: "gemini-api-key", label: "Gemini API key" };
+  const codex: AuthAction = { kind: "agent", methodId: "api-key", label: "API Key" };
+  const t = actionsOf({ ways: { "": [key, codex, { kind: "agent", methodId: "oauth", label: "Google" }] } });
+  t.fake.answer.message = () => undefined; // (dismissed)
+  assert.deepEqual(await t.actions.agentSignIn(GEMINI, "gemini-api-key"), { ok: false, message: "" });
+  const [asked] = t.fake.recorded.messages;
+  assert.deepEqual([asked.text, asked.options, asked.actions], ["Sign in to Gemini CLI with an API key", { modal: true, detail:
+    "Run gemini in a terminal once, type /auth, choose Use Gemini API key and paste it. Gemini CLI keeps it in your keychain, and Talpy Den's chats use it. " +
+    "Or set GEMINI_API_KEY (see Agents → A variable for an agent).\n\nIf the key is there already, choose Continue.\n\nOpen Terminal runs:\n/usr/bin/gemini" }, ["Open Terminal", "Continue"]]);
+  assert.deepEqual([t.terminals.runs, t.signIns], [[], []]);
+  t.fake.answer.message = () => "Open Terminal";
+  assert.deepEqual(await t.actions.agentSignIn(GEMINI, "gemini-api-key"), { ok: true, message: "" });
+  assert.deepEqual(t.terminals.runs.map((r) => r.command), ["/usr/bin/gemini && exit"]);
+  assert.deepEqual(t.signIns.map((s) => s.a.kind), ["terminal"], "its processes start again with the key");
+  t.fake.answer.message = () => "Continue";
+  assert.equal((await t.actions.agentSignIn(acpId("codex-acp"), "api-key")).ok, true);
+  const said = t.fake.recorded.messages.at(-1)!;
+  assert.match(said.options!.detail!, /pipe it to codex login --with-api-key.* Or set CODEX_API_KEY or OPENAI_API_KEY /);
+  assert.deepEqual([said.actions, t.signIns.at(-1)!.a], [["Continue"], codex], "its command there speaks only ACP: no terminal");
+  // (another way of the agent's, or another agent's key: as before, nothing said first)
+  const before = t.fake.recorded.messages.length;
+  await t.actions.agentSignIn(GEMINI, "oauth");
+  assert.deepEqual([t.fake.recorded.messages.length, t.signIns.at(-1)!.a.methodId], [before, "oauth"]);
+});
 
 test("a terminal's sign-in asks first, showing the command (escaped) and the variables it sets; then runs it there", async () => {
   const t = actionsOf({ ways: { "": [TERMINAL] } });

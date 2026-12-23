@@ -105,8 +105,27 @@ export function authStateOf(r: unknown): AuthState | null {
   return { signedIn, label: typeof shown === "string" ? oneLine(shown) : null };
 }
 
-function terminalOf(methodId: string, label: string, argv: string[], env: Record<string, string>): AuthAction {
+function terminalOf(methodId: string, label: string, argv: string[], env: Record<string, string>): Extract<AuthAction, { kind: "terminal" }> {
   return { kind: "terminal", methodId, label, argv, env, shown: commandLine(argv, env) };
+}
+
+// Where an agent keeps an API key itself, by the agent and its way to sign in with one, as its own docs and source have
+// it (nothing says so over ACP): what to do, said before that way is taken; own: in its own command, which a terminal
+// can open
+const KEY_STEPS: Readonly<Record<string, { methodId: string; how: string; own: boolean }>> = {
+  "acp:gemini": { methodId: "gemini-api-key", own: true,
+    how: "Run gemini in a terminal once, type /auth, choose Use Gemini API key and paste it. Gemini CLI keeps it in your keychain, and Talpy Den's chats use it. Or set GEMINI_API_KEY" },
+  "acp:codex-acp": { methodId: "api-key", own: false,
+    how: "Codex can keep a key itself: in a terminal, pipe it to codex login --with-api-key, and Talpy Den's chats use it. Or set CODEX_API_KEY or OPENAI_API_KEY" },
+};
+
+/** What to do first for an agent's sign-in with an API key, and its own command in a terminal, where the key goes there
+ * (launch: how it starts); undefined: another way to sign in, or an agent whose own place for a key isn't known */
+export function keyStepOf(agent: string, a: AuthAction, launch: Launch | undefined): { how: string; own: Extract<AuthAction, { kind: "terminal" }> | null } | undefined {
+  const step = Object.hasOwn(KEY_STEPS, agent) ? KEY_STEPS[agent] : undefined;
+  if (!step || a.kind !== "agent" || a.methodId !== step.methodId) return undefined;
+  const argv = step.own && launch ? ownCli(launch) : null;
+  return { how: step.how, own: argv ? terminalOf(a.methodId, a.label, argv, { ...launch!.env }) : null };
 }
 
 // The agent's own command without its ACP arguments (its own command alone; a package runner's run of its package),
