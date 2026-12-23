@@ -224,13 +224,14 @@ export class AgentsPage {
   // The section's agents on host as it tells them, with what an act came to (said) and the agent it was on (saidOn)
   private agentsTold(host: string | null, said?: string, saidOn?: string): AgentsTold {
     const machine = host ?? "";
-    const problem = this.problems.get(machine);
+    const away = this.away(host);
+    const problem = away || this.problems.get(machine);
     const settings = settingsOf(this.p.host);
     return {
-      type: "agentsPage", host, on: this.on(), agents: this.rowsOn(machine), newChatAgent: settings.newChatAgent(),
+      type: "agentsPage", host, on: this.on(host), agents: host === null || this.hostShown(host) ? this.rowsOn(machine, !!away) : [], newChatAgent: settings.newChatAgent(),
       claude: { starts: settings.startsWith(CLAUDE_CODE.id), starred: settings.starredModels(CLAUDE_CODE.id), install: installCommandOf(CLAUDE_CODE.id)!.command },
       servers: settings.modelServers().map((s) => ({ key: agentKeyOf(serverAgentId(s.id)), name: serverAgentName(s) })),
-      checking: this.searching.has(machine),
+      checking: !away && this.searching.has(machine),
       busy: this.acting.get(machine) ?? null, registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED },
       ...(said ? { said, ...(saidOn ? { saidOn } : {}) } : {}), ...(problem ? { problem } : {}), opencode: this.openCodeOn(machine),
     };
@@ -239,9 +240,8 @@ export class AgentsPage {
   private async agentsPage(ask: AgentsAsk, tell: (told: AgentsTold | ServersTold) => void): Promise<void> {
     const machine = ask.host ?? "";
     const answer = (said?: string) => this.agentsTold(ask.host, said);
-    if (ask.host !== null && !this.on().some((o) => o.host === ask.host)) {
-      return tell({ ...answer(), agents: [], checking: false, problem: `${hostLabel(ask.host)} isn't one of the hosts shown now.` });
-    }
+    // (what's set for every machine is set whichever one is picked; the rest needs the machine: the answer says why not)
+    if (!["default", "startsWith", "star", "add", "remove"].includes(ask.act) && this.away(ask.host)) return tell(answer());
     if (ask.act === "load" || ask.act === "refresh") {
       if (ask.act === "refresh" && !this.searching.has(machine)) {
         // (what a start read of your own OpenCode's version there too: the next start reads it again)
@@ -280,11 +280,24 @@ export class AgentsPage {
     tell(this.agentsTold(ask.host, said, act.agent));
   }
 
-  // The machines "On:" offers: this computer, then each host and container shown that answered
-  private on(): AccountsOn[] {
+  private hostShown(host: string) {
+    return this.p.state().hosts.find((h) => h.name === host);
+  }
+
+  // Why nothing can be done on host now: it isn't shown, or didn't answer its last check ("": it did, or this computer)
+  private away(host: string | null): string {
+    if (host === null) return "";
+    const h = this.hostShown(host);
+    return !h ? `${hostLabel(host)} isn't one of the hosts shown now.` : h.error ? `${hostLabel(host)} didn't answer its last check.`
+      : h.result ? "" : `${hostLabel(host)} hasn't answered yet.`;
+  }
+
+  // The machines "On:" offers: this computer, then each host and container shown that answered; picked: the one the page
+  // is on, which stays in the list while it doesn't answer
+  private on(picked: string | null = null): AccountsOn[] {
     return [
       { host: null, label: "This computer", container: false },
-      ...this.p.state().hosts.filter((h) => h.result && !h.error).map((h) => ({ host: h.name, label: hostLabel(h.name), container: !!containerOf(h.name) })),
+      ...this.p.state().hosts.filter((h) => (h.result && !h.error) || h.name === picked).map((h) => ({ host: h.name, label: hostLabel(h.name), container: !!containerOf(h.name) })),
     ];
   }
 
@@ -308,12 +321,12 @@ export class AgentsPage {
   }
 
   // Each agent of the registry as the section lists it on the machine, from what was last found there; none ready while
-  // its last search failed, as New chat then offers none there
-  private rowsOn(machine: string): AgentRow[] {
+  // its last search failed or it doesn't answer (away), as New chat then offers none there
+  private rowsOn(machine: string, away: boolean): AgentRow[] {
     const m = machineOf(machine);
     const all = registryAgents();
     const found = this.foundOn(machine);
-    const failed = this.problems.has(machine);
+    const failed = away || this.problems.has(machine);
     const settings = settingsOf(this.p.host);
     const choices = settings.agents();
     const custom = machine ? {} : settings.agentCommands();

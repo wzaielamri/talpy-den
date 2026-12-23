@@ -302,11 +302,32 @@ test("the page's messages are checked: an agent the registry has, a host shown, 
     { type: "agentsPage", act: "newChat", host: null, key: "gemini", account: ".claude-work" }, // (Claude's alone)
     { type: "agentsPage", act: "newChat", host: null, key: "claude-code", account: "../x" },
   ]) assert.equal(agentsAsk(m), null, JSON.stringify(m));
-  const { hear, fake } = pageOf();
+  const { hear, stateDir } = pageOf();
   const t = lastAgents(await hear({ type: "agentsPage", act: "load", host: "nowhere" }));
   assert.deepEqual([t.agents, t.problem], [[], "nowhere isn't one of the hosts shown now."]);
-  await hear({ type: "agentsPage", act: "add", host: "nowhere", agent: "gemini" });
-  assert.equal(fake.values.has("agents"), false, "nothing done for a host not shown");
+  await hear({ type: "agentsPage", act: "allow", host: "nowhere", agent: "gemini" });
+  assert.equal(fs.existsSync(path.join(stateDir, CONSENT_FILE)), false, "nothing done on a host not shown");
+});
+
+test("a host shown whose last check failed: said so, its last-known list kept, and what's set for every machine still set", async () => {
+  const { hear, page, fake } = pageOf({ labFound: [{ agentId: "goose", bin: "goose", path: "/home/me/.local/bin/goose" }] });
+  await hear({ type: "agentsPage", act: "load", host: "lab" });
+  let searched = 0;
+  const p = (page as unknown as { p: AgentsPagePorts }).p;
+  p.state = () => ({ status: null, hosts: [{ name: "lab", ok: false, error: "timed out", result: { groups: [] } } as unknown as HostState] });
+  p.find = async () => (searched++, []);
+  let t = lastAgents(await hear({ type: "agentsPage", act: "load", host: "lab" }));
+  assert.deepEqual([t.problem, t.checking, searched], ["lab didn't answer its last check.", false, 0]);
+  assert.deepEqual([row(t, "goose").found, row(t, "goose").ready], ["/home/me/.local/bin/goose", false]);
+  assert.ok(t.on.some((o) => o.host === "lab"), "still the one picked");
+  t = lastAgents(await hear({ type: "agentsPage", act: "add", host: "lab", agent: "goose" }));
+  assert.deepEqual([row(t, "goose").added, t.problem], [true, "lab didn't answer its last check."]);
+  t = lastAgents(await hear({ type: "agentsPage", act: "default", host: "lab", key: "goose" }));
+  assert.deepEqual([t.newChatAgent, t.said], ["goose", undefined]);
+  await hear({ type: "agentsPage", act: "trust", host: "lab", agent: "goose" });
+  t = lastAgents(await hear({ type: "agentsPage", act: "remove", host: "lab", agent: "goose" }));
+  assert.deepEqual([row(t, "goose").added, fake.values.get("newChatAgent") ?? ""], [false, ""]);
+  assert.ok(!page.now().agents.on.some((o) => o.host === "lab"), "not offered where it can't be picked for anything");
 });
 
 test("on a host: what it found there; your own command isn't offered there; a search that fails says why", async () => {

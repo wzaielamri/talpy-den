@@ -267,7 +267,7 @@ test("the Accounts section: the machines shown, a list per load, busy while an a
   await accounts.page({ type: "accountsPage", act: "remove", host: "elsewhere", key: ".claude" }, tell);
   assert.deepEqual(told.map((t) => [t.host, t.accounts?.length ?? null, t.problem ?? ""]), [
     ["lab", 1, ""],
-    ["down", null, "down isn't one of the hosts shown now"],
+    ["down", null, "down didn't answer its last check"],
     ["elsewhere", null, "elsewhere isn't one of the hosts shown now"],
   ]);
   assert.deepEqual(calls, [{ args: ["--list", "--check"], host: "lab" }]);
