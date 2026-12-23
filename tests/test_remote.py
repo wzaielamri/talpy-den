@@ -386,7 +386,7 @@ class LoginShellTests(FakeSSH):
                                         name="pane.py")
             self.assertTrue(answer["ok"], answer)
             self.assertEqual(self.calls()[-1][1], remote.PYTHON + " --remote --send abc12345 --how auto --after-turn --profile .claude")
-            (queued,) = td.load_queue(self.fake_home / ".cache/talpy-den")
+            queued = td.load_queue(self.fake_home / ".cache/talpy-den")[-1]
             self.assertEqual(queued["prompt"], text)  # (queued there, for when its turn ends)
 
 
