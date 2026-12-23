@@ -1045,7 +1045,7 @@ def main(argv=None):
     if (action is None or (with_command and action != "--add") or (print_only and action not in ("--add", "--login"))
             or (not vscode and action != "--default")):
         sys.exit(USAGE)
-    os.umask(0o077)
+    td.private_umask()
     home, more, command = Path.home(), {}, None
     try:
         if action == "--list":

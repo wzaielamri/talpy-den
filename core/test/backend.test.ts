@@ -10,6 +10,7 @@ import * as path from "node:path";
 import { after, test } from "node:test";
 import { repoPath } from "./support/repo";
 import { Backend, helperEnv, runProcess } from "../src/agents/claudeCode/backend";
+import { underCoreService } from "../src/platform/linux/agentUmask";
 import { absolutePath, FALLBACK_PATH } from "../src/platform/linux/searchPath";
 
 // (the repository's own backend)
@@ -313,6 +314,20 @@ test("helperEnv keeps your own PATH, as it was, in TALPY_DEN_USER_PATH", () => {
   for (const base of [{ HOME: "/h" }, { PATH: "/h/bin:/usr/bin", HOME: "/h" }])
     assert.deepEqual(helperEnv(helperEnv(base)), helperEnv(base), "no PATH, or one the helpers' is already: none");
   assert.equal("TALPY_DEN_USER_PATH" in helperEnv({ PATH: "/h/bin:/usr/bin" }), false);
+});
+
+// Under the core service, whose umask is 0077, the helpers are told yours (your user manager's), for what they start
+// for you: Claude Code, a terminal (talpy_den.py your_umask); any other core's helpers have it already
+test("helperEnv tells the helpers your umask under the core service", () => {
+  try {
+    underCoreService(true, () => 0o022);
+    assert.equal(helperEnv({ PATH: "/usr/bin" }).TALPY_DEN_USER_UMASK, "0022");
+    underCoreService(true, () => 0o002);
+    assert.equal(helperEnv(helperEnv({ PATH: "/usr/bin" })).TALPY_DEN_USER_UMASK, "0002");
+  } finally {
+    underCoreService(false);
+  }
+  assert.equal("TALPY_DEN_USER_UMASK" in helperEnv({ PATH: "/usr/bin" }), false);
 });
 
 // Ended by whoever asked (an AbortSignal: HostWatch's run ended for a new one): SIGTERM, then SIGKILL after the grace

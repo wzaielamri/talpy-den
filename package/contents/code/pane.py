@@ -2862,7 +2862,6 @@ def chosen(files, wanted):
     return [f for f in files if not wanted or f["path"] in wanted]
 
 
-USER_UMASK = [None]  # your umask, before main() made this run's files private
 
 
 def undo(home, extra_dirs, chat_id, profile_key=None, wanted=()):
@@ -2897,8 +2896,7 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=()):
             elif current != original:
                 # (with your umask, not this run's private one: a file or
                 # folder it brings back is as you'd have made it)
-                mask = os.umask(USER_UMASK[0]) if USER_UMASK[0] is not None else None
-                try:
+                with td.your_umask():
                     os.makedirs(os.path.dirname(real), exist_ok=True)
                     mode = None  # (as the file is now, else as you'd make it)
                     if current is None and git_executable(full):  # (a script it removed runs again)
@@ -2908,9 +2906,6 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=()):
                         mode |= (mode & 0o444) >> 2
                     # (through a new file of a name no one could put a link at: the repo is the chat's)
                     td.write_atomic(real, original, mode)
-                finally:
-                    if mask is not None:
-                        os.umask(mask)
                 done += 1
         except OSError as exc:
             failed.append(f"{td.file_label(full, cwd, home)}: {exc.strerror or exc}")
@@ -3722,7 +3717,7 @@ def main(argv=None):
             sys.exit(__doc__)
     if action is None:
         sys.exit(__doc__)
-    USER_UMASK[0] = os.umask(0o077)
+    td.private_umask()
     home = Path.home()
     td.adopt_legacy_dirs(home)
     cache_root = td.cache_dir(home)

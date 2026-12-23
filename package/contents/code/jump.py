@@ -689,8 +689,7 @@ def jump_remote_vscode(host, session_id, folder="", allow=False):
     if mains:
         raise_window(mains, caption, require=True, prefer=os.path.basename(folder.rstrip("/")))
         time.sleep(0.3)  # let VS Code see its window focused, so the link opens there
-        subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-                         env=user_env())
+        open_link(opener, url)
         return True, f"Opened the conversation in VS Code ({remote_label(host)})"
     import remote
     if not remote.vscode_allowed(host, allow):
@@ -946,8 +945,7 @@ def open_in_vscode(entry, url):
     opener = shutil.which("xdg-open")
     if not opener:
         return False, "xdg-open is missing; can't hand the chat's link to VS Code"
-    subprocess.Popen([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True, env=user_env())
+    open_link(opener, url)
     return True, ""
 
 
@@ -977,8 +975,7 @@ def show_vscode_terminal(code, terminal, host=None):
         return False
     time.sleep(0.3)  # let VS Code see its window focused, so the link opens there
     link = TERMINAL_LINK + "?" + link_query({"pid": terminal, **({"host": host} if host else {})})
-    subprocess.Popen([opener, link], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-                     env=user_env())
+    open_link(opener, link)
     return True
 
 
@@ -1053,18 +1050,29 @@ def user_env():
     Code, a link's app): td.user_environ, so the command a terminal runs and
     your shell after it find programs as you would; None where the helpers
     run on yours already (user_path: started as before)."""
-    return None if user_path() is None else td.user_environ()
+    return None if user_path() is None and td.USER_UMASK not in os.environ else td.user_environ()
+
+
+def open_link(opener, link):
+    """Hand link to opener (xdg-open), with your environment and umask: the
+    program it opens may be started by it."""
+    with td.your_umask():
+        subprocess.Popen([opener, link], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, env=user_env())
 
 
 def start_app(args, cwd=None):
     """Start a program that lives on by itself (a terminal, VS Code), in a
     systemd scope of its own where possible (see scope_prefix), on your own
-    PATH (user_env). The program itself is looked up on the helper's."""
+    PATH (user_env) and with your umask. The program itself is looked up on
+    the helper's."""
     env = user_env()
     if env is not None:
         args = [shutil.which(args[0]) or args[0]] + list(args[1:])
-    subprocess.Popen(scope_prefix(Path(args[0]).name) + list(args), cwd=cwd, stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=env)
+    prefix = scope_prefix(Path(args[0]).name)
+    with td.your_umask():
+        subprocess.Popen(prefix + list(args), cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True, env=env)
 
 
 def remote_folder_uri(host, folder):
@@ -2392,8 +2400,7 @@ def open_vscode_chat(caption, wait, prefer="", link=VSCODE_NEW_CHAT):
     time.sleep(0.3)  # let VS Code see its window focused, so the link opens there
     opener = shutil.which("xdg-open")
     if opener:
-        subprocess.Popen([opener, link], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True, env=user_env())
+        open_link(opener, link)
 
 
 REMOTE_CONNECT_WAIT = 90  # seconds a remote window may take to connect (a first server install, a slow host)
@@ -2426,8 +2433,7 @@ def open_remote_vscode_chat(host, wait, prefer="", link=VSCODE_NEW_CHAT, missed=
     time.sleep(0.3)  # let VS Code see its window focused, so the link opens there
     opener = shutil.which("xdg-open")
     if opener:
-        subprocess.Popen([opener, link], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True, env=user_env())
+        open_link(opener, link)
 
 
 def vscode_for(home, extra_dirs, dirname):
@@ -2798,8 +2804,9 @@ def open_diffs(code, items):
                 os.close(os.open(current, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600))
             except OSError:
                 pass  # (there already, or it can't be made: the diff shows what's there)
-        subprocess.run([code, "--reuse-window", "--diff", item["original"], current], stdin=subprocess.DEVNULL,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, env=user_env())
+        with td.your_umask():
+            subprocess.run([code, "--reuse-window", "--diff", item["original"], current], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, env=user_env())
 
 
 def show_changes(home, extra_dirs, session_id, profile_dir=None, turn=False):
@@ -2901,8 +2908,7 @@ def hand_over_comparison(code, comparison, message, manifest=None):
         if folder and os.path.isdir(folder):
             start_vscode_chat(code, folder, link)  # the folder's window, then the link there
         else:
-            subprocess.Popen([shutil.which("xdg-open"), link], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True, env=user_env())
+            open_link(shutil.which("xdg-open"), link)
         return True, f"Comparing {message} in VS Code"
     items = comparison["items"]
     later(lambda: open_diffs(code, items))

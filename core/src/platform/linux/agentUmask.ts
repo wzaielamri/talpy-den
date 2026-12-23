@@ -1,4 +1,5 @@
-// The umask a coding agent started on this computer gets (agents/acp/process.ts sets it around that spawn alone). The
+// The umask a coding agent started on this computer gets (agents/acp/process.ts sets it around that spawn alone), and
+// what the Python helpers start for you: Claude Code, a terminal (claudeCode/backend.ts helperEnv tells them). The
 // core service's unit has UMask=0077, which an agent mustn't take: the files it writes in your projects would be yours
 // alone where your other programs' aren't. So the service's entry (service/main.ts) says as it starts that this process
 // is the service (underCoreService): its agents get your systemd user manager's umask (the service's parent's) as it

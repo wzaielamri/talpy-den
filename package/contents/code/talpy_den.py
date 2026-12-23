@@ -10077,7 +10077,40 @@ def user_environ():
     yours = env.pop(USER_PATH, None)
     if yours is not None:
         env["PATH"] = yours
+    env.pop(USER_UMASK, None)
     return env
+
+
+# Your umask, where the core service's own is 0077 (its helperEnv: your user manager's); else the one a run had
+# before it made its own files private (private_umask)
+USER_UMASK = "TALPY_DEN_USER_UMASK"
+YOUR_UMASK = [None]
+
+
+def private_umask():
+    """From now on this run's files are yours alone (cache files), whatever
+    your umask, which is kept for what it starts for you (your_umask)."""
+    was = os.umask(0o077)
+    if was != 0o077 or YOUR_UMASK[0] is None:   # (a second time in one process: the first's)
+        YOUR_UMASK[0] = was
+
+
+@contextlib.contextmanager
+def your_umask():
+    """What's started in here has your own umask, not this run's private one
+    or the core service's: Claude and every command it runs, a terminal, VS
+    Code make files in your projects as your other programs do. (Around the
+    start alone: the umask is the whole process's.)"""
+    given = os.environ.get(USER_UMASK) or ""
+    mask = int(given, 8) if re.fullmatch("0?[0-7]{3}", given) else YOUR_UMASK[0]
+    if mask is None:
+        yield
+        return
+    was = os.umask(mask)
+    try:
+        yield
+    finally:
+        os.umask(was)
 
 
 def program_for_you(program):
@@ -10264,8 +10297,10 @@ def start_background(profile, folder, prompt, home=None, claude="claude", wait=B
     argv = [*prefix, claude, "--bg", *(["--resume", resume] if resume else []), *options,
             *([prompt_arg(prompt)] if prompt is not None else [])]
     try:
-        r = subprocess.run(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=wait)
+        # (yours, also for the background service it may start, which every later background chat comes from)
+        with your_umask():
+            r = subprocess.run(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, timeout=wait)
     except OSError as exc:
         return False, f"Couldn't run claude: {exc}", None
     except subprocess.TimeoutExpired:
@@ -12189,8 +12224,9 @@ def stop_background(profile, job_id, job=None, home=None, claude=None):
     if folder and os.path.isfile(os.path.join(folder, "node")):  # an npm install under nvm needs its node
         env["PATH"] = os.pathsep.join([folder, env.get("PATH", "")])
     try:
-        r = subprocess.run([claude, "stop", job_id], env=env, cwd=str(home), stdin=subprocess.DEVNULL,
-                           capture_output=True, text=True, timeout=60)
+        with your_umask():
+            r = subprocess.run([claude, "stop", job_id], env=env, cwd=str(home), stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, f"claude stop didn't finish: {exc}"
     lines = [l.strip() for l in (r.stdout + "\n" + r.stderr).splitlines() if l.strip()]
@@ -16741,7 +16777,7 @@ def main(argv=None):
             picked = [p for p in args.pop(0).split(",") if p]
         else:
             sys.exit(USAGE)
-    os.umask(0o077)  # cache files are private to the user
+    private_umask()  # cache files are private to the user
     home = Path.home()
     adopt_legacy_dirs(home)
     cache_root = cache_dir(home)

@@ -416,9 +416,10 @@ def ask(home, extra_dirs, profile_key, chat_id, question, pick="", history=(), c
             return {"ok": False, "message": f"Couldn't make the copy: {exc.strerror or exc}"}
     try:
         claude = td.program_for_you(claude)  # (never a claude your PATH would find in the chat's folder)
-        proc = subprocess.Popen(command(claude, resume, model), cwd=folder, env=environment(profile, home, claude),
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                start_new_session=True)
+        with td.your_umask():
+            proc = subprocess.Popen(command(claude, resume, model), cwd=folder, env=environment(profile, home, claude),
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    start_new_session=True)
     except OSError as exc:
         if part_path is not None:
             gone(part_path)

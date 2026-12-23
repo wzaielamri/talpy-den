@@ -1767,6 +1767,34 @@ class SendFixture(PaneFixture):
 
 
 
+class UmaskTests(SendFixture):
+    """Claude (and every command it runs, and the background service it may start) gets your umask, not the private
+    one of the run that starts it: the files it makes in your projects are as a terminal's Claude makes them."""
+
+    def setUp(self):
+        super().setUp()
+        seen = self.home / "umask"
+        write(self.bin / "claude", f'#!/bin/sh\nprintf "%s %s" "$(umask)" "${{TALPY_DEN_USER_UMASK-none}}" > {seen}\n'
+                                   'echo "backgrounded · 1a2b3c4d"\n')
+        self.seen = seen.read_text
+        self.addCleanup(os.umask, os.umask(0o022))
+        for p in (mock.patch.object(td, "YOUR_UMASK", [None]), mock.patch.object(pane, "JOB_RECORD_WAIT_S", 0),
+                  mock.patch.object(td, "find_claude", return_value=str(self.bin / "claude"))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_chat_started_or_woken_from_talpy_chat(self):
+        for mask, given, seen in ((0o022, None, "0022 none"), (0o002, None, "0002 none"),
+                                  (0o077, "0022", "0022 none")):   # (the core service's helpers run with 0077 themselves)
+            with mock.patch.dict(os.environ, {"TALPY_DEN_USER_UMASK": given} if given else {}):
+                for args in (("--start", ".claude-work", "--cwd", str(self.folder)), ("--send", SID, "--profile", ".claude-work")):
+                    (self.home / "umask").write_text("")
+                    os.umask(mask)
+                    self.cli(*args, "--text", "hello")
+                    self.assertEqual(self.seen(), seen, args)
+                    self.assertEqual(os.umask(0o077), 0o077, "its own files stay private")
+
+
 class TrustAndSendTests(SendFixture):
     """A message that can't go because Claude doesn't trust the folder its chat goes on in (a folder
     renamed since: trusted under its old name only), where a background chat can't ask: Talpy Chat
