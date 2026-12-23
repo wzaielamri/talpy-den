@@ -34,11 +34,12 @@ export function closingQuestion(markdown: string): string {
 
 // What the chat does now, as the card says it under its last exchange: at work, what on (its row's words for it, else
 // the step that's going); waiting for you, what it asks (Claude's question, the plan to approve, the tool it would run,
-// or the question its reply ended with); a turn that's over and ended with a question, that question. null: nothing to
-// say (its frame and row say the rest)
+// or the question its reply ended with); a turn that's over and ended with a question, that question, and so a waiting
+// chat you marked as done or snoozed (shown: it calls for nothing now). null: nothing to say (its frame and row say the
+// rest)
 export type NowTone = "working" | "waiting" | "asks";
 export interface CardNow { tone: NowTone; label: string; text: string }
-export function cardNow(chat: Pick<PaneChat, "state" | "activity" | "permission"> | null, items: readonly PaneItem[], reply: PaneItem | null): CardNow | null {
+export function cardNow(chat: Pick<PaneChat, "state" | "shown" | "activity" | "permission"> | null, items: readonly PaneItem[], reply: PaneItem | null): CardNow | null {
   const asked = reply ? closingQuestion(reply.text ?? "") : "";
   if (chat?.state === "working") {
     const step = [...items].reverse().find((it) => it.kind === "tool" && it.status === "open")?.line ?? "";
@@ -48,7 +49,8 @@ export function cardNow(chat: Pick<PaneChat, "state" | "activity" | "permission"
   if (chat?.state === "waiting") {
     const p = chat.permission;
     const text = p?.questions?.length ? p.questions[0].question : p?.plan ? "its plan, to approve or plan on" : p ? p.line : asked;
-    return { tone: "waiting", label: "Waiting for you", text };
+    if ((chat.shown ?? "waiting") === "waiting") return { tone: "waiting", label: "Waiting for you", text };
+    return text ? { tone: "asks", label: "Asks you", text } : null;
   }
   return asked ? { tone: "asks", label: "Asks you", text: asked } : null;
 }

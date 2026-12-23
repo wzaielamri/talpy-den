@@ -9,7 +9,7 @@ import { cardNow, closingQuestion, lastExchange } from "../webview/area/cardNow"
 const you = (text: string, key = "u1"): PaneItem => ({ kind: "you", key, text, at: 1 });
 const claude = (text: string, key = "m1", thinking = false): PaneItem => ({ kind: "claude", key, text, at: 2, ...(thinking ? { thinking } : {}) });
 const tool = (line: string, status: "ok" | "open" = "ok"): PaneItem => ({ kind: "tool", key: `t-${line}`, name: "Bash", line, status, at: 3 });
-const chat = (patch: Partial<PaneChat>): Pick<PaneChat, "state" | "activity" | "permission"> => ({ state: "idle", activity: "", permission: null, ...patch } as never);
+const chat = (patch: Partial<PaneChat>): Pick<PaneChat, "state" | "shown" | "activity" | "permission"> => ({ state: "idle", activity: "", permission: null, ...patch } as never);
 
 test("the last exchange: your last message and Claude's last reply, in the order they came", () => {
   const ex = lastExchange([you("first"), claude("old"), you("fix it", "u2"), claude("Fixed.", "m2"), claude("weighing it", "m2/thinking", true), tool("npm test")]);
@@ -40,6 +40,9 @@ test("cardNow: at work what on, waiting what it asks, a finished turn's question
   const questions = [{ question: "Which database?", header: "DB", multiSelect: false, options: [] }];
   assert.equal(cardNow(chat({ state: "waiting", permission: { ...ask, questions } }), items, reply)?.text, "Which database?");
   assert.equal(cardNow(chat({ state: "waiting" }), items, reply)?.text, "Shall I push it?", "no permission: its question");
+  // (one you marked as done or snoozed: its question, without the call to act)
+  assert.deepEqual(cardNow(chat({ state: "waiting", shown: "done", permission: ask }), items, reply), { tone: "asks", label: "Asks you", text: "Bash: git push" });
+  assert.equal(cardNow(chat({ state: "waiting", shown: "idle" }), [claude("All done.")], claude("All done.")), null);
   assert.deepEqual(cardNow(chat({ state: "idle" }), items, reply), { tone: "asks", label: "Asks you", text: "Shall I push it?" });
   assert.equal(cardNow(chat({ state: "done" }), [claude("All done.")], claude("All done.")), null);
   assert.equal(cardNow(null, [], null), null);
