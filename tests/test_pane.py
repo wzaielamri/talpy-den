@@ -5271,6 +5271,29 @@ class AwayTests(PaneFixture):
         got = self.cli("--conversation", SID, "--away", "--since", str(int((t + 35) * 1000)), "--remote")["away"]
         self.assertEqual((got["from"], got["steps"], got["fileCount"]), ("seen", 1, 0))
 
+    def test_a_chat_a_window_shows_isnt_an_old_one(self):
+        self.chat(*self.work(self.now - 600))
+        path, now = td.state_dir(self.cache) / td.OPENED, int(time.time() * 1000)
+        first = self.cli("--conversation", SID)   # (only read: no window shows it)
+        self.cli("--conversation", SID, "--seen", "5", "--remote")   # (one there shows it, and notes it there)
+        self.assertFalse(path.exists())
+        # noted before the wait, here and for a host's chat
+        with mock.patch.object(pane, "wait_for_change", side_effect=lambda *a, **kw: self.assertGreaterEqual(
+                td.opened_on(self.cache)[SID], now) or False):
+            self.cli("--conversation", SID, "--if-changed", first["stamp"], "--wait", "5")
+        with mock.patch("remote.host_answer", return_value={"ok": True, "unchanged": True}):
+            self.cli("--conversation", SID, "--host", "gpu", "--seen", "7000")
+        self.assertGreaterEqual(td.opened_on(self.cache, "gpu")[SID], now)
+        # at most once an hour, and one that isn't as written is left as it is
+        for text, after in ((json.dumps({"chats": {SID: now - 5}}), None), (json.dumps({"chats": {SID: now - 3600_000}}), now), ("[]", None)):
+            path.write_text(text)
+            self.cli("--conversation", SID, "--seen", "6")
+            said = path.read_text()
+            self.assertTrue(said == text if after is None else json.loads(said)["chats"][SID] >= after, text)
+        # (a note that can't be written holds no chat up)
+        with mock.patch.object(td, "note_opened", side_effect=OSError("no room")):
+            self.assertTrue(self.cli("--conversation", SID, "--seen", "6")["ok"])
+
     def test_a_hosts_mark_is_kept_here(self):
         td.mark_seen(self.cache, SID, "gpu", 5000)
         td.mark_seen(self.cache, SID, "", 9000)   # (this computer's chat of that id: not the host's)

@@ -16,6 +16,8 @@ its permission prompt and its review.
         once, not at the next look). Not on an SSH host (it's left out there:
         its host's watcher says when it was written, remote.py --watch --chats,
         and the front end reads it then; nothing waits there per window).
+        With --wait or --seen a window shows the chat: that's noted here, at
+        most once an hour, for the old chats' cleanup (talpy_den.note_opened)
         Also how full its context is, "context" (turns.context_left), and
         Claude's turn so far while it's going on, "turn": {"startedAt",
         "steps"} (turns.TurnSoFar); its bookmarks, "bookmarks" and
@@ -243,6 +245,7 @@ talpy_den.py); --remote: the JSON after a marker line, as there.
 Python 3.7+ and the standard library only.
 """
 import base64
+import contextlib
 import difflib
 import itertools
 import json
@@ -3851,6 +3854,9 @@ def main(argv=None):
         if action == "--conversation" and agent_id is not None:   # (a subagent's: read where it runs, nothing kept here)
             return emit(forward(host, rest, action) if host and not remote
                         else agent_conversation(home, config_dirs, target, agent_id, profile, limit, stamp, wait))
+        if action == "--conversation" and (wait or seen) and not remote:   # (a window shows it: the cleanup spares it)
+            with contextlib.suppress(OSError):
+                td.note_opened(cache_root, target, host)
         if action == "--trust-folder":   # (Talpy Chat's Trust It and Send: a folder of this computer's)
             if host:
                 return emit({"ok": False, "message": "Trust a folder on another computer in a terminal there"})

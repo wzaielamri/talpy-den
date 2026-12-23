@@ -13266,8 +13266,8 @@ def kept_on(cache_root, host=""):
 # When you last had each chat in front of you, by review_key (opened.json), and the chats Talpy Chat has open, a file for
 # each process that shows some (open-chats/<pid>-<word>.json: {"pid", "start": its procStart, "at", "open": [keys], "was":
 # {key: when it was last open}}, as it opens and closes one and once an hour; an empty one: it couldn't be written).
-# core/src/openedChats.ts writes both (the app and VS Code), in the state folder: a chat open there, or opened within the
-# days kept, isn't an old one, whichever agent's.
+# core/src/openedChats.ts writes both (the app and VS Code), in the state folder, and note_opened the first for the widget's
+# Talpy Chat: a chat open there, or opened within the days kept, isn't an old one, whichever agent's.
 OPENED = "opened.json"
 OPEN_CHATS = "open-chats"
 CLAUDE_ACP = "acp:claude-acp|"
@@ -13326,6 +13326,27 @@ def opened_on(cache_root, host="", since=0):
 
 
 OPENED_AGAIN_MS = 3600_000  # (a chat still open: noted anew once an hour at most, here and on a host)
+
+
+def note_opened(cache_root, chat, host="", now_ms=None):
+    """A window without the core (the Plasma widget's Talpy Chat: pane.py) shows a chat: its mark in OPENED, moved on once
+    an hour. One that isn't as written is left as it is."""
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    path, key = state_dir(cache_root) / OPENED, review_key(chat, host)
+
+    def marks():
+        data = read_json(path)
+        if data is None and not os.path.lexists(str(path)):
+            return {}
+        return data["chats"] if isinstance(data, dict) and isinstance(data.get("chats"), dict) else None
+
+    noted = marks()
+    if noted is None or not valid_id(chat) or now_ms - (number(noted.get(key)) or 0) < OPENED_AGAIN_MS:
+        return
+    with own_lock(cache_root, "opened"):
+        noted = marks()
+        if noted is not None:
+            write_json_atomic(path, {"chats": {**noted, key: now_ms}}, private=True)
 
 
 # A machine that several computers show (an SSH host, a container) has one
