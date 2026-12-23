@@ -54,6 +54,7 @@ export const WORDS = {
   unstar: "Remove star",
   search: (n: number) => `Search ${n} models`,
   noModels: "No model matches",
+  rest: (n: number) => `${n} more. Type to search them.`,
   afterFirst: "Its models and modes show here after its first chat on this machine.",
   places: { talpy: "Talpy Chat", terminal: "Terminal", panel: "Claude Code" } as Record<NewChatPlace, string>,
   placeTitles: {
@@ -293,10 +294,15 @@ export function chipsOf(form: NewChatForm, s: NewChatState): { chips: { kind: Op
 }
 
 // A choice of a menu of what it starts with; section: the heading over it ("": a line); star: it can be starred
-export interface OptionRow { value: string; label: string; detail: string; checked: boolean; section?: string; starred?: boolean }
+// rest: on the last row, how many more there are, not listed
+export interface OptionRow { value: string; label: string; detail: string; checked: boolean; section?: string; starred?: boolean; rest?: number }
+
+// A menu's rows at most (a model server may have 1,000 models, slow to draw): its search looks through all of them
+export const ROWS_MAX = 200;
 
 /** The rows of the model, effort or mode menu of an agent's options: the models with the starred ones first (section
- * headings where there are), what new chats start with marked; query: what's typed in its search box */
+ * headings where there are), what new chats start with marked; query: what's typed in its search box; the first
+ * ROWS_MAX of them, the one picked always among them */
 export function optionRows(kind: OptionKind, e: Pick<NewChatEntry, "options" | "starts" | "starred">, value: string, query = ""): OptionRow[] {
   const all = menuChoices(kind, e.options, value);
   const rows = modelRows(all, kind === "model" ? e.starred : [], e.starts[kind], query);
@@ -304,7 +310,13 @@ export function optionRows(kind: OptionKind, e: Pick<NewChatEntry, "options" | "
     value: r.value, label: r.label, detail: [r.detail ?? "", r.isDefault ? WORDS.isDefault : ""].filter(Boolean).join(" · "), checked: r.value === value,
     ...(section !== undefined ? { section } : {}), ...(kind === "model" && r.value ? { starred: r.starred } : {}),
   });
-  return [...rows.starred.map((r, i) => row(r, i ? undefined : WORDS.starred)), ...rows.others.map((r, i) => row(r, !i && rows.starred.length ? WORDS.allModels : undefined))];
+  const others = rows.others.slice(0, Math.max(0, ROWS_MAX - rows.starred.length));
+  const own = rows.others.slice(others.length).find((r) => r.value === value);
+  if (own) others.push(own);
+  const out = [...rows.starred.map((r, i) => row(r, i ? undefined : WORDS.starred)), ...others.map((r, i) => row(r, !i && rows.starred.length ? WORDS.allModels : undefined))];
+  const rest = rows.others.length - others.length;
+  if (rest) out[out.length - 1].rest = rest;
+  return out;
 }
 
 /** The search box's words over a model list worth searching (its models), else "" */

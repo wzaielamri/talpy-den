@@ -13,10 +13,12 @@ import { I, Icon, type IconName } from "../util/icons";
 import { menuStep, optionRows, searchHint, WORDS } from "../util/newChat";
 
 // A row: heading, the line over it ("": a plain line); checked: the one picked; problem: why it can't be picked now
-// (shown in its place); star: whether it's starred, and what a press on its star does
+// (shown in its place); star: whether it's starred, and what a press on its star does; rest: how many more there are
+// after it, found by the search box
 export interface MenuRow {
   key: string; label: string; detail?: string; icon?: IconName; checked?: boolean; problem?: string; heading?: string;
   star?: { on: boolean; toggle(): void };
+  rest?: number;
   pick: () => void;
 }
 
@@ -115,6 +117,7 @@ export function ChoiceMenu({ id, label, rows, active, onPick, onHover, up, searc
       <div class="nc-menu-list" id={id} role="listbox" aria-label={label}>
         {lines}
         {search && !rows.length ? <div class="nc-menu-none">{WORDS.noModels}</div> : null}
+        {search && rows.at(-1)?.rest ? <div class="nc-menu-none">{WORDS.rest(rows.at(-1)!.rest!)}</div> : null}
       </div>
     </div>
   );
@@ -126,6 +129,7 @@ export function choiceRows(kind: OptionKind, e: Pick<NewChatEntry, "options" | "
   return optionRows(kind, e, value, query).map((r) => ({
     key: r.value || "-", label: r.label, ...(r.detail ? { detail: r.detail } : {}), checked: r.checked, ...(r.section !== undefined ? { heading: r.section } : {}),
     ...(r.starred !== undefined ? { star: { on: r.starred, toggle: () => star(r.value, !r.starred) } } : {}),
+    ...(r.rest ? { rest: r.rest } : {}),
     pick: () => pick(r.value),
   }));
 }

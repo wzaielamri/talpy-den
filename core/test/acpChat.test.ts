@@ -475,8 +475,8 @@ test("bounds: names, paths, kinds and lists are cut too", () => {
   assert.equal(s.commands.length, Math.floor(COMMANDS_CHARS / (NAME_CHARS + 2 * ABOUT_CHARS)));
   assert.deepEqual([s.commands[0].name.length, s.commands[0].description.length, s.commands[0].hint!.length], [NAME_CHARS, ABOUT_CHARS, ABOUT_CHARS]);
   const o = s.config[0];
-  // (the options' words together within OPTIONS_CHARS: here every choice fits)
-  assert.deepEqual([o.name.length, o.category!.length, o.options!.length], [NAME_CHARS, KIND_CHARS, MAX_LIST]);
+  // (the options' words together within OPTIONS_CHARS: here every choice fits; a model's go up to MODELS_MAX)
+  assert.deepEqual([o.name.length, o.category!.length, o.options!.length], [NAME_CHARS, KIND_CHARS, MAX_LIST + 50]);
   assert.deepEqual([o.options![0].value, o.options![0].name.length, o.options![0].description!.length], ["m0", NAME_CHARS, ABOUT_CHARS]);
   const t = s.tools.get("t")!;
   assert.equal(t.kind.length, KIND_CHARS);

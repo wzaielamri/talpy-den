@@ -222,6 +222,16 @@ test("a long model list: starred first, the default marked, searched by its word
   assert.deepEqual([starOf({ entry: COPILOT, model: "x", on: true }, f), starOf({ entry: "x", model: "gpt-5", on: true }, f)], [null, null]);
 });
 
+test("a very long model list: 200 of it listed, the one picked and the starred ones among them, the rest counted; its search finds them all", () => {
+  const server = newChatForm(new URLSearchParams("models=1000")).entries.find((e) => e.name.startsWith("Work models"))!;
+  assert.equal(searchHint("model", server), "Search 1000 models");
+  let rows = optionRows("model", { ...server, starred: ["model-900"] }, "model-950");
+  assert.deepEqual([rows.length, rows[0].label, rows.at(-1)?.label, rows.at(-1)?.checked, rows.at(-1)?.rest], [201, "model-900", "model-950", true, 800]);
+  assert.equal(rows.filter((r) => r.rest).length, 1);
+  rows = optionRows("model", server, "", "model-99");
+  assert.deepEqual([rows.map((r) => r.label).slice(-2), rows.at(-1)?.rest], [["model-998", "model-999"], undefined]);
+});
+
 test("a menu's ↑ ↓ skip the rows that can't be picked, round", () => {
   const off = [false, true, false, false];
   assert.deepEqual([menuStep(off, -1, 1), menuStep(off, 0, 1), menuStep(off, 3, 1), menuStep(off, -1, -1), menuStep(off, 2, -1)], [0, 2, 0, 3, 0]);

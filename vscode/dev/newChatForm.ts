@@ -47,7 +47,7 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
     models: [{ value: "", label: "Default model", detail: "gpt-5" }, ...list("gpt-5", "gpt-5-mini", "gemini-3-pro")],
     efforts: list("low", "medium", "high"), modes: [{ value: "agent", label: "Agent" }, { value: "plan", label: "Plan" }],
   };
-  const models = ["qwen3-coder", "gpt-oss-120b", "deepseek-v3.2", "gemma-4-27b", "llama-4-scout", ...Array.from({ length: 18 }, (_, i) => `model-${i + 6}`)];
+  const models = ["qwen3-coder", "gpt-oss-120b", "deepseek-v3.2", "gemma-4-27b", "llama-4-scout", ...Array.from({ length: Number(params.get("models") ?? 23) - 5 }, (_, i) => `model-${i + 6}`)];
   // (id: the account's own, the same whatever it's called; one alone is just Claude)
   const claude = (machine: string, id: string, account: NewChatAccount, isDefault = false, name = id): NewChatEntry =>
     ({ id: entryId(machine, id), agent: "claude-code", name, machine, isDefault, account, options: CLAUDE_OPTIONS, starts, starred: [] });
