@@ -918,8 +918,9 @@ export class AgentsPage {
     if (!ids.length) return "";
     const one = ids.length === 1;
     const sure = await this.question("warning", `Delete ${one ? "1 key" : `${ids.length} keys`} from the desktop keyring?`,
-      `${one ? "It belongs to a model server that's" : "They belong to model servers that are"} no longer listed in Talpy Den's settings or VS Code's. ` +
-        "This can't be undone.", "Delete");
+      `${one ? "It belongs to a model server that's" : "They belong to model servers that are"} no longer listed. ` +
+        "Talpy Den looked in its own settings and in those of VS Code, VS Code Insiders, VSCodium and Code - OSS. It can't see another editor's: " +
+        `if you use Talpy Den in one, a server there may still need ${one ? "it" : "one of them"}. This can't be undone.`, "Delete");
     if (sure !== "Delete") return "";
     const now = new Set(await this.orphanIds(keyring));
     for (const id of ids.filter((x) => now.has(x))) {

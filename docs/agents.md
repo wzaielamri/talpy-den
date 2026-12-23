@@ -414,7 +414,7 @@ These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode,
 - **When the keyring is checked:** when Settings → Agents loads, and after a server is added, changed or removed.
   - Talpy Den asks the keyring which `service=talpy-den` items it holds. Through `gdbus`, it reads their attributes only, never a key, and unlocks nothing.
   - It then counts the keys whose server is listed neither in Talpy Den's settings nor in VS Code's user settings (those of Code, Code - Insiders, Code - OSS and VSCodium, and of their Flatpaks).
-- **What you see:** the page says how many there are. **Delete Keys…** deletes them after you confirm.
+- **What you see:** the page says how many there are. **Delete Keys…** deletes them after you confirm. The settings of any other editor with the extension aren't seen, so a server listed only there counts as no longer listed; the question says so.
 - **Why they aren't deleted automatically:**
   - A settings file Talpy Den can't read looks like one with no servers.
   - VS Code's settings may list a server whose key is kept here.

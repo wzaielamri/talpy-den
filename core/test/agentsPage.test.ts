@@ -621,7 +621,7 @@ test("model servers: keys of servers no longer listed, counted as the section lo
   s = lastServers(await hear({ type: "agentServers", act: "sweep" }));
   assert.deepEqual([[...k.held.keys()].length, s.orphans], [3, 1], "Cancel: nothing deleted");
   assert.deepEqual(fake.recorded.messages.at(-1), { level: "warning", text: "Delete 1 key from the desktop keyring?", actions: ["Delete"],
-    options: { modal: true, detail: "It belongs to a model server that's no longer listed in Talpy Den's settings or VS Code's. This can't be undone." } });
+    options: { modal: true, detail: "It belongs to a model server that's no longer listed. Talpy Den looked in its own settings and in those of VS Code, VS Code Insiders, VSCodium and Code - OSS. It can't see another editor's: if you use Talpy Den in one, a server there may still need it. This can't be undone." } });
   fake.answer.message = (_text, actions) => (actions.includes("Delete") ? "Delete" : undefined);
   k.asked.length = 0;
   s = lastServers(await hear({ type: "agentServers", act: "sweep" }));
@@ -634,7 +634,7 @@ test("model servers: keys of servers no longer listed, counted as the section lo
   assert.equal(lastServers(await hear({ type: "agentServers", act: "load" })).orphans, 2);
   await hear({ type: "agentServers", act: "sweep" });
   assert.equal(fake.recorded.messages.at(-1)?.text, "Delete 2 keys from the desktop keyring?");
-  assert.equal(fake.recorded.messages.at(-1)?.options?.detail, "They belong to model servers that are no longer listed in Talpy Den's settings or VS Code's. This can't be undone.");
+  assert.equal(fake.recorded.messages.at(-1)?.options?.detail, "They belong to model servers that are no longer listed. Talpy Den looked in its own settings and in those of VS Code, VS Code Insiders, VSCodium and Code - OSS. It can't see another editor's: if you use Talpy Den in one, a server there may still need one of them. This can't be undone.");
   assert.deepEqual([...k.held.keys()], [serverId(a), serverId(c)]);
   assert.ok(!JSON.stringify([fake.recorded, [...fake.values]]).includes(KEY), "no key anywhere");
   // (a Flatpak VS Code's settings: read as well)
