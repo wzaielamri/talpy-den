@@ -103,7 +103,9 @@ test("a chat's row: its key, ids, agent, folder, words and numbers", () => {
   applyUpdate(c.state, { sessionUpdate: "tool_call", toolCallId: "t1", title: "Read src/parse.ts", kind: "read", status: "in_progress" }, NOW - 10_000);
   c.state.usage = { used: 1, size: 0, cost: { amount: 3, currency: "EUR" } };
   const later = sessionOf(c, NOW);
-  assert.deepEqual([later.detail, later.context, later.costUsd], ["Read src/parse.ts", null, null]);
+  assert.deepEqual([later.detail, later.context, later.costUsd, later.cost], ["Read src/parse.ts", null, null, { amount: 3, currency: "EUR" }]);
+  c.state.usage = { used: 1, size: 0, cost: { amount: 0, currency: "USD" } };
+  assert.equal(sessionOf(c, NOW).cost, null, "nothing (a plan's, a model of your own): not said");
 });
 
 test("a chat's row has its last exchange, as Claude's: your message, the reply since it, and its newest step at work", () => {

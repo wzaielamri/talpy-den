@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { demoState } from "../src/shared/demo";
-import { dayLabel, hasPeek, recapText, recapTitle } from "../src/shared/model";
+import { costLine, costText, dayLabel, hasPeek, recapText, recapTitle } from "../src/shared/model";
 import type { ChatStats } from "../src/shared/types";
 
 const NOW = new Date(2026, 9, 18, 15, 0).getTime();
@@ -40,4 +40,12 @@ test("a recap alone is something to unfold", () => {
 test("the demo has recaps", () => {
   const groups = demoState(NOW).status!.groups;
   assert.ok(groups[0].sessions.some((s) => s.stats));
+});
+
+// What another agent says a chat cost so far: its currency's own sign or code, a unit of its own after the number
+test("another agent's cost of a chat, in what it counts it in", () => {
+  const cases: [number, string, string][] = [[0.42, "USD", "$0.42"], [0.004, "usd", "<$0.01"], [1234.5, "EUR", "\u20ac1,234.50"], [0.3, "JPY", "<\u00a51"],
+                                             [1.2, "CHF", "CHF\u00a01.20"], [12.5, "credits", "12.5 credits"], [0.001, "credits", "<0.01 credits"]];
+  for (const [amount, currency, said] of cases) assert.equal(costText({ amount, currency }), said);
+  assert.equal(costLine({ amount: 0.42, currency: "USD" }, "OpenCode"), "This chat cost $0.42 so far, as OpenCode counts it.");
 });

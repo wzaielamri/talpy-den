@@ -1,5 +1,5 @@
 import { isAcp } from "../../../core/src/agents";
-import { agentNameOf, hostWhere, plural, recapText, recapTitle } from "../../../core/src/shared/model";
+import { agentNameOf, costLine, hostWhere, plural, recapText, recapTitle } from "../../../core/src/shared/model";
 import { TaskList } from "./TaskList";
 import type { ChatRef, Session } from "../../../core/src/shared/types";
 import { post } from "../env";
@@ -67,6 +67,7 @@ export function PeekPanel({ session: s, host, chat }: { session: Session; host?:
           </button>
         </div>
       ) : null}
+      {isAcp(s.agent) && s.cost ? <div class="peek-recap muted">{costLine(s.cost, agentNameOf(s))}</div> : null}
       {stats ? (
         <div class="peek-recap muted" title={recapTitle(stats, now)}>
           {recapText(stats, s.costUsd)}

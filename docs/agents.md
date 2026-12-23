@@ -120,6 +120,8 @@ What follows is about ACP agents' chats; [What only Claude Code's chats have, so
 
 **A plan an agent asks you to approve** (Codex in its Plan mode, say) shows as Claude's does: its start in the chat's row and its notification, all of it in Talpy Chat, with the agent's own choices (*Yes, implement this plan*). A note you add to a No goes to the agent as your next message.
 
+**What a chat cost so far**, where its agent says so, is in the tooltip of its context (*Context 31% used*), in Talpy Chat and on its row, and in the row's unfolded box: *This chat cost $0.42 so far, as OpenCode counts it.* It's the agent's own number, in its own currency or unit; Talpy Den doesn't check or convert it. One that says nothing, or 0, has no such line.
+
 **Recent chats** of an agent are the chats Talpy Den started with it and, where the agent lists its chats (`session/list`), the newest 50 of the ones it keeps, also those you started in its own terminal. Talpy Den asks an agent for its list (500 chats at most) at most once a minute, and only on a machine where that agent runs, or where Talpy Den started a chat with it before (then it starts the agent to ask).
 
 **Reopening a chat** asks the agent to load it, which replays its history in Talpy Chat. An agent that can't load chats but can resume them continues the chat without replaying it, and says its earlier messages are in the agent's own history. One that can do neither says *This agent can't reopen chats.* The mode, model and other settings you picked in a chat are set again when its agent comes back without them. Where the agent doesn't take one, the chat says so and your message waits in the reply box; for the reasoning effort alone, it goes.
@@ -205,7 +207,7 @@ The Recap counts every agent's turns (see [Features](features.md)): Claude's fro
 
 - **Every turn that ends has a line**, also one you stop or that fails; a history an agent replays as a chat opens has none. A turn under way when Talpy Den's core is killed isn't counted.
 - **Not counted:** turns from before Talpy Den was updated to write this file, and chats you have with the agent outside Talpy Den.
-- **Tokens and amounts** aren't in it: agents don't say them in a form Talpy Den can compare, so the Recap shows them for Claude alone, and says so.
+- **Tokens and amounts** aren't in it: agents don't say them in a form Talpy Den can compare, so the Recap shows them for Claude alone, and says so. What a chat cost so far, where its agent says it, is in the chat itself (see [Chats with an agent](#chats-with-an-agent)).
 - **Claude Code run through ACP** (`claude-acp`) writes Claude's own transcripts, so its chats count there, once.
 - **How long it's kept:** as long as the Recap's history. Past 20 MB the older half goes; with the history off (`talpyDen.recapHistory`), turns older than 30 days go; **Delete the Recap's Saved History…** deletes it.
 
@@ -233,7 +235,7 @@ With Claude Code, Talpy Den relies on its files and its own service: [claude-cod
 - **What it offers an agent:** sign-in in a terminal, forms and links the agent asks you to fill in or open, and on/off settings. It never offers file system or terminal access: an agent reads and writes files and runs commands itself, as in its own terminal, and asks you through its permission prompts. A chat keeps at most 20 of them, and of its forms and links, open at once; one past that is declined. It names itself `talpy-den` (*Talpy Den*) and passes no MCP servers.
 - **What it reads from the agent's `initialize` answer:** the protocol version; whether it can load chats (`loadSession`), resume, list and close them (`sessionCapabilities`); whether it takes pictures (`promptCapabilities.image`); its ways to sign in (`authMethods`); whether it tells its sign-in state (`auth.status`); and its name and version.
 - **What it calls:** `session/new`, `session/load` or `session/resume`, `session/list` (with no folder), `session/prompt`, `session/cancel`, `session/close` where offered, `session/set_mode` and `session/set_config_option`, `authenticate`, and `auth/status` where offered.
-- **What it shows of a chat:** its messages, thoughts, steps with their changes and what they printed (from their content, else the `terminal_output_delta`, `terminal_output` and `terminal_exit` that some agents add in `_meta`, else `rawOutput`), plans, `/` commands, modes and settings, title, context used, notices and compactions.
+- **What it shows of a chat:** its messages, thoughts, steps with their changes and what they printed (from their content, else the `terminal_output_delta`, `terminal_output` and `terminal_exit` that some agents add in `_meta`, else `rawOutput`), plans, `/` commands, modes and settings, title, context used and what the chat cost, notices and compactions.
 - **Settings:** session modes, and config options of the `select` and `boolean` kinds. The option of category `model` names the chat's model on its row; `model` and `thought_level` back Talpy Chat's model and effort pickers. The unstable `models` field isn't read, so an agent that offers its models only there has no model list in Talpy Chat.
 
 ## Featured agents

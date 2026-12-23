@@ -343,6 +343,7 @@ export interface Session {
   model: string | null;
   effort?: string | null; // reasoning effort, from the status line (low … max)
   costUsd: number | null;
+  cost?: ChatCost | null; // another agent's chat, where it says one
   agents: { running: number; done: number; stopped: number; failed?: number; total: number; tree: Agent[] } | null;
   // its workflow runs: the running ones, and those that ended while finished background jobs stay listed. Their
   // agents aren't in agents: each run counts its own. Older backends leave it out.
@@ -403,6 +404,12 @@ export interface Session {
 // "background": claude --bg --resume (no process, or a background session);
 // "terminal": a terminal that takes no text from outside
 export type ReplyRoute = "tmux" | "vscode" | "background" | "terminal";
+
+// What another agent says its chat cost so far, as it counts it (ACP's: an ISO 4217 code, or a unit of its own)
+export interface ChatCost {
+  amount: number;
+  currency: string;
+}
 
 // A chat that changed files: when it last edited one, and the newest test run
 // after that (talpy_den.py: TestsCache.review)

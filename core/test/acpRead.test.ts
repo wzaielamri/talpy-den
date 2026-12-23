@@ -113,7 +113,7 @@ test("its places get the chat as a conversation: its items as toPaneItems makes 
     applyUpdate(s, { sessionUpdate: "config_option_update", configOptions: [
       { id: "model", name: "Model", category: "model", type: "select", currentValue: "pro", options: [{ value: "pro", name: "Gemini Pro" }, { value: "flash", name: "Flash" }] },
     ] }, T0 + 6);
-    applyUpdate(s, { sessionUpdate: "usage_update", used: 50_000, size: 200_000 }, T0 + 7);
+    applyUpdate(s, { sessionUpdate: "usage_update", used: 50_000, size: 200_000, cost: { amount: 0.42, currency: "USD" } }, T0 + 7);
     s.state = "waiting";
   }, "s-1", [ask]);
   const { read } = setup(view);
@@ -128,7 +128,7 @@ test("its places get the chat as a conversation: its items as toPaneItems makes 
       ok: true, chatId: "s-1", profileDir: GEMINI, name: "Fix the build", cwd: "/home/u/proj", items: undefined, more: false,
       agent: GEMINI, agentName: NAME, agentIcon: ICON, capabilities: ACP_CAPABILITIES, mode: "code",
       configOptions: view.state.config, closed: false, permissions: [permissionOf(ask)],
-      context: { used: 50_000, window: 200_000, compactAt: 200_000, left: 75, near: false },
+      context: { used: 50_000, window: 200_000, compactAt: 200_000, left: 75, near: false, cost: { amount: 0.42, currency: "USD" } },
       options: { model: "pro", effort: null, ultracode: false, next: false },
     },
   );

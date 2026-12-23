@@ -203,11 +203,14 @@ export function applyUpdate(s: AcpChatState, u: acp.SessionUpdate, now: number):
     case "session_info_update":
       if (u.title !== undefined) s.title = u.title ? cut(u.title) : null; // (null: cleared)
       break;
-    case "usage_update":
-      s.usage = u.cost
-        ? { used: u.used, size: u.size, cost: { amount: u.cost.amount, currency: u.cost.currency } }
-        : { used: u.used, size: u.size };
+    case "usage_update": {
+      const before = s.usage?.cost;
+      // (its cost is the whole chat's: one that isn't said again stands)
+      s.usage = { used: u.used, size: u.size };
+      if (u.cost) s.usage.cost = { amount: u.cost.amount, currency: shownLine(u.cost.currency, KIND_CHARS) };
+      else if (before) s.usage.cost = before;
       break;
+    }
     case "notice":
       addNote(s, noticeText(u.title, u.description), u.severity === "error", now);
       break;

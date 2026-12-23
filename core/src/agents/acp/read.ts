@@ -34,7 +34,7 @@ import type { AcpAsk, AcpChatView, AcpHost } from "./host";
 import { chatKeyOf, profileDirOf } from "./ids";
 import { moreChanges, reviewOf, toPaneItems, type ReviewedFile } from "./items";
 import { machineKey, machineOf } from "./machine";
-import { fileLabel, nameOf, permissionOf, planShown, rowText } from "./status";
+import { costOf, fileLabel, nameOf, permissionOf, planShown, rowText } from "./status";
 
 export const TICK_MS = 16; // (an animation frame: what the page draws at most)
 /** pane.py's, by its names (a test reads them there): the items a page gets at first and at most; the items above a
@@ -338,7 +338,7 @@ export class AcpRead implements ChatReader {
       configOptions: shownOptions(st),
       closed,
       permissions: closed ? [] : v.asks.map(askShown),
-      context: contextOf(st.usage),
+      context: contextOf(st),
       options: { model: modelOf(st), effort: null, ultracode: false, next: false },
     };
   }
@@ -473,11 +473,12 @@ function reachLimit(limit: number, need: number): number {
 }
 
 // Its context as Claude's context tag reads it: used of its window, as its row's percent (status.ts sessionOf); the
-// agent's own compacting isn't known, so it's at the window's end
-function contextOf(u: AcpChatState["usage"]): ContextLeft | null {
+// agent's own compacting isn't known, so it's at the window's end. What the chat cost so far, where it says
+function contextOf(st: AcpChatState): ContextLeft | null {
+  const u = st.usage, cost = costOf(st);
   if (!u || !(u.size > 0) || !Number.isFinite(u.used) || !Number.isFinite(u.size)) return null;
   const used = Math.min(100, Math.max(0, Math.round((u.used / u.size) * 100)));
-  return { used: u.used, window: u.size, compactAt: u.size, left: 100 - used, near: false };
+  return { used: u.used, window: u.size, compactAt: u.size, left: 100 - used, near: false, ...(cost ? { cost } : {}) };
 }
 
 // The model its session config option says it uses now (category "model"): that option's value

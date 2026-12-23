@@ -6,6 +6,7 @@ import {
   changesTitle,
   claudeCodeHere,
   cliInstalled,
+  costLine,
   goOnAt,
   hasPeek,
   hostLabel,
@@ -315,7 +316,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
               </span>
               <span class="muted nowrap ctx-pct"
                 title={s.contextLeft != null ? "How much of the chat's context is used, up to where Claude compacts it on its own (/compact: you choose what it keeps)"
-                  : "How full the chat's context window is"}>
+                  : `How full the chat's context window is${agent && s.cost ? `\n${costLine(s.cost, agent)}` : ""}`}>
                 {`${Math.round(ctxFill)}% used`}
               </span>
             </>

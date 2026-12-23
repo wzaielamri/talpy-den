@@ -2,7 +2,7 @@
 // notifications) and the webview. Ported from the widget's main.qml.
 
 import { ACP_CAPABILITIES, CLAUDE_CODE, isAcp, registryIdOf, type AgentId, type Capabilities } from "../agents";
-import type { AccountAct, AccountInfo, Agent, AgentUsage, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo, ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, OpenChat, Overall, Overlap, PermissionAsk, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, Status, Stop, TaskProgress, ViewState, WorkflowRun, Workflows } from "./types";
+import type { AccountAct, AccountInfo, Agent, AgentUsage, ChangeSummary, ChatColor, ChatCost, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo, ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, OpenChat, Overall, Overlap, PermissionAsk, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, Status, Stop, TaskProgress, ViewState, WorkflowRun, Workflows } from "./types";
 import { CHAT_COLORS } from "./types";
 
 // This computer's accounts and the hosts', for the counts, the badge and
@@ -2284,6 +2284,19 @@ export function recapText(st: ChatStats, costUsd?: number | null): string {
   if (st.tokens.total) parts.push(`${formatTokens(st.tokens.total)} tokens (${formatTokens(st.tokens.output)} out)`);
   if (costUsd) parts.push(`$${costUsd.toFixed(2)} at API prices`);
   return parts.join(" · ");
+}
+
+// What another agent says a chat cost so far, as words: "$0.42", "<$0.01", "CHF 1.20"; one counted in a unit of its
+// own, "12.5 credits"
+export function costText(c: ChatCost): string {
+  const code = /^[a-z]{3}$/i.test(c.currency) ? c.currency.toUpperCase() : "";
+  const money = code ? new Intl.NumberFormat("en-US", { style: "currency", currency: code }) : null;
+  const digits = money?.resolvedOptions().maximumFractionDigits ?? 2, least = 10 ** -digits;
+  const put = (n: number) => (money ? money.format(n) : `${n.toLocaleString("en-US", { maximumFractionDigits: digits })} ${c.currency}`);
+  return c.amount < least ? `<${put(least)}` : put(c.amount);
+}
+export function costLine(c: ChatCost, who: string): string {
+  return `This chat cost ${costText(c)} so far, as ${who} counts it.`;
 }
 
 // ---------------------------------------------------------------- a subagent unfolded

@@ -15,7 +15,7 @@ import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, type AcpAgentId } from "../../agents";
 import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showControls, showLines, showUnseen } from "../../shared/model";
 import { linkLine, plainOf } from "../../shared/pane";
-import type { ChangeSummary, Group, Peek, PermissionAsk, PlanAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
+import type { ChangeSummary, ChatCost, Group, Peek, PermissionAsk, PlanAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
 import { agentInfo, serverAgentNameIn } from "../info";
 import type { AcpAsk, AcpChatView } from "./host";
 import { chatIdOf, chatKeyOf, profileDirOf, toolKey } from "./ids";
@@ -158,6 +158,7 @@ export function sessionOf(c: AcpChatView, now: number): Session {
     context: st.usage && st.usage.size > 0 ? Math.min(100, Math.max(0, Math.round((st.usage.used / st.usage.size) * 100))) : null,
     model: modelOf(st),
     costUsd: st.usage?.cost?.currency === "USD" && Number.isFinite(st.usage.cost.amount) ? st.usage.cost.amount : null,
+    cost: costOf(st),
     agents: null,
     tasks: tasksOf(st),
     peek: peekOf(st, state === "working"),
@@ -181,6 +182,12 @@ function tasksOf(st: State): TaskProgress | null {
     current: items.find((e) => e.status === "in_progress")?.subject ?? "",
     items,
   };
+}
+
+/** What its agent says the chat cost so far; none said, or nothing (a plan's, a model of your own): null */
+export function costOf(st: State): ChatCost | null {
+  const cost = st.usage?.cost;
+  return cost && Number.isFinite(cost.amount) && cost.amount > 0 && cost.currency ? cost : null;
 }
 
 // The files its Review tab lists (items.ts), as a Claude chat's ±N counts its own: looked for again only once a step

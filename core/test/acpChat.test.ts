@@ -373,7 +373,9 @@ test("plan, commands, mode, config options, title and usage", () => {
   assert.equal(s.title, "Fix the build");
   assert.deepEqual(s.usage, { used: 1200, size: 200000, cost: { amount: 0.25, currency: "USD" } });
   apply(s, { sessionUpdate: "usage_update", used: 5, size: 10 }, { sessionUpdate: "session_info_update", updatedAt: "2026-12-15T10:00:00Z" });
-  assert.deepEqual(s.usage, { used: 5, size: 10 });
+  assert.deepEqual(s.usage, { used: 5, size: 10, cost: { amount: 0.25, currency: "USD" } }, "the whole chat's cost: it stands till the agent says another");
+  apply(s, { sessionUpdate: "usage_update", used: 5, size: 10, cost: { amount: 12.5, currency: `cre\u202edits\n${"x".repeat(1000)}` } });
+  assert.deepEqual([s.usage!.cost!.currency.startsWith("cre\\u202edits"), s.usage!.cost!.currency.length], [true, 64], "a unit of its own: one line, cut");
   assert.equal(s.title, "Fix the build"); // (no title in the update: the name stays)
   assert.deepEqual(s.entries, []);
 });

@@ -5,7 +5,7 @@
 
 import { afterTurnWaits, agentNameOf, clockText, dateText, duration, formatTokens, hostWhere, shortLine, showControls } from "./model";
 import { type AgentUsage, answersFrom, ownAnswer, type Agent, type Answers, type AskShown, type Decision, type PermissionAsk, type Question, type QueuedTask, type RecentChat,
-         type Review, type Session, type SessionState, type Status } from "./types";
+         type ChatCost, type Review, type Session, type SessionState, type Status } from "./types";
 import { ACP_CAPABILITIES, CLAUDE_CODE, isAcp, type AgentId, type Capabilities } from "../agents";
 import type { Bookmark } from "../../../package/contents/ui/bookmarks.mjs";
 import type { ChatAct, ChatMenuFacts } from "./chatMenu";
@@ -1324,6 +1324,7 @@ export interface ContextLeft {
   compactAt: number; // where Claude compacts it
   left: number; // % till then
   near: boolean;
+  cost?: ChatCost; // what another agent's chat cost so far, where it says
 }
 export function contextUsed(c: ContextLeft): number {   // (% of the way to where Claude compacts it)
   return Math.max(0, Math.min(100, 100 - c.left));

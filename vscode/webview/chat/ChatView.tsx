@@ -45,7 +45,7 @@ import { useActionBar } from "../util/actionBar";
 import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, hostTip, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
 import { Diff, Listing } from "../components/CodeView";
 import type { AgentUsage, Answers, Decision, PermissionAsk, Session } from "../../../core/src/shared/types";
-import { agentsNow, agentStatusText, agentUsageTitle, clockText, formatTokens, hostLabel, hostWhere, modeTagTitle, modeText, ranFor, setClock, usageLevel, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
+import { agentsNow, agentStatusText, agentUsageTitle, clockText, costLine, formatTokens, hostLabel, hostWhere, modeTagTitle, modeText, ranFor, setClock, usageLevel, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
 import { alsoOnTag, alsoOnTitle, APART_TAG, apartTitle, sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
@@ -480,12 +480,13 @@ function rowsOf(list: HTMLElement, key: string): HTMLElement[] {
 // "Context 31% used" in the header: how far the chat's context has come toward where Claude compacts it
 // on its own, with a small bar, in the rows' colours (shared/pane.ts contextLevel); Plasma's
 // ContextPill.qml the same
-// (plain: another agent's chat, whose context has no Compact Now nor a handoff: its numbers alone, nothing to click)
-function ContextPill({ ctx, open, onOpen, plain = false }: { ctx: ContextLeft; open: boolean; onOpen: (tag: HTMLElement) => void; plain?: boolean }) {
+// (plain: another agent's chat, whose context has no Compact Now nor a handoff: its numbers alone, nothing to click, and
+// what who says the chat cost so far)
+function ContextPill({ ctx, open, onOpen, plain = false, who }: { ctx: ContextLeft; open: boolean; onOpen: (tag: HTMLElement) => void; plain?: boolean; who: string }) {
   const used = contextUsed(ctx);
   if (plain)
     return (
-      <span class={`pane-ctx pane-ctx-plain lvl-${contextLevel(ctx)}`} title={`${contextText(ctx)}\n${formatTokens(ctx.used)} of its ${formatTokens(ctx.window)} tokens of context are used.`}>
+      <span class={`pane-ctx pane-ctx-plain lvl-${contextLevel(ctx)}`} title={`${contextText(ctx)}\n${formatTokens(ctx.used)} of its ${formatTokens(ctx.window)} tokens of context are used.${ctx.cost ? `\n${costLine(ctx.cost, who)}` : ""}`}>
         <span class="meter" aria-hidden="true"><span style={{ width: `${used}%` }} /></span>
         <PillWords text={contextText(ctx)} />
       </span>
@@ -3941,7 +3942,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         {chat?.plan ? (
           <Tag icon={I.plan} text="Plan" title={`${chat.plan.title}\nThe plan this chat made. Click to read it.`} onClick={() => post({ type: "openPlan" })} />
         ) : null}
-        {soFar.context && !chat?.fresh ? <ContextPill ctx={soFar.context} open={!!ctxMenu} plain={acp}
+        {soFar.context && !chat?.fresh ? <ContextPill ctx={soFar.context} open={!!ctxMenu} plain={acp} who={who}
           onOpen={(tag) => setCtxMenu(ctxMenu ? null : tag)} /> : null}
         {chat?.usage && !chat.fresh ? <UsagePill usage={chat.usage} /> : null}
         <span class="pane-path" title={folderText || undefined}>{folderText}</span>
