@@ -1383,8 +1383,7 @@ def note_move(ctx, home, slug, new_slug, folder, owner):
 def sessions_of(profiles, chat_id):
     """The profile of each Claude that has this chat open now: running
     sessions, those just starting, else the one its lock names."""
-    on = [runs_on for entry, runs_on, _holder in td.live_entries_all(profiles)
-          if entry.get("sessionId") == chat_id and entry.get("kind") in td.SESSION_KINDS and not entry.get("spare")]
+    on = [runs_on for _, runs_on in td.open_chats(profiles, chat_id)]
     on += td.starting_chats(profiles).get(chat_id, [])
     if on:
         return on

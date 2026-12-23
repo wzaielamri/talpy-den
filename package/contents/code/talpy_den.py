@@ -1257,6 +1257,7 @@ def make_session(profile, home, *, sid, pid, name, cwd, kind, entrypoint, state,
         "profileDir": profile.key,
         "sessionId": sid,
         "chatId": sid,
+        "cleared": False,  # a background chat on the conversation it went on in after a /clear (cleared_to): sessionId is its first
         "pid": pid,
         "name": name or os.path.basename(cwd) or sid[:8],
         "cwd": cwd,
@@ -5593,6 +5594,7 @@ def chat_link(row, job, profile, ctx):
     job = job if isinstance(job, dict) else {}
     chat, continues = own, None
     now_on = cleared_to(job, own, profile)
+    row["cleared"] = now_on is not None
     if now_on is not None:
         chat = now_on
     elif not has_own_messages(profile, own):
@@ -6064,10 +6066,17 @@ def moved_account(chat, seen, ctx):
 
 def open_chats(profiles, chat_id, profile=None):
     """[(entry, profile it runs on)] of each Claude that has a chat open: a
-    shared one can be open on two accounts at once. Where profile has it
-    open, its own alone: what you do in that account's row is for it."""
-    found = [(entry, runs_on) for entry, runs_on, _holder in live_entries_all(profiles)
-             if entry.get("sessionId") == chat_id and entry.get("kind") in SESSION_KINDS and not entry.get("spare")]
+    shared one can be open on two accounts at once. A background job that
+    went on in it after a /clear has it open too (cleared_to), under its
+    first id. Where profile has it open, its own alone: what you do in that
+    account's row is for it."""
+    def has_it(entry, *on):
+        if entry.get("sessionId") == chat_id:
+            return True
+        job = read_job(dict.fromkeys(on), entry.get("jobId")) if entry.get("kind") == "bg" else None
+        return job is not None and cleared_to(job, entry.get("sessionId"), on[0]) == chat_id
+    found = [(entry, runs_on) for entry, runs_on, holder in live_entries_all(profiles)
+             if entry.get("kind") in SESSION_KINDS and not entry.get("spare") and has_it(entry, runs_on, holder)]
     return [f for f in found if profile is not None and f[1].real == profile.real] or found
 
 
@@ -7133,6 +7142,14 @@ def interrupted_note(e):
 KEEP_HOST_CLOCK_MS = 5000  # a host's times on this computer's clock may be this far off (its answer's offset)
 
 
+def held_elsewhere(row):
+    """Whether a running chat is open in a Claude Code panel, or in a session
+    it was resumed in: ending that isn't up to Talpy Den. (After a /clear, a
+    background chat's session has another id than its conversation, too:
+    that's the chat itself.)"""
+    return row.get("entrypoint") == "claude-vscode" or row.get("sessionId") != row.get("chatId") and not row.get("cleared")
+
+
 def kept_step(k, turn, row, queued, limits, now_ms, margin=0):
     """What to do now about the chat that keeps going k (keep.json's entry,
     changed in place: tries, note, error), whose newest turn is turn
@@ -7149,8 +7166,7 @@ def kept_step(k, turn, row, queued, limits, now_ms, margin=0):
     if row is not None and row.get("state") in ("working", "waiting"):
         return None  # at work, or waiting for you
     live = row is not None and row.get("pid") is not None
-    # (open in a Claude Code panel, or in a session it was resumed in: ending that isn't up to the widget)
-    in_tab = live and (row.get("entrypoint") == "claude-vscode" or row.get("sessionId") != row.get("chatId"))
+    in_tab = live and held_elsewhere(row)
 
     def go(start, why="", prompt=""):
         if in_tab:
@@ -7508,8 +7524,7 @@ def sooner_go_on(k, task, turn, row, group, now_ms, offset=0, held=None):
     if not isinstance(task, dict) or task.get("afterTurn") or task.get("why") or task.get("error") \
             or task.get("waits") or number(task.get("startAt")) is None:
         return None
-    if row is not None and (row.get("state") in ("working", "waiting") or (row.get("pid") is not None and (
-            row.get("entrypoint") == "claude-vscode" or row.get("sessionId") != row.get("chatId")))):
+    if row is not None and (row.get("state") in ("working", "waiting") or row.get("pid") is not None and held_elsewhere(row)):
         return None
     if not isinstance(turn, dict) or turn.get("kind") != "limit" or (turn.get("at") or 0) <= (k.get("wentOnAt") or 0):
         return None  # (no limit stops it now: it goes as queued, and finds nothing to do, continue_chat)
@@ -10858,8 +10873,7 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     saved = record.get("daemonShort") if isinstance(record, dict) else None
     shorts = {chat_id[:8]} | {s for s in (saved, live[0]["jobId"] if live else None) if valid_id(s)}
     services = [profile] + ([live[1]] if live and live[1] is not profile else [])
-    held = lambda: any(e.get("sessionId") == chat_id for e, _, _ in live_entries_all(profiles)) \
-        or daemon_holds(services, sorted(shorts))
+    held = lambda: bool(open_chats(profiles, chat_id)) or daemon_holds(services, sorted(shorts))
     deadline = time.time() + (0 if in_panel else END_WAIT if wait is None else wait)   # (the panel never lets go)
     holding = held()
     while holding and time.time() < deadline:

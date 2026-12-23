@@ -2372,6 +2372,25 @@ class BackgroundServiceTests(TaskFixture):
         self.assertEqual(td.load_queue(self.cache_root()), [])
         self.assertIsNotNone(td.kept_chats(self.cache_root())[0]["wentOnAt"], "a go-on that didn't take is tried again")
 
+    def test_a_chat_you_cleared_goes_on_in_its_own_session(self):
+        # (/clear in a background chat: the same session and job, on a conversation with an id of its own)
+        first, path = "0c0c0c0c-0000-4000-8000-000000000001", self.home / f".claude-work/projects/-repos-app/{self.SID}.jsonl"
+        write(path.with_name(first + ".jsonl"), lines(prompt("old talk", self.now - 900), reply("ok", self.now - 890)))
+        write(self.session_file, session(first, kind="bg", status="idle", jobId=first[:8]))
+        write(self.home / f".claude-work/jobs/{first[:8]}/state.json",
+              {"state": "blocked", "tempo": "blocked", "needs": "rate limited — wait and retry", "sessionId": first,
+               "resumeSessionId": self.SID, "linkScanPath": str(path), "cwd": str(self.folder), "updatedAt": iso(self.now - 5)})
+        row = next(s for s in self.group(self.collect(), "work")["sessions"] if s["chatId"] == self.SID)
+        self.assertEqual((row["sessionId"], row["chatId"], row["cleared"], row["stopped"]["kind"]), (first, self.SID, True, "limit"))
+        service = FakeService(self, self.profile, self.takes_it)
+        self.assertEqual(self.go_on(), {"ok": True, "message": "Went on in its background chat on work (0c0c0c0c)", "id": "0c0c0c0c"})
+        self.assertEqual([r["short"] for r in service.ops("reply")], [first[:8]])
+        self.assertEqual(self.calls(), [], "no second session on the same conversation")
+        # a fork's job names the chat it started from, too: that one isn't open in it
+        write(self.home / f".claude-work/jobs/{first[:8]}/state.json",
+              {"sessionId": first, "resumeSessionId": self.SID, "linkScanPath": str(path.with_name(first + ".jsonl"))})
+        self.assertEqual(td.open_chats([self.profile], self.SID), [])
+
     def test_one_at_work_on_the_background_commands_the_limit_left_takes_it_in_at_once(self):
         # (they run on: no wait for them, nothing ended)
         service = FakeService(self, self.profile, self.takes_it)
@@ -2673,6 +2692,9 @@ class KeepGoingTests(TaskFixture):
         resumed = dict(k)
         self.assertIsNone(td.kept_step(resumed, limit, dict(row, sessionId="0a1b2c3d"), False, limits, self.now_ms))
         self.assertEqual(resumed["note"], "It's open in a chat it was resumed in: it can't go on by itself while that one is open")
+        # (a background chat after a /clear: its session keeps the id it began with, and it's the chat itself)
+        self.assertEqual(td.kept_step(dict(k), limit, dict(row, sessionId="0a1b2c3d", cleared=True), False, limits, self.now_ms),
+                         ("go on", self.reset + 60_000, "", ""))
         login = dict(k)
         self.assertIsNone(td.kept_step(login, dict(limit, kind="login"), None, False, limits, self.now_ms))
         self.assertIn("sign in again", login["note"])
