@@ -8888,6 +8888,12 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   gap: 6px;
 }
 
+/* (words where the chips would be, nothing to pick yet: on their label's line) */
+.nc-chips > .nc-hint:only-child {
+  padding-top: 4px;
+  line-height: 18px;
+}
+
 .nc-chip {
   display: inline-flex;
   align-items: center;
@@ -9150,6 +9156,10 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
 
   .nc-label {
     padding-top: 6px;
+  }
+
+  .nc-chips > .nc-hint:only-child {
+    padding-top: 0;
   }
 
   .nc-seg-item {
@@ -9642,6 +9652,10 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
   opacity: 0.7;
 }
 
+.add-agent .link {
+  color: var(--td-link);
+}
+
 .add-agent .link:disabled {
   opacity: 0.5;
   cursor: default;
@@ -9668,13 +9682,26 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
   margin: 0;
 }
 
+/* (its buttons end where its boxes and its list do, as New chat's; their focus ring isn't cut there) */
 .add-agent .dialog-buttons-row {
-  padding: 4px 0 0;
+  padding: 8px 0 0;
+  overflow: visible;
 }
 
 .add-agent .dialog-buttons {
   flex-wrap: wrap;
-  margin: 0 -4px -4px;
+  gap: 8px;
+  margin: 0;
+  overflow: visible;
+}
+
+.add-agent .dialog-buttons .btn {
+  margin: 0;
+}
+
+/* (its boxes, and what's wrong with one, as wide as it is, not a setting's 420 px) */
+.add-agent :is(.setting-text-input, .setting-textarea, .setting-item-validation-message) {
+  width: 100%;
 }
 
 .add-agent-head {
@@ -9714,8 +9741,6 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
 
 .add-agent-search {
   flex: none;
-  width: 100%;
-  box-sizing: border-box;
 }
 
 .add-agent-list {
@@ -9798,7 +9823,6 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
   gap: 4px;
 }
 
-.add-agent-field .setting-text-input,
 .add-agent-field .setting-select {
   width: 100%;
   max-width: none;
@@ -9820,8 +9844,6 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
 }
 
 .agents-command-input {
-  width: 100%;
-  box-sizing: border-box;
   font-family: var(--vscode-editor-font-family, monospace);
 }
 
