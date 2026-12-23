@@ -61,7 +61,7 @@ export function StoredChats({ shown, post, disabled = false }: { shown: { at: nu
         <h3 class="stored-title">Stored chats</h3>
         {on.length > 1 ? (
           <label class="stored-on"><span>{ON_LABEL}</span>
-            <select class="setting-select" value={host ?? ""} onChange={(e) => pick(e.currentTarget.value || null)}>
+            <select class="setting-select" value={host ?? ""} disabled={disabled} onChange={(e) => pick(e.currentTarget.value || null)}>
               {on.map((o) => <option key={o.host ?? ""} value={o.host ?? ""}>{o.label}</option>)}
             </select>
           </label>
@@ -93,7 +93,7 @@ export function StoredChats({ shown, post, disabled = false }: { shown: { at: nu
       {rows && limit ? (
         <div class="stored-free">
           <label class="stored-limit"><span>Not used for</span>
-            <select class="setting-select" value={String(limit.days)} onChange={(e) => setDays(Number(e.currentTarget.value))}>
+            <select class="setting-select" value={String(limit.days)} disabled={disabled} onChange={(e) => setDays(Number(e.currentTarget.value))}>
               {limits.map((u) => <option key={u.days} value={String(u.days)}>{daysText(u.days)}</option>)}
             </select>
           </label>
