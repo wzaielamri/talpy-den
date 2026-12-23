@@ -226,15 +226,16 @@ class KeptTests(Agents):
         status = self.main("--history-status")
         self.assertEqual((status["agentTurns"], status["oldAgentTurns"]), (3, 2))
         self.assertEqual(self.main("--history", "off")["message"],
-                         "The Recap keeps only what Claude still has, and the other agents' last 30 days (it forgot 2 of the other agents' turns)")
+                         "The Recap no longer keeps history. It counts Claude Code's chats still on this computer, and the last 30 days of "
+                         "other agents (deleted: 2 turns of agents other than Claude)")
         self.assertEqual(self.lines(), 1)
         self.turn(self.now, 1)
         with mock.patch.object(week.time, "time", lambda: self.now / 1000 + 29 * 86400):
             self.main("--agents")
         self.assertEqual(self.lines(), 1)
         self.assertEqual(self.log.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(self.main("--forget")["message"], "The saved history and the other agents' turns are deleted: the Recap starts "
-                                                           "again from the chats Claude still has")
+        self.assertEqual(self.main("--forget")["message"], "The saved history is deleted, and so are the turns of agents other than Claude. "
+                                                           "The Recap starts again from Claude Code's chats still on this computer")
         self.assertFalse(self.log.exists())
 
     def test_a_log_another_run_wrote_meanwhile_is_left_alone(self):

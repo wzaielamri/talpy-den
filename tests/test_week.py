@@ -779,8 +779,8 @@ class HistoryTests(Home):
         self.assertEqual(week.history_status(self.cache_root)["planWindows"], 1)  # (so the question asks)
         # (it says how many chats it forgot, as the question before counted them)
         self.assertEqual(week.set_history(self.cache_root, False),
-                         (True, "The Recap keeps only what Claude still has (it forgot 1 deleted chat and your "
-                                "plan's windows that ended)"))
+                         (True, "The Recap no longer keeps history. It counts Claude Code's chats still on this computer "
+                                "(deleted: 1 deleted chat, your past plan usage)"))
         self.assertEqual(self.worked(), [("chat-a", 60_000)])
         self.assertFalse(week.history_status(self.cache_root)["keep"])
         self.assertFalse(past.exists())

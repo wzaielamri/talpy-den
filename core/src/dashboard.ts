@@ -1573,14 +1573,14 @@ export class Dashboard implements Disposable {
     if (!keep && now && (now.deletedChats > 0 || now.planWindows > 0 || now.oldAgentTurns > 0)) {
       const n = now.deletedChats;
       const parts = [
-        ...(n > 0 ? [`the numbers of the ${n} ${n === 1 ? "chat" : "chats"} Claude has deleted`] : []),
-        ...(now.planWindows > 0 ? ["your plan's windows that ended"] : []),
-        ...(now.oldAgentTurns > 0 ? ["the other agents' turns older than 30 days"] : []),
+        ...(n > 0 ? [`the numbers of ${n} deleted ${n === 1 ? "chat" : "chats"}`] : []),
+        ...(now.planWindows > 0 ? ["your past plan usage"] : []),
+        ...(now.oldAgentTurns > 0 ? ["turns older than 30 days of agents other than Claude"] : []),
       ];
       const last = parts.pop();
       const pick = await this.host.message("warning", "Stop keeping the history?", {
         modal: true,
-        detail: `The Recap forgets ${parts.length ? `${parts.join(", ")}, and ${last}` : last}, for good.`,
+        detail: `This deletes ${parts.length ? `${parts.join(", ")}, and ${last}` : last}. It can't be undone.`,
       }, "Stop Keeping It");
       if (pick !== "Stop Keeping It") {
         await this.host.settings.update("recapHistory", true, "global");
@@ -1608,10 +1608,10 @@ export class Dashboard implements Disposable {
   async forgetRecapHistory(): Promise<void> {
     // (the other agents' turns go with it: no transcript has them, so they're named when there are some)
     const others = this.demoPhase === null && ((await this.backend.historyStatus().catch(() => null))?.agentTurns ?? 0) > 0;
-    const pick = await this.host.message("warning", others ? "Delete the Recap's saved history, your plan's windows that ended and the other agents' turns?"
-      : "Delete the Recap's saved history and your plan's windows that ended?", {
+    const pick = await this.host.message("warning", "Delete the Recap's saved history?", {
       modal: true,
-      detail: "It starts again from the chats Claude still has (Claude Code keeps them 30 days by default)." + (others ? " The other agents count again from their next turn." : ""),
+      detail: `This also deletes your past plan usage${others ? " and the turns of agents other than Claude" : ""}. The Recap starts again from Claude Code's chats still on this computer` +
+        `${others ? ", and counts other agents from their next turn" : ""}.`,
     }, "Delete");
     if (pick !== "Delete" || this.demoPhase !== null) return;
     const { ok, message } = await this.backend.action("week.py", ["--forget"]);

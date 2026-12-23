@@ -188,21 +188,21 @@ test("the Recap's history off, or deleted: the other agents' turns are named whe
   fake.setFocused(true);
   try {
     await dash.setRecapHistory(false);
-    assert.deepEqual(said(), ["Stop keeping the history?", "The Recap forgets the numbers of the 2 chats Claude has deleted, and your plan's windows that ended, for good."]);
+    assert.deepEqual(said(), ["Stop keeping the history?", "This deletes the numbers of 2 deleted chats, and your past plan usage. It can't be undone."]);
     await dash.forgetRecapHistory();
-    assert.deepEqual(said(), ["Delete the Recap's saved history and your plan's windows that ended?",
-      "It starts again from the chats Claude still has (Claude Code keeps them 30 days by default)."]);
+    assert.deepEqual(said(), ["Delete the Recap's saved history?",
+      "This also deletes your past plan usage. The Recap starts again from Claude Code's chats still on this computer."]);
     Object.assign(kept, { agentTurns: 40, oldAgentTurns: 9 });
     await dash.setRecapHistory(false);
-    assert.equal(said()[1], "The Recap forgets the numbers of the 2 chats Claude has deleted, your plan's windows that ended, and the other agents' turns older than 30 days, for good.");
+    assert.equal(said()[1], "This deletes the numbers of 2 deleted chats, your past plan usage, and turns older than 30 days of agents other than Claude. It can't be undone.");
     await dash.forgetRecapHistory();
-    assert.deepEqual(said(), ["Delete the Recap's saved history, your plan's windows that ended and the other agents' turns?",
-      "It starts again from the chats Claude still has (Claude Code keeps them 30 days by default). The other agents count again from their next turn."]);
+    assert.deepEqual(said(), ["Delete the Recap's saved history?",
+      "This also deletes your past plan usage and the turns of agents other than Claude. The Recap starts again from Claude Code's chats still on this computer, and counts other agents from their next turn."]);
     assert.deepEqual(acted, [], "nothing deleted without a yes");
     Object.assign(kept, { deletedChats: 0, planWindows: 0 });
     fake.answer.message = (_text, actions) => actions[0];
     await dash.setRecapHistory(false);
-    assert.equal(fake.recorded.messages.at(-2)!.options?.detail, "The Recap forgets the other agents' turns older than 30 days, for good.");
+    assert.equal(fake.recorded.messages.at(-2)!.options?.detail, "This deletes turns older than 30 days of agents other than Claude. It can't be undone.");
     assert.deepEqual(acted, [["--history", "off"]]);
   } finally {
     dash.dispose();

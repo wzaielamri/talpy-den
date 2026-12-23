@@ -1442,11 +1442,11 @@ def set_history(cache_root, keep):
         if drop:
             td.write_json_atomic(cache_path(cache_root), cache)
         forgot = (["%d deleted %s" % (chats, "chat" if chats == 1 else "chats")] if chats else []) + (
-            ["your plan's windows that ended"] if windows else []) + (
-            ["%d of the other agents' turns" % forgotten] if forgotten else [])
-        return True, "The Recap keeps only what Claude still has" + (
-            ", and the other agents' last %d days" % TURNS_KEPT_DAYS if others else "") + (
-            " (it forgot %s)" % " and ".join(forgot) if forgot else "")
+            ["your past plan usage"] if windows else []) + (
+            ["%d %s of agents other than Claude" % (forgotten, "turn" if forgotten == 1 else "turns")] if forgotten else [])
+        return True, "The Recap no longer keeps history. It counts Claude Code's chats still on this computer" + (
+            ", and the last %d days of other agents" % TURNS_KEPT_DAYS if others else "") + (
+            " (deleted: %s)" % ", ".join(forgot) if forgot else "")
 
 
 def forget_history(cache_root):
@@ -1466,13 +1466,10 @@ def forget_history(cache_root):
             turns_file(cache_root).unlink()
         except OSError:
             pass
-        if others:
-            windows_too = ", your plan's windows that ended" if windows else ""
-            told = "The saved history%s and the other agents' turns are deleted" % windows_too
-        else:
-            told = "The saved history and your plan's windows that ended are deleted" if windows else "The saved history is deleted"
+        too = (["your past plan usage"] if windows else []) + (["the turns of agents other than Claude"] if others else [])
+        told = "The saved history is deleted" + (", and so %s %s" % ("is" if too == ["your past plan usage"] else "are", " and ".join(too)) if too else "")
         td.write_json_atomic(td.history_file(cache_root), {"keep": keep_history(cache_root), "since": int(time.time() * 1000)})
-        return True, told + ": the Recap starts again from the chats Claude still has"
+        return True, told + ". The Recap starts again from Claude Code's chats still on this computer"
 
 
 # ---------------------------------------------------------------- the other agents' turns
