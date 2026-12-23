@@ -1410,9 +1410,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       setEditMenu(null);
       setCtxMenu(null);
     };
+    // (from the next frame on: a scroll just before it opened, the box brought into a short window's view, is said then)
     const scrolls: Window | HTMLElement | null = place === "page" ? window : root.current?.closest<HTMLElement>(".area-tile") ?? root.current;
-    scrolls?.addEventListener("scroll", close, true);
-    return () => scrolls?.removeEventListener("scroll", close, true);
+    const frame = requestAnimationFrame(() => scrolls?.addEventListener("scroll", close, true));
+    return () => {
+      cancelAnimationFrame(frame);
+      scrolls?.removeEventListener("scroll", close, true);
+    };
   }, [chipMenu, editMenu, ctxMenu]);
 
   // The microphone: record, then whisper writes it down on this computer. The recorder keeps DICTATE_MAX_S: once they're
