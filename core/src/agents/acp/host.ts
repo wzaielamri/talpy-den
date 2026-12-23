@@ -63,7 +63,7 @@ import { authActions, authStateOf, keyNamesOf, UNKNOWN_AUTH, type AuthAction, ty
 import { addNote, applyUpdate, askCame, configOptionsOf, cut, formAnswered, isId, LINE_CHARS, MAX_LIST, MODE_OPTION, newChatState, shownOptions, turnEnded, turnStarted, type AcpChatState,
          type ChatConfigOption, type TurnState } from "./chat";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "./consent";
-import { askFirst } from "./find";
+import { askFirst, isCopyOn, staleFound } from "./find";
 import { formOf, type FormQuestion } from "./forms";
 import { chatIdOf, chatKeyOf } from "./ids";
 import { askLines } from "./items";
@@ -1193,6 +1193,8 @@ export class AcpHost implements Disposable {
           made.status = "gone";
           this.forget(made);
           this.dropConfig(made);
+          // (Talpy Den's copy of OpenCode there, updated by another window, say: looked for again at the next start)
+          if (machine.kind === "remote" && isCopyOn(machine, launch.argv[0] ?? "", this.deps.env)) staleFound(machine);
           throw error;
         },
       );

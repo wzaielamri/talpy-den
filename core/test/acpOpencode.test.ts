@@ -21,10 +21,10 @@ import {
   CONFIG_ENV, configName, configPathOn, configText, consentIdOf, gooseOllamaEnv, KEY_ENV_PREFIX, NO_PROJECT_CONFIG, removeConfig, serverAgentId,
   forClient, listedAgent, ownOpenCode, ownRefusal, serverConfig, serverIdOf, serverLaunch, serverRun, SERVER_AGENT_PREFIX, versionIn,
 } from "../src/agents/acp/opencode";
-import { COPY_ID, copyPath, forgetOwn, keepOwn, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, type Found } from "../src/agents/acp/find";
+import { COPY_ID, copyPath, findAgents, forgetFound, forgetOwn, keepOwn, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, type Found } from "../src/agents/acp/find";
 import { earlierIds, noteMoved, serverOf } from "../src/agents/acp/movedServers";
 import { AgentSearch } from "../src/agents/acp/offers";
-import { commandLine, launch, type Launch } from "../src/agents/acp/registry";
+import { commandLine, launch, registryAgent, type Launch } from "../src/agents/acp/registry";
 import { addressIsLocal, HttpStatus, listModels, serverId, type FetchJson, type ModelServer } from "../src/agents/acp/servers";
 import type { FakeScenario } from "./support/fakeAcpAgent";
 import { fakeSsh } from "./support/fakeSsh";
@@ -620,10 +620,10 @@ function copyIn(home: string): string {
   chmodSync(path, 0o755);
   return path;
 }
-function ownStart(h: AcpHost, own: string, machine = HERE, cwd = root) {
-  const w = scenario({ recordEnv: "all", turns: [[]] });
+function ownStart(h: AcpHost, own: string, machine = HERE, cwd = root, more: Partial<FakeScenario> = {}) {
+  const w = scenario({ turns: [[]], recordEnv: "all", ...more });
   return h.start({ machine, agent: serverAgentId(SERVER.id), cwd, launch: serverLaunch(launch("own", [own, "acp"], { FAKE_ACP_SCENARIO: w.file })) })
-    .then((r) => ({ r, which: () => recordOf(w.record).envs[0]?.WHICH }));
+    .then((r) => ({ r, which: (nth = 0) => recordOf(w.record).envs.at(nth)?.WHICH }));
 }
 function ownHost(): { h: AcpHost; home: string; state: string } {
   const home = join(root, `own-home-${++homes}`);
@@ -833,4 +833,44 @@ test("a server's chat refused for your own OpenCode's version: once it's updated
   h.dispose();
   two.h.dispose();
   await until(() => !holding(KEY).environ.length);
+});
+
+test("a server's chat on a host goes on once Talpy Den's copy of OpenCode it started with was updated there, by this window or by another", async () => {
+  const lab = machineOf("lab");
+  const opencode = registryAgent("opencode")!;
+  for (const [n, elsewhere] of [false, true].entries()) {
+    const s = fakeSsh(join(root, `place-updated-${n}`));
+    const helpers = new Backend(CODE, () => "python3", s.env);
+    const deps = { env: s.env, backendJson: (argv: string[], ms?: number) => helpers.helperJson(argv, ms as number) } as unknown as MachineDeps;
+    const h = new AcpHost({ env: s.env, backendJson: deps.backendJson, stateDir: join(root, `state-updated-${n}`), log: () => undefined, servers: serversDeps(), idleMs: 100 });
+    hosts.push(h);
+    const copy = (version: string) => {
+      const path = copyPath(s.home, version);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, `#!/bin/sh\nWHICH=copy-${version} exec '${process.execPath}' '${FAKE}' "$@"\n`);
+      chmodSync(path, 0o755);
+      return path;
+    };
+    forgetFound();
+    const older = copy("2.5.1");
+    assert.deepEqual((await findAgents(lab, [opencode], deps)).map((f) => f.path), [older]);
+    const chat = await ownStart(h, older, lab, "/srv/app", { loadSession: true });
+    assert.ok(chat.r.ok, chat.r.ok ? "" : chat.r.message);
+    await until(() => chat.which() === "copy-2.5.1");
+    await until(() => !(h as unknown as { procs: Map<string, unknown> }).procs.size); // (idle: its process ended)
+    // the newer one in place, the older one gone
+    copy("2.6.3");
+    rmSync(dirname(older), { recursive: true });
+    if (!elsewhere) forgetFound(lab); // (as the Agents page's Update does)
+    const key = (chat.r as { key: string }).key;
+    let sent = await h.send(key, "hello again");
+    // (this window hasn't heard of it: the start that fails looks for it again)
+    if (elsewhere) {
+      assert.equal(sent.ok, false);
+      sent = await h.send(key, "hello again");
+    }
+    assert.deepEqual(sent, { ok: true, queued: false, message: "" });
+    await until(() => chat.which(-1) === "copy-2.6.3");
+    h.dispose();
+  }
 });

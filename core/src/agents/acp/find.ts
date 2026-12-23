@@ -61,6 +61,7 @@ export const OPENCODE_VERSION: string = registryAgent("opencode")?.version ?? ""
 export { OPENCODE_BEFORE, OPENCODE_FLOOR } from "../../shared/types";
 const COPY_PATH = /\/\.local\/share\/talpy-den\/agents\/opencode\/[0-9][0-9A-Za-z.+-]*\/opencode$/;
 const COPY_TAIL = /^[0-9][0-9A-Za-z.+-]*\/opencode$/; // (under COPY_DIR: <version>/opencode)
+const COPY_VERSION_TAIL = /\/[^/]+\/opencode$/; // (that end of a copy's path, with the "/" before it)
 
 /** Talpy Den's copy of OpenCode under home: COPY_DIR/<version>/opencode */
 export function copyPath(home: string, version = OPENCODE_VERSION): string {
@@ -151,6 +152,9 @@ const AGENT_DIR_END = new RegExp(`/(?:${AGENT_DIRS.map((d) => d.split("/").map((
 const kept = new Map<string, { at: number; bins: ReadonlySet<string>; asked: ReadonlySet<string>; found: Promise<Map<string, string>> }>();
 // per machine: its last answer (foundKept), kept while a newer search runs and after one that failed
 const answered = new Map<string, { bins: ReadonlySet<string>; paths: ReadonlyMap<string, string> }>();
+// per host or container: the folder Talpy Den's copies of OpenCode are in there (COPY_DIR under the home folder there,
+// with its "/"), once a search there found one: a chat started with an older copy, updated since, still has its path
+const copyDirs = new Map<string, string>();
 
 /** The agents of `agents` installed on m (kept 10 minutes per machine, and used for any of the commands searched
  * then: the Agents page's list, then a start of one, is one search; two asking at once share it). A host or a
@@ -176,14 +180,20 @@ export async function findAgents(m: Machine, agents: readonly RegistryAgent[], d
   return foundIn(wanted, await entry.found);
 }
 
-/** Whether path is Talpy Den's copy of OpenCode on m: here under this computer's home folder (env's HOME); there the
- * copy the last search there found (remote.py's, under the home folder there) */
+/** Whether path is Talpy Den's copy of OpenCode on m, this one or one since updated: here under this computer's home
+ * folder (env's HOME); there in the folder a search there found one in (remote.py's, under the home folder there) */
 export function isCopyOn(m: Machine, path: string, env: Readonly<NodeJS.ProcessEnv>): boolean {
-  if (m.kind === "here") {
-    const dir = join(homeOf(env), ...COPY_DIR) + "/";
-    return path.startsWith(dir) && COPY_TAIL.test(path.slice(dir.length));
-  }
-  return answered.get(machineKey(m))?.paths.get(COPY_BIN) === path;
+  const dir = m.kind === "here" ? join(homeOf(env), ...COPY_DIR) + "/" : copyDirs.get(machineKey(m));
+  return !!dir && path.startsWith(dir) && COPY_TAIL.test(path.slice(dir.length));
+}
+
+/** Talpy Den's copy of OpenCode that's on m now, or "": here as the folder says; there as the last search there found
+ * it (kept 10 minutes, and let go of when a copy there didn't start: staleFound), else looked for again */
+export async function copyOn(m: Machine, deps: MachineDeps): Promise<string> {
+  if (m.kind === "here") return copyHere(deps.env);
+  const opencode = registryAgent("opencode");
+  const found = opencode ? await findAgents(m, [opencode], deps).catch(() => []) : [];
+  return found.find((f) => f.agentId === COPY_ID)?.path ?? "";
 }
 
 /** Whether a command found at path (an absolute path on m) is asked about before its first start: its name is one
@@ -250,7 +260,7 @@ export function forgetFound(m?: Machine): void {
 }
 
 /** Let go of m's search (what it found still shows: foundKept, runnersKept): the next findAgents there looks again
- * (an install started there) */
+ * (an install started there, or Talpy Den's copy of OpenCode found there didn't start) */
 export function staleFound(m: Machine): void {
   kept.delete(machineKey(m));
 }
@@ -353,7 +363,10 @@ async function searchThere(ident: string, bins: string[], deps: MachineDeps, end
     if (typeof path === "string" && path.startsWith("/")) out.set(bin, path);
   }
   const there = copy ? copyThere(r?.copies) : "";
-  if (there) out.set(COPY_BIN, there);
+  if (there) {
+    out.set(COPY_BIN, there);
+    copyDirs.set(machineKey({ kind: "remote", ident }), there.replace(COPY_VERSION_TAIL, "/"));
+  }
   return out;
 }
 

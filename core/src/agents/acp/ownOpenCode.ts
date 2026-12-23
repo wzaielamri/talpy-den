@@ -16,7 +16,7 @@ import { execFile } from "node:child_process";
 import { mkdir, stat } from "node:fs/promises";
 import { hostWhere } from "../../shared/model";
 import type { OwnOpenCode } from "../../shared/types";
-import { copyHere, copyThere, isCopyOn, keepOwn, ownKeptAt, ownStampKept } from "./find";
+import { copyHere, copyOn, copyThere, isCopyOn, keepOwn, ownKeptAt, ownStampKept } from "./find";
 import { answerError, HERE, runLine, type Machine, type MachineDeps } from "./machine";
 import { NO_PROJECT_CONFIG, ownOpenCode, ownRefusal, ServerRunError, versionIn } from "./opencode";
 
@@ -36,8 +36,9 @@ export interface OpenCodeDeps extends MachineDeps {
  * when it's Talpy Den's copy, or your own at a version that may run it (why: ""); else Talpy Den's copy there, and why
  * your own isn't used (ownOpenCode's words). Neither: a ServerRunError saying so (ownRefusal) */
 export async function openCodeFor(m: Machine, path: string, deps: OpenCodeDeps): Promise<{ path: string; why: string }> {
-  // (here the copy that's there now: another window's update may have put a newer one in its place since it was found)
-  if (isCopyOn(m, path, deps.env)) return { path: (m.kind === "here" ? await copyHere(deps.env) : "") || path, why: "" };
+  // (the copy that's there now: an update may have put a newer one in its place since it was found, or since this chat
+  // started with it)
+  if (isCopyOn(m, path, deps.env)) return { path: (await copyOn(m, deps)) || path, why: "" };
   const { checked, copy } = m.kind === "here" ? await checkHere(path, deps) : await checkThere(m, path, deps);
   if (checked.usable) return { path, why: "" };
   if (copy) return { path: copy, why: checked.why };
