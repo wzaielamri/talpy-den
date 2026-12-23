@@ -3141,3 +3141,40 @@ test("a Claude chat's read follows its own row's state, not a claude-acp chat's 
     read.dispose();
   }
 });
+
+// A read that failed (an SSH host that didn't answer for a moment): its error goes with the next read that goes well,
+// even one that says nothing changed; a place that opens meanwhile gets the conversation too, not the error alone; and
+// what the chat did meanwhile is asked for till it's answered
+test("a read's error goes with the next good one; a place opened meanwhile gets the conversation too", async () => {
+  const good = { ok: true, items: [{ key: "a", kind: "you", at: NOW, text: "hi" }], more: false, stamp: "1:10", away: null };
+  let down = false;
+  const asked: string[][] = [];
+  const read = new ChatRead("lab", "c-1", {
+    backend: { pane: async (args: string[]) => (asked.push(args), down ? { ok: false, message: "Connection timed out" }
+      : args.includes("--if-changed") ? { ok: true, unchanged: true } : good) } as never,
+    dash: { state: () => demoState(NOW), onState: () => ({ dispose() {} }), liveHook: false } as never, suggest: () => false, configDirArgs: () => [],
+  });
+  const place = (to: string[]) => ({ reading: true, visible: true, startedAt: 0, profileDir: ".claude", away: () => {},
+                                     show: (r: Record<string, any>) => void to.push(r.ok ? `${r.items.length} item` : r.message) });
+  const first: string[] = [], second: string[] = [], third: string[] = [];
+  try {
+    down = true;
+    read.join(place(first));
+    await tick();
+    down = false;
+    await read.load();
+    assert.deepEqual(first, ["Connection timed out", "1 item"]);
+    assert.deepEqual(asked.map((a) => a.includes("--away")), [true, true], "what it did meanwhile: asked again after a failure");
+    down = true;
+    await read.load();
+    read.join(place(second));
+    assert.deepEqual([first.slice(2), second], [["Connection timed out"], ["1 item", "Connection timed out"]]);
+    down = false;
+    await read.load();
+    await read.load();
+    read.join(place(third));
+    assert.deepEqual([first.slice(3), second.slice(2), third], [["1 item"], ["1 item"], ["1 item"]], "its error gone, though nothing changed; said once");
+  } finally {
+    read.dispose();
+  }
+});
