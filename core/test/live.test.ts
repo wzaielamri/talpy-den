@@ -3,6 +3,7 @@
 // asks for a check the moment a chat changes.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -153,6 +154,8 @@ test("the watcher: a session file asks for a check at once, a live file is hande
     fs.writeFileSync(path.join(sessions, "123.json"), "{}");
     await next(changes, 1);
     assert.deepEqual(changes[0], { urgent: true, views: [] });
+    // (a pipe among the live files, which nobody writes to: the others come all the same)
+    assert.equal(spawnSync("mkfifo", [path.join(cache, "live/pipe.json")]).status, 0);
     // a step (written as the hook does: a temporary file, then renamed)
     const file = path.join(cache, "live/s1.json");
     fs.writeFileSync(file + ".9.tmp", JSON.stringify(view({ event: "PreToolUse", doing: "Bash: ls" })));

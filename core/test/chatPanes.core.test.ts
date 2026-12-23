@@ -3101,6 +3101,10 @@ test("an agent's chat: a picture gone, too big, too many together, or to an agen
   try {
     const send = (text: string) => panes.send(agentRef(agents), text, "auto", false);
     assert.deepEqual(await send(`Look [Image: ${path.join(dir, "gone.png")}]`), { ok: false, message: "That picture isn't there anymore: gone.png" });
+    fs.writeFileSync(path.join(cache, "mine"), "mine");
+    fs.symlinkSync(path.join(cache, "mine"), path.join(dir, "link.png"));
+    assert.deepEqual(await send(`Look [Image: ${path.join(dir, "link.png")}]`), { ok: false, message: "That picture isn't there anymore: link.png" },
+                     "(a link another program put there may lead to any file of yours)");
     assert.deepEqual(await send(`Look ${sized("big.png", 21)}`), { ok: false, message: "That picture is too big (over 20 MB)." });
     assert.deepEqual(await send(`Look ${sized("a.png", 15)} ${sized("b.png", 15)} ${sized("c.png", 15)}`),
                      { ok: false, message: "Those pictures are too big together (over 40 MB)." });

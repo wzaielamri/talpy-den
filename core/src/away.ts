@@ -7,6 +7,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { readNote, writeOver } from "./cacheFile";
 import type { Disposable } from "./events";
 import type { HostServices } from "./host";
 import { cacheDir } from "./settings";
@@ -181,7 +182,7 @@ export class AwayWatch implements Disposable {
     if (!this.shared) return;
     try {
       fs.mkdirSync(path.dirname(this.markFile), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(this.markFile, JSON.stringify({ pid: process.pid, at: Date.now() }), { mode: 0o600 });
+      writeOver(this.markFile, JSON.stringify({ pid: process.pid, at: Date.now() }));
     } catch {
       // without it, each window counts only its own use
     }
@@ -191,7 +192,7 @@ export class AwayWatch implements Disposable {
   private lastUse(): number {
     if (!this.shared) return 0;
     try {
-      const { at } = JSON.parse(fs.readFileSync(this.markFile, "utf8"));
+      const { at } = readNote(this.markFile);
       return typeof at === "number" ? at : 0;
     } catch {
       return 0;

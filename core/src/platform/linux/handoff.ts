@@ -5,9 +5,9 @@
 // extension's link, else a diff per file). There's no Claude Code panel, and no editor of the app's holds a plan's
 // text or your comments on its lines.
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Backend } from "../../agents/claudeCode/backend";
+import { writeOver } from "../../cacheFile";
 import { type Comparison, inside } from "../../comparisons";
 import type { Event } from "../../events";
 import type { HostServices } from "../../host";
@@ -26,18 +26,6 @@ function manifestOf(c: Comparison, changesRoot: string): string | null {
   return inside(folder, changesRoot) ? path.join(folder, "changes.json") : null;
 }
 
-// Written aside and renamed over it: VS Code may read it as it's written again (one file of the same comparison)
-function writeAtomic(file: string, text: string): void {
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
-  try {
-    fs.writeFileSync(tmp, text, { mode: 0o600 });
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
-}
-
 export class DesktopEditor implements EditorPort {
   // host: the app's window (its settings: markdownApp; its environment: the cache); backend: its jump.py hands over
   constructor(
@@ -49,8 +37,8 @@ export class DesktopEditor implements EditorPort {
   async openComparison(c: Comparison): Promise<string> {
     const manifest = manifestOf(c, path.join(cacheDir(this.host.environment.variables), "changes"));
     if (!manifest) return "that isn't one of Talpy Den's comparisons";
-    try {
-      writeAtomic(manifest, JSON.stringify(c));
+    try { // (whole: VS Code may read it as it's written again, for one file of the same comparison)
+      writeOver(manifest, JSON.stringify(c));
     } catch (e) {
       return e instanceof Error ? e.message : String(e);
     }
