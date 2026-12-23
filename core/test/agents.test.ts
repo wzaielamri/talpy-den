@@ -23,7 +23,7 @@ test("CLAUDE_CODE has every capability", () => {
   assert.equal(CLAUDE_CODE.name, "Claude");
   assert.equal(CLAUDE_CODE.icon, null);
   assert.ok(Object.values(CLAUDE_CODE.capabilities).every((v) => v === true));
-  assert.equal(Object.keys(CLAUDE_CODE.capabilities).length, 14);
+  assert.equal(Object.keys(CLAUDE_CODE.capabilities).length, 15);
   assert.equal(CLAUDE_CODE.capabilities.reviewActs, true);   // (its Review tab's Diff, Open all, Commit and Mark Reviewed)
 });
 

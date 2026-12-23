@@ -8,7 +8,7 @@
 
 import { atRest, canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatIdKey, chatMark, chatRefOf, claudeCodeHere, cliInstalled, clockText, colorName,
          goOnAt, hasTurn, isBackground, keptChat, keptTitle, machineStatus, markIdOf, openChatsIn, openHint, opensInTalpyChat, queuedChat, recentRef, reopensInClaudeCode, shareAccounts,
-         cantMoveWhy, moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, terminalReopenHint, hostWhere, groupOfProfile, agentNameOf, type SnoozeFor } from "./model";
+         cantMoveWhy, capabilitiesOf, moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, terminalReopenHint, hostWhere, groupOfProfile, agentNameOf, type SnoozeFor } from "./model";
 import { agentStopTitle, remoteSwitchCan, remoteSwitchTitle } from "./pane";
 import { isAcp, type AgentId } from "../agents";
 import { CHAT_COLORS, type ChatColor, type ChatRef, type ChatsOpenIn, type Group, type KeptChat, type RecentChat, type ReopenIn, type Session, type Status, type ViewState } from "./types";
@@ -146,13 +146,14 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
 // account, a Claude Code panel, Remote Control, a terminal or Claude Code to reopen in, Delete, on a row or a recent
 // chat's line: the agent keeps it in its own history); Stop while it works or waits for you (what it asks, which may have no No of
 // its own, is cancelled with its turn), through Talpy Chat (chatActs.ts)
-const agentRenameTitle = (name: string) => `Rename…\nTalpy Den keeps the name and shows it in every list. ${name}'s own list doesn't change.`;
+const agentRenameTitle = (name: string, keeps: boolean) => "Rename…\n" + (keeps ? `${name} keeps the name: its own list shows it too.`
+  : `Talpy Den keeps the name and shows it in every list. ${name}'s own list doesn't change.`);
 const CONTINUE_CLOSED = "Open the chat first: Talpy Den reads its messages from its agent.";
 const CONTINUE_REOPEN = "Reopen the chat first: Talpy Den reads its messages from its agent."; // (its Talpy Chat's button)
 function agentMenuFacts(f: ChatMenuFacts, s: Session | null, group: Group, view: ChatMenuView): ChatMenuFacts {
   const turn = s?.state === "working" || s?.state === "waiting";
   return {
-    ...f, keep: "none", kept: null, goOnAt: null, place: "", rename: true, renameTitle: agentRenameTitle(agentNameOf(s ?? group)), share: false, moveAccount: false,
+    ...f, keep: "none", kept: null, goOnAt: null, place: "", rename: true, renameTitle: agentRenameTitle(agentNameOf(s ?? group), capabilitiesOf(group).names), share: false, moveAccount: false,
     moveWhy: null, keepOnly: null, moveToClaudeCode: false, remote: null, remoteCan: false, go: [], ...clickFacts(view, true), remove: false,
     stop: turn ? "Interrupt This Chat" : null, continueWith: !s ? CONTINUE_CLOSED : s.closed ? CONTINUE_REOPEN : "",
     ...(turn ? { stopTitle: agentStopTitle(agentNameOf(s ?? group), s?.state === "waiting") } : {}),

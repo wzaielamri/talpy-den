@@ -45,6 +45,7 @@ export interface FakeScenario {
   loadAsk?: { toolCallId: string; options: { optionId: string; name: string; kind: string }[] }; // a permission ask session/load sends before it answers (not waited for), its answer recorded as {answered}
   resume?: boolean;
   close?: boolean; // offers session/close
+  titles?: string; // offers session/set_title: the title it answers ("" : an error)
   image?: boolean; // takes pictures (promptCapabilities.image)
   list?: { sessionId: string; cwd: string; title?: string; updatedAt?: string }[];
   listFails?: string; // session/list answers with this error (offered when list is)
@@ -135,6 +136,7 @@ function main(): void {
             ...(scenario.resume ? { resume: {} } : {}),
             ...(scenario.list ? { list: {} } : {}),
             ...(scenario.close ? { close: {} } : {}),
+            ...(scenario.titles !== undefined ? { title: {} } : {}),
           },
           ...(scenario.authStatus || scenario.logout ? { auth: { ...(scenario.authStatus ? { status: {} } : {}), ...(scenario.logout ? { logout: {} } : {}) } } : {}),
         },
@@ -217,6 +219,10 @@ function main(): void {
       return (scenario.loadAnswer ?? {}) as acp.LoadSessionResponse;
     });
   if (scenario.close) app.onRequest(acp.methods.agent.session.close, () => ({}));
+  if (scenario.titles !== undefined) app.onRequest(acp.methods.agent.session.setTitle, () => {
+    if (!scenario.titles) throw new acp.RequestError(-32602, "No");
+    return { title: scenario.titles };
+  });
   if (scenario.resume) app.onRequest(acp.methods.agent.session.resume, ({ params }) => (open(params.sessionId), (scenario.loadAnswer ?? {}) as acp.ResumeSessionResponse));
   if (scenario.list) app.onRequest(acp.methods.agent.session.list, async () => {
     await new Promise((done) => setTimeout(done, scenario.listDelayMs ?? 0));

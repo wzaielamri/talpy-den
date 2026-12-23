@@ -33,7 +33,7 @@ const root = mkdtempSync(join(os.tmpdir(), "talpy-den-acp-status-"));
 after(() => rmSync(root, { recursive: true, force: true }));
 
 const offers = (image: boolean): AgentOffers =>
-  ({ load: true, resume: false, list: true, close: false, image, authStatus: false, logout: false, authMethods: [], agentInfo: null });
+  ({ load: true, resume: false, list: true, close: false, title: false, image, authStatus: false, logout: false, authMethods: [], agentInfo: null });
 
 function chatOf(o: { agent?: AcpAgentId; machine?: Machine; sessionId?: string; cwd?: string; state?: AcpChatState["state"]; asks?: AcpAsk[];
                      image?: boolean; at?: number; build?: (s: AcpChatState) => void } = {}): AcpChatView {
@@ -265,6 +265,8 @@ test("one group per agent on the machine: its registry name, the featured agents
   assert.equal(gemini.host, undefined);
   assert.ok(!("host" in gemini), "this computer's: no host");
   assert.deepEqual(gemini.capabilities, { ...ACP_CAPABILITIES, pictures: true }, "its process takes pictures");
+  const named = (process: AcpChatView["process"]) => acpGroups([{ ...chatOf({}), offers: { ...offers(false), title: true }, process }], [], new Map(), "", NOW)[0].capabilities!.names;
+  assert.deepEqual([named("running"), named("gone")], [true, false], "it keeps the names you give its chats, while it runs");
   assert.equal(codex.capabilities, ACP_CAPABILITIES);
   assert.deepEqual([gemini.plan, gemini.limits, gemini.profiles, gemini.profileKeys, gemini.chatProfile, gemini.shareProfile, gemini.projects, gemini.sharedHere],
                    [null, null, [], [], "", null, [], []]);

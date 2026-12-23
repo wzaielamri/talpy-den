@@ -188,6 +188,7 @@ export interface AgentOffers {
   resume: boolean; // session/resume: opened again, its history kept by the agent
   list: boolean; // session/list
   close: boolean; // session/close
+  title: boolean; // session/set_title: the name you give a chat is the agent's too
   image: boolean; // pictures in a prompt
   authStatus: boolean; // auth/status (and auth/status_update)
   logout: boolean; // logout: its own login there let go of
@@ -1727,8 +1728,9 @@ export class AcpHost implements Disposable {
   }
 
   // The name you give a chat (Rename…), open here or not: kept in its record, for every window (one only its agent lists
-  // gets a record for it), and said before the agent's own; "": the agent's again. The agent isn't told: ACP has no request for it
-  rename(chat: { machine: string; agent: AcpAgentId; sessionId: string; cwd: string; title: string | null; lastAt: number }, name: string): void {
+  // gets a record for it), and said before the agent's own; "": the agent's again. An agent that keeps names is told
+  // (tellName)
+  rename(chat: { machine: string; agent: AcpAgentId; sessionId: string; cwd: string; title: string | null; lastAt: number }, name: string, told = false): void {
     const key = chatKeyOf(machineOf(chat.machine), chat.agent, chat.sessionId);
     const open = this.chatList.get(key);
     if (open) this.record(open, true); // (its record as it is now)
@@ -1739,6 +1741,34 @@ export class AcpHost implements Disposable {
     this.records().put({ ...record, ...(name ? { yours: name } : {}) });
     if (open) open.state.yourName = name || null;
     this.emitter.fire({ type: "changed", chatKey: key });
+    if (name && !told) void this.tellName(chat, name);
+  }
+
+  /** Whether an agent there is told the name you give one of its chats, so its own list has it too: it runs, and takes
+   * one (session/set_title: for any chat it has, open or not) */
+  keepsNames(machine: string, agent: AcpAgentId): boolean {
+    return !!this.namer(machine, agent);
+  }
+
+  private namer(machine: string, agent: AcpAgentId): Proc | undefined {
+    return this.procsThere(machineOf(machine), agent).find((p) => p.status === "running" && p.offers?.title);
+  }
+
+  // The name as the agent keeps it (it may cut or tidy it) is the chat's then, unless you named it again meanwhile. Where
+  // it refuses, yours stays as you gave it
+  private async tellName(chat: Parameters<AcpHost["rename"]>[0], name: string): Promise<void> {
+    const proc = this.namer(chat.machine, chat.agent);
+    if (!proc?.process) return;
+    proc.users++;
+    try {
+      const answer = objectOf(await proc.process.agent.request(acp.methods.agent.session.setTitle, { sessionId: chat.sessionId, title: name }));
+      const kept = typeof answer?.title === "string" ? shortLine(answer.title, LINE_CHARS) : "";
+      if (kept && kept !== name && this.records().bySessionId(chat.machine, chat.agent, chat.sessionId)?.yours === name) this.rename(chat, kept, true);
+    } catch {
+      // (yours stays)
+    } finally {
+      this.unclaim(proc);
+    }
   }
 
   private records(): ChatRecords {
@@ -2227,6 +2257,7 @@ export function offersOf(init: unknown): AgentOffers {
     resume: !!objectOf(session?.resume),
     list: !!objectOf(session?.list),
     close: !!objectOf(session?.close),
+    title: !!objectOf(session?.title),
     image: objectOf(caps?.promptCapabilities)?.image === true,
     authStatus: !!objectOf(objectOf(caps?.auth)?.status),
     logout: !!objectOf(objectOf(caps?.auth)?.logout),

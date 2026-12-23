@@ -2643,6 +2643,10 @@ test("rename on an agent's chat: Talpy Den keeps the name; nothing is sent to th
     assert.equal(fake.recorded.inputs[0].title, "Rename “Fix it”");
     assert.match(fake.recorded.inputs[0].prompt!, /^Talpy Den keeps the name: every list here shows it, .*'s own doesn't\. Empty: .*'s name again$/);
     assert.deepEqual([asked, again.length], [[], 2]);
+    (agents.host as unknown as { keepsNames: unknown }).keepsNames = () => true;
+    fake.answer.input = () => undefined;
+    await panes.rename(agentRef(agents));
+    assert.match(fake.recorded.inputs.at(-1)!.prompt!, /^(.*) keeps the name: its own list shows it too\. Empty: \1's name again$/);
     fake.answer.input = () => "Mine";
     await panes.rename(agentRef(agents, { key: "x", sessionId: "gone", chatId: "gone" }));
     assert.deepEqual([renamed.length, fake.recorded.messages.at(-1)?.text], [2, "Couldn't rename Fix it: Talpy Den has no record of this chat."]);

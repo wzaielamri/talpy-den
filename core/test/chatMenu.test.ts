@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ACP_CAPABILITIES } from "../src/agents";
 import { bareMenuFacts, chatMenu, chatMenuFacts, isChatAct, type ChatMenuItem, type ChatMenuView } from "../src/shared/chatMenu";
 import { chatRefOf, keptTitle, startText } from "../src/shared/model";
 import type { ChatRef, Group, KeptChat, RecentChat, Session, Status } from "../src/shared/types";
@@ -435,6 +436,9 @@ test("another agent's chat: none of Claude Code's own items; its Stop while it w
     assert.equal(item(menu, id), undefined, id);
   assert.deepEqual([item(menu, "rename")?.act, item(menu, "rename")?.title],
                    [{ act: "rename" }, "Rename…\nTalpy Den keeps the name and shows it in every list. Gemini CLI's own list doesn't change."]);
+  // (one that keeps the name you give it, while it runs: said so)
+  const keeps = chatMenuFacts({ session: s }, { ...gemini, capabilities: { ...ACP_CAPABILITIES, names: true } }, undefined, v);
+  assert.equal(item(chatMenu(keeps, "row", "app", NOW), "rename")?.title, "Rename…\nGemini CLI keeps the name: its own list shows it too.");
   assert.deepEqual(item(menu, "stop")?.act, { act: "stop" });
   assert.deepEqual([facts.keep, facts.goOnAt, facts.go], ["none", null, []]);
   const idle = chatMenu(chatMenuFacts({ session: { ...s, state: "idle" } }, gemini, undefined, v), "row", "vscode", NOW);

@@ -960,10 +960,11 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const id = chat.chatId || chat.sessionId;
     const was = chat.name || id.slice(0, 8);
     const agent = agentInfo(chat.profileDir as AcpAgentId).name;
-    const typed = await this.host.input({ title: `Rename “${was}”`, value: chat.name,
-                                          prompt: `Talpy Den keeps the name: every list here shows it, ${agent}'s own doesn't. Empty: ${agent}'s name again` });
-    if (typed === undefined) return;
     const host = this.agents?.();
+    const keeps = !!host?.keepsNames(chat.host ?? "", chat.profileDir as AcpAgentId);
+    const typed = await this.host.input({ title: `Rename “${was}”`, value: chat.name, prompt: (keeps ? `${agent} keeps the name: its own list shows it too.`
+      : `Talpy Den keeps the name: every list here shows it, ${agent}'s own doesn't.`) + ` Empty: ${agent}'s name again` });
+    if (typed === undefined) return;
     const known = host ? this.agentChatOf({ ...chat, chatId: id }, host) : null;
     if (!host || !known || !this.opens().rename(host, known, typed.replace(/\s+/g, " ").trim())) {
       void this.host.message("error", noLinks(`Couldn't rename ${was}: Talpy Den has no record of this chat.`));

@@ -44,6 +44,7 @@ export interface Capabilities {
   sideQuestions: boolean; // asking aside without adding to the chat (/btw)
   vscodePanel: boolean; // VS Code's own panel for its chats
   pictures: boolean; // pictures in a message
+  names: boolean; // keeping the name you give a chat (another agent's, while one of its chats is open)
 }
 
 export interface AgentInfo {
@@ -74,6 +75,7 @@ export const CLAUDE_CODE: AgentInfo = Object.freeze({
     sideQuestions: true,
     vscodePanel: true,
     pictures: true,
+    names: true,
   }),
   icon: null,
 });
@@ -95,4 +97,5 @@ export const ACP_CAPABILITIES: Readonly<Capabilities> = Object.freeze({
   sideQuestions: false,
   vscodePanel: false,
   pictures: false,
+  names: false,
 });

@@ -498,14 +498,14 @@ export function acpGroups(
           r.starred = true;
           starred.push(r); // (its line's key as Recent chats has it: the chat's own, as the dashboard and Talpy Chat know it)
         }
-    const pictures = mine.some((c) => c.offers?.image);
+    const pictures = mine.some((c) => c.offers?.image), names = mine.some((c) => c.offers?.title && c.process === "running");
     return {
       id: `${agent}@${machine}`,
       agent,
       ...(earlier.length ? { earlierAgents: earlier } : {}),
       agentName: info.name,
       agentIcon: info.icon,
-      capabilities: pictures ? Object.freeze({ ...ACP_CAPABILITIES, pictures: true }) : ACP_CAPABILITIES,
+      capabilities: pictures || names ? Object.freeze({ ...ACP_CAPABILITIES, pictures, names }) : ACP_CAPABILITIES,
       name: info.name,
       plan: null,
       title: info.name,

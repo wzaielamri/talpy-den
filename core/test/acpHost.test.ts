@@ -1281,6 +1281,37 @@ test("a chat you rename keeps your name: closed, opened again, renamed in anothe
   assert.deepEqual([made.title, made.yours, made.lastAt, made.cwd], ["Its own title", "Mine", 5, root]);
 });
 
+// An agent that takes a chat's name (session/set_title): told it while it runs, for a chat that's closed too; as it keeps
+// it is the chat's name. One that refuses, or takes none: yours as you gave it
+test("a name you give a chat goes to an agent that keeps names, and is as it answers it", async () => {
+  const told = (w: Written) => recordOf(w.record).got.filter((m) => m.method === "session/set_title").map((m) => m.params);
+  const w = scenario({ titles: "Parser", turns: [[]] });
+  const { h, stateDir } = hostOf();
+  assert.equal(h.keepsNames("", GEMINI), false, "it doesn't run");
+  const key = await started(h, w);
+  const id = chatOf(h, key).state.sessionId;
+  const chat = { machine: "", agent: GEMINI, sessionId: id, cwd: root, title: null, lastAt: 1 };
+  assert.deepEqual([h.keepsNames("", GEMINI), h.keepsNames("lab", GEMINI)], [true, false]);
+  h.rename(chat, "Parser (the whole of it)");
+  assert.equal(chatOf(h, key).state.yourName, "Parser (the whole of it)", "yours at once");
+  await until(() => chatOf(h, key).state.yourName === "Parser");
+  assert.equal(new ChatRecords(join(stateDir, RECORDS_FILE)).bySessionId("", GEMINI, id)!.yours, "Parser");
+  h.rename({ ...chat, sessionId: "listed" }, "Parser");
+  h.rename(chat, "");
+  await until(() => told(w).length === 2);
+  assert.deepEqual(told(w), [{ sessionId: id, title: "Parser (the whole of it)" }, { sessionId: "listed", title: "Parser" }], "no name: nothing to tell");
+
+  for (const titles of ["", undefined]) {
+    const no = scenario({ ...(titles === undefined ? {} : { titles }), turns: [[{ say: "Done" }]] });
+    const other = hostOf().h;
+    const k = await started(other, no);
+    other.rename({ ...chat, sessionId: chatOf(other, k).state.sessionId }, "Mine");
+    await other.send(k, "go");
+    await until(() => stateOf(other, k) === "idle");
+    assert.deepEqual([chatOf(other, k).state.yourName, told(no).length], ["Mine", titles === undefined ? 0 : 1]);
+  }
+});
+
 test("opening a chat: loaded (its history replayed), else resumed (a note), else refused", async () => {
   const loads = scenario({ loadSession: true, history: [{ you: "earlier question" }, { say: "earlier answer" }], turns: [[]] });
   const { h } = hostOf();
