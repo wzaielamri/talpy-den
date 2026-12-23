@@ -1,6 +1,6 @@
 // What goes to your phone, and when: the Plasma widget's rules and words (main.qml toPhone, alertWaiting, turnEnded).
 // With Phone while away on, once you've been away for Away minutes (in the app, the screen locked: AwayWatch), a chat
-// that begins to need you goes to your phone through KDE Connect (jump.py --phone TEXT [--device ID]), once within the
+// that begins to need you goes to your phone through KDE Connect (platform/linux/kdeConnect.ts), once within the
 // minute's quiet as its notification (TransitionTracker's alerts); with Phone finished, a chat whose turn ends after at
 // least Notify done min seconds goes too, as does one something stopped (a usage limit, the login…). A chat with Notify me
 // off never goes. Dashboard.react tells it, from the app's session only (never VS Code's, which has no
@@ -51,7 +51,7 @@ export function phoneTexts(changes: Changes, r: PhoneRules): string[] {
   return texts;
 }
 
-// Sends the texts to the phone one at a time, in order (send: jump.py --phone). A failure (the phone out of reach, KDE
+// Sends the texts to the phone one at a time, in order (send: Dashboard.sendToPhone). A failure (the phone out of reach, KDE
 // Connect not there) is logged once until one goes again, in jump.py's words, never with what was sent.
 export class Phone implements Disposable {
   private waiting: { text: string; device: string }[] = [];

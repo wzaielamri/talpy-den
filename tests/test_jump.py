@@ -2663,6 +2663,27 @@ esac
         self.assertEqual((ok, msg), (False, "Old tablet isn't reachable (is it on the same network?)"))
         self.assertEqual(len(self.pings()), 1)
 
+    def test_the_phones_a_message_goes_to(self):
+        self.reachable("aaa")
+        phone = {"id": "aaa", "name": "Phone", "reachable": True}
+        self.assertEqual(self.call(jump.phone_targets), (True, "", [phone]))
+        self.assertEqual(self.call(jump.phone_targets, "aaa"), (True, "", [phone]))
+        self.assertEqual(self.call(jump.phone_targets, "ccc"), (False, "That phone isn't paired with KDE Connect anymore", []))
+        self.assertEqual(self.pings(), [])
+
+    def test_the_message_on_stdin(self):
+        # (its words on jump.py's own command line are the widgets' way; the core gives them on stdin)
+        self.reachable("aaa")
+        env = {**os.environ, "HOME": self.tmp.name, "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}"}
+        for args, text in ((["--phone", "-", "--device", "aaa"], "fix-parser needs you"), (["--phone", "in words"], "")):
+            r = subprocess.run([sys.executable, "-I", "-B", str(CODE / "jump.py"), *args], input=text, stdout=subprocess.PIPE,
+                               universal_newlines=True, env=env, timeout=30)
+            self.assertEqual(json.loads(r.stdout), {"ok": True, "message": "Sent to Phone"})
+        self.assertEqual(self.pings(), ["aaa|fix-parser needs you", "aaa|in words"])
+        r = subprocess.run([sys.executable, "-I", "-B", str(CODE / "jump.py"), "--phone-targets"], stdout=subprocess.PIPE,
+                           universal_newlines=True, env=env, timeout=30)
+        self.assertEqual(json.loads(r.stdout)["devices"], [{"id": "aaa", "name": "Phone", "reachable": True}])
+
     def test_nothing_reachable_or_no_kde_connect(self):
         self.reachable()
         self.assertEqual(self.call(jump.send_to_phone, "hi"), (False, "No paired phone is reachable through KDE Connect right now"))

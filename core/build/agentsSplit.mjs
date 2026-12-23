@@ -1,8 +1,9 @@
 // A bundle of the core's code built as two files, so a start that uses only Claude Code doesn't parse the other coding
 // agents' code: <name>.js, everything but that code, and <name>-agents.js beside it (AGENTS_FILE), the agents' code
-// (core/src/agents/acp/**, agents/newChat.ts, agents/agentsPage.ts and agentsMenu.ts, service/agentNotices.ts, and the packages only
-// they use: the ACP SDK, zod, diff). The first file loads the second the first time its code require()s one of those
-// modules (each such require is already where an agent is first used), never at its own load: a static import of one
+// (core/src/agents/acp/**, agents/newChat.ts, agents/agentsPage.ts and agentsMenu.ts, service/agentNotices.ts, and the
+// packages only they use: the ACP SDK, zod, diff), and platform/linux/kdeConnect.ts, as seldom used. The first file loads
+// the second the first time its code require()s one of those modules (each such require is already where an agent is
+// first used), never at its own load: a static import of one
 // from the first file's code stops the build.
 //
 // The second file is a function of the first file's modules: its code imports theirs (shared/model.ts, settings.ts …)
@@ -42,7 +43,8 @@ export function isAgentCode(file) {
   if (rel.startsWith("..")) return false;
   // (recordsPath.ts: where the records are, which the dashboard looks for without the agents' code)
   if (rel.startsWith("agents/acp/")) return rel !== "agents/acp/recordsPath.ts";
-  return ["agents/newChat.ts", "agents/agentsPage.ts", "agents/agentsMenu.ts", "service/agentNotices.ts"].includes(rel);
+  // (kdeConnect.ts: a text to your phone, sent by few and seldom: read then, with the D-Bus code it needs)
+  return ["platform/linux/kdeConnect.ts", "agents/newChat.ts", "agents/agentsPage.ts", "agents/agentsMenu.ts", "service/agentNotices.ts"].includes(rel);
 }
 
 // A module's key in both files: its path from the repository's root, with "/"

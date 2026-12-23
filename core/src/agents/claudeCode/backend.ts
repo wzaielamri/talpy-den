@@ -487,9 +487,9 @@ export class Backend {
     return { data: r as PermsData };
   }
 
-  // jump.py / remote.py actions; they print {"ok": bool, "message": str}
-  async action(scriptName: "jump.py" | "remote.py" | "talpy_den.py" | "week.py" | "cleanup.py", args: string[], timeoutMs = 90000): Promise<Answer> {
-    const r = await this.json([scriptName, ...args], timeoutMs);
+  // jump.py / remote.py actions; they print {"ok": bool, "message": str} (input: on its stdin)
+  async action(scriptName: "jump.py" | "remote.py" | "talpy_den.py" | "week.py" | "cleanup.py", args: string[], timeoutMs = 90000, input?: string): Promise<Answer> {
+    const r = await this.json([scriptName, ...args], timeoutMs, input);
     if (!r) return { ok: false, message: "the helper gave no answer" };
     return {
       ok: !!r.ok,

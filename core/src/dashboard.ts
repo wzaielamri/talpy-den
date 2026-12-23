@@ -19,7 +19,7 @@ import { CONSENT_FILE, OPTIONS_FILE, recordsPath, stateDirOf } from "./agents/ac
 import type { AgentRules } from "./agents/acp/rules";
 import type { Launch } from "./agents/acp/registry";
 import type { AgentRows, KnownChat } from "./agents/acp/rows";
-import type { Backend, HostContainers, ProjectFolders, SshHost } from "./agents/claudeCode/backend";
+import type { Answer, Backend, HostContainers, ProjectFolders, SshHost } from "./agents/claudeCode/backend";
 import { Emitter, type Disposable, type Event } from "./events";
 import type { LockState } from "./platform/linux/lock";
 import type { HostServices } from "./host";
@@ -52,7 +52,7 @@ const LIVE_WORKING_MS = 6000; // watched, a chat works, live mode (or the window
 const DIGEST_SHOWN_MS = 60 * 60000; // the away card stays this long, unless closed
 const DEMO_STEP_MS = 8000; // (TALPY_DEN_DEMO_STEP_MS in the window's environment: a test's own pace, demoStepMs)
 const MESSAGE_MS = { error: 10000, info: 12000 };
-const PHONE_MS = 60000; // a text to the phone (jump.py --phone: kdeconnect-cli takes up to 10 s for each list, 15 s a ping)
+const PHONE_MS = 60000; // a text to the phone (jump.py: kdeconnect-cli takes up to 10 s for each list, 15 s a ping)
 const COPILOT: AcpAgentId = "acp:github-copilot-cli"; // (its own list of rules: the Permissions tab)
 const ACP_PACE_MS = 1000; // an agent's chat that changes as it works (its reply as it comes): its row made again this often at most
 
@@ -225,8 +225,7 @@ export class Dashboard implements Disposable {
     this.windowHost = this.windowHostNow();
     this.polledWith = this.pollSettings();
     this.away = new AwayWatch(host, (now, lastUse) => this.cameBack(now, lastUse));
-    this.phone = new Phone((text, device) => this.backend.action("jump.py", ["--phone", text, ...(device ? ["--device", device] : [])], PHONE_MS),
-                           (message) => this.host.log.warn(message));
+    this.phone = new Phone((text, device) => this.sendToPhone(text, device), (message) => this.host.log.warn(message));
     this.live = new LiveWatch(
       ({ urgent, views }) => {
         if (views.length) this.noteLive(views);
@@ -369,6 +368,16 @@ export class Dashboard implements Disposable {
     this.scheduleHosts(0);
     void this.loadHosts(); // (the picker's lists, once; a Dev Containers window's container)
     void this.loadLastAnswers();
+  }
+
+  // A text to the phone (device: its id, "" every paired one that's reachable), on no program's command line: over the
+  // session bus (kdeConnect.ts); with none to connect to, jump.py's, on its input (kdeconnect-cli still takes it as an
+  // argument then)
+  private async sendToPhone(text: string, device: string): Promise<Answer> {
+    const to = device ? ["--device", device] : [];
+    const { pingPhones } = require("./platform/linux/kdeConnect") as typeof import("./platform/linux/kdeConnect");
+    return await pingPhones(text, () => this.backend.action("jump.py", ["--phone-targets", ...to], PHONE_MS), this.host.environment.variables)
+      ?? this.backend.action("jump.py", ["--phone", "-", ...to], PHONE_MS, text);
   }
 
   // Each host's and container's last answer (remote.py --last, kept from its

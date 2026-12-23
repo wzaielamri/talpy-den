@@ -40,7 +40,8 @@ a new chat (used by the Talpy Den widget).
     python3 -I jump.py --who SESSION_ID                         (the accounts that have it: "on")
     python3 -I jump.py --changes CHAT_ID [--profile PROFILE] [--turn] [--list]
                                                  (compare the files a chat changed in VS Code)
-    python3 -I jump.py --phone MESSAGE [--device ID]   (to your phone, with KDE Connect)
+    python3 -I jump.py --phone MESSAGE|- [--device ID]  (to your phone, with KDE Connect; -: the message on stdin)
+    python3 -I jump.py --phone-targets [--device ID]    (the phones it would go to now)
     python3 -I jump.py --phone-devices           (the phones paired with KDE Connect)
     python3 -I jump.py --paste-image             (save the clipboard's picture for a new chat's task)
     python3 -I jump.py --save-image TYPE         (save a picture, base64 on stdin, of TYPE image/png, …)
@@ -2576,8 +2577,12 @@ def resume_remote_vscode(host, session_id, folder=""):
 #
 # While you're away, the widget can send chats that need you to your phone
 # with KDE Connect: `--phone MESSAGE [--device ID]` pings the phone named, or
-# every paired phone that's reachable now (on the same network);
-# `--phone-devices` lists the paired ones for the settings.
+# every paired phone that's reachable now (on the same network): MESSAGE -
+# is read from stdin, though kdeconnect-cli takes it on its command line,
+# which every user of the computer can read. The app sends it itself,
+# over the session bus (core/src/platform/linux/kdeConnect.ts), to the
+# phones `--phone-targets` names; `--phone-devices` lists the paired ones for
+# the settings.
 
 
 def kdeconnect_ids(*args):
@@ -2606,21 +2611,29 @@ def phone_devices():
     return True, f"{len(devices)} paired device{'s' if len(devices) != 1 else ''}", devices
 
 
-def send_to_phone(message, device=None):
-    """Ping the phone with message (the one named, else every reachable paired one)."""
+def phone_targets(device=None):
+    """(ok, message, devices) of the phones a message goes to: the one named, else every reachable paired one."""
     ok, why, devices = phone_devices()
     if not ok:
-        return False, why
+        return False, why, []
     if device:
         targets = [d for d in devices if d["id"] == device]
         if not targets:
-            return False, "That phone isn't paired with KDE Connect anymore"
+            return False, "That phone isn't paired with KDE Connect anymore", []
         if not targets[0]["reachable"]:
-            return False, f"{targets[0]['name']} isn't reachable (is it on the same network?)"
+            return False, f"{targets[0]['name']} isn't reachable (is it on the same network?)", []
     else:
         targets = [d for d in devices if d["reachable"]]
         if not targets:
-            return False, "No paired phone is reachable through KDE Connect right now"
+            return False, "No paired phone is reachable through KDE Connect right now", []
+    return True, "", targets
+
+
+def send_to_phone(message, device=None):
+    """Ping the phone with message (the one named, else every reachable paired one)."""
+    ok, why, targets = phone_targets(device)
+    if not ok:
+        return False, why
     sent = []
     for d in targets:
         try:
@@ -3417,7 +3430,8 @@ USAGE = ("usage: jump.py [--stop [--busy] | --interrupt] SESSION_ID [--profile P
          "       jump.py --resume SESSION_ID --profile PROFILE --vscode\n"
          "       jump.py --remote-resume-vscode HOST SESSION_ID [--cwd FOLDER_ON_HOST]\n"
          "       jump.py --changes CHAT_ID [--profile PROFILE] [--turn] [--list]\n"
-         "       jump.py --phone MESSAGE [--device ID]\n"
+         "       jump.py --phone MESSAGE|- [--device ID]\n"
+         "       jump.py --phone-targets [--device ID]\n"
          "       jump.py --phone-devices\n"
          "       jump.py --paste-image\n"
          "       jump.py --agent-run AGENT_ID --chat CHAT_ID [--profile PROFILE] [--no-open]\n"
@@ -3579,6 +3593,8 @@ def main(argv=None):
             open_it = False
         elif arg == "--phone-devices":
             action, session_id = phone_devices, "-"
+        elif arg == "--phone-targets":
+            action, session_id = phone_targets, "-"
         elif arg == "--paste-image":
             action, session_id = paste_image, "-"
         elif arg == "--save-image" and args:
@@ -3805,7 +3821,9 @@ def main(argv=None):
             if ok:   # (you took over: it goes on after its next limit only, td.note_user_stop)
                 td.note_user_stop(td.cache_dir(Path.home()), [session_id, kept_chat])
         elif action is send_to_phone:
-            ok, message = send_to_phone(session_id, device)
+            ok, message = send_to_phone(sys.stdin.read() if session_id == "-" else session_id, device)
+        elif action is phone_targets:
+            ok, message, devices = phone_targets(device)
         elif action is phone_devices:
             ok, message, devices = phone_devices()
         elif action is paste_image:

@@ -937,19 +937,20 @@ test("a host's quiet chat's go-on starts without a notification", async () => {
 });
 
 // Your phone (phone.ts), told as the poll's changes come (react): while you're away (in the app, the screen locked for
-// Away minutes), by the app's session that notifies, never in the demo; through jump.py --phone (noted here: no Python,
-// no kdeconnect-cli). Its words and its rules: phone.test.ts
+// Away minutes), by the app's session that notifies, never in the demo; with no session bus, as here, through jump.py
+// --phone (noted here: no Python, no kdeconnect-cli), the text on its input. Its words, its rules and the bus: phone.test.ts
 const phoneWorld = (opts: { client?: "app" | "vscode"; notifier?: (fake: FakeHost, backend: Backend) => Notifier } = {}) => {
   const fake = new FakeHost({ client: opts.client ?? "app" });
   fake.values.set("phoneWhileAway", true);
   fake.values.set("phoneFinished", true);
   fake.values.set("phoneDevice", "abc");
+  fake.environment.variables.DBUS_SESSION_BUS_ADDRESS = "unix:path=/nonexistent/bus";
   const pings: string[][] = [];
   const statuses: Status[] = [];
   const backend = {
     status: async () => ({ status: statuses.shift() }),
-    action: async (script: string, args: string[]) => {
-      if (script === "jump.py" && args[0] === "--phone") pings.push(args.slice(1));
+    action: async (script: string, args: string[], _ms: number, input: string) => {
+      if (script === "jump.py" && args[0] === "--phone" && args[1] === "-") pings.push([input, ...args.slice(2)]);
       return { ok: true, message: "Sent to Pixel" };
     },
     sound: () => undefined,
