@@ -50,6 +50,7 @@ import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
 import { SidePanel } from "../components/SidePanel";
 import { SideGrip, sideWidthCss } from "../components/SideGrip";
+import { ViewMenu } from "./ViewMenu";
 import { KeptTag, SharedTag, Tag, TestsTag } from "../components/Tag";
 import { TalpyIcon } from "../components/TalpyIcon";
 import { beatShown, cancelBeat, withNextBeat } from "../pets/beat";
@@ -63,7 +64,7 @@ import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, NEW_SINCE_TIP, newSinceAfterHide,
 import { lowCase } from "../../vendor/find.mjs";
 import { bindingMatches, escTarget, KEY_GROUPS, KEYS, keyText } from "../../vendor/keys.mjs";
 import { elsewhere as keyElsewhere, asideOf, ownEnter } from "./keys";
-import { type ChatChannel, clearFindMarks, popupOpen, setFindMarks, useViewScope, type ViewPlace } from "./scope";
+import { type ChatChannel, clearFindMarks, popupOpen, POPUPS, setFindMarks, useViewScope, type ViewPlace } from "./scope";
 import { ItemRow, keyed, MAC, rowActsOf, rowShown, rowView, type RowActs, type RowPage } from "./ItemRow";
 import { reuseItems } from "./sameItems";
 
@@ -144,36 +145,6 @@ function TurnMeta({ turn, shown }: { turn: TurnSoFar; shown: boolean }) {
   return <span class="pane-working-meta" title={turnHint(turn, now)}>{turnText(turn, now)}</span>;
 }
 
-// A tile's menus (its right-click menu, a chip's, the context tag's): in a layer over the page (.chat-popups, with the
-// menus' z-index), placed in the window's coordinates. A tile's view holds what's fixed in it (its root's layout
-// containment), so a menu there would sit under the tiles drawn after it and be cut at the area's edge; its panels
-// (side questions, bookmarks) stay in it. The chat page's menus are where they were, in its view (the window). style:
-// the view's text size and font, which its menus have (.pane-popups, as .pane)
-let popupLayer: HTMLElement | null = null;
-function Popup({ place, style, children }: { place: ViewPlace; style: Record<string, string>; children: ComponentChildren }) {
-  const host = useMemo(() => (place === "tile" ? document.createElement("div") : null), []);
-  useLayoutEffect(() => {
-    if (!host) return undefined;
-    if (!popupLayer?.isConnected) {
-      popupLayer = document.createElement("div");
-      popupLayer.className = "chat-popups";
-      document.body.appendChild(popupLayer);
-    }
-    host.className = "pane-popups";
-    popupLayer.appendChild(host);
-    return () => {
-      render(null, host);
-      host.remove();
-    };
-  }, []);
-  useLayoutEffect(() => {
-    if (!host) return;
-    for (const [name, value] of Object.entries(style)) host.style.setProperty(name, value);
-    render(<Fragment>{children}</Fragment>, host);
-  });
-  return host ? null : <Fragment>{children}</Fragment>;
-}
-
 // Talpy Chat's right-click menu (Plasma's EditMenu.qml: the same items, words and keys): on the
 // conversation, Copy (what's selected), Copy message (as its Copy button) and Select all (every
 // message); on a picture Claude made or read, its Open and Save as… first (MadeLine's, and why not:
@@ -184,55 +155,35 @@ type EditDo = "copy" | "quote" | "explain" | "askFrom" | "copyMessage" | "bookma
   | "openPicture" | "savePicture";
 const EDIT_KEYS: Record<string, string> = { copy: "Ctrl+C", bookmark: "Ctrl+D", selectAll: "Ctrl+A", undo: "Ctrl+Z", redo: MAC ? "Ctrl+Shift+Z" : "Ctrl+Y", cut: "Ctrl+X", paste: "Ctrl+V" };
 // (explain: the chat can have side questions, Explain this after Quote in reply, then Ask from here on a
-// message of yours or Claude's reply; at: the point in the view's root, room: the view's size)
+// message of yours or Claude's reply)
 // (marks: the chat has bookmarks, Claude Code's chats: another agent's has none)
-function EditMenu({ at, room, marked, explain, onDo, marks = true }: {
-  at: EditAt; room: { width: number; height: number }; marked: boolean; explain: boolean; onDo: (what: EditDo) => void; marks?: boolean;
-}) {
-  const mark = marks && at.where === "list" && !!at.it && canBookmark(at.it);   // (yours, or Claude's reply, once it's in the chat)
-  const from = explain && mark && fromKeyOk(at.it!.key);
-  const tall = at.where === "box" ? 190 : (mark ? 120 : 90) + (explain ? 26 : 0) + (from ? 26 : 0) + (at.picture ? 61 : 0);
-  const item = (what: EditDo, text: string, enabled = true, tip?: string) => (
-    <button type="button" role="menuitem" disabled={!enabled} title={tip} onClick={() => onDo(what)}>
-      <span class="grow">{text}</span>
-      {EDIT_KEYS[what] ? <span class="pane-menu-key">{MAC ? EDIT_KEYS[what].replace(/Ctrl\+/g, "Cmd+") : EDIT_KEYS[what]}</span> : null}
-    </button>
-  );
-  // (no focus taken: the box keeps its cursor and the conversation its selection)
-  return (
-    <div class="pane-chip-menu pane-edit-menu" role="menu" style={{ left: `${Math.min(at.x, room.width - 220)}px`, top: `${Math.min(at.y, room.height - tall)}px` }}
-         onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}>
-      {at.where === "list" ? (
-        <>
-          {at.picture ? (
-            <>
-              {item("openPicture", at.picture.made.video ? "Open video" : "Open picture", !at.picture.cant, at.picture.cant || undefined)}
-              {item("savePicture", at.picture.made.video ? "Save video as…" : "Save picture as…", !at.picture.cant, at.picture.cant || SAVE_PICTURE_TIP)}
-              <div class="pane-menu-sep" role="separator" />
-            </>
-          ) : null}
-          {item("copy", "Copy", at.chosen !== "")}
-          {item("quote", QUOTE_MENU, at.chosen.trim() !== "")}
-          {explain ? item("explain", EXPLAIN_BUTTON, at.chosen.trim() !== "") : null}
-          {from ? item("askFrom", SIDE_FROM_MENU, true, SIDE_FROM_TIP) : null}
-          {at.it ? item("copyMessage", at.it.kind === "claude" ? "Copy message (Markdown)" : "Copy message") : null}
-          {mark ? item("bookmark", marked ? "Remove bookmark" : "Bookmark message") : null}
-          {item("selectAll", "Select all")}
-        </>
-      ) : (
-        <>
-          {item("undo", "Undo")}
-          {item("redo", "Redo")}
-          <div class="pane-menu-sep" role="separator" />
-          {item("cut", "Cut", at.chosen !== "")}
-          {item("copy", "Copy", at.chosen !== "")}
-          {item("paste", "Paste")}
-          <div class="pane-menu-sep" role="separator" />
-          {item("selectAll", "Select all")}
-        </>
-      )}
-    </div>
-  );
+function editGroups(at: EditAt, p: { marked: boolean; explain: boolean; marks: boolean; onDo: (what: EditDo) => void }): MenuEntry[][] {
+  const mark = p.marks && at.where === "list" && !!at.it && canBookmark(at.it);   // (yours, or Claude's reply, once it's in the chat)
+  const from = p.explain && mark && fromKeyOk(at.it!.key);
+  const item = (what: EditDo, label: string, enabled = true, title?: string): MenuEntry => {
+    const key = EDIT_KEYS[what];
+    return { id: what, label, disabled: !enabled, title, ...(key ? { key: MAC ? key.replace(/Ctrl\+/g, "Cmd+") : key } : {}), run: () => p.onDo(what) };
+  };
+  if (at.where === "box")
+    return [[item("undo", "Undo"), item("redo", "Redo")],
+            [item("cut", "Cut", at.chosen !== ""), item("copy", "Copy", at.chosen !== ""), item("paste", "Paste")],
+            [item("selectAll", "Select all")]];
+  const some = at.chosen.trim() !== "";
+  return [
+    ...(at.picture ? [[
+      item("openPicture", at.picture.made.video ? "Open video" : "Open picture", !at.picture.cant, at.picture.cant || undefined),
+      item("savePicture", at.picture.made.video ? "Save video as…" : "Save picture as…", !at.picture.cant, at.picture.cant || SAVE_PICTURE_TIP),
+    ]] : []),
+    [
+      item("copy", "Copy", at.chosen !== ""),
+      item("quote", QUOTE_MENU, some),
+      ...(p.explain ? [item("explain", EXPLAIN_BUTTON, some)] : []),
+      ...(from ? [item("askFrom", SIDE_FROM_MENU, true, SIDE_FROM_TIP)] : []),
+      ...(at.it ? [item("copyMessage", at.it.kind === "claude" ? "Copy message (Markdown)" : "Copy message")] : []),
+      ...(mark ? [item("bookmark", p.marked ? "Remove bookmark" : "Bookmark message")] : []),
+      item("selectAll", "Select all"),
+    ],
+  ];
 }
 
 // On the message under the pointer (yours, or Claude's reply): its time, and Copy (copyText: a
@@ -521,7 +472,7 @@ function rowsOf(list: HTMLElement, key: string): HTMLElement[] {
 // on its own, with a small bar, in the rows' colours (shared/pane.ts contextLevel); Plasma's
 // ContextPill.qml the same
 // (plain: another agent's chat, whose context has no Compact now nor a handoff: its numbers alone, nothing to click)
-function ContextPill({ ctx, open, onOpen, plain = false }: { ctx: ContextLeft; open: boolean; onOpen: (at: DOMRect) => void; plain?: boolean }) {
+function ContextPill({ ctx, open, onOpen, plain = false }: { ctx: ContextLeft; open: boolean; onOpen: (tag: HTMLElement) => void; plain?: boolean }) {
   const used = contextUsed(ctx);
   if (plain)
     return (
@@ -533,7 +484,7 @@ function ContextPill({ ctx, open, onOpen, plain = false }: { ctx: ContextLeft; o
   return (
     <button type="button" class={`pane-ctx lvl-${contextLevel(ctx)}`} aria-expanded={open} aria-haspopup="menu"
       title={open ? undefined : `${contextText(ctx)}\n${contextHint(ctx)}\n\nClick: Compact now, or continue in a new chat`}
-      onMouseDown={(e) => e.stopPropagation()} onClick={(e) => onOpen(e.currentTarget.getBoundingClientRect())}>
+      onClick={(e) => onOpen(e.currentTarget)}>
       <span class="meter" aria-hidden="true"><span style={{ width: `${used}%` }} /></span>
       {contextText(ctx)}
     </button>
@@ -1427,28 +1378,27 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const sentAt = useRef(0);
   const [focused, setFocused] = useState(false);
   const [chipMenu, setChipMenu] = useState<{ chip: ReplyChip; x: number; y: number } | null>(null);
-  const [editMenu, setEditMenu] = useState<EditAt | null>(null);   // (the right-click menu, EditMenu)
+  const [editMenu, setEditMenu] = useState<EditAt | null>(null);   // (the right-click menu, editGroups)
   // The context tag's menu (a click on it): Compact now, with what it must keep; Continue in a new chat
-  // (handoff: asked, Claude's note awaited; then a new chat in this folder with it in its box)
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
+  // (handoff: asked, Claude's note awaited; then a new chat in this folder with it in its box). What it's under: the
+  // tag, or Compact now… under the box
+  const [ctxMenu, setCtxMenu] = useState<HTMLElement | null>(null);
   const [keep, setKeep] = useState("");
   const [handoff, setHandoff] = useState(false);
   useEffect(() => {
     if (!chipMenu && !editMenu && !ctxMenu) return undefined;
-    const close = () => { setChipMenu(null); setEditMenu(null); setCtxMenu(null); };   // (Esc: escTarget's "menu")
-    // (a press anywhere on the page, the window's focus gone; a scroll in the view: a tile's menu stays while
-    // another tile's chat comes in below. A tile's, in its tile: a tile under its least size scrolls, its view moving
-    // under the menu, placed in the window. Listening once it's drawn, an effect: as a
-    // layout effect, listening as the menu is put in the page, the right-click that opens it closed it at once)
-    const scrolls: Window | HTMLElement | null = place === "page" ? window : root.current?.closest<HTMLElement>(".area-tile") ?? root.current;
-    window.addEventListener("mousedown", close);
-    window.addEventListener("blur", close);
-    scrolls?.addEventListener("scroll", close, true);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("blur", close);
-      scrolls?.removeEventListener("scroll", close, true);
+    // (a press elsewhere, the window's focus gone and Esc close it: ContextMenu.tsx. Here, a scroll in the view (not the
+    // menu's own): a tile's menu stays while another tile's chat comes in below. A tile's, in its tile: a tile under its
+    // least size scrolls, its view moving under the menu, placed in the window)
+    const close = (e: Event) => {
+      if ((e.target as Element | null)?.closest?.(POPUPS)) return;
+      setChipMenu(null);
+      setEditMenu(null);
+      setCtxMenu(null);
     };
+    const scrolls: Window | HTMLElement | null = place === "page" ? window : root.current?.closest<HTMLElement>(".area-tile") ?? root.current;
+    scrolls?.addEventListener("scroll", close, true);
+    return () => scrolls?.removeEventListener("scroll", close, true);
   }, [chipMenu, editMenu, ctxMenu]);
 
   // The microphone: record, then whisper writes it down on this computer
@@ -1564,10 +1514,6 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const zoomNow = useRef(zoom);
   zoomNow.current = zoom;
 
-  // Where a menu goes: a point of the window in the view's root (the chat page's: the window's), a tile's as it is (its
-  // menus are in the page's layer: Popup); and the room it has (the view's; a tile's menus, the window's)
-  const menuPoint = (x: number, y: number) => (place === "tile" ? { x, y } : scope.point(x, y));
-  const menuRoom = () => (place === "tile" ? { width: innerWidth, height: innerHeight } : { width: scope.width(), height: scope.height() });
   // (the page's focused element; a tile's, only while it's in the tile)
   const focusedHere = (): Element | null => {
     const at = document.activeElement;
@@ -3180,7 +3126,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   };
   const keyNow = useRef(onKey);
   keyNow.current = onKey;
-  // The right-click menu's actions (EditMenu)
+  // The right-click menu's actions (editGroups)
   const selectAllNow = useRef((): boolean => false);
   selectAllNow.current = () => {   // (every message, first to last: what's between them too, as a page does)
     const rows = list.current?.querySelectorAll<HTMLElement>(":scope > [data-key]");
@@ -3312,10 +3258,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     };
   }, [quoteAt, card]);
 
-  const editDo = (what: EditDo) => {
-    const at = editMenu;
-    setEditMenu(null);
-    if (!at) return;
+  const editDo = (at: EditAt, what: EditDo) => {
     const box = reply.current;
     if (at.where === "list") {
       if (what === "copy" && at.chosen) {
@@ -3504,9 +3447,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     </ul>
   ) : null;
   const editPopup = editMenu ? (
-    <Popup place={place} style={textStyle}>
-      <EditMenu at={editMenu} room={menuRoom()} marked={!!editMenu.it && !!markedKeys[editMenu.it.key]} explain={sideCan} onDo={editDo} marks={!acp} />
-    </Popup>
+    <ViewMenu key={`${editMenu.x},${editMenu.y}`} label={editMenu.where === "box" ? "Reply" : "Conversation"} at={editMenu} onClose={() => setEditMenu(null)}
+      groups={editGroups(editMenu, { marked: !!editMenu.it && !!markedKeys[editMenu.it.key], explain: sideCan, marks: !acp, onDo: (what) => editDo(editMenu, what) })} />
   ) : null;
   const replyBox = (
     <div class={"pane-replybox" + (dragging ? " dropping" : "")}
@@ -3545,7 +3487,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         e.preventDefault();
         const box = e.currentTarget;
         setChipMenu(null);
-        setEditMenu({ where: "box", ...menuPoint(e.clientX, e.clientY), it: null, chosen: box.value.slice(box.selectionStart, box.selectionEnd) });
+        setEditMenu({ where: "box", x: e.clientX, y: e.clientY, it: null, chosen: box.value.slice(box.selectionStart, box.selectionEnd) });
       }}
       onKeyDown={(e) => {
         const box = e.target as HTMLTextAreaElement;
@@ -3953,10 +3895,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           <Tag icon={I.plan} text="Plan" title={`${chat.plan.title}\nThe plan this chat made. Click to read it.`} onClick={() => post({ type: "openPlan" })} />
         ) : null}
         {soFar.context && !chat?.fresh ? <ContextPill ctx={soFar.context} open={!!ctxMenu} plain={acp}
-          onOpen={(r) => {
-            const at = menuPoint(r.left, r.bottom + 4);
-            setCtxMenu(ctxMenu ? null : { x: Math.max(4, Math.min(at.x, menuRoom().width - 330)), y: at.y });
-          }} /> : null}
+          onOpen={(tag) => setCtxMenu(ctxMenu ? null : tag)} /> : null}
         {chat?.usage && !chat.fresh ? <UsagePill usage={chat.usage} /> : null}
         <span class="pane-path">{(chat?.host ? hostLabel(chat.host) + ":" : "") + (chat?.fresh ? chat.fresh.folder : chat?.cwd ?? "")}</span>
       </div>
@@ -4044,7 +3983,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               const sel = window.getSelection();
               const mine = !!sel && (place === "page" || (!!root.current?.contains(sel.anchorNode) && root.current.contains(sel.focusNode)));
               const chosen = mine ? sel!.toString() : "";
-              setEditMenu({ where: "list", ...menuPoint(e.clientX, e.clientY), it, chosen, picture: made ? { made, cant: pic!.dataset.cant ?? "" } : null });
+              setEditMenu({ where: "list", x: e.clientX, y: e.clientY, it, chosen, picture: made ? { made, cant: pic!.dataset.cant ?? "" } : null });
             }}
           >
             {find.open ? (
@@ -4190,7 +4129,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                 <button key={c.send} type="button" title={i < 4 ? `${c.title} (Alt+${i + 1}; with Shift: in the box first)` : c.title} aria-label={`${c.usual ? "Your usual reply" : "Answer"}: ${c.send}`}
                   class={`btn secondary small pane-chip${c.usual ? "" : " asked"}${c.recommended ? " recommended" : ""}`}
                   onClick={(e) => takeChip(c, e.shiftKey)}
-                  onContextMenu={(e) => { e.preventDefault(); setChipMenu({ chip: c, ...menuPoint(e.clientX, e.clientY) }); }}>
+                  onContextMenu={(e) => { e.preventDefault(); setChipMenu({ chip: c, x: e.clientX, y: e.clientY }); }}>
                   {c.label}
                 </button>
               ))}
@@ -4214,46 +4153,42 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             </div>
           ) : null}
           {ctxMenu && soFar.context ? (
-            <Popup place={place} style={textStyle}>
-            <div class="pane-chip-menu pane-ctx-menu" role="menu" aria-label="Context" style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }}
-              onMouseDown={(e) => e.stopPropagation()}>
-              <div class="pane-ctx-numbers">{contextNumbers(soFar.context)}</div>
-              <input type="text" class="pane-ctx-keep" placeholder={COMPACT_KEEP} value={keep} aria-label={COMPACT_KEEP}
-                onInput={(e) => setKeep(e.currentTarget.value)}
-                onKeyDown={(e) => { if (ownEnter(e) && !text.trim()) compactNow(); }} />
-              {text.trim() ? <div class="pane-ctx-caption">{BOX_IN_USE}</div> : null}
-              <button type="button" role="menuitem" disabled={!!text.trim()} onClick={compactNow}><Icon name={I.compact} />{compactLabel(turnWaits(chat))}</button>
-              <div class="pane-menu-sep" />
-              <button type="button" role="menuitem" disabled={handoff || !!text.trim()} onClick={continueNew} title={HANDOFF_CAPTION}>
-                <Icon name={I.newChat} />{handoff ? "Waiting for Claude's handoff note…" : "Continue in a new chat…"}
-              </button>
-              <div class="pane-ctx-caption">{HANDOFF_CAPTION}</div>
-            </div>
-            </Popup>
+            <ViewMenu label="Context" at={{ under: ctxMenu, start: true }} onClose={() => setCtxMenu(null)} groups={[
+              [
+                { part: <div class="pane-ctx-said">{contextNumbers(soFar.context)}</div> },
+                { field: true, part: (
+                  <input type="text" class="pane-ctx-keep" placeholder={COMPACT_KEEP} value={keep} aria-label={COMPACT_KEEP}
+                    onInput={(e) => setKeep(e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                      if (!ownEnter(e) || text.trim()) return;
+                      ctxMenu.focus();
+                      compactNow();
+                    }} />
+                ) },
+                ...(text.trim() ? [{ part: <div class="pane-ctx-said">{BOX_IN_USE}</div> }] : []),
+                { id: "compact", label: compactLabel(turnWaits(chat)), disabled: !!text.trim(), run: compactNow },
+              ],
+              [
+                { id: "continue", label: handoff ? "Waiting for Claude's handoff note…" : "Continue in a new chat…", disabled: handoff || !!text.trim(), run: continueNew },
+                { part: <div class="pane-ctx-said">{HANDOFF_CAPTION}</div> },
+              ],
+            ]} />
           ) : null}
           {chipMenu ? (
-            <Popup place={place} style={textStyle}>
-            <div class="pane-chip-menu" role="menu" style={{ left: `${chipMenu.x}px`, top: `${chipMenu.y}px` }} onMouseDown={(e) => e.stopPropagation()}>
-              <button type="button" role="menuitem" onClick={() => takeChip(chipMenu.chip, true)}><Icon name={I.edit} />Edit before sending</button>
-              {chipMenu.chip.usual ? (
-                <button type="button" role="menuitem" onClick={() => hideChip(chipMenu.chip)}><Icon name={I.hide} />Don't suggest this</button>
-              ) : null}
-            </div>
-            </Popup>
+            <ViewMenu key={`${chipMenu.x},${chipMenu.y}`} label="Suggested reply" at={chipMenu} onClose={() => setChipMenu(null)} groups={[[
+              { id: "edit", label: "Edit before sending", run: () => takeChip(chipMenu.chip, true) },
+              ...(chipMenu.chip.usual ? [{ id: "hide", label: "Don't suggest this", run: () => hideChip(chipMenu.chip) }] : []),
+            ]]} />
           ) : null}
           {replyBox}
           {readingLine}
           {pictures}
           {pictureOffer}
           {pictureSaving}
-          {soFar.context && !chat?.fresh && !acp && contextLevel(soFar.context) === "high" && !ctxMenu ? (
+          {soFar.context && !chat?.fresh && !acp && contextLevel(soFar.context) === "high" ? (
             <div class={`pane-hint pane-ctx-near lvl-high`}>
               {contextText(soFar.context)} ·{" "}
-              <button type="button" class="linklike" onMouseDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect(), at = menuPoint(r.left, r.top);
-                  setCtxMenu({ x: Math.max(4, Math.min(at.x, menuRoom().width - 330)), y: Math.max(4, at.y - 190) });
-                }}>
+              <button type="button" class="linklike" aria-haspopup="menu" onClick={(e) => setCtxMenu(ctxMenu ? null : e.currentTarget)}>
                 Compact now…
               </button>
             </div>

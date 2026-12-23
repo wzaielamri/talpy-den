@@ -341,6 +341,103 @@ describe("what you attach to your reply", () => {
   });
 });
 
+describe("the chat's own menus are the dashboard's: their keys, the keyboard back where it was", () => {
+  const menu = () => page.locator(".toolbar-menu");
+  const on = () => page.evaluate(() => {
+    const at = document.activeElement as HTMLElement | null;
+    return at?.getAttribute("aria-label") || at?.querySelector(".toolbar-menu-label")?.textContent || at?.className || "";
+  });
+  const press = async (...keys: string[]) => { for (const k of keys) await page.keyboard.press(k); };
+  const gone = () => menu().waitFor({ state: "detached", timeout: 3000 });
+
+  test("the context tag's: ↓ to its field and its items, Esc back on the tag, Enter in the field compacts", skip, async () => {
+    await show("idle=1&where=background&agents=0&tasks=0");
+    await page.evaluate(() => {
+      const posts: unknown[] = ((window as unknown as { posts: unknown[] }).posts = []);
+      addEventListener("harness-post", (e) => posts.push((e as CustomEvent).detail));
+    });
+    const tag = page.locator("button.pane-ctx");
+    await tag.focus();
+    await press("Enter");
+    await menu().waitFor({ timeout: 3000 });
+    await press("ArrowDown");
+    const field = menu().locator("input");
+    assert.equal(await field.evaluate((f) => f === document.activeElement), true, "its field first");
+    await page.keyboard.type("week numbers");
+    await press("Home");
+    await page.keyboard.type("the ");
+    // (the pointer over an item: the field keeps the keyboard)
+    await menu().getByRole("menuitem").first().hover();
+    await page.keyboard.type("5");
+    assert.equal(await field.inputValue(), "the 5week numbers", "its keys are its own");
+    await press("ArrowDown");
+    assert.match(await on(), /^Compact/);
+    await press("Escape");
+    await gone();
+    assert.equal(await tag.evaluate((t) => t === document.activeElement), true, "back on the tag");
+    // (a click on the tag opens it, another closes it)
+    await tag.click();
+    await menu().waitFor({ timeout: 3000 });
+    await tag.click();
+    await gone();
+    await tag.click();
+    await field.click();
+    await press("Enter");
+    await gone();
+    const sent = await page.evaluate(() => (window as unknown as { posts: { type: string; text?: string }[] }).posts.filter((p) => p.type === "send").map((p) => p.text));
+    assert.deepEqual(sent, ["/compact the 5week numbers"]);
+    assert.equal(await tag.evaluate((t) => t === document.activeElement), true);
+  });
+
+  test("a suggested reply's by Shift+F10, the side questions' model by Enter", skip, async () => {
+    await show("theme=dark&chips=yesno&sides=1&side=open", 1000);
+    const chip = page.locator(".pane-chip").first();
+    const words = (await chip.innerText()).trim();
+    await chip.focus();
+    await press("Shift+F10");
+    await menu().waitFor({ timeout: 3000 });
+    await press("ArrowDown");
+    assert.equal(await on(), "Edit before sending");
+    await press("Enter");
+    await gone();
+    assert.equal(await page.locator("textarea.pane-reply:not(.pane-side *)").inputValue(), words);
+    await page.locator(".pane-side-pick").focus();
+    await press("Enter");
+    await menu().waitFor({ timeout: 3000 });
+    await press("ArrowDown", "ArrowDown", "Enter");
+    await gone();
+    assert.equal((await page.locator(".pane-side-pick").innerText()).trim(), "Sonnet");
+    assert.equal(await page.evaluate(() => !!document.activeElement?.closest(".pane-side textarea, .pane-side-box")), true, "back in its box");
+  });
+
+  test("the right-click menu's: what you selected stays selected, in the conversation and in the reply box", skip, async () => {
+    await show("idle=1&where=background");
+    const said = page.locator(".pane-claude .md").first();
+    await said.scrollIntoViewIfNeeded();
+    const picked = await said.evaluate((m) => { getSelection()!.selectAllChildren(m); return getSelection()!.toString(); });
+    await said.click({ button: "right", position: { x: 10, y: 8 } });
+    await menu().waitFor({ timeout: 3000 });
+    await press("ArrowDown", "ArrowDown");
+    assert.equal(await on(), "Quote in reply");
+    assert.equal(await page.evaluate(() => getSelection()!.toString()), picked);
+    await menu().getByRole("menuitem", { name: /^Copy ?Ctrl\+C$/ }).click();
+    await gone();
+    await page.locator(".pane-info", { hasText: "Copied" }).waitFor({ timeout: 2000 });
+    assert.equal(await page.evaluate(() => getSelection()!.toString()), picked, "as you picked Copy too");
+    const reply = page.locator("textarea.pane-reply");
+    await reply.fill("Fix week 53 today");
+    await reply.evaluate((b) => (b as HTMLTextAreaElement).setSelectionRange(11, 17));
+    await reply.click({ button: "right", position: { x: 4, y: 6 } });
+    await menu().waitFor({ timeout: 3000 });
+    const chosen = await reply.evaluate((b) => { const t = b as HTMLTextAreaElement; return t.value.slice(t.selectionStart, t.selectionEnd); });
+    await press("Home", "ArrowDown", "ArrowDown");
+    assert.equal(await on(), chosen ? "Cut" : "Paste");
+    await press("Escape");
+    await gone();
+    assert.equal(await reply.evaluate((b) => b === document.activeElement), true, "back in the box");
+  });
+});
+
 describe("where you read stays put", () => {
   // (a list of the test's own: a message, its reply and four steps to each turn, and the last step's output long)
   const turns = (n: number) => page.evaluate((count) => {
@@ -448,7 +545,7 @@ describe("a picture's Open and Save as…", () => {
     const pic = page.locator('.pane-list > [data-key="w1/made/0"] .pane-made-pic');
     await pic.scrollIntoViewIfNeeded();
     await pic.click({ button: "right", position: { x: 20, y: 20 } });
-    await page.locator(".pane-edit-menu").getByRole("menuitem", { name: "Save picture as…" }).click();
+    await page.locator(".toolbar-menu").getByRole("menuitem", { name: "Save picture as…" }).click();
     assert.ok(await until(async () => (await asked()).length === 4, 2000));
     assert.deepEqual((await asked())[3], { type: "saveMade", path });
     // a picture gone, that Claude didn't read: nothing to open or save, and they say why
@@ -468,7 +565,7 @@ describe("a picture's Open and Save as…", () => {
     const player = row(0).locator("video");
     assert.ok(await until(() => player.evaluate((v) => (v as HTMLVideoElement).videoWidth === 96 && (v as HTMLVideoElement).paused), 10000), "a player, still");
     await player.click({ button: "right", position: { x: 20, y: 10 } });
-    const menu = page.locator(".pane-edit-menu");
+    const menu = page.locator(".toolbar-menu");
     assert.equal(await menu.getByRole("menuitem", { name: "Open video" }).count(), 1);
     await menu.getByRole("menuitem", { name: "Save video as…" }).click();
     assert.ok(await until(async () => (await asked()).length === 3, 2000));

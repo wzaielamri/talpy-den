@@ -19,6 +19,7 @@ import { foldedLine, SIDE_ACTIONS, SIDE_AGAIN, SIDE_FOLD_TIP, SIDE_FROM_SHOW, SI
          type ShownSide, type SidePick } from "../../../core/src/shared/pane";
 import { ownEnter } from "../chat/keys";
 import { useResized, type ViewScope } from "../chat/scope";
+import { ViewMenu } from "../chat/ViewMenu";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
 import { IconButton } from "./IconButton";
@@ -108,17 +109,7 @@ export function SidePanel({ items, wide, anchor, scope, shown, still, loaded, as
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  // (the model's menu: a press outside it, the view losing the focus or a scroll closes it; Esc: ChatApp)
-  useEffect(() => {
-    if (!pickOpen) return undefined;
-    const close = () => setPickOpen(false);
-    window.addEventListener("mousedown", close);
-    window.addEventListener("blur", close);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("blur", close);
-    };
-  }, [pickOpen]);
+  const pickButton = useRef<HTMLButtonElement>(null);
 
   const ask = () => {
     const q = text.trim();
@@ -230,23 +221,16 @@ export function SidePanel({ items, wide, anchor, scope, shown, still, loaded, as
         </div>
       </div>
       <div class="pane-side-foot">
-        <span class="pane-side-pick-at">
-          <button type="button" class="pane-side-pick" aria-haspopup="menu" aria-expanded={pickOpen}
-            title={SIDE_PICK_TIP}
-            onMouseDown={(e) => e.stopPropagation()} onClick={() => setPickOpen(!pickOpen)}>
-            {sidePickLabel(pick)}<Icon name={I.unfolded} />
-          </button>
-          {pickOpen ? (
-            <div class="pane-chip-menu pane-side-picks" role="menu" onMouseDown={(e) => e.stopPropagation()}>
-              {SIDE_PICKS.map((p) => (
-                <button key={p.value} type="button" role="menuitemradio" aria-checked={p.value === pick}
-                  onClick={() => { setPickOpen(false); onPick(p.value); box.current?.focus(); }}>
-                  <span class="pane-side-check">{p.value === pick ? <Icon name={I.picked} /> : null}</span>{p.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </span>
+        <button type="button" class="pane-side-pick" ref={pickButton} aria-haspopup="menu" aria-expanded={pickOpen}
+          title={SIDE_PICK_TIP} onClick={() => setPickOpen(!pickOpen)}>
+          {sidePickLabel(pick)}<Icon name={I.unfolded} />
+        </button>
+        {pickOpen && pickButton.current ? (
+          <ViewMenu label="Model" at={{ under: pickButton.current, start: true }} onClose={() => setPickOpen(false)} groups={[
+            SIDE_PICKS.map((p) => ({ id: p.value || "chat", label: p.label, checked: p.value === pick, radio: true,
+                                     run: () => { onPick(p.value); box.current?.focus(); } })),
+          ]} />
+        ) : null}
         <span class="grow" />
         {line.text && part ? (
           <button type="button" class="pane-side-cost pane-side-from" title={`${line.tip}\n${SIDE_FROM_SHOW}`} onClick={onShowPart}>{line.text}</button>
