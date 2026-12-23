@@ -283,7 +283,7 @@ class LoginTests(Home):
         [(cwd, command)] = self.opened
         self.assertEqual(cwd, str(self.home))
         self.assertIn(f"CLAUDE_CONFIG_DIR={shlex.quote(str(self.home / '.claude-side'))} claude auth login", command)
-        self.assertIn("Sign in to Claude for side (~/.claude-side)", command)
+        self.assertIn("Sign in to Claude for side (~/.claude-side) with the account this folder is for. Claude opens", command)
 
     def test_login_says_where_as_sign_out_does(self):
         out = self.main("--login", ".claude-work")
@@ -315,7 +315,7 @@ class LoginTests(Home):
         self.assertEqual(self.listed(), {})
         out = self.main("--login", ".claude", "--print-command")
         self.assertTrue(out["ok"], out)
-        self.assertIn("Sign in to Claude for Claude (~/.claude)", out["command"])
+        self.assertIn("Sign in to Claude (~/.claude). Claude opens", out["command"])
         self.assertTrue(out["command"].endswith("auth login"))
         self.assertIn("env -u CLAUDE_CONFIG_DIR", out["command"])
         (self.home / ".claude").mkdir()

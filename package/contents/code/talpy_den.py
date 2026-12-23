@@ -10608,8 +10608,9 @@ def new_chat_command(profile, home=None, claude="claude", options=()):
 def login_command(profile, home=None, claude="claude"):
     """Shell command logging this profile in to a Claude account: Claude's
     own `claude auth login`, which keeps the login in the profile's folder."""
-    note = (f"Sign in to Claude for {profile.label} ({short_folder(str(profile.path), home)}) with the "
-            "account this folder is for. Claude opens your browser; where it can't (over ssh), open the address "
+    folder = short_folder(str(profile.path), home)
+    whose = f"({folder})" if profile.label == "Claude" else f"for {profile.label} ({folder}) with the account this folder is for"
+    note = (f"Sign in to Claude {whose}. Claude opens your browser; where it can't (over ssh), open the address "
             "it shows and paste the code you get back here.")
     return f"printf '%s\\n\\n' {shlex.quote(note)}; {config_env(profile, home)} {claude_words(claude)} auth login"
 
