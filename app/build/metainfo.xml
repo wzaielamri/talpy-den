@@ -31,11 +31,29 @@
     </ul>
     <p>
       Talpy Den needs at least one coding agent. It is an independent project, not affiliated with or endorsed by
-      Anthropic or any other agent's maker. Claude and Claude Code are Anthropic's, Codex OpenAI's, Gemini Google's,
-      GitHub Copilot GitHub's, goose LF Projects', Kimi Code Moonshot AI's, Mistral Vibe Mistral AI's, OpenCode
-      Anomaly's, pi Earendil's and Qwen Code Alibaba's.
+      any agent's maker. Claude and Claude Code are Anthropic's, Codex OpenAI's, Gemini Google's, GitHub Copilot
+      GitHub's, goose LF Projects', Kimi Code Moonshot AI's, Mistral Vibe Mistral AI's, OpenCode Anomaly's, pi
+      Earendil's and Qwen Code Alibaba's.
     </p>
   </description>
+  <keywords>
+    <keyword>AI</keyword>
+    <keyword>agents</keyword>
+    <keyword>coding</keyword>
+    <keyword>chat</keyword>
+    <keyword>ACP</keyword>
+    <keyword>Claude</keyword>
+    <keyword>Codex</keyword>
+    <keyword>Gemini</keyword>
+    <keyword>Copilot</keyword>
+    <keyword>goose</keyword>
+    <keyword>Kimi</keyword>
+    <keyword>Mistral</keyword>
+    <keyword>OpenCode</keyword>
+    <keyword>pi</keyword>
+    <keyword>Qwen</keyword>
+    <keyword>Ollama</keyword>
+  </keywords>
   <launchable type="desktop-id">org.wzaielamri.talpyden.app.desktop</launchable>
   <provides>
     <binary>talpy-den</binary>
