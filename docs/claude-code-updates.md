@@ -112,7 +112,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   `updatedAt`, `startedAt` (epoch ms), `version`, `tmux`, `jobId`, `spare`, `parkedJobId`. A folder with
   `sessions/` or `projects/` counts as a profile.
   - Used in: talpy_den.py live_entries_all, live_row, make_session, own_session, wake_settle, find_chat_live,
-    is_profile_dir.
+    is_profile_dir; cleanup.py running (`sessionId`, `resumeSessionId`, `jobId`: a noted session's chat stays, its
+    process seen here or not; a file that can't be read stops the cleanup).
   - Check: right after you start a throwaway chat:
 
     ```bash
@@ -452,7 +453,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   Talpy Den's cleanup counts a job as running while its worker's pid is alive (no `procStart` check).
   Rows read its workers too, next to `daemon.status.json`'s: a job is at work when either file's worker for
   it runs, the roster's only with its `procStart`.
-  - Used in: cleanup.py running (keeps sweep_jobs and sweep_chats off running background chats); talpy_den.py
+  - Used in: cleanup.py running (a running background chat stays, and its job); talpy_den.py
     service_workers, worker_running.
   - Check:
 
@@ -463,7 +464,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Breaks: Talpy Den's cleanup (when chosen) sees running workers only through `sessions/`, and a reused pid
     keeps a finished job's folder forever. Rows: a background job whose running worker only the roster lists
     shows as failed or done.
-  - Test: ServiceWorkerTests (test_talpy_den.py) for rows; the cleanup: no test.
+  - Test: ServiceWorkerTests (test_talpy_den.py) for rows; InUseTests (test_cleanup.py) for the cleanup.
 - [ ] **respawnFlags.** The command-line words Claude wakes the worker with. Claude rewrites them itself after
   a mode change, `/model` or `/effort` in the chat; a copy saves only the model your settings name. Talpy Den
   parses `--permission-mode`, `--model`/`-m`, `--effort` and `--settings` (a JSON naming permission-hook.py),
@@ -517,7 +518,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   `resumeSessionId` (resumed) or `forkParentSessionId` (forked); the job's `sessionId` is the session's own
   id.
   - Used in: talpy_den.py chat_link, has_own_messages, finish_row (jobSessionId), continued_from; sharing.py
-    chat_jobs.
+    chat_jobs; cleanup.py running (both stay while the job isn't finished, recurs or runs).
   - Check: `claude --bg --resume <id of a throwaway chat> 'hi'`, then
     `jq '{sessionId,resumeSessionId,forkParentSessionId}'` on the new job, and look at both ids' transcripts.
   - Breaks: rows show an empty session instead of the chat, and copies of shared chats are mislabelled.
