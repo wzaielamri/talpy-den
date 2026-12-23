@@ -1310,6 +1310,7 @@ test("an agent's chat that begins to wait: it needs you, once; one notification 
   const fake = new FakeHost();
   const backend = { sound: () => undefined, codeDir: path.join(home, "no-core", "code") } as unknown as Backend;
   const notifier = new Notifier(fake, backend, () => undefined);
+  notifier.clicks.settleMs = 0;
   const dash = new Dashboard(fake, new FakeEditor(), backend, notifier);
   (dash as unknown as { status: Status }).status = statusOf(NOW, []);
   const agents = new StubAgents();

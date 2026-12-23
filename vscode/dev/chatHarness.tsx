@@ -492,7 +492,7 @@ if (params.get("chipmenu") === "1")
     last.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom + 2 }));
   }, 400);
 
-let nextAsked = false;   // (?next=1: the next prompt asked once)
+let nextAsked = false;   // (?next=1 or soon: the next prompt asked once)
 // The conversation as the core reads it (again: as another agent's chat changes, its settings say their values now)
 const conversationNow = () => ({ type: "conversation" as const, answer: { ok: true, items: fresh ? [] : items, more: !fresh, stamp: "1", ...turnEnd, ...marksOf(), ...sidesOfHarness(),
       // (?recap=1: Claude's own recap, written when you came back: Since you last looked shows it)
@@ -573,15 +573,17 @@ window.addEventListener("harness-post", (e: Event) => {
     const refused = made && "message" in made ? made.message : "";
     const fail = params.get("answer") === "fail" || !!refused;
     const why = refused || `${agentId ? agentName : "Claude"} isn't asking that anymore`;
-    setTimeout(() => send({ type: "result", kind: "answer", ok: !fail, message: fail ? why : "" }), 300);
+    // (&next=soon: as an agent that runs its steps one after the other does it, a fast command between two asks)
+    const [took, gone, asks] = params.get("next") === "soon" ? [10, 20, 60] : [300, 350, 900];
+    setTimeout(() => send({ type: "result", kind: "answer", ok: !fail, message: fail ? why : "" }), took);
     // (?next=1: answered, the chat goes on and asks its next thing a moment later: a key pressed for the first never
     // answers the next; another agent's form asked so is that form asked again, with its own defaults)
-    if (!fail && params.get("next") === "1" && !nextAsked && chat.permission) {
+    if (!fail && params.has("next") && !nextAsked && chat.permission) {
       nextAsked = true;
       const next = { ...chat.permission, tool: agentId ? "execute" : "Bash", line: agentId ? "rm -rf build" : "Bash: rm -rf build", command: "rm -rf build",
                      file: "", diff: [], request: "ask-next", key: "ask-next", toolUse: null };
-      setTimeout(() => send({ type: "chat", chat: { ...chat, state: "working", busy: true, atWork: true, permission: null } }), 350);
-      setTimeout(() => send({ type: "chat", chat: { ...chat, state: "waiting", permission: next } }), 900);
+      setTimeout(() => send({ type: "chat", chat: { ...chat, state: "working", busy: true, atWork: true, permission: null } }), gone);
+      setTimeout(() => send({ type: "chat", chat: { ...chat, state: "waiting", permission: next } }), asks);
     }
   } else if (m.type === "complete" && params.get("offers") === "wait") {
     // (?offers=wait: a host's commands, not read yet: whoever drives the page sends them, or none)

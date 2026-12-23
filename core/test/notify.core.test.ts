@@ -12,6 +12,7 @@ import { Notifier, poseOf } from "../src/notify";
 import { RemoteHost, SharedState } from "../src/remote/remoteHost";
 import { serveHost } from "../src/remote/serveHost";
 import { demoState } from "../src/shared/demo";
+import { ASK_SETTLE_MS } from "../src/shared/pane";
 import type { Question, Session } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { holdablePair } from "./support/pair";
@@ -297,6 +298,7 @@ test("a question with an option named Open: its own Open button opens the chat, 
 // default in it), else one question after the other; the answers go to its host, by the ask's id
 test("an agent's form: a button per choice, your own words where it takes them, answered through its host", async () => {
   const { fake, notifier } = setup();
+  notifier.clicks.settleMs = 0;
   const answered: unknown[] = [];
   notifier.agents = () => ({ answer: (id: string, option: string | null, answers?: unknown) => (answered.push([id, option, answers]), { ok: true, message: "" }) }) as never;
   const asking = (questions: Question[]) => ({
@@ -878,8 +880,42 @@ const noticed = (...notices: { key: string; kind: "waiting" | "done" | "stopped"
   ({ notices, petEvents: [], sound: "" as const, finished: [] });
 
 // Deny with a Note…: its box asks what the chat's own agent should do instead (Claude's, or another's by its name)
+// The notification of the next prompt (or of another chat's) shows where the last one was: a double click's second lands
+// on it
+test("a click on a prompt's notification a moment after the last one answers nothing: it's shown again; Open still opens", async () => {
+  const { fake, notifier } = appNotifier();
+  try {
+    const answered: unknown[] = [], opened: string[] = [];
+    notifier.panes = { answer: async (_c: unknown, d: string, s: { request: string }) => (answered.push([d, s.request]), { ok: true, message: "" }),
+                       open: (c: { name: string }) => opened.push(c.name) } as never;
+    const clicks: string[] = ["Allow Once", "Allow Once"];
+    let late: (() => void) | undefined; // (the third click, a while later)
+    fake.answer.notice = (n) => {
+      const next = clicks.shift();
+      return next ? { action: n.actions.indexOf(next) } : new Promise((r) => (late = () => r({ action: n.actions.indexOf("Allow Once") })));
+    };
+    const ask = (request: string) => noticed({ key: "k1", kind: "waiting", title: "fix-docs asks", body: "npm test", session: chatOf({ state: "waiting", name: "fix-docs",
+      permission: { tool: "Bash", line: "Bash", command: "npm test", file: "", diff: [], always: "", request, answer: "hook" } }) });
+    notifier.handle(ask("r1"));
+    assert.ok(await waitFor(() => answered.length === 1));
+    notifier.handle(ask("r2"));
+    assert.ok(await waitFor(() => fake.notices.length === 3));
+    assert.deepEqual([answered, fake.notices[2]], [[["allow", "r1"]], fake.notices[1]]);
+    await new Promise((r) => setTimeout(r, ASK_SETTLE_MS));
+    late!();
+    assert.ok(await waitFor(() => answered.length === 2));
+    assert.deepEqual(answered[1], ["allow", "r2"]);
+    clicks.push("Open");
+    notifier.handle(ask("r3"));
+    assert.ok(await waitFor(() => opened.length === 1));
+  } finally {
+    notifier.dispose();
+  }
+});
+
 test("Deny with a Note… asks what the chat's agent should do instead, by its name", async () => {
   const { fake, notifier } = appNotifier();
+  notifier.clicks.settleMs = 0;
   try {
     const answered: [string, string][] = [];
     notifier.panes = { answer: async (c: { name: string }, _d: string, _s: unknown, note: string) => (answered.push([c.name, note]), { ok: true, message: "" }) } as never;

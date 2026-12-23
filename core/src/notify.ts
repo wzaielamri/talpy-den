@@ -28,7 +28,7 @@ import { gnomeSoundTheme } from "./platform/linux/desktop";
 import type { Digest } from "./away";
 import { asWords } from "./shared/dialogs";
 import { agentNameOf, showUnseen } from "./shared/model";
-import { oneChoice, questionsOf, sameAsk, shownAsk } from "./shared/pane";
+import { ASK_SETTLE_MS, oneChoice, questionsOf, sameAsk, shownAsk } from "./shared/pane";
 import { ACP_OPTION, answersFrom, ownAnswer, type Answers, type AskShown, type ChatRef, type PermissionAsk, type Question, type Session } from "./shared/types";
 import { askHead, type Changes, type Notice, type SoundKind } from "./transitions";
 
@@ -74,6 +74,7 @@ function pidAlive(pid: number): boolean {
 // (an object's open: the action that opens the chat; reply: Talpy Den's own Reply…, which a reply field stands in for
 // where the host has one: never told by its title, which an agent's or Claude's choice may have too)
 export type Shower = <A extends string | { title: string; open?: true; reply?: true }>(text: string, ...actions: A[]) => Promise<A | undefined>;
+const opens = (a: string | { title: string; open?: true }): boolean => (typeof a === "string" ? a === "Open" : a.open === true);
 
 // Talpy's pose in a chat's notification, as the Plasma widget's (package/contents/pets/notify-<pose>.svg): on call for
 // one that needs you (two chats on the same files too), a trophy for one that finished (or a limit that reset), sad for
@@ -162,6 +163,28 @@ export function soundOf(notices: readonly Notice[]): SoundKind {
   return notices.some((n) => n.kind === "done") ? "done" : "";
 }
 
+// A click on a button of a prompt's notification (any but Open) this soon after the last one is a double click's
+// second, meant for that one: the next prompt's notification comes in its place, and another chat's moves into it. It
+// answers nothing: its notification is shown again (at most SHOWN_AGAIN times; the prompt waits in its chat anyway)
+const SHOWN_AGAIN = 5;
+export class SettledClicks {
+  private last = 0;
+  settleMs = ASK_SETTLE_MS; // (0: a test that clicks at once)
+
+  // show's answer; answers: whether it is such a click; none: what one that was never taken answers
+  async of<T>(show: () => Promise<T>, answers: (answer: T) => boolean, none: T): Promise<T> {
+    for (let i = 0; i <= SHOWN_AGAIN; i++) {
+      const answer = await show(), at = Date.now();
+      if (!answers(answer)) return answer;
+      if (Math.abs(at - this.last) >= this.settleMs) {
+        this.last = at;
+        return answer;
+      }
+    }
+    return none;
+  }
+}
+
 export class Notifier implements Disposable {
   private leaderFile: string;
   private subscription: Disposable;
@@ -176,6 +199,7 @@ export class Notifier implements Disposable {
   // shows (settle)
   private readonly waitingShown = new Map<string, { ask: AskShown | null }>();
   private readonly poses = new Map<NoticePose, string | null>(); // (each pose's picture, once looked for: none, null)
+  readonly clicks = new SettledClicks(); // (those on its prompts' notifications)
   panes?: ChatPanesPort; // the chats' tabs: replies and answers go through them (set once they're there)
   // The coding agents' host once a window used an agent (never made here): another agent's asks are answered there
   agents?: () => AcpHost | undefined;
@@ -619,6 +643,10 @@ export class Notifier implements Disposable {
   private shower(level: MessageLevel, title?: string): Shower {
     return (text, ...actions) => this.host.message(level, text, title === undefined ? undefined : { title }, ...actions);
   }
+  private settled(show: Shower, kind: NoticeKind): Shower {
+    if (kind !== "waiting") return show;
+    return (text, ...actions) => this.clicks.of(() => show(text, ...actions), (a) => a !== undefined && !opens(a), undefined);
+  }
 
   // A chat's notification (of key, the digest's too), as a function of the text and its buttons: where the host has
   // notice (the app's), through it: one per key, Talpy in the kind's pose (with Show pet on and the picture there), and
@@ -626,10 +654,10 @@ export class Notifier implements Disposable {
   // does); a waiting one is noted, so settle withdraws it once its chat no longer waits. Else the host's message, as
   // ever (VS Code's toasts)
   private noticeShower(n: { key: string; kind: NoticeKind; session: Session | null }, chat: ChatRef | null, level: MessageLevel, title?: string): Shower {
-    if (!this.host.notice) return this.shower(level, title);
-    return async (text, ...actions) => {
+    if (!this.host.notice) return this.settled(this.shower(level, title), n.kind);
+    return this.settled(async (text, ...actions) => {
       const titles = actions.map((a) => (typeof a === "string" ? a : a.title));
-      const open = actions.findIndex((a) => (typeof a === "string" ? a === "Open" : a.open === true));
+      const open = actions.findIndex(opens);
       const instead = actions.findIndex((a) => typeof a !== "string" && a.reply === true);
       const replies = !!chat && !!n.session && instead >= 0;
       const shown = { ask: shownAsk(n.session?.permission) }; // (this notification, as the latest of its key)
@@ -646,7 +674,7 @@ export class Notifier implements Disposable {
         return undefined;
       }
       return answer && "action" in answer ? actions[answer.action] : undefined;
-    };
+    }, n.kind);
   }
 
   // What was typed in a notification's reply field: sent to the chat once, as Reply…'s box's text is (one that wasn't

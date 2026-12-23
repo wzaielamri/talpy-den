@@ -33,8 +33,8 @@ import { applyHolds } from "../holds";
 import { Backend, helperEnv } from "../agents/claudeCode/backend";
 import { gnomeSoundTheme } from "../platform/linux/desktop";
 import type { NoticePose } from "../host";
-import { noLinks, poseOf, soundOf } from "../notify";
-import { DesktopNotifications, type Notices } from "../platform/linux/notifications";
+import { noLinks, poseOf, SettledClicks, soundOf } from "../notify";
+import { DesktopNotifications, type Notices, type NoticeShown } from "../platform/linux/notifications";
 import { TOAST_MS } from "../shared/dialogs";
 import { chatMark, trackKey } from "../shared/model";
 import type { ChatMark } from "../shared/types";
@@ -85,6 +85,7 @@ export class AgentNotices implements Disposable {
   private tracked = new Set<string>(); // (the machines tracked last: one whose chats all closed is tracked once more)
   private seen = ""; // (the chats' states and asks as last tracked: a reply as it comes changes neither)
   private readonly poses = new Map<NoticePose, string | undefined>(); // (each pose's picture, once looked for)
+  private readonly clicks = new SettledClicks();
   private disposed = false;
 
   constructor(private readonly host: AcpHost, private readonly notices: Notices, private readonly settings: AgentNoticeSettings,
@@ -219,7 +220,11 @@ export class AgentNotices implements Disposable {
     else this.waiting.add(key);
     const once = p?.options?.find((o) => o.kind === "allow_once")?.label;
     const actions = choices.map((o) => (o.kind === "allow_always" ? alwaysTitle(o.label, once) : o.label));
-    void this.notices.show({ summary: noLinks(n.title), body: noLinks(n.body), actions, expireMs: TOAST_MS[level], key, icon: this.icon(n) })
+    const notice = { summary: noLinks(n.title), body: noLinks(n.body), actions, expireMs: TOAST_MS[level], key, icon: this.icon(n) };
+    // (shown again after a click that came too soon: not once its chat no longer waits, or a window tells)
+    const shown = async (again: boolean): Promise<NoticeShown> => (again && (this.disposed || !this.waiting.has(key)) ? null : this.notices.show(notice));
+    let times = 0;
+    void this.clicks.of(() => shown(times++ > 0), (a) => typeof a === "number" && !!choices[a], null)
       .then((answer) => {
         if (typeof answer !== "number" || !choices[answer] || this.disposed) return;
         this.host.answer(p!.request!, choices[answer].id); // (answered meanwhile, in a window: nothing)

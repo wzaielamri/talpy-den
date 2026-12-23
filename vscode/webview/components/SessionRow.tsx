@@ -376,7 +376,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
         ) : null}
 
         {s.state === "waiting" && s.permission && !s.held ? (
-          <AskBox ask={s.permission} max={6} compact who={agentNameOf(s)}
+          <AskBox chat={rowKey} ask={s.permission} max={6} compact who={agentNameOf(s)}
             onAnswer={(decision, note, answers) => post({ type: "answerPermission", chat, decision, note, answers, shown: shownAsk(s.permission) })}
             onWholePlan={() => post({ type: "openPane", chat, tab: "chat" })} />
         ) : null}
