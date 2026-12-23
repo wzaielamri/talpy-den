@@ -127,5 +127,11 @@ test("the Agents page has a tab of its own, one at a time, told where to add an 
   panel.dispose();
   host.showAgents({});
   assert.equal(recorded.panels.length - from, 2, "closed: a new one");
+  // (and Old Chats has one beside it)
+  host.showOldChats();
+  host.showOldChats();
+  const old = recorded.panels.at(-1)! as typeof panel;
+  assert.deepEqual([old.title, recorded.panels.length - from], ["Talpy Den: Old Chats", 3]);
+  assert.match(old.webview.html, /"page":"oldChats"\};/);
   host.dispose();
 });
