@@ -2282,6 +2282,7 @@ test("Add Agent… is the Agents page's window for it, on the machine asked for"
 
 test("Install… on a host runs over ssh forwarding no SSH agent and no X11; in a container, through remote.py --attach-agent", async () => {
   const vscode = setup();
+  vscode.fake.environment.variables.XDG_RUNTIME_DIR = stateDir; // (ssh's connection folder goes there, not into yours)
   (vscode.actions as unknown as { backend: { codeDir: string } }).backend.codeDir = "/opt/talpy/code";
   assert.equal(await vscode.actions.agentInstall("gemini", "Gemini CLI", "lab"), "");
   assert.equal(await vscode.actions.agentInstall("gemini", "Gemini CLI", "docker:web"), "");

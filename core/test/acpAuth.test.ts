@@ -674,6 +674,7 @@ test("a terminal's sign-in: one listener for the terminals' ends, let go of with
 test("a terminal's sign-in on a host: ssh's line there (on the PATH a start finds agents on there, forwarding no SSH agent and no X11), in a terminal here that closes once it ended well", async () => {
   const onLab: AuthAction = { kind: "terminal", methodId: "oauth", label: "Sign in on lab in a terminal", argv: ["/usr/bin/gemini"], env: {}, shown: "/usr/bin/gemini" };
   const t = actionsOf({ ways: { lab: [onLab] } });
+  t.fake.environment.variables.XDG_RUNTIME_DIR = root; // (ssh's connection folder goes there, not into yours)
   t.fake.answer.message = () => "Run";
   assert.equal((await t.actions.agentSignIn(GEMINI, "oauth", "lab")).ok, true);
   assert.equal(t.fake.recorded.messages[0].text, "Sign in to Gemini CLI in a terminal on lab?");

@@ -36,7 +36,7 @@ function fakeHome(): string {
   const home = tempDir("talpy-den-test-");
   process.env.HOME = home;
   process.env.XDG_CACHE_HOME = path.join(home, ".cache");
-  delete process.env.CLAUDE_CONFIG_DIR;
+  for (const name of ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "CLAUDE_CONFIG_DIR"]) delete process.env[name];
   return home;
 }
 

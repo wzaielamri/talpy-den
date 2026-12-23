@@ -3,7 +3,10 @@
 // its reset reaction threw before the status was stored.
 
 import assert from "node:assert/strict";
-import { mock, test } from "node:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, mock, test } from "node:test";
 import type * as vscode from "vscode";
 import { host, manifest } from "./useHost";
 import type { Backend } from "../../core/src/agents/claudeCode/backend";
@@ -19,6 +22,12 @@ import { VsCodeHost } from "../src/vscodeHost";
 const editor = new VsCodeEditor(host); // (the Claude Code panel over the stub: none, unless a test registers its commands)
 
 const NOW = 1_800_000_000_000;
+
+// (what the dashboard notes, which chats you opened among it, goes into a made-up home)
+const home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-dashboard-"));
+process.env.HOME = home;
+for (const name of ["XDG_CACHE_HOME", "XDG_STATE_HOME"]) delete process.env[name];
+after(() => fs.rmSync(home, { recursive: true, force: true }));
 
 // The focus view's Finished lines: a turn that ended (long enough to tell)
 // stays there until you open that chat, also after you looked at the view;
