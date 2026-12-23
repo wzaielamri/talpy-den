@@ -223,6 +223,7 @@ function agentsHostOf(chats: [string, TurnState, ("toGo" | undefined)?][]) {
   const host = {
     events: events.event,
     chats: () => views,
+    givesHistory: () => undefined,
     chat: (key: string) => views.find((v) => v.key === key),
     cancel: async (key: string) => void cancelled.push(key),
     dispose: () => void disposed++,
