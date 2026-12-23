@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as vscode from "vscode";
 import { host } from "./useHost";
-import { ChatPanes } from "../../core/src/chatPanes";
+import { ChatPanes, videosDir } from "../../core/src/chatPanes";
 import type { HostServices } from "../../core/src/host";
 import type { ChatPage } from "../../core/src/ports";
 import { settingsOf } from "../../core/src/settings";
@@ -197,6 +197,28 @@ test("a chat opens in Talpy Chat's view in the side bar, one at a time; with Cha
     setVersion("1.90.0");
     side.dispose();
     panes.dispose();
+  }
+});
+
+// What VS Code's own word for its addresses (cspSource) allows is the whole of vscode-cdn.net, the web's names there too:
+// a page's videos play from Talpy Den's folder of them alone
+test("a chat's page plays videos from Talpy Den's folder of them, no other address", () => {
+  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) });
+  setVersion("1.110.0");
+  changeSettings("talpyDen.chatPlace");
+  const side = surfaces.sideBar();
+  try {
+    const { view } = fakeView();
+    view.webview.cspSource = "https://*.vscode-cdn.net";
+    view.webview.asWebviewUri = (u) => ({ toString: () => `https://file%2B.vscode-resource.vscode-cdn.net${encodeURI((u as vscode.Uri).path)}` });
+    (recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void }).resolveWebviewView(view);
+    surfaces.open("lab|a", "Report", {} as ChatPage);
+    const policy = /Content-Security-Policy" content="([^"]*)"/.exec(view.webview.html)![1].split("; ");
+    assert.deepEqual(policy.filter((p) => p.startsWith("media-src")),
+                     [`media-src https://*.vscode-resource.vscode-cdn.net${encodeURI(videosDir(host.environment.variables))}/`]);
+  } finally {
+    side.dispose();
+    setVersion("1.90.0");
   }
 });
 

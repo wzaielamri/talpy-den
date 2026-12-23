@@ -342,7 +342,7 @@ class ChatSurface implements PaneSurface {
     // (its chat's key, and this loading: the page takes the place its webview's state kept only when it's this chat's,
     // and before kept only when it's this same page loaded anew, webview/util/keptPlace.ts)
     const page = { ...this.page, chat: this.key, load: crypto.randomUUID(), ...(this.kept ? { kept: this.kept } : {}) };
-    this.panel.webview.html = chatHtml(this.panel.webview, this.extensionUri, page);
+    this.panel.webview.html = chatHtml(this.panel.webview, this.extensionUri, page, this.host.environment.variables);
   }
 
   // (closed: by you, by VS Code, or dispose(); said once)
@@ -404,9 +404,17 @@ class ChatSurface implements PaneSurface {
   }
 }
 
+// Where a video a chat made plays from: VS Code's own address of Talpy Den's folder of them (chatWebviewOptions), which
+// its service worker answers. Not all that cspSource allows, any name below vscode-cdn.net, which is the web's: a player
+// loads the addresses a video names (a list of them, HLS). (The first part of its host, "file+", as *: a policy takes no +)
+function videoSource(webview: vscode.Webview, env: Readonly<NodeJS.ProcessEnv>): string {
+  return webview.asWebviewUri(vscode.Uri.file(videosDir(env))).toString().replace(/^(https:\/\/)[^./]+(?=\.)/, "$1*") + "/";
+}
+
 // A chat's page: its script and style from the extension's dist/, what it starts with (page, as
 // window.CLAUDE_CHAT), nothing loaded from anywhere else
-function chatHtml(webview: vscode.Webview, root: vscode.Uri, page: ChatPage & { chat: string; load: string }): string {
+function chatHtml(webview: vscode.Webview, root: vscode.Uri, page: ChatPage & { chat: string; load: string },
+                  env: Readonly<NodeJS.ProcessEnv>): string {
   const nonce = crypto.randomBytes(16).toString("base64");
   const asset = (...p: string[]) => webview.asWebviewUri(vscode.Uri.joinPath(root, ...p)).toString();
   const config = JSON.stringify(page);
@@ -415,7 +423,7 @@ function chatHtml(webview: vscode.Webview, root: vscode.Uri, page: ChatPage & { 
     "base-uri 'none'",
     "form-action 'none'",
     `img-src ${webview.cspSource} data:`,
-    `media-src ${webview.cspSource}`, // (a video a chat made, from Talpy Den's folder: chatWebviewOptions)
+    `media-src ${videoSource(webview, env)}`,
     `style-src ${webview.cspSource} 'unsafe-inline'`,
     `font-src ${webview.cspSource}`,
     `script-src 'nonce-${nonce}'`,
