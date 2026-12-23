@@ -29,7 +29,7 @@ import { shortLine } from "../../shared/model";
 import { CLOSED_CHAT, linkShown, madeOf, type ContextLeft, type Conversation, type PaneItem, type ReviewAnswer, type ReviewFile } from "../../shared/pane";
 import type { PermissionAsk } from "../../shared/types";
 import { agentInfo } from "../info";
-import { shownOptions, type AcpChatState } from "./chat";
+import { modelOption, shownOptions, type AcpChatState } from "./chat";
 import type { AcpAsk, AcpChatView, AcpHost } from "./host";
 import { chatKeyOf, profileDirOf } from "./ids";
 import { moreChanges, reviewOf, toPaneItems, type ReviewedFile } from "./items";
@@ -481,9 +481,9 @@ function contextOf(st: AcpChatState): ContextLeft | null {
   return { used: u.used, window: u.size, compactAt: u.size, left: 100 - used, near: false, ...(cost ? { cost } : {}) };
 }
 
-// The model its session config option says it uses now (category "model"): that option's value
+// The model its settings say it uses now (chat.ts modelOption): that option's value
 function modelOf(st: AcpChatState): string | null {
-  const o = st.config.find((x) => x.category === "model");
+  const o = modelOption(st);
   return o && typeof o.value === "string" ? o.value : null;
 }
 

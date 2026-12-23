@@ -41,7 +41,7 @@ export interface FakeScenario {
   loadFails?: string; // session/load answers with this error (after loadDelayMs, its history and its ask): an open that fails, the agent still running
   loadUntil?: string; // session/load, its history and its ask sent, waits till the test writes this file
   loadEnds?: "never" | "crash"; // instead of an answer to session/load (after its history and its ask): none, or its process ends
-  loadAnswer?: { modes?: unknown; configOptions?: unknown[] }; // what session/load, and session/resume, answer with (unset: nothing in it)
+  loadAnswer?: { modes?: unknown; configOptions?: unknown[]; models?: unknown }; // what session/load, and session/resume, answer with (unset: nothing in it)
   loadAsk?: { toolCallId: string; options: { optionId: string; name: string; kind: string }[] }; // a permission ask session/load sends before it answers (not waited for), its answer recorded as {answered}
   resume?: boolean;
   close?: boolean; // offers session/close
@@ -50,9 +50,10 @@ export interface FakeScenario {
   listFails?: string; // session/list answers with this error (offered when list is)
   listDelayMs?: number; // how long session/list takes
   configOptions?: unknown[]; // returned by session/new; session/set_config_option sets one's currentValue
-  setFails?: string; // session/set_mode and session/set_config_option answer with this error
+  setFails?: string; // session/set_mode, session/set_model and session/set_config_option answer with this error
   setSilent?: boolean; // session/set_config_option answers with nothing in it
   modes?: { currentModeId: string; availableModes: { id: string; name: string }[] }; // returned by session/new
+  models?: unknown; // returned by session/new, as Gemini CLI has them (session/set_model picks one)
   turns: FakeStep[][]; // one list of steps per prompt, the last repeats
 }
 
@@ -172,7 +173,7 @@ function main(): void {
           await client.notify(acp.methods.client.session.update, { sessionId: e.session ?? sessionId, update });
         }
       }
-      return { sessionId, configOptions: (scenario.configOptions ?? []) as acp.SessionConfigOption[], ...(scenario.modes ? { modes: scenario.modes } : {}) };
+      return { sessionId, configOptions: (scenario.configOptions ?? []) as acp.SessionConfigOption[], ...(scenario.modes ? { modes: scenario.modes } : {}), ...(scenario.models ? { models: scenario.models } : {}) };
     })
     .onRequest(acp.methods.agent.session.setConfigOption, ({ params }) => {
       if (scenario.setFails) throw new acp.RequestError(-32603, scenario.setFails);
@@ -182,6 +183,10 @@ function main(): void {
       return { configOptions: options as acp.SessionConfigOption[] };
     })
     .onRequest(acp.methods.agent.session.setMode, () => {
+      if (scenario.setFails) throw new acp.RequestError(-32603, scenario.setFails);
+      return {};
+    })
+    .onRequest("session/set_model", (params) => params, () => {
       if (scenario.setFails) throw new acp.RequestError(-32603, scenario.setFails);
       return {};
     })

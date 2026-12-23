@@ -60,7 +60,7 @@ import type { Answers } from "../../shared/types";
 import type { ClientKind } from "../../protocol/hello";
 import { agentInfo, nameServerAgents } from "../info";
 import { authActions, authStateOf, keyNamesOf, UNKNOWN_AUTH, type AuthAction, type AuthState, type SignInLink } from "./auth";
-import { addNote, applyUpdate, askCame, configOptionsOf, cut, formAnswered, isId, LINE_CHARS, MAX_LIST, MODE_OPTION, newChatState, shownOptions, turnEnded, turnStarted, type AcpChatState,
+import { addNote, applyUpdate, askCame, configOptionsOf, cut, formAnswered, isId, LINE_CHARS, MAX_LIST, MODE_OPTION, MODEL_OPTION, modelOption, newChatState, sessionModels, shownOptions, turnEnded, turnStarted, type AcpChatState,
          type AcpToolCall, type ChatConfigOption, type TurnState } from "./chat";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "./consent";
 import { askFirst, isCopyOn, staleFound } from "./find";
@@ -491,7 +491,7 @@ export class AcpHost implements Disposable {
       const chat = (made = this.newChat(o.machine, o.agent, sessionId, o.cwd, o.launch, env, now));
       chat.proc = proc;
       chat.offers = proc.offers ?? null;
-      setUp(chat.state, r);
+      setUp(chat.state, r, undefined, MODELS_BESIDE.has(chat.agent));
       this.options().note(machineKey(o.machine), o.agent, shownOptions(chat.state), true);
       chat.state.state = "idle";
       for (const u of earlyOf(proc, sessionId)) applyUpdate(chat.state, u, now);
@@ -748,7 +748,8 @@ export class AcpHost implements Disposable {
     });
   }
 
-  /** One of the chat's session config options set (session/set_config_option); the agent's answer is its new set */
+  /** One of the chat's session config options set (session/set_config_option); the agent's answer is its new set. Its list
+   * of models beside them (MODEL_OPTION): session/set_model, which answers nothing */
   async setConfig(key: string, id: string, value: string | boolean): Promise<{ ok: boolean; message: string }> {
     const chat = this.chatList.get(key);
     if (!chat) return { ok: false, message: GONE };
@@ -757,7 +758,15 @@ export class AcpHost implements Disposable {
     if (!proc || !p) return { ok: false, message: NOT_RUNNING };
     const sessionId = chat.sessionId;
     const was = chat.state.config;
+    const models = id === MODEL_OPTION && modelOption(chat.state) === chat.state.models ? chat.state.models : null;
     try {
+      if (models) {
+        await p.agent.request(SET_MODEL, { sessionId, modelId: value });
+        chat.state.models = { ...models, value } as ChatConfigOption;
+        chat.yours.set(id, value);
+        this.changed(chat);
+        return { ok: true, message: "" };
+      }
       const params: acp.SetSessionConfigOptionRequest =
         typeof value === "boolean" ? { sessionId, configId: id, type: "boolean", value } : { sessionId, configId: id, value };
       const r = await p.agent.request(acp.methods.agent.session.setConfigOption, params);
@@ -1286,7 +1295,7 @@ export class AcpHost implements Disposable {
       const now = () => shownOptions(chat.state).find((o) => o.id === was.id);
       const mode = was.id === MODE_OPTION && !chat.state.config.some((o) => o.id === MODE_OPTION);
       const o = now();
-      if (o?.value === was.value && (mode ? objectOf(said?.modes) : Array.isArray(said?.configOptions))) continue;
+      if (o?.value === was.value && (mode ? objectOf(said?.modes) : o === chat.state.models ? objectOf(said?.models) : Array.isArray(said?.configOptions))) continue;
       const offered = o?.type === "boolean" ? typeof was.value === "boolean" : o?.options?.some((c) => c.value === was.value);
       const set = !offered ? null : mode ? await this.setMode(chat.key, was.value as string) : await this.setConfig(chat.key, was.id, was.value);
       if (set?.ok && now()?.value === was.value) continue;
@@ -1843,7 +1852,7 @@ export class AcpHost implements Disposable {
         try {
           answer = await this.within(p.agent.request(acp.methods.agent.session.load, params), chat.launch);
           if (answer === LATE) throw new Late();
-          setUp(chat.state, answer, kept);
+          setUp(chat.state, answer, kept, MODELS_BESIDE.has(chat.agent));
           this.options().note(machineKey(chat.machine), chat.agent, shownOptions(chat.state), false);
           replayed = true;
         } catch (error) {
@@ -1859,7 +1868,7 @@ export class AcpHost implements Disposable {
         }
         answer = await this.within(p.agent.request(acp.methods.agent.session.resume, params), chat.launch);
         if (answer === LATE) throw new Late();
-        setUp(chat.state, answer);
+        setUp(chat.state, answer, undefined, MODELS_BESIDE.has(chat.agent));
         if (!chat.state.entries.length) addNote(chat.state, `Earlier messages are in ${name}'s own history.`, false, this.now());
       }
       if (chat.yours.size && !chat.closed) {
@@ -2333,6 +2342,12 @@ function startFailed(error: unknown, name: string): string {
   return lines.join("\n");
 }
 
+// Gemini CLI has no config option for its model: it lists its models in its answers' "models" and takes one by
+// session/set_model, both of an ACP draft that's gone from the protocol. Read for it alone, and only while it has no
+// option of the model kind (chat.ts modelOption); every other agent says its models as ACP has them
+const MODELS_BESIDE: ReadonlySet<string> = new Set(["acp:gemini"]);
+const SET_MODEL = "session/set_model";
+
 // ACP's stop reasons: an answer's other words (the SDK doesn't check the answers to the client's own requests) are
 // end_turn
 const STOP_REASONS: ReadonlySet<string> = new Set<acp.StopReason>(["end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled"]);
@@ -2345,7 +2360,8 @@ function stopOf(r: unknown): acp.StopReason {
 // A session/new, load, resume or set_config_option answer's modes and config options into the chat (the SDK doesn't
 // check them: read defensively, a mode whose id is longer than an id left out); was: the chat as it was before its load,
 // for what the answer leaves out (ACP lets it) and no update of the agent's said
-function setUp(s: AcpChatState, r: unknown, was?: AcpChatState): void {
+// (models: whether its agent's list of models beside them is read, MODELS_BESIDE)
+function setUp(s: AcpChatState, r: unknown, was?: AcpChatState, models = false): void {
   const answer = objectOf(r);
   const modes = objectOf(answer?.modes);
   if (modes) {
@@ -2361,6 +2377,7 @@ function setUp(s: AcpChatState, r: unknown, was?: AcpChatState): void {
   }
   if (Array.isArray(answer?.configOptions)) s.config = configOptionsOf(answer.configOptions);
   else if (was && !s.config.length) s.config = was.config;
+  if (models) s.models = sessionModels(answer?.models) ?? was?.models ?? s.models;
 }
 
 // The step an ask is about, from the ask alone: one the chat doesn't keep (an id longer than one, its entry dropped)

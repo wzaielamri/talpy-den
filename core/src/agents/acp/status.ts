@@ -17,6 +17,7 @@ import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showControls, showLines, sh
 import { linkLine, plainOf } from "../../shared/pane";
 import type { ChangeSummary, ChatCost, Group, Peek, PermissionAsk, PlanAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
 import { agentInfo, serverAgentNameIn } from "../info";
+import { modelOption } from "./chat";
 import type { AcpAsk, AcpChatView } from "./host";
 import { chatIdOf, chatKeyOf, profileDirOf, toolKey } from "./ids";
 import { reviewedPaths } from "./items";
@@ -281,9 +282,9 @@ function sinceOf(c: AcpChatView, state: Session["state"], now: number): number {
   return st.restAt || now;
 }
 
-// The model its session config option says (category "model"): that choice's name
+// The model its settings say it uses (chat.ts modelOption): that choice's name
 function modelOf(st: State): string | null {
-  const o = st.config.find((x) => x.category === "model");
+  const o = modelOption(st);
   if (!o) return null;
   const name = o.options?.find((x) => x.value === o.value)?.name ?? (typeof o.value === "string" ? o.value : "");
   return rowText(name, MODEL_CHARS) || null;

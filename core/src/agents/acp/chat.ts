@@ -98,6 +98,7 @@ export interface AcpChatState {
   mode: string | null;
   modes: { id: string; name: string }[];
   config: ChatConfigOption[];
+  models: ChatConfigOption | null; // the list of models it has beside them, as one more (sessionModels)
   usage: { used: number; size: number; cost?: { amount: number; currency: string } } | null;
   startedAt: number;
   lastAt: number; // when it was last used: what its open replays or notes (starting) isn't a use
@@ -163,6 +164,7 @@ export function newChatState(sessionId: string, cwd: string, now: number): AcpCh
     mode: null,
     modes: [],
     config: [],
+    models: null,
     usage: null,
     startedAt: now,
     lastAt: now,
@@ -327,14 +329,36 @@ export function configOptionsOf(list: unknown): ChatConfigOption[] {
 // of its config options
 export const MODE_OPTION = "session-mode";
 
-/** The chat's settings as its options bar shows them: its config options, and its session modes as one more list
- * (MODE_OPTION, named Mode) when it offers them and no config option of the mode kind (the newer way to say the same:
- * that one then), nor one of that id; its current mode one of them */
-export function shownOptions(s: Pick<AcpChatState, "config" | "modes" | "mode">): ChatConfigOption[] {
+// The id of the model picker made of the list of models an agent has beside its config options (sessionModels): set
+// through session/set_model
+export const MODEL_OPTION = "session-model";
+
+/** Such a list ({availableModels, currentModelId}: how Gemini CLI offers its models) as a config option of the model
+ * kind, kept as configOptionsOf keeps one; null for anything else */
+export function sessionModels(models: unknown): ChatConfigOption | null {
+  const m = objectOf(models);
+  if (!Array.isArray(m?.availableModels)) return null;
+  const options = m.availableModels.slice(0, MODELS_MAX).map((x: unknown) => {
+    const model = objectOf(x);
+    return { value: model?.modelId, name: model?.name, description: model?.description };
+  });
+  return configOptionsOf([{ id: MODEL_OPTION, name: "Model", category: "model", type: "select", currentValue: m.currentModelId, options }])[0] ?? null;
+}
+
+/** The option that says the chat's model: its config option of that kind, else its list of models (sessionModels) */
+export function modelOption(s: Pick<AcpChatState, "config" | "models">): ChatConfigOption | null {
+  return s.config.find((o) => o.category === "model") ?? (s.config.some((o) => o.id === "model" || o.id === MODEL_OPTION) ? null : s.models);
+}
+
+/** The chat's settings as its options bar shows them: its config options, its list of models before them (modelOption)
+ * and its session modes after them, as one more list (MODE_OPTION, named Mode), each only where no config option is of
+ * its kind (the newer way to say the same: that one then), nor of that id; its current mode one of them */
+export function shownOptions(s: Pick<AcpChatState, "config" | "models" | "modes" | "mode">): ChatConfigOption[] {
+  const model = s.models && modelOption(s) === s.models ? [s.models] : [];
   const mode = s.modes.length && s.modes.some((m) => m.id === s.mode) && !s.config.some((o) => o.category === "mode" || o.id === MODE_OPTION);
-  if (!mode) return s.config;
+  if (!mode) return model.length ? [...model, ...s.config] : s.config;
   const options = s.modes.map((m) => ({ value: m.id, name: shownLine(m.name, NAME_CHARS) || shownLine(m.id, NAME_CHARS) }));
-  return [...s.config, { id: MODE_OPTION, name: "Mode", category: "mode", type: "select", value: s.mode!, options }];
+  return [...model, ...s.config, { id: MODE_OPTION, name: "Mode", category: "mode", type: "select", value: s.mode!, options }];
 }
 
 function choiceChars(c: { value: string; name: string; description?: string }): number {

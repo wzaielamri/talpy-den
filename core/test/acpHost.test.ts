@@ -15,12 +15,13 @@ import { after, test } from "node:test";
 import { acpId } from "../src/agents";
 import type { AuthAction } from "../src/agents/acp/auth";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "../src/agents/acp/consent";
-import { cut, ID_CHARS, LINE_CHARS, MODE_OPTION, shownOptions } from "../src/agents/acp/chat";
+import { cut, ID_CHARS, LINE_CHARS, MODE_OPTION, MODEL_OPTION, shownOptions } from "../src/agents/acp/chat";
 import { AcpDriver } from "../src/agents/acp/driver";
 import { AcpHost, ASKS_MAX, EARLY_CHARS, NOT_OPENED_VS_CODE, processKeyOf, recordsLine, VS_CODE_QUESTION, type HostEvent, type SharedQuestion } from "../src/agents/acp/host";
 import { ASK_DIFF_LINES, ASK_LINE_CHARS } from "../src/agents/acp/items";
 import { secretToolKeyring } from "../src/agents/acp/keyring";
 import { HERE, machineOf } from "../src/agents/acp/machine";
+import { KeptOptions } from "../src/agents/acp/options";
 import { ChatRecords, RECORDS_FILE } from "../src/agents/acp/records";
 import { registryAgent, type Launch } from "../src/agents/acp/registry";
 import { serverId } from "../src/agents/acp/servers";
@@ -1841,6 +1842,40 @@ test("an agent's session modes: a Mode list on the bar, set through session/set_
                           modes, turns: [[]] });
   const key2 = await started(h, both);
   assert.deepEqual(shownOptions(chatOf(h, key2).state).map((o) => o.id), ["model", "mode"]);
+});
+
+// Gemini CLI's models: a list in its answers beside its config options, as the Model list on the bar, first, and in New
+// Chat, picked through session/set_model, and set again where the chat comes back with another. A config option of the
+// model kind: that one alone; another agent's such list: not read
+test("Gemini CLI's list of models beside its settings: the Model list, set through session/set_model", async () => {
+  const models = (now: string) => ({ currentModelId: now, availableModels: [{ modelId: "auto", name: "Auto", description: "Picks one" }, { modelId: "pro", name: "P\u202ero" }, { modelId: "flash", name: "Flash" }] });
+  const modes = { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }] };
+  const w = scenario({ models: models("auto"), modes, turns: [[{ say: "one" }]] });
+  const { h, stateDir } = hostOf();
+  const key = await started(h, w, { with: { model: "pro" } });
+  const setModel = () => recordOf(w.record).got.filter((m) => m.method === "session/set_model").map((m) => m.params.modelId);
+  const shown = () => shownOptions(chatOf(h, key).state).map((o) => [o.id, o.name, o.category, o.value, o.options?.map((x) => x.name)]);
+  assert.deepEqual(shown(), [[MODEL_OPTION, "Model", "model", "pro", ["Auto", "P\\u202ero", "Flash"]], [MODE_OPTION, "Mode", "mode", "default", ["Default"]]]);
+  assert.deepEqual(new KeptOptions(stateDir).of("", GEMINI).models.map((m) => m.value), ["", "auto", "pro", "flash"], "New Chat's list");
+  const c = chatOf(h, key);
+  const ref = { key, sessionId: c.chatId, chatId: c.chatId, profileDir: GEMINI, name: "it", cwd: root, kind: "chat", pid: null } as ChatRef;
+  assert.deepEqual(await new AcpDriver(h).setOption(ref, "model", "flash"), { ok: true, message: "" });
+  assert.deepEqual([setModel(), shown()[0][3], sessionOf(chatOf(h, key), Date.now()).model], [["pro", "flash"], "flash", "Flash"]);
+  await h.send(key, "first");
+  await until(() => stateOf(h, key) === "idle");
+  // (its process gone, the chat opened again by your next message)
+  writeFileSync(w.file, JSON.stringify({ record: w.record, loadSession: true, loadAnswer: { models: models("auto"), modes }, turns: [[{ say: "two" }]] }));
+  process.kill(recordOf(w.record).pids[0], "SIGKILL");
+  await until(() => chatOf(h, key).process === "gone");
+  assert.equal((await h.send(key, "next")).ok, true);
+  await until(() => stateOf(h, key) === "idle");
+  assert.deepEqual([setModel(), shown()[0][3]], [["pro", "flash", "flash"], "flash"]);
+
+  const own = { id: "llm", name: "Model", category: "model", type: "select", currentValue: "fast", options: [{ value: "fast", name: "Fast" }] };
+  const newer = await started(h, scenario({ models: models("auto"), configOptions: [own], turns: [[]] }));
+  assert.deepEqual(shownOptions(chatOf(h, newer).state).map((o) => o.id), ["llm"]);
+  const other = await started(h, scenario({ models: models("auto"), turns: [[]] }), { agent: acpId("opencode") });
+  assert.deepEqual(shownOptions(chatOf(h, other).state), []);
 });
 
 test("a chat's first message and settings with its start; nothing made or read before the first chat", async () => {
