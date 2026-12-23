@@ -1,10 +1,11 @@
-"""What Claude made, in Talpy Chat (pane.py): the pictures, plans and pages a
-chat's steps wrote, edited or read, the files it sent you, and the pictures and
-videos its replies and its commands name, each a line of its own under the step
-or the reply, folded:
-"icon.svg · 2 KB", "Plan: …", "page.html". All of it comes from the
-transcript, so nothing is added to what Claude reads, and it's there for chats
-started anywhere:
+"""What a chat made, in Talpy Chat (pane.py): the pictures, plans and pages its
+steps wrote, edited or read, the files it sent you, and the pictures, videos
+and documents its replies and its commands name, each a line of its own under
+the step or the reply, folded:
+"icon.svg · 2 KB", "Plan: …", "page.html". Claude's come from the
+transcript, so nothing is added to what Claude reads, and they're there for
+chats started anywhere; another coding agent's from what Talpy Chat has of its
+chat in memory (lines_of: pane.py --named), by the same rules:
 
 - Write, Edit, MultiEdit and NotebookEdit of a picture (png, jpg, gif, webp,
   svg), a page (html) or a plan (Markdown in a plans folder: Claude's own
@@ -15,8 +16,9 @@ started anywhere:
 - the files a SendUserFile step sent you, of those kinds, any Markdown, a video or a PDF;
 - a Bash step whose output names a picture or a video that's there and newer
   than the turn;
-- pictures and videos a reply names that are there, and documents (Markdown, a page) it
-  names by their full path (/… or ~/…: one to read, not the README.md it speaks of).
+- pictures and videos a reply names that are there, documents (Markdown, a page) it
+  names by their full path (/… or ~/…: one to read, not the README.md it speaks of),
+  and PDFs it names by any path that were made or changed since the chat began.
 
 (ExitPlanMode's plan is AskedCard's card, already shown in the Chat tab.)
 
@@ -61,14 +63,19 @@ KNOWN = frozenset(tuple(PICTURES) + PAGES + PLANS)   # (the extensions of what a
 # of its characters
 SHOWN_IN = re.compile(r"\.(?:png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv)(?![\w-])", re.I)
 SHOWN_PATH = re.compile(r"(?<![^\s`'\"()\[\]<>{}|,;:=*?])[^\s`'\"()\[\]<>{}|,;:=*?]+\.(?:png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv)(?![\w-])", re.I)
+# (a reply's: PDFs too. A command's output names each one it writes at every run)
+REPLY_IN = re.compile(r"\.(?:png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv|pdf)(?![\w-])", re.I)
+REPLY_PATH = re.compile(r"(?<![^\s`'\"()\[\]<>{}|,;:=*?])[^\s`'\"()\[\]<>{}|,;:=*?]+\.(?:png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv|pdf)(?![\w-])", re.I)
 # (a document a reply names by its full path)
 DOC_IN = re.compile(r"\.(?:md|markdown|html?)(?![\w-])", re.I)
 DOC_PATH = re.compile(r"(?<![^\s`'\"()\[\]<>{}|,;:=*?])~?/[^\s`'\"()\[\]<>{}|,;:=*?]+\.(?:md|markdown|html?)(?![\w-])", re.I)
 NAMED_MAX = 12
+LINES_MAX = 200   # of one answer about another agent's chat (lines_of), the newest: an agent can name any number
 NEW_SLACK_MS = 2000   # (a file a little older than the turn's start: the clocks of the write and the transcript)
 
 PICTURE_SHOW_MAX = 8 << 20   # bytes of a picture shown unfolded (an SVG: SVG_SHOW_MAX; base64, an SSH host's answer stays under remote.ANSWER_MAX)
 SVG_SHOW_MAX = 2 << 20
+PDF_SHOW_MAX = 10 << 20   # (its bytes too in one answer, under remote.ANSWER_MAX)
 VIDEO_COPY_MAX = 1 << 30   # bytes of a video copied to play it, when it can't have a second name (it's on another disk)
 VIDEO_BRING_MAX = 100 << 20   # of an SSH host's or a container's, brought here
 VIDEO_PART = 8 << 20   # of it in one answer (base64, it stays under remote.ANSWER_MAX)
@@ -103,6 +110,11 @@ def document_of(path):
     return "plan" if os.path.splitext(path)[1].lower() in PLANS else type_of(path)
 
 
+def kind_of(path):
+    """document_of(), a PDF a "file" (opened in its viewer): what a reply names, or a step sent you."""
+    return document_of(path) or ("file" if os.path.splitext(path)[1].lower() in FILES else None)
+
+
 def heading(text):
     """A Markdown text's title: its first heading's words, else None."""
     for line in (text or "").split("\n", 200)[:200]:
@@ -120,7 +132,7 @@ def named_docs(text):
 
 
 def named_paths(text, cwd, quick=SHOWN_IN, each=SHOWN_PATH):
-    """The pictures and videos a text names (absolute, normalized), each once, at most
+    """The pictures and videos (REPLY_IN and REPLY_PATH: PDFs too) a text names (absolute, normalized), each once, at most
     NAMED_MAX; relative ones from cwd (none without it)."""
     out = []
     if not text or not quick.search(text):
@@ -156,10 +168,13 @@ class Collector:
     """What a chat made, gathered as its conversation is read (pane.py
     conversation_items: step() at each tool result that went through, reply()
     at each reply), then placed under the steps and replies that made or
-    named it (place)."""
+    named it (place). began: when the chat did (ms; None: not known), or what
+    says it, asked only once a reply names a PDF that's there."""
 
-    def __init__(self):
+    def __init__(self, began=None):
+        self.began = began
         self.steps = {}    # a step's key -> [(path, type, size from the transcript, how: "made"|"new")]
+        self.sent = {}     # a reply's key -> the same, of the files it hands over (another agent's: lines_of)
         self.titles = {}   # a plan's path -> its title (from a Write of it)
         self.folders = {}  # a reply's key -> the chat's folder then
         self.stats = {}    # path -> os.stat_result or None (one stat a file at each read)
@@ -171,16 +186,8 @@ class Collector:
         name = item.get("name")
         made = None
         if name in STEP_TOOLS:
-            path = inp.get("file_path") or inp.get("notebook_path")
-            # (most edits are of code: its extension says so at once)
-            if isinstance(path, str) and path.startswith("/") and path[path.rfind("."):].lower() in KNOWN:
-                path = os.path.normpath(path)
-                kind = type_of(path)
-                if kind is not None:
-                    content = inp.get("content") if name == "Write" and isinstance(inp.get("content"), str) else None
-                    if kind == "plan" and content is not None:
-                        self.titles[path] = heading(content) or self.titles.get(path)
-                    made = [(path, kind, len(content.encode("utf-8", "replace")) if content is not None else None, "made")]
+            content = inp.get("content") if name == "Write" and isinstance(inp.get("content"), str) else None
+            made = self.edited(inp.get("file_path") or inp.get("notebook_path"), content)
         elif name == "Read":
             path = inp.get("file_path")
             ext = path[path.rfind("."):].lower() if isinstance(path, str) else ""
@@ -198,23 +205,35 @@ class Collector:
                 elif results_of(block, "document") and ext in FILES:
                     made = [(path, "file", size, "made")]
         elif name == "Bash" and output and SHOWN_IN.search(output):
-            made = [(p, type_of(p), None, "new") for p in named_paths(output, cwd)]
+            made = new_ones(output, cwd)
         elif name == "SendUserFile" and isinstance(inp.get("files"), list):
-            made = []
-            for path in inp["files"][:NAMED_MAX]:
-                if not isinstance(path, str) or not (path.startswith("/") or isinstance(cwd, str) and cwd.startswith("/")):
-                    continue
-                path = os.path.normpath(os.path.join(cwd or "/", path))
-                kind = document_of(path) or ("file" if os.path.splitext(path)[1].lower() in FILES else None)
-                if kind is not None:
-                    made.append((path, kind, None, "made"))
+            made = handed_over(inp["files"], cwd)
         if made:
             self.steps[item["key"]] = made
 
+    def edited(self, path, content=None):
+        """The file an edit wrote, if it's one to show: [(path, type, size, "made")] (content: all of it, where known)"""
+        # (most edits are of code: its extension says so at once)
+        if not isinstance(path, str) or not path.startswith("/") or path[path.rfind("."):].lower() not in KNOWN:
+            return []
+        path = os.path.normpath(path)
+        kind = type_of(path)
+        if kind is None:
+            return []
+        if kind == "plan" and content is not None:
+            self.titles[path] = heading(content) or self.titles.get(path)
+        return [(path, kind, len(content.encode("utf-8", "replace")) if content is not None else None, "made")]
+
     def reply(self, item, cwd):
-        """A reply of Claude's (its folder, for the files it names: place)."""
+        """A reply (its folder, for the files it names: place)."""
         if isinstance(cwd, str):
             self.folders[item["key"]] = cwd
+
+    def since(self):
+        """When the chat began (ms), or None."""
+        if callable(self.began):
+            self.began = self.began()
+        return self.began
 
     def stat(self, path):
         if path not in self.stats:
@@ -236,7 +255,8 @@ class Collector:
         a file shown already goes on that line, which shows what Claude saw: a screenshot a
         command made and named, then read, is one line); one a command or a reply names only
         when it's there (a command's, when it's newer than the turn); a document, under the
-        first reply that names it too, unless its line is right above. Those before first
+        first reply that names it too, unless its line is right above; a PDF a reply names, when
+        it was made or changed since the chat began (when that isn't known: there). Those before first
         aren't listed (the conversation's newest only): only those of the turn first is in
         are gone through, for what that turn showed already."""
         out, start, shown, unseen, read, above = [], None, set(), {}, set(), ()   # (unseen: path -> the line of a file shown with nothing Claude saw on it)
@@ -258,14 +278,16 @@ class Collector:
                 found = self.steps.get(it.get("key"))
             elif kind == "claude":
                 text = it.get("text") or ""
-                found = [(p, type_of(p), None, "named") for p in named_paths(text, self.folders.get(it.get("key")))]
+                found = [*self.sent.get(it.get("key"), ())]
+                found += [(p, kind_of(p), None, "named" if type_of(p) else "since")
+                          for p in named_paths(text, self.folders.get(it.get("key")), REPLY_IN, REPLY_PATH)]
                 found += [(p, document_of(p), None, "read") for p in named_docs(text)]
             else:
                 continue
             for n, (path, what, size, how) in enumerate(found or ()):
                 seen = isinstance(how, tuple)
                 if how == "read":
-                    if path in read or path in before:
+                    if path in read or path in before or path in above:
                         continue
                 elif (path, how[1]) in shown if seen else path in shown:
                     continue
@@ -276,9 +298,11 @@ class Collector:
                     line.update(size=size, step=it["key"])
                     continue
                 st = None if seen else self.stat(path)
-                if how in ("new", "named", "read"):
-                    since = start if start is not None else it.get("at")
-                    if st is None or (how == "new" and since and st.st_mtime_ns // 1000000 < since - NEW_SLACK_MS):
+                if how != "made" and not seen:
+                    if st is None:
+                        continue
+                    since = (start if start is not None else it.get("at")) if how == "new" else self.since() if how == "since" else None
+                    if since and st.st_mtime_ns // 1000000 < since - NEW_SLACK_MS:
                         continue
                 shown.add(path)   # (a reply that names a picture Claude read or made here: shown already)
                 above.append(path)
@@ -301,6 +325,64 @@ class Collector:
                     out.append({"kind": "made", "key": f"{it['key']}/made/{n}", "of": it["key"], "at": it.get("at"),
                                 "text": "Plan: " + title if title else name, "made": made})
         return out
+
+
+def new_ones(output, cwd):
+    """What a command's output names, shown when it's newer than the turn (Collector.steps' files)."""
+    return [(p, type_of(p), None, "new") for p in named_paths(output, cwd)]
+
+
+def handed_over(files, cwd):
+    """The files a step, or another agent's reply, hands you, of the kinds shown here (Collector.steps' files)."""
+    out = []
+    for path in files[:NAMED_MAX]:
+        if not isinstance(path, str) or "\0" in path or not (path.startswith("/") or isinstance(cwd, str) and cwd.startswith("/")):
+            continue
+        path = os.path.normpath(os.path.join(cwd or "/", path))
+        kind = kind_of(path)
+        if kind is not None:
+            out.append((path, kind, None, "made"))
+    return out
+
+
+def lines_of(said):
+    """--named: the lines of another coding agent's chat, from what Talpy Chat has of it (JSON): {"cwd": its
+    folder, "began": when it did (ms, or null), "items": its turns, each from the message that began it:
+    {"kind": "you", "at"}, {"kind": "claude", "key", "at", "text", "files" (whole paths it hands over)} a reply,
+    {"kind": "tool", "key", "at", "edited" ([{"path" (whole), "text" (all of it, or its start)}]), "output" (a
+    command's)} a step}. {"ok", "lines": place()'s, LINES_MAX at most, the newest}. What isn't as said is left
+    out: the agent wrote it."""
+    try:
+        given = json.loads(said)
+        given = given if isinstance(given, dict) and isinstance(given.get("items"), list) else None
+    except (TypeError, ValueError, RecursionError):
+        given = None
+    if given is None:
+        return {"ok": False, "message": "Not a chat's items"}
+
+    def number(v):
+        return v if type(v) in (int, float) else None
+    cwd = given["cwd"] if isinstance(given.get("cwd"), str) else None
+    found, items = Collector(number(given.get("began"))), []
+    for it in given["items"]:
+        kind, key = (it.get("kind"), it.get("key")) if isinstance(it, dict) else (None, None)
+        item = {"kind": kind, "key": key, "at": number(it.get("at")) if kind else None}
+        if kind == "claude" and isinstance(key, str) and isinstance(it.get("text"), str):
+            item["text"] = it["text"]
+            found.reply(item, cwd)
+            found.sent[key] = handed_over(it["files"], None) if isinstance(it.get("files"), list) else []
+        elif kind == "tool" and isinstance(key, str):
+            made = []
+            for e in it["edited"][:NAMED_MAX] if isinstance(it.get("edited"), list) else ():
+                if isinstance(e, dict):
+                    made += found.edited(e.get("path"), e["text"] if isinstance(e.get("text"), str) else None)
+            if isinstance(it.get("output"), str):
+                made += new_ones(it["output"], cwd)
+            found.steps[key] = made
+        elif kind != "you":
+            continue
+        items.append(item)
+    return {"ok": True, "lines": [i for i in found.place(items) if i["kind"] == "made"][-LINES_MAX:]}
 
 
 # ---------------------------------------------------------------- unfolded (pane.py --made)
@@ -564,17 +646,19 @@ def bring(home, host, path, ask):
 
 def show(transcript, path, step=None, as_file=False, offset=None):
     """--made: a file the chat made, unfolded. A picture: {"ok", "type": "picture", "mime",
-    "data" (base64), "size"}; a page or a plan: {"ok", "type", "text" (its first lines),
-    "cut" (there's more), "size"}. Only a picture, a page or Markdown the transcript names,
-    a plain file of at most PICTURE_SHOW_MAX (an SVG: SVG_SHOW_MAX; a text: its first
-    TEXT_SHOW_BYTES); else {"ok": False, "message", "gone"|"big": True}. step (a Read's
+    "data" (base64), "size"}, a PDF the same ("type": "file"); a page or a plan: {"ok", "type",
+    "text" (its first lines), "cut" (there's more), "size"}. Only a picture, a PDF, a page or
+    Markdown the transcript names (transcript None: another coding agent's chat, which Talpy
+    Chat's core has in memory; it asks only for a file --named gave a line), a plain file of at
+    most PICTURE_SHOW_MAX (an SVG: SVG_SHOW_MAX; a PDF, which has to begin as one: PDF_SHOW_MAX;
+    a text: its first TEXT_SHOW_BYTES), and a link only to a file of its kind; else {"ok": False, "message", "gone"|"big": True}. step (a Read's
     tool call): the picture Claude saw there, from the transcript, whatever became of the
     file since ("seen": True). as_file (Plasma's, this computer's file as it is now): a
     picture's "file" (its path, once it's known to be a plain file within the cap, so
     Qt's image reader is never given a pipe) in place of its bytes. A video: only its type
     with as_file (pane.py: to_play), or, on an SSH host, its part from offset (part_of)."""
     if step is not None:
-        found = seen_in(transcript, step) if isinstance(step, str) and STEP_ID.match(step) else None
+        found = seen_in(transcript, step) if transcript is not None and isinstance(step, str) and STEP_ID.match(step) else None
         if found is None:
             return {"ok": False, "gone": True, "message": "It isn't in the chat's transcript anymore"}
         if len(found[1]) > PICTURE_SHOW_MAX * 4 // 3 + 4:
@@ -586,39 +670,37 @@ def show(transcript, path, step=None, as_file=False, offset=None):
         return {"ok": True, "type": "picture", "mime": found[0], "data": found[1], "size": size, "seen": True}
     if not isinstance(path, str) or not path.startswith("/") or "\0" in path or os.path.normpath(path) != path:
         return not_made()
-    what = document_of(path)
-    if what is None or not named_in(transcript, path):
+    what = kind_of(path)
+    if what is None or transcript is not None and not named_in(transcript, path):
         return not_made()
     if what == "video":
         if offset is not None:
             return part_of(path, offset)
         return {"ok": True, "type": what} if as_file else {"ok": False, "message": "It plays in your video player"}
-    ext = os.path.splitext(path)[1].lower()
+    # (a link's own name says nothing of the file it leads to: a project's notes.md can lead to your keys, so that
+    # one has to be of the kind too, and it's the one read)
+    ext, real = os.path.splitext(path)[1].lower(), os.path.realpath(path)
+    if kind_of(real) != what:
+        return {"ok": False, "message": "It leads to a file that isn't " + {"picture": "a picture", "file": "a PDF"}.get(what, "a document")}
+    whole = {**PICTURES, **FILES}.get(ext)   # (its MIME type: all of it is shown, or none; a text: its first lines)
+    most = PDF_SHOW_MAX if what == "file" else SVG_SHOW_MAX if ext == ".svg" else PICTURE_SHOW_MAX
     if what == "picture" and as_file:
-        found = plain_size(path)
-        if isinstance(found, int) and found > (SVG_SHOW_MAX if ext == ".svg" else PICTURE_SHOW_MAX):
-            return {"ok": False, "big": True, "message": f"It's too big to show here (a file of {max(1, round(found / (1 << 20)))} MB)"}
+        found = plain_size(real)
         if isinstance(found, int):
-            return {"ok": True, "type": what, "mime": PICTURES[ext], "file": path, "size": found}
+            return too_big(found) if found > most else {"ok": True, "type": what, "mime": whole, "file": path, "size": found}
         data, other = None, found
-    elif what == "picture":
-        data, other = td.bytes_to_compare(path, SVG_SHOW_MAX if ext == ".svg" else PICTURE_SHOW_MAX)
     else:
-        # (a link's own name says nothing of the file it leads to: a project's notes.md can lead to your keys, so that
-        # one has to be a document of the kind too, and it's the one read)
-        real = os.path.realpath(path)
-        if document_of(real) != what:
-            return {"ok": False, "message": "It leads to a file that isn't a document"}
-        data, other = td.bytes_to_compare(real, TEXT_SHOW_BYTES, head=True)
-    if data is None:
+        data, other = td.bytes_to_compare(real, most) if whole else td.bytes_to_compare(real, TEXT_SHOW_BYTES, head=True)
+    if data is None:   # (none of it read: why)
         if other == td.NOT_PLAIN:
             return {"ok": False, "message": "It isn't a plain file"}
         if other:
             return {"ok": False, "big": True, "message": f"It's too big to show here ({other})"}
         return {"ok": False, "gone": True, "message": "It isn't there anymore"}
-    if what == "picture":
-        return {"ok": True, "type": what, "mime": PICTURES[ext], "data": base64.b64encode(data).decode("ascii"),
-                "size": len(data)}
+    if what == "file" and not data.startswith(b"%PDF-"):
+        return {"ok": False, "message": "It isn't a PDF"}
+    if whole:
+        return {"ok": True, "type": what, "mime": whole, "data": base64.b64encode(data).decode("ascii"), "size": len(data)}
     text = data.decode("utf-8", "replace")
     if len(data) >= TEXT_SHOW_BYTES:
         text = text.rsplit("\n", 1)[0]   # (no line cut in the middle)

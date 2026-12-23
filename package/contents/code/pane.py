@@ -164,7 +164,13 @@ its permission prompt and its review.
         it's known to be a plain file, an SSH host's or one Claude saw a copy.
         A video: always --as-file, a file in Talpy Den's folder that the chat's
         page may play from (made.py to_play; an SSH host's: bring, its parts
-        asked for there with --offset)
+        asked for there with --offset). A PDF: its bytes, as a picture's. CHAT "-":
+        another coding agent's chat, a file of its lines (--named: the caller asks for
+        no other)
+  --named - --text ITEMS
+        the lines another coding agent's chat has for the files it made or names,
+        as --conversation gives Claude's: ITEMS, what Talpy Chat has of it in
+        memory (JSON: made.py lines_of). {"ok", "lines"}. No chat is read
   --type-in CHAT --text T [--session ID] [--profile P] [--no-copy]
         a command that needs Claude's own panel (commands.py), put in the
         chat's own prompt for you to press Enter there: typed into its tmux
@@ -708,8 +714,8 @@ def conversation_items(lines, pictures=None, ends=None, so_far=None, found=None,
     question or a plan Claude asked has "asked" (asked_of), and your answer
     to it, or your note to a No, comes after it as yours (your_answer). A
     command you ran (/compact, !ls) is yours with "command" (commands.py:
-    what it printed on it). A picture, a plan or a page a step made, or a
-    picture a reply names, comes right after it as {"kind": "made"} (made.py).
+    what it printed on it). A picture, a plan or a page a step made, or a file
+    a reply names, comes right after it as {"kind": "made"} (made.py).
     Entries of subagents (sidechains) aren't in it. ends: a dict given gets
     how the last turn ended (replies.TurnEnd.result); so_far: one given gets
     Claude's turn so far ("turn": turns.TurnSoFar, also how full its context is);
@@ -978,6 +984,16 @@ def tail_lines(path, size, nbytes):
     return lines, whole, start
 
 
+BEGAN_BYTES = 256 << 10   # (of a transcript's start: its first entries have no time, or a long prompt)
+
+
+def began_at(path):
+    """When a chat began (ms): the first time its transcript has; None: none in its first BEGAN_BYTES."""
+    data = td.read_plain(path, BEGAN_BYTES, head=True) or b""
+    hit = re.search(rb'"timestamp":\s*"([^"\\]{10,40})"', data)
+    return td.to_ms(hit.group(1).decode("ascii", "replace")) if hit else None
+
+
 REACH_ABOVE = 3  # items shown above a message --reach goes to
 
 
@@ -1014,7 +1030,7 @@ def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, 
     import made
     while True:
         lines, whole, start = tail_lines(path, size, nbytes)
-        found = made.Collector()
+        found = made.Collector(lambda: began_at(path))
         if away is not None:
             away.again()   # (read again from further back: followed again)
         items = conversation_items(lines, pictures, ends, so_far, found, away, agent, whole)
@@ -1118,7 +1134,7 @@ def conversation_slice(path, key, above, below, pictures=None):
     back = ahead = SLICE_BYTES
     while True:
         lines, start, end = window_lines(path, size, begins - back, (ends if ends >= 0 else size) + ahead)
-        found = made.Collector()
+        found = made.Collector(lambda: began_at(path))
         items = conversation_items(lines, pictures, None, {}, found, None, False, start == 0)
         n = next((i for i, item in enumerate(items) if item.get("key") == key), -1)
         if n < 0:   # (its whole line was read: no item of it, none further either)
@@ -3570,7 +3586,7 @@ def side_question(home, extra_dirs, cache_root, chat_id, host, profile_key, ques
 # (each is ~10-40 ms more to send and compile there); any other action gets them all
 ACTION_MODULES = {
     "--conversation": ("reply_words.py", "replies.py", "commands.py", "turns.py", "chatpick.py", "made.py", "shells.py"),
-    "--made": ("made.py",), "--bookmark": (), "--side-question": ("side.py",),
+    "--made": ("made.py",), "--named": ("made.py",), "--bookmark": (), "--side-question": ("side.py",),
     "--complete": ("commands.py",), "--replies": ("reply_words.py", "replies.py"),
     "--reply-text": ("reply_words.py", "replies.py"), "--hide-reply": ("reply_words.py", "replies.py"),
     "--set-options": ("chatpick.py",),
@@ -3644,7 +3660,7 @@ def main(argv=None):
     after, off, remote, pretty, source, expect, text_file, wait = False, False, False, False, None, None, None, 0.0
     actions = ("--conversation", "--send", "--answer", "--keys", "--review", "--compare", "--undo", "--commit", "--reviewed",
                "--relay", "--live", "--oldest", "--shortcuts", "--complete", "--start", "--interrupt", "--replies", "--asks",
-               "--hide-reply", "--type-in", "--reply-text", "--set-options", "--bookmark", "--made",
+               "--hide-reply", "--type-in", "--reply-text", "--set-options", "--bookmark", "--made", "--named",
                "--side-question", "--trust-folder", "--remote-control")
     osd, suggest, no_copy, keep_copy, as_file, made_path, step, offset = False, False, False, False, False, None, None, None
     cwd, model, effort, mode, plan, plan_profile, key = None, None, None, None, None, None, None
@@ -3949,13 +3965,16 @@ def main(argv=None):
             result = chatpick.set_options(home, config_dirs, profile, target, model, effort, prefix=prefix)
         elif action == "--made":
             import made   # (a module of its own, as replies.py: compiled once and kept)
-            found = find_transcript(home, config_dirs, target, profile)[1] if td.valid_id(target) else None
-            result = made.show(found, made_path, step, as_file and not remote, offset if remote else None) if found is not None \
+            found = find_transcript(home, config_dirs, target, profile)[1] if target != "-" and td.valid_id(target) else None
+            result = made.show(found, made_path, step, as_file and not remote, offset if remote else None) if found is not None or target == "-" \
                 else {"ok": False, "missing": True, "message": NO_CHAT}
             if result.get("ok") and result.get("type") == "video" and not remote:   # (a file the chat's page may play)
                 result = made.to_play(home, made_path)
             elif as_file and not remote:   # (what Claude saw, as a file here, for Plasma's Talpy Chat)
                 result = made.keep_copy(str(td.images_dir(home)), f"\0{target}\0{step or made_path}", result)
+        elif action == "--named":
+            import made
+            result = made.lines_of(text)
         elif action == "--type-in":
             result = type_in(home, config_dirs, profile, target, text, session, copy=not (remote or no_copy))
         elif action == "--answer":

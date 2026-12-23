@@ -3,6 +3,7 @@ items and --made): pictures, plans and pages under the steps and replies that
 made or named them, folded; unfolded, one file the transcript names, capped."""
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import base64
+import json
 import os
 import sys
 import time
@@ -261,6 +262,44 @@ class MadeItemsTests(MadeFixture):
                           for i in items if i["kind"] == "made"],
                          [(True, "demo.mp4", "file", True, str(new), 5), (False, "old.mp4", "file", True, str(old), 5)])
 
+    def test_pdfs_a_reply_names(self):
+        """By any path, there, and made or changed since the chat began: a manual that lay there before has none, nor
+        has one a command's output names."""
+        old, new, early = self.folder / "manual.pdf", self.folder / "build/thesis.pdf", self.home / "first-turn.pdf"
+        for f in (old, new, early):
+            f.parent.mkdir(exist_ok=True)
+            f.write_bytes(b"%PDF-1.7 bytes")
+        (self.folder / "folder.pdf").mkdir()
+        os.utime(old, (self.t - 60, self.t - 60))
+        os.utime(early, (self.at(1), self.at(1)))   # (an earlier turn's: since the chat began, not only this turn)
+        items = self.items(
+            text_reply("Working on it.", self.at(1), "r1", stop="end_turn"),
+            prompt("and now?", self.at(20), cwd=self.cwd),
+            tool_use("b1", "Bash", {"command": "latexmk"}, self.at(21), "m1"),
+            tool_result("b1", self.at(22), text="Output written on build/thesis.pdf (112 pages)."),
+            text_reply(f"Built `build/thesis.pdf` from manual.pdf; {early}, folder.pdf and nowhere.pdf too. Again: build/thesis.pdf",
+                       self.at(23), "r2", stop="end_turn"))
+        self.assertEqual(self.made(items), [("r2/made/0", "r2", "thesis.pdf", "file", str(new), 14, False),
+                                            ("r2/made/2", "r2", "first-turn.pdf", "file", str(early), 14, False)])
+
+    def test_when_a_chat_began_is_looked_up_only_for_a_pdf(self):
+        """From its transcript's first entries, also where only its end is read."""
+        paper, before = self.folder / "paper.pdf", self.folder / "before.pdf"
+        for f, at in ((paper, self.at(5)), (before, self.t - 60)):
+            f.write_bytes(b"%PDF-")
+            os.utime(f, (at, at))
+        entries = [text_reply("word " * 200, self.at(1), f"r{n}") for n in range(40)]
+        with mock.patch.object(pane, "began_at", wraps=pane.began_at) as looked:
+            self.items(*entries, text_reply("No file.", self.at(9), "e1", stop="end_turn"))
+            looked.assert_not_called()
+            self.chat(prompt("go", self.t, cwd=self.cwd), *[dict(e, cwd=self.cwd) for e in entries],
+                      dict(text_reply("In paper.pdf and before.pdf", self.at(10), "e2", stop="end_turn"), cwd=self.cwd))
+            with mock.patch.object(pane, "PANE_TAIL_BYTES", 2000):
+                items, more = pane.conversation(self.transcript, limit=1)
+            self.assertTrue(more)
+            looked.assert_called_once()
+        self.assertEqual([i["made"]["path"] for i in items if i["kind"] == "made"], [str(paper)])
+
     def test_the_files_claude_sent_you(self):
         """SendUserFile: each file of a kind Talpy Chat shows, under the step, also one gone since."""
         video, shot, paper, page = (self.folder / n for n in ("demo.webm", "shot.png", "paper.pdf", "page.html"))
@@ -406,6 +445,133 @@ class ShowMadeTests(MadeFixture):
         self.assertEqual(Path(got["file"]).stat().st_mode & 0o777, 0o600)
         with mock.patch("remote.host_answer", return_value=dict(answer)):   # (VS Code's: the bytes)
             self.assertEqual(self.cli("--made", SID, "--path", "/srv/app/shot.png", "--host", "devbox")["data"], answer["data"])
+
+
+    def test_a_pdf_comes_as_its_bytes(self):
+        paper, fake, other, key = (self.folder / n for n in ("paper.pdf", "fake.pdf", "link.pdf", "secret.key"))
+        paper.write_bytes(b"%PDF-1.7\nbytes")
+        write(key, "SECRET")
+        write(fake, "SECRET")
+        other.symlink_to(key)
+        self.chat(prompt("go", self.t, cwd=self.cwd), text_reply("paper.pdf fake.pdf link.pdf", self.at(1), "r1", stop="end_turn"))
+        got = self.show(paper)
+        self.assertEqual((got["ok"], got["type"], got["mime"], got["size"]), (True, "file", "application/pdf", 14))
+        self.assertEqual(base64.b64decode(got["data"]), b"%PDF-1.7\nbytes")
+        self.assertEqual(self.show(fake), {"ok": False, "message": "It isn't a PDF"})
+        self.assertEqual(self.show(other), {"ok": False, "message": "It leads to a file that isn't a PDF"})
+        with mock.patch.object(made, "PDF_SHOW_MAX", 10):
+            self.assertEqual(self.show(paper).get("big"), True)
+        paper.unlink()
+        os.mkfifo(paper)
+        self.assertEqual(self.show(paper)["message"], "It isn't a plain file")
+        # (one as big as may come fits in a host's answer)
+        import remote
+        self.assertLess(made.PDF_SHOW_MAX * 4 // 3 + 1000, remote.ANSWER_MAX)
+
+    def test_a_picture_that_is_a_link_leads_to_a_picture(self):
+        key, link = self.folder / "secret.key", self.folder / "logo.png"
+        write(key, "SECRET")
+        link.symlink_to(key)
+        self.chat(prompt("go", self.t, cwd=self.cwd), text_reply(f"See {link}", self.at(1), "r1", stop="end_turn"))
+        for more in ((), ("--as-file",)):
+            self.assertEqual(self.show(link, *more), {"ok": False, "message": "It leads to a file that isn't a picture"})
+        link.unlink()
+        link.symlink_to(self.png)
+        self.assertEqual(self.show(link)["ok"], True)
+
+
+class AgentLinesTests(MadeFixture):
+    """pane.py --named: the lines of another coding agent's chat, from what Talpy Chat has of it in memory; and
+    --made - for one of them (the core asks only for one it listed)."""
+
+    def named(self, *items, **more):
+        said = json.dumps({"cwd": self.cwd, "began": int(self.t * 1000), "items": list(items), **more})
+        got = self.cli("--named", "-", "--text", said)
+        self.assertTrue(got["ok"], got)
+        return got["lines"]
+
+    def ms(self, n):
+        return int(self.at(n) * 1000)
+
+    def test_a_reply_and_steps_get_the_lines_claudes_do(self):
+        shot, page, plan, notes, readme, paper, old = (self.folder / n for n in (
+            "out/shot.png", "site/index.html", ".claude/plans/api.md", "notes.md", "README.md", "paper.pdf", "old.pdf"))
+        for f in (shot, page, plan, notes, readme, paper, old):
+            write(f, "%PDF-")
+        os.utime(old, (self.t - 60, self.t - 60))
+        lines = self.named(
+            {"kind": "you", "at": self.ms(0)},
+            {"kind": "tool", "key": "tool/e1", "at": self.ms(1), "edited": [
+                {"path": str(page)}, {"path": str(plan), "text": "# The API\n\nWords."}, {"path": str(readme)},
+                {"path": str(self.folder / "app.ts")}, {"path": str(self.folder / "gone.svg")}]},
+            {"kind": "tool", "key": "tool/b1", "at": self.ms(2), "output": f"saved {shot} and paper.pdf"},
+            {"kind": "claude", "key": "acp-3", "at": self.ms(3),
+             "text": f"In `out/shot.png`, paper.pdf (not old.pdf), README.md and {notes}."})
+        self.assertEqual([(i["kind"], i["key"], i["of"], i["text"], i["made"]["type"], i["made"]["path"], i["made"].get("gone", False)) for i in lines], [
+            ("made", "tool/e1/made/0", "tool/e1", "index.html", "page", str(page), False),
+            ("made", "tool/e1/made/1", "tool/e1", "Plan: The API", "plan", str(plan), False),
+            ("made", "tool/e1/made/2", "tool/e1", "gone.svg", "picture", str(self.folder / "gone.svg"), True),
+            ("made", "tool/b1/made/0", "tool/b1", "shot.png", "picture", str(shot), False),
+            ("made", "acp-3/made/1", "acp-3", "paper.pdf", "file", str(paper), False),
+            ("made", "acp-3/made/3", "acp-3", "notes.md", "plan", str(notes), False)])
+        # (when it began isn't known, a chat the agent had before Talpy Den did: a PDF that's there)
+        said = {"kind": "claude", "key": "r", "at": None, "text": "old.pdf"}
+        self.assertEqual([[i["made"]["path"] for i in self.named(said, began=b)] for b in (None, self.ms(0))], [[str(old)], []])
+
+    def test_files_it_hands_over(self):
+        """A resource_link's: any Markdown and a PDF from before the chat too, a file gone said so; once, though the reply names it."""
+        old, notes = self.folder / "the paper.pdf", self.folder / "notes.md"
+        write(old, "%PDF-")
+        write(notes, "# N")
+        os.utime(old, (self.t - 60, self.t - 60))
+        gone = str(self.folder / "gone.pdf")
+        lines = self.named({"kind": "you", "at": self.ms(0)},
+                           {"kind": "claude", "key": "r", "at": self.ms(1), "text": f"Here: `{notes}`",
+                            "files": [str(old), str(notes), gone, str(self.folder / "run.sh"), "rel.pdf", 7]})
+        self.assertEqual([(i["made"]["path"], i["made"].get("gone", False)) for i in lines],
+                         [(str(old), False), (str(notes), False), (gone, True)])
+
+    def test_an_answer_never_grows_with_what_an_agent_says(self):
+        for n in range(made.NAMED_MAX + 5):
+            write(self.folder / f"p{n}.png", "x")
+        flood = " ".join(f"p{n}.png" for n in range(made.NAMED_MAX + 5))
+        most = made.LINES_MAX // made.NAMED_MAX + 5
+        turns = [x for n in range(most) for x in ({"kind": "you", "at": self.ms(n)}, {"kind": "claude", "key": f"r{n}", "at": self.ms(n), "text": flood})]
+        lines = self.named(*turns)
+        self.assertEqual(len(lines), made.LINES_MAX)
+        self.assertEqual(lines[-1]["key"], f"r{most - 1}/made/{made.NAMED_MAX - 1}")   # (the newest)
+
+    def test_what_isnt_as_said_is_left_out_never_an_error(self):
+        write(self.folder / "a.png", "x")
+        good = {"kind": "claude", "key": "r", "at": None, "text": "a.png"}
+        for bad in (None, 7, [], {}, {"kind": "claude"}, {"kind": "claude", "key": 3, "text": "a.png"}, {"kind": "claude", "key": "x", "text": ["a.png"]},
+                    {"kind": "tool", "key": "x", "edited": "a.png"}, {"kind": "tool", "key": "x", "edited": [None, {"path": 3}, {"path": "a.png"}]},
+                    {"kind": "tool", "key": "x", "output": 3}, {"kind": "claude", "key": "x", "files": "a.png"}, {"kind": "made", "key": "x"}):
+            self.assertEqual([i["key"] for i in self.named(bad, good)], ["r/made/0"], bad)
+        for said in ("", "x", "[]", "{}", '{"items": 3}', '{"items": [], "cwd": 3, "began": "x"}'):
+            got = self.cli("--named", "-", "--text", said)
+            self.assertEqual((got["ok"], got.get("lines")), (True, []) if said.startswith('{"items": []') else (False, None), said)
+
+    def test_unfolded_one_is_checked_as_claudes(self):
+        """The core listed it; still only a plain file of a kind Talpy Chat shows, a link's end too, and capped."""
+        key, notes, link, page = (self.folder / n for n in ("secret.key", "notes.md", "link.md", "page.html"))
+        write(key, "SECRET")
+        write(notes, "# N")
+        write(page, "<script>1</script>")
+        link.symlink_to(key)
+        show = lambda path: self.cli("--made", "-", "--path", str(path))   # noqa: E731
+        self.assertEqual((show(notes)["ok"], show(notes)["text"], show(page)["type"]), (True, "# N", "page"))
+        for path in (key, link, "notes.md", str(self.folder) + "/x/../notes.md", str(notes) + "\0", "/dev/zero", "/proc/self/environ"):
+            got = show(path)
+            self.assertFalse(got["ok"], path)
+            self.assertNotIn("SECRET", str(got))
+        self.assertFalse(self.cli("--made", "-", "--path", str(notes), "--step", "r1")["ok"])   # (no transcript to look in)
+
+    def test_on_a_host_what_was_said_goes_on_its_stdin(self):
+        with mock.patch("remote.host_answer", return_value={"ok": True, "lines": []}) as asked:
+            self.assertEqual(self.cli("--named", "-", "--text", "{}", "--host", "devbox"), {"ok": True, "lines": []})
+        self.assertEqual(asked.call_args[0][1], ["--named", "-", "--text", "{}"])
+        self.assertEqual(asked.call_args[1]["also"], ("made.py",))
 
 
 class ShowVideoTests(MadeFixture):
