@@ -663,11 +663,11 @@ test("Open and Save as on a picture: this computer's file, else its copy here; s
       // Escape: nothing; a file the conversation doesn't show: not even a dialog
       here.fake.answer.saveTo = () => undefined;
       surface.say({ type: "saveMade", path: shot });
-      surface.say({ type: "saveMade", path: "/etc/passwd" });
+      surface.say({ type: "saveMade", path: "/usr/share/logo.png" });
       await until(() => here.fake.recorded.saves.length === 2, 3000);
       await tick();
       assert.equal(here.fake.recorded.saves.length, 2);
-      assert.equal(surface.of("result").length, 1);
+      assert.deepEqual(surface.of("result").slice(1).map((r) => [r.kind, r.ok, r.message]), [["saveMade", false, "Couldn't save it: it isn't a file this chat made"]]);
     } finally {
       here.panes.dispose();
     }
@@ -1735,7 +1735,7 @@ const pastPlaces = (sliced: (args: string[]) => Promise<Record<string, unknown>>
   };
   const last = (s: (typeof surfaces.opened)[number]) => s.of("conversation").at(-1)!.answer as unknown as Record<string, any>;
   const keys = (s: (typeof surfaces.opened)[number]) => (last(s).items as { key: string }[]).map((it) => it.key);
-  return { surfaces, panes, ref: chatRefOf(row), slices, reads, step, last, keys };
+  return { fake, surfaces, panes, ref: chatRefOf(row), slices, reads, step, last, keys };
 };
 const pastItems = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => ({ kind: "you", key: `old${from + i}`, text: "x", at: NOW }));
 
@@ -1775,6 +1775,35 @@ test("a bookmark further back than the newest part: the past view around it, in 
     assert.deepEqual(["past" in last(tile), keys(tile)], [false, keys(window)]);
     await step();
     assert.equal("past" in last(tile), false);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// What Claude made in the past view unfolds, opens and is saved as in the newest part; a file neither shows: said so
+test("a picture in the past view opens and is saved; back at the newest part, it isn't one the chat shows any more", async () => {
+  const { surfaces, panes, ref, fake } = pastPlaces(() => ({
+    ok: true, found: true, earlier: true, later: true,
+    items: [...pastItems(4998, 5003), { kind: "made", key: "old5000/made/0", of: "old5000", at: NOW, text: "chart.png", made: { type: "picture", name: "chart.png", size: 4, path: "/w/chart.png" } }],
+  }));
+  const said = () => surface.of("result").map((r) => [r.kind, r.ok, r.message]);
+  panes.open(ref);
+  const [surface] = surfaces.opened;
+  try {
+    surface.say({ type: "ready" });
+    await tick();
+    surface.say({ type: "reach", key: "old5000" });
+    await until(() => surface.of("conversation").some((c) => "past" in (c.answer as object)), 2000);
+    surface.say({ type: "made", id: 1, path: "/w/chart.png" });
+    surface.say({ type: "openMade", path: "/w/chart.png" });
+    surface.say({ type: "saveMade", path: "/w/chart.png" });
+    await until(() => surface.of("made").length > 0 && fake.recorded.files.length > 0 && fake.recorded.saves.length > 0, 2000);
+    assert.deepEqual([surface.of("made").map((m) => m.ok), fake.recorded.files, fake.recorded.saves.length, said()], [[true], ["/w/chart.png"], 1, []]);
+    surface.say({ type: "latest" });
+    await tick();
+    surface.say({ type: "openMade", path: "/w/chart.png" });
+    await tick();
+    assert.deepEqual([fake.recorded.files.length, said()], [1, [["openMade", false, "Couldn't open it: it isn't a file this chat made"]]]);
   } finally {
     panes.dispose();
   }
@@ -2661,6 +2690,8 @@ test("an agent's Talpy Chat never runs pane.py with its chat's id: each action i
     const subagents = "Subagents are available for Claude Code chats only.";
     const review = "Diff, Undo, Commit and Mark reviewed are available for Claude Code chats only.";
     assert.deepEqual(results(), [
+      ["openMade", false, "Couldn't open it: it isn't a file this chat made"],
+      ["saveMade", false, "Couldn't save it: it isn't a file this chat made"],
       ["options", false, "Claude Agent has no such setting."],
       ["typein", false, "/config is available for Claude Code chats only."],
       ["openPlan", false, "Opening the plan this chat made is available for Claude Code chats only."],

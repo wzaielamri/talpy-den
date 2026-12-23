@@ -32,7 +32,7 @@ import type { ChatReader, ReadPlace } from "./chatReader";
 import type { Dashboard } from "./dashboard";
 import type { Disposable } from "./events";
 import { findPaneRow } from "./shared/model";
-import { madeOf, shownUpTo, sidesOf, stampFresher } from "./shared/pane";
+import { madeOf, shownUpTo, sidesOf, stampFresher, type PaneItem } from "./shared/pane";
 
 export const LIMIT = 120;
 export const LIMIT_MAX = 2000;
@@ -74,7 +74,7 @@ export class ChatRead implements ChatReader {
   // (an SSH host's chat its host's watcher says was written there: read at most once per gap, 5 s or twice the last
   // read, and the last change of a burst too; loadWritten)
   writtenGap = 5000;
-  made: ReturnType<typeof madeOf> = madeOf([]); // (the files and Read steps the conversation shows as made)
+  private items: PaneItem[] = []; // (the newest part's, as last read)
   private readonly places = new Set<ReadPlace>();
   private stamp = "";
   private readonly wants = new Map<ReadPlace, number>(); // (how far back each place wants it read)
@@ -121,6 +121,11 @@ export class ChatRead implements ChatReader {
   // How far back it's read: as far as the place that wants the most wants it
   get limit(): number {
     return Math.max(LIMIT, ...this.wants.values());
+  }
+
+  // The files and Read steps its places show as made: the newest part's, and each past view's
+  get made(): ReturnType<typeof madeOf> {
+    return madeOf([...this.items, ...[...this.pasts.values()].flatMap((p) => p.items as PaneItem[])]);
   }
 
   // A place that shows the chat now (its first answer says what it did since a window last showed it); one whose page
@@ -415,7 +420,7 @@ export class ChatRead implements ChatReader {
     if (r.ok && !stampFresher(r.stamp, this.stamp, this.limit)) return false;
     if (r.ok && typeof r.stamp === "string") this.stamp = r.stamp;
     if (r.ok && Array.isArray(r.items)) {
-      this.made = madeOf(r.items); // (what a place may unfold: madeOf)
+      this.items = r.items; // (what a place may unfold: made)
       this.shownUpTo = shownUpTo(r.items, this.shownUpTo);
     }
     // (its side questions, each only as what it can be)

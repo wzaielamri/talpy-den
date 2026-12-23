@@ -1707,9 +1707,12 @@ class Pane implements Disposable, ReadPlace {
 
   // A made file as a file here, to open or save: this computer's own, as it is; a picture of an SSH host's chat, or one
   // Claude saw (a Read's step) that isn't here any more, as a copy kept here (pane.py --made --as-file, as Plasma's Talpy
-  // Chat shows it: a picture of at most 8 MB, an SVG 2 MB; kept in Talpy Den's pictures folder, gone after 30 days)
-  private async madeHere(file: string, step: string | undefined): Promise<{ file: string } | { message: string }> {
-    if (this.agentChat) return { message: "it isn't a file this chat made" }; // (pane.py reads Claude's transcripts)
+  // Chat shows it: a picture of at most 8 MB, an SVG 2 MB; kept in Talpy Den's pictures folder, gone after 30 days). Only
+  // one the conversation shows, as its page names it (asked: the step it says)
+  private async madeHere(file: string, asked: unknown): Promise<{ file: string } | { message: string }> {
+    const shown = this.read.made;
+    if (this.agentChat || !shown.paths.has(file)) return { message: "it isn't a file this chat made" }; // (pane.py reads Claude's transcripts)
+    const step = typeof asked === "string" && shown.steps.has(asked) ? asked : undefined;
     if (!this.host && (!step || (await fs.promises.stat(file).catch(() => null))?.isFile())) return { file };
     if (!MADE_PICTURE.test(file) && !MADE_VIDEO.test(file)) return { message: "it's on the SSH host" };
     const r = await this.owner.ext.backend.pane([
@@ -2216,8 +2219,9 @@ class Pane implements Disposable, ReadPlace {
         // checks the transcript names it, and caps it); a picture as a data: URL, which the tab's CSP allows; a video by
         // the address of its file in Talpy Den's folder, which pane.py puts there (nothing elsewhere has one)
         if (typeof m.id !== "number" || typeof m.path !== "string") break;
-        const step = typeof m.step === "string" && this.read.made.steps.has(m.step) ? m.step : undefined;
-        if (this.agentChat || !this.read.made.paths.has(m.path) || (m.step !== undefined && !step)) {
+        const shown = this.read.made;
+        const step = typeof m.step === "string" && shown.steps.has(m.step) ? m.step : undefined;
+        if (this.agentChat || !shown.paths.has(m.path) || (m.step !== undefined && !step)) {
           this.post({ type: "made", id: m.id, ok: false, message: "Not a file this chat made" });
           break;
         }
@@ -2240,9 +2244,8 @@ class Pane implements Disposable, ReadPlace {
         // this computer's: a picture in VS Code's image viewer (the app: the system's), a plan in its editor, a page in
         // your browser, a video or a PDF in its app (by its file: URL, as the host opens a link); an SSH host's picture or
         // video, or a picture Claude saw that isn't here any more, from its copy here (madeHere)
-        if (typeof m.path !== "string" || !this.read.made.paths.has(m.path)) break;
-        const step = typeof m.step === "string" && this.read.made.steps.has(m.step) ? m.step : undefined;
-        const here = await this.madeHere(m.path, step);
+        if (typeof m.path !== "string") break;
+        const here = await this.madeHere(m.path, m.step);
         if ("message" in here) this.result("openMade", { ok: false, message: `Couldn't open it: ${here.message}` });
         else if (/\.(png|jpe?g|gif|webp|svg|md|markdown)$/i.test(here.file)) await services.openFile(here.file);
         else await services.openExternal(pathToFileURL(here.file).href);
@@ -2251,11 +2254,10 @@ class Pane implements Disposable, ReadPlace {
       case "saveMade": {
         // a picture or a video saved as…: the save dialog in your Downloads folder, with its name; copied there (an SSH host's
         // from its copy here: madeHere). Saved, or why not, said under the box
-        if (typeof m.path !== "string" || !this.read.made.paths.has(m.path)) break;
+        if (typeof m.path !== "string") break;
         const video = MADE_VIDEO.test(m.path);
         if (!video && !MADE_PICTURE.test(m.path)) break;
-        const step = typeof m.step === "string" && this.read.made.steps.has(m.step) ? m.step : undefined;
-        const here = await this.madeHere(m.path, step);
+        const here = await this.madeHere(m.path, m.step);
         if ("message" in here) {
           this.result("saveMade", { ok: false, message: `Couldn't save it: ${here.message}` });
           break;
