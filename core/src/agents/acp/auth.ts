@@ -120,12 +120,12 @@ const KEY_STEPS: Readonly<Record<string, { methodId: string; how: string; own: b
 };
 
 /** What to do first for an agent's sign-in with an API key, and its own command in a terminal, where the key goes there
- * (launch: how it starts); undefined: another way to sign in, or an agent whose own place for a key isn't known */
-export function keyStepOf(agent: string, a: AuthAction, launch: Launch | undefined): { how: string; own: Extract<AuthAction, { kind: "terminal" }> | null } | undefined {
+ * (launchOf: how it starts); undefined: another way to sign in, or an agent whose own place for a key isn't known */
+export function keyStepOf(agent: string, a: AuthAction, launchOf: () => Launch | undefined): { how: string; own: Extract<AuthAction, { kind: "terminal" }> | null } | undefined {
   const step = Object.hasOwn(KEY_STEPS, agent) ? KEY_STEPS[agent] : undefined;
   if (!step || a.kind !== "agent" || a.methodId !== step.methodId) return undefined;
-  const argv = step.own && launch ? ownCli(launch) : null;
-  return { how: step.how, own: argv ? terminalOf(a.methodId, a.label, argv, { ...launch!.env }) : null };
+  const launch = step.own ? launchOf() : undefined, argv = launch && ownCli(launch);
+  return { how: step.how, own: launch && argv ? terminalOf(a.methodId, a.label, argv, { ...launch.env }) : null };
 }
 
 // The agent's own command without its ACP arguments (its own command alone; a package runner's run of its package),

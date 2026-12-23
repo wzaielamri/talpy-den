@@ -2286,11 +2286,18 @@ export function recapText(st: ChatStats, costUsd?: number | null): string {
   return parts.join(" · ");
 }
 
+const MONEY = new Map<string, Intl.NumberFormat>(); // by currency: slow to make, and each row's tooltip needs one
+const MONEY_KEPT = 20;
+
 // What another agent says a chat cost so far, as words: "$0.42", "<$0.01", "CHF 1.20"; one counted in a unit of its
 // own, "12.5 credits"
 export function costText(c: ChatCost): string {
   const code = /^[a-z]{3}$/i.test(c.currency) ? c.currency.toUpperCase() : "";
-  const money = code ? new Intl.NumberFormat("en-US", { style: "currency", currency: code }) : null;
+  let money = code ? MONEY.get(code) : undefined;
+  if (code && !money) {
+    money = new Intl.NumberFormat("en-US", { style: "currency", currency: code });
+    if (MONEY.size < MONEY_KEPT) MONEY.set(code, money);
+  }
   const digits = money?.resolvedOptions().maximumFractionDigits ?? 2, least = 10 ** -digits;
   const put = (n: number) => (money ? money.format(n) : `${n.toLocaleString("en-US", { maximumFractionDigits: digits })} ${c.currency}`);
   return c.amount < least ? `<${put(least)}` : put(c.amount);

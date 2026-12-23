@@ -72,7 +72,7 @@ export class AgentSignIns {
       if (asked !== run || this.p.disposed()) return { ok: false, message: "" };
       return this.inTerminal(acp, id, machine, a, host);
     }
-    const key = keyStepOf(id, a, acp.lastLaunch(machine, id));
+    const key = keyStepOf(id, a, () => acp.lastLaunch(machine, id));
     if (key) {
       const terminal = "Open Terminal", go = "Continue";
       const asked = await this.p.host.message("info", `Sign in to ${name} with an API key`, {

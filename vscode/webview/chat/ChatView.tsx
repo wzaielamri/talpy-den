@@ -480,8 +480,8 @@ function rowsOf(list: HTMLElement, key: string): HTMLElement[] {
 // "Context 31% used" in the header: how far the chat's context has come toward where Claude compacts it
 // on its own, with a small bar, in the rows' colours (shared/pane.ts contextLevel); Plasma's
 // ContextPill.qml the same
-// (plain: another agent's chat, whose context has no Compact Now nor a handoff: its numbers alone, nothing to click, and
-// what who says the chat cost so far)
+// (plain: another agent's chat, whose context has no Compact Now nor a handoff: its numbers alone, nothing to click;
+// its tooltip has what the agent, who, says the chat cost so far)
 function ContextPill({ ctx, open, onOpen, plain = false, who }: { ctx: ContextLeft; open: boolean; onOpen: (tag: HTMLElement) => void; plain?: boolean; who: string }) {
   const used = contextUsed(ctx);
   if (plain)
