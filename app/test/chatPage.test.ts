@@ -438,6 +438,37 @@ describe("the chat's own menus are the dashboard's: their keys, the keyboard bac
   });
 });
 
+describe("dictating", () => {
+  test("at the five minutes the recorder keeps, it stops by itself, writes down what there is and says so", skip, async () => {
+    // (the recorder's own limit, and the page's)
+    const [recorder, chat] = [path.join(VSCODE, "..", "package", "contents", "code", "dictate.py"), path.join(VSCODE, "webview", "chat", "ChatView.tsx")]
+      .map((f) => fs.readFileSync(f, "utf8"));
+    assert.equal(/^LONGEST_S = (\d+)$/m.exec(recorder)?.[1], /^const DICTATE_MAX_S = (\d+);$/m.exec(chat)?.[1]);
+    await show("idle=1&where=background");
+    const asked = () => page.evaluate(() => (window as unknown as { asked: string[] }).asked);
+    await page.evaluate(() => {
+      const all: string[] = ((window as unknown as { asked: string[] }).asked = []);
+      addEventListener("harness-post", (e) => {
+        const m = (e as CustomEvent<{ type: string; action?: string }>).detail;
+        if (m.type === "dictate") all.push(m.action ?? "");
+      });
+      window.postMessage({ type: "dictation", state: "recording" }, "*");
+    });
+    await page.locator(".pane-mic.on", { hasText: /Stop: write it down · [12]s/ }).waitFor({ timeout: 4000 });
+    assert.deepEqual(await asked(), []);
+    await page.evaluate(() => {
+      const now = Date.now.bind(Date);
+      Date.now = () => now() + 299_000;
+    });
+    assert.ok(await until(async () => (await asked()).length === 1, 4000));
+    await awhile(1500);
+    assert.deepEqual(await asked(), ["toggle"], "once");
+    await page.evaluate(() => window.postMessage({ type: "dictation", state: "", text: "Fix week 53", message: "" }, "*"));
+    await page.locator(".pane-info", { hasText: "Stopped at five minutes" }).waitFor({ timeout: 2000 });
+    assert.equal(await page.locator("textarea.pane-reply").inputValue(), "Fix week 53 ");
+  });
+});
+
 describe("what a screen reader is told", () => {
   test("whose each message is, what the chat asks as it comes, and what couldn't be sent", skip, async () => {
     await show("idle=1&where=background");

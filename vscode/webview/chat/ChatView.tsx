@@ -145,6 +145,9 @@ function TurnMeta({ turn, shown }: { turn: TurnSoFar; shown: boolean }) {
   return <span class="pane-working-meta" title={turnHint(turn, now)}>{turnText(turn, now)}</span>;
 }
 
+// The longest a dictation records (dictate.py LONGEST_S: its recorder stops then)
+const DICTATE_MAX_S = 300;
+
 // Talpy Chat's right-click menu (Plasma's EditMenu.qml: the same items, words and keys): on the
 // conversation, Copy (what's selected), Copy message (as its Copy button) and Select all (every
 // message); on a picture Claude made or read, its Open and Save as… first (MadeLine's, and why not:
@@ -1401,7 +1404,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     return () => scrolls?.removeEventListener("scroll", close, true);
   }, [chipMenu, editMenu, ctxMenu]);
 
-  // The microphone: record, then whisper writes it down on this computer
+  // The microphone: record, then whisper writes it down on this computer. The recorder keeps DICTATE_MAX_S: once they're
+  // over, what there is is written down by itself, and the line under the box says so
   const [dictating, setDictating] = useState<"" | "starting" | "recording" | "writing" | "model" | "setup">("");
   const [recordedAt, setRecordedAt] = useState(0);
   const [offerModel, setOfferModel] = useState(""); // (the engine that needs one)
@@ -1409,9 +1413,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [, tickRecording] = useState(0);
   useEffect(() => {
     if (dictating !== "recording") return undefined;
-    const t = setInterval(() => tickRecording((n) => n + 1), 1000);
+    const t = setInterval(() => {
+      if (Date.now() - recordedAt < DICTATE_MAX_S * 1000) return tickRecording((n) => n + 1);
+      clearInterval(t);
+      post({ type: "dictate", action: "toggle" });
+      setInfo({ ok: true, message: "Stopped at five minutes. Dictate again to go on." });
+    }, 1000);
     return () => clearInterval(t);
-  }, [dictating]);
+  }, [dictating, recordedAt]);
 
   // Dropped on the tab: files from VS Code's Explorer (held Shift) by their
   // paths (a picture goes in as one, a file is named), pictures from
