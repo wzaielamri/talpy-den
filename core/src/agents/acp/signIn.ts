@@ -13,7 +13,7 @@ import { agentInfo } from "../info";
 import type { SignInLink } from "./auth";
 import { RISKY_ENV } from "./consent";
 import type { AcpHost } from "./host";
-import { AGENT_PATH, type Machine } from "./machine";
+import { AGENT_PATH, lineInWindow, type Machine } from "./machine";
 import { forClient } from "./opencode";
 
 // What a sign-in asks of the window's actions: the window, its dashboard's line; where a machine's terminal runs
@@ -72,9 +72,9 @@ export class AgentSignIns {
       // (closes once its command ended well; stays when it didn't, with what it said: the line here for a host's or a
       // container's, the command there on the PATH an agent's start finds it on there, AGENT_PATH, which drops an SSH
       // agent's socket and an X display first, its ssh forwarding neither: the command may be a package's. The
-      // window's own host's or container's terminal runs it there, in a subshell: the terminal's shell keeps its own)
+      // window's own host's or container's terminal runs it there, in the home folder: lineInWindow)
       const line = place.kind === "ssh" ? this.p.sshLine(place, AGENT_PATH + a.shown)
-        : place.kind === "windowHost" ? `(${AGENT_PATH}${a.shown})` : a.shown;
+        : place.kind === "windowHost" ? lineInWindow(a.shown) : a.shown;
       let terminal: TerminalHandle;
       try {
         terminal = await this.p.terminals.run(`agent-sign-in|${host ?? ""}|${id}|${a.methodId}`, "sign in", `${line} && exit`,

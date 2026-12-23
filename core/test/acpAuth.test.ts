@@ -656,17 +656,19 @@ test("a terminal's sign-in on a host: ssh's line there (on the PATH a start find
   assert.doesNotMatch(terminalLine({ kind: "ssh", host: "lab" }, "claude", "python3", "/opt/talpy/code", t.fake.environment.variables), /Forward(Agent|X11)/);
   assert.deepEqual(t.signIns.map((s) => s.machine), [LAB]);
   // the window's own host (Remote-SSH): its terminal runs there, the command on AGENT_PATH too (no SSH agent's
-  // socket, no X display, whatever the window's connection forwards), in a subshell: the terminal's shell keeps its own
+  // socket, no X display, whatever the window's connection forwards), in a subshell: the terminal's shell keeps its own; and in the
+  // home folder, as a start does, not the window's: npx would run a copy of the package that the repository opened has
   const w = actionsOf({ ways: { lab: [onLab] }, currentHost: "lab" });
   w.fake.answer.message = () => "Run";
   await w.actions.agentSignIn(GEMINI, "oauth", "lab");
-  assert.deepEqual(w.terminals.runs.map((r) => [r.command, r.place]), [[`(${AGENT_PATH}/usr/bin/gemini) && exit`, { kind: "windowHost" }]]);
+  assert.deepEqual(w.terminals.runs.map((r) => [r.command, r.place]), [[`(cd || exit; ${AGENT_PATH}/usr/bin/gemini) && exit`, { kind: "windowHost" }]]);
   const home = mkdtempSync(join(tmpdir(), "talpy-den-window-host-"));
   try {
-    const shown = execFileSync("/bin/sh", ["-c", w.terminals.runs[0].command.replace(/^\((.*)\/usr\/bin\/gemini\) && exit$/s, "($1env) && echo \"kept $SSH_AUTH_SOCK $DISPLAY\"")],
-      { encoding: "utf8", env: { HOME: home, PATH: "/usr/bin:/bin", SSH_AUTH_SOCK: "/tmp/agent.sock", DISPLAY: ":0", XAUTHORITY: "/tmp/xauth" } });
+    const shown = execFileSync("/bin/sh", ["-c", w.terminals.runs[0].command.replace(/^\((.*)\/usr\/bin\/gemini\) && exit$/s, "($1pwd; env) && echo \"kept $SSH_AUTH_SOCK $DISPLAY in $PWD\"")],
+      { encoding: "utf8", cwd: "/usr", env: { HOME: home, PATH: "/usr/bin:/bin", SSH_AUTH_SOCK: "/tmp/agent.sock", DISPLAY: ":0", XAUTHORITY: "/tmp/xauth" } });
     assert.doesNotMatch(shown, /^(SSH_AUTH_SOCK|DISPLAY|XAUTHORITY)=/m);
-    assert.match(shown, /^kept \/tmp\/agent\.sock :0$/m);
+    assert.equal(shown.split("\n")[0], home);
+    assert.match(shown, /^kept \/tmp\/agent\.sock :0 in \/usr$/m);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
