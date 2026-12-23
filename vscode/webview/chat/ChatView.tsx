@@ -63,7 +63,7 @@ import { fillAgent, words } from "../util/words";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, NEW_SINCE_TIP, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../../core/src/shared/pane";
 import { lowCase } from "../../vendor/find.mjs";
 import { bindingMatches, escTarget, KEY_GROUPS, KEYS, keyText } from "../../vendor/keys.mjs";
-import { elsewhere as keyElsewhere, asideOf, ownEnter } from "./keys";
+import { elsewhere as keyElsewhere, asideOf, ownEnter, keyWhat } from "./keys";
 import { type ChatChannel, clearFindMarks, popupOpen, POPUPS, setFindMarks, useViewScope, type ViewPlace } from "./scope";
 import { ItemRow, keyed, MAC, rowActsOf, rowShown, rowView, type RowActs, type RowPage } from "./ItemRow";
 import { reuseItems } from "./sameItems";
@@ -102,7 +102,7 @@ const appBindings = (): [string, string][] => shell === "app"
   : [];
 // (a chat window's own close, its title bar menu's Close: the app's Ctrl+W, keys.mjs "close", as a tile's Close says it)
 const CLOSE_KEY = "Ctrl+W";
-// (a host's or a container's chat: the Review tab's Diff and Open all in VS Code, in a window connected to it)
+// (a host's or a container's chat: the Review tab's Diff and Open All in VS Code, in a window connected to it)
 const REMOTE_DIFF_TIP = "\nIn a VS Code window connected to the chat's SSH host or container, where its files are.";
 
 // The keys a tile's card acts on (only on what it draws): its box's (send now, when the turn ends, in the
@@ -112,7 +112,7 @@ const REMOTE_DIFF_TIP = "\nIn a VS Code window connected to the chat's SSH host 
 const CARD_KEYS: ReadonlySet<string> = new Set(["sendNow", "sendLater", "sendBackground", "clear", "help", "copyLast"]);
 
 // Chat (your messages and Claude's replies), Steps (its tool calls too) and
-// Review; its screen is in its window (Open its window)
+// Review; its screen is in its window (Open Its Window)
 type Tab = "chat" | "steps" | "review";
 
 function plural(n: number, one: string, many = one + "s"): string {
@@ -150,15 +150,15 @@ function TurnMeta({ turn, shown }: { turn: TurnSoFar; shown: boolean }) {
 const DICTATE_MAX_S = 300;
 
 // Talpy Chat's right-click menu (Plasma's EditMenu.qml: the same items, words and keys): on the
-// conversation, Copy (what's selected), Copy message (as its Copy button) and Select all (every
-// message); on a picture Claude made or read, its Open and Save as… first (MadeLine's, and why not:
+// conversation, Copy (what's selected), Copy Message (as its Copy button) and Select All (every
+// message); on a picture Claude made or read, its Open and Save As… first (MadeLine's, and why not:
 // cant); on the reply box, Undo, Redo, Cut, Copy, Paste (VS Code's own, as Ctrl+V: a picture
-// too) and Select all. Elsewhere in the tab, VS Code's own menu (Cut, Copy, Paste)
+// too) and Select All. Elsewhere in the tab, VS Code's own menu (Cut, Copy, Paste)
 type EditAt = { where: "list" | "box"; x: number; y: number; it: PaneItem | null; chosen: string; picture?: { made: Made; cant: string } | null };
 type EditDo = "copy" | "quote" | "explain" | "askFrom" | "copyMessage" | "bookmark" | "selectAll" | "undo" | "redo" | "cut" | "paste"
   | "openPicture" | "savePicture";
 const EDIT_KEYS: Record<string, string> = { copy: "Ctrl+C", bookmark: "Ctrl+D", selectAll: "Ctrl+A", undo: "Ctrl+Z", redo: MAC ? "Ctrl+Shift+Z" : "Ctrl+Y", cut: "Ctrl+X", paste: "Ctrl+V" };
-// (explain: the chat can have side questions, Explain this after Quote in reply, then Ask from here on a
+// (explain: the chat can have side questions, Explain This after Quote in Reply, then Ask from Here on a
 // message of yours or Claude's reply)
 // (marks: the chat has bookmarks, Claude Code's chats: another agent's has none)
 function editGroups(at: EditAt, p: { marked: boolean; explain: boolean; marks: boolean; onDo: (what: EditDo) => void }): MenuEntry[][] {
@@ -171,21 +171,21 @@ function editGroups(at: EditAt, p: { marked: boolean; explain: boolean; marks: b
   if (at.where === "box")
     return [[item("undo", "Undo"), item("redo", "Redo")],
             [item("cut", "Cut", at.chosen !== ""), item("copy", "Copy", at.chosen !== ""), item("paste", "Paste")],
-            [item("selectAll", "Select all")]];
+            [item("selectAll", "Select All")]];
   const some = at.chosen.trim() !== "";
   return [
     ...(at.picture ? [[
-      item("openPicture", at.picture.made.video ? "Open video" : "Open picture", !at.picture.cant, at.picture.cant || undefined),
-      item("savePicture", at.picture.made.video ? "Save video as…" : "Save picture as…", !at.picture.cant, at.picture.cant || SAVE_PICTURE_TIP),
+      item("openPicture", at.picture.made.video ? "Open Video" : "Open Picture", !at.picture.cant, at.picture.cant || undefined),
+      item("savePicture", at.picture.made.video ? "Save Video As…" : "Save Picture As…", !at.picture.cant, at.picture.cant || SAVE_PICTURE_TIP),
     ]] : []),
     [
       item("copy", "Copy", at.chosen !== ""),
       item("quote", QUOTE_MENU, some),
       ...(p.explain ? [item("explain", EXPLAIN_BUTTON, some)] : []),
       ...(from ? [item("askFrom", SIDE_FROM_MENU, true, SIDE_FROM_TIP)] : []),
-      ...(at.it ? [item("copyMessage", at.it.kind === "claude" ? "Copy message (Markdown)" : "Copy message")] : []),
-      ...(mark ? [item("bookmark", p.marked ? "Remove bookmark" : "Bookmark message")] : []),
-      item("selectAll", "Select all"),
+      ...(at.it ? [item("copyMessage", at.it.kind === "claude" ? "Copy Message (Markdown)" : "Copy Message")] : []),
+      ...(mark ? [item("bookmark", p.marked ? "Remove Bookmark" : "Bookmark Message")] : []),
+      item("selectAll", "Select All"),
     ],
   ];
 }
@@ -283,14 +283,14 @@ function HoverBar({ list, itemOf, copied, onCopy, marked, onMark, hovered, marks
     <div class="pane-hoverbar">
       {it.at ? <span class="pane-when">{timeText(it.at, Date.now())}</span> : null}
       {marks && canBookmark(it) ? (
-        <button type="button" class="icon-btn pane-mark-btn" aria-label={isMarked ? "Remove the bookmark" : "Bookmark"}
-          title={keyed(isMarked ? "Remove the bookmark" : it.kind === "claude" ? "Bookmark this reply" : "Bookmark your message", "bookmark")}
+        <button type="button" class="icon-btn pane-mark-btn" aria-label={isMarked ? "Remove the Bookmark" : "Bookmark"}
+          title={keyed(isMarked ? "Remove the Bookmark" : it.kind === "claude" ? "Bookmark This Reply" : "Bookmark Your Message", "bookmark")}
           onClick={() => onMark(it)}>
           <Icon name={isMarked ? I.bookmarked : I.bookmark} />
         </button>
       ) : null}
       <button type="button" class={done ? "md-copy copied" : "md-copy"}
-        title={it.thinking ? "Copy this thinking line" : it.kind === "claude" ? "Copy this reply, as Markdown" : "Copy your message, as you wrote it"}
+        title={it.thinking ? "Copy This Thinking Line" : it.kind === "claude" ? "Copy This Reply, as Markdown" : "Copy Your Message, as You Wrote It"}
         onClick={() => onCopy(it)}>
         {/* (both words in one place: as wide with Copied as with Copy) */}
         <span class="pane-swap"><span class={done ? "off" : ""}>Copy</span><span class={done ? "" : "off"} aria-hidden={!done}>Copied</span></span>
@@ -307,10 +307,8 @@ const TILE_WHAT: Record<string, string> = {
   chats: "The next tile of the chat area, in order (with Shift: the one before)",
   close: "Close the tile",
 };
-// (Copy the Last Reply and Stop the Turn, as the commands say them, whatever the chat's agent)
-const asCommand = (what: string) => what.replace("Copy Claude's last reply", "Copy the last reply").replace(/\bStop$/, "stops the turn");
 // Another agent's chat (agent: its name and what it can do): none of Claude Code's own keys (suggested replies, the grey
-// rest of a usual reply, Send now's 5 s wait, a background send, bookmarks, its window), a picture's paste only where
+// rest of a usual reply, Send Now's 5 s wait, a background send, bookmarks, its window), a picture's paste only where
 // it takes pictures, Claude's name its; and the keys of its own choices when it asks
 const AGENT_NO_KEYS: ReadonlySet<string> = new Set(["chips", "complete", "sendNow", "sendBackground", "bookmark", "bookmarks", "bookmarkSteps", "openWindow"]);
 const AGENT_KEY_WHAT: Record<string, string> = {
@@ -360,7 +358,7 @@ function KeysHelp({ onClose, place, agent = null }: { onClose: () => void; place
               {KEYS.filter((k) => k.group === g && keyText(k.id, shell) && shows(k.id)).map((k) => (
                 <Fragment key={k.id}>
                   <dt><kbd>{keyText(k.id, shell, MAC)}</kbd></dt>
-                  <dd>{(place === "tile" && TILE_WHAT[k.id]) || whatOf(k.id, asCommand(k.what))}</dd>
+                  <dd>{(place === "tile" && TILE_WHAT[k.id]) || whatOf(k.id, keyWhat(k.what))}</dd>
                 </Fragment>
               ))}
               {agent && g === "Answering" ? AGENT_ASK_KEYS.map(([key, what]) => (
@@ -420,7 +418,7 @@ function ShellLines({ shells, steps }: { shells: BackgroundShell[]; steps: boole
             {fold ? (
               <button type="button" class="pane-fold-more pane-shell-fold" aria-expanded={open} onClick={() => setWhole({ ...whole, [s.id]: !open })}>
                 <Icon name={open ? I.peekOpen : I.peekClosed} class={open ? "up" : "down"} />
-                {open ? "Show less" : `Show more · ${fold.more === 1 ? "1 more line" : `${fold.more} more lines`}`}
+                {open ? "Show Less" : `Show More · ${fold.more === 1 ? "1 more line" : `${fold.more} more lines`}`}
               </button>
             ) : null}
           </div>
@@ -450,8 +448,8 @@ function FindBar({ query, count, input, onQuery, onStep, onClose }: {
             }
           }} />
         <span class="pane-find-count" aria-live="polite">{count}</span>
-        <IconButton icon={I.findPrevious} class="pane-find-up" label="Previous match" title="Previous match (Shift+Enter, Shift+F3)" onClick={() => onStep(true)} />
-        <IconButton icon={I.findNext} class="pane-find-down" label="Next match" title="Next match (Enter, F3)" onClick={() => onStep(false)} />
+        <IconButton icon={I.findPrevious} class="pane-find-up" label="Previous Match" title="Previous Match (Shift+Enter, Shift+F3)" onClick={() => onStep(true)} />
+        <IconButton icon={I.findNext} class="pane-find-down" label="Next Match" title="Next Match (Enter, F3)" onClick={() => onStep(false)} />
         <IconButton icon={I.close} label="Close" title="Close (Esc)" onClick={onClose} />
       </div>
     </div>
@@ -477,7 +475,7 @@ function rowsOf(list: HTMLElement, key: string): HTMLElement[] {
 // "Context 31% used" in the header: how far the chat's context has come toward where Claude compacts it
 // on its own, with a small bar, in the rows' colours (shared/pane.ts contextLevel); Plasma's
 // ContextPill.qml the same
-// (plain: another agent's chat, whose context has no Compact now nor a handoff: its numbers alone, nothing to click)
+// (plain: another agent's chat, whose context has no Compact Now nor a handoff: its numbers alone, nothing to click)
 function ContextPill({ ctx, open, onOpen, plain = false }: { ctx: ContextLeft; open: boolean; onOpen: (tag: HTMLElement) => void; plain?: boolean }) {
   const used = contextUsed(ctx);
   if (plain)
@@ -489,7 +487,7 @@ function ContextPill({ ctx, open, onOpen, plain = false }: { ctx: ContextLeft; o
     );
   return (
     <button type="button" class={`pane-ctx lvl-${contextLevel(ctx)}`} aria-expanded={open} aria-haspopup="menu"
-      title={open ? undefined : `${contextText(ctx)}\n${contextHint(ctx)}\n\nClick: Compact now, or continue in a new chat`}
+      title={open ? undefined : `${contextText(ctx)}\n${contextHint(ctx)}\n\nClick: Compact Now, or Continue in a New Chat`}
       onClick={(e) => onOpen(e.currentTarget)}>
       <span class="meter" aria-hidden="true"><span style={{ width: `${used}%` }} /></span>
       <PillWords text={contextText(ctx)} />
@@ -652,7 +650,7 @@ function TaskStrip({ tasks, open, onToggle }: { tasks: NonNullable<PaneChat["tas
 // Its subagents, after its tasks and its workflows: folded, a bar of those done and "Subagents 49/50 · what the running one
 // does" (its task, else how many run, else how they ended), the call it's on apart in the working colour; unfolded, its
 // subagents as under its row (AgentTree.tsx: what each does now, the newest first, the running ones before, the ones
-// that ended before the 5 newest under "Show N earlier subagents"; click one for more). Its line says the tasks' key
+// that ended before the 5 newest under "Show N Earlier Subagents"; click one for more). Its line says the tasks' key
 // (Ctrl+T) only without a task list (withKey), where the key unfolds them.
 function AgentStrip({ agents, withKey, open, onToggle, host, post }: {
   agents: NonNullable<PaneChat["agents"]>; withKey: boolean; open: boolean; onToggle: () => void; host: string;
@@ -936,10 +934,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [shown, setShown] = useState(true); // (the tab in front: its working Talpy moves only then)
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  // Show earlier: the first item when it was clicked (null: none on its way), and the row to keep in its place on the
+  // Show Earlier: the first item when it was clicked (null: none on its way), and the row to keep in its place on the
   // screen as the answer is drawn (placeIn: the first one in view, its top from the list's)
   const earlierFrom = useRef<string | null>(null);
-  const laterFrom = useRef<string | null>(null); // (Show later: the last item when it was clicked, the same way)
+  const laterFrom = useRef<string | null>(null); // (Show Later: the last item when it was clicked, the same way)
   const keepPlace = useRef<{ key: string; at: number } | null>(null);
   // What came in below while you're scrolled up (the "3 new" badge): the keys there when you
   // left the end, till you're back at it
@@ -1027,7 +1025,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [pickOpen, setPickOpen] = useState(false);
   const [sideNote, setSideNote] = useState<{ text: string; ok: boolean } | null>(null);
   const sideDraft = useRef("");
-  // Ask from here (a message's right-click menu): side questions, Explain this too, see the chat from that
+  // Ask from Here (a message's right-click menu): side questions, Explain This too, see the chat from that
   // message's turn on (pane.py --part says where that starts and what it costs: the panel's line, and a
   // line in the chat above that message while a part is picked). The panel's for
   // this chat while the page shows it; another chat, or × on its line, goes back to all of it. partAsk:
@@ -1044,7 +1042,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // (Claude Code's side questions: another agent's chat has none)
   const sideCan = (chat ? !chat.fresh && !chat.starting : !config.fresh) && can.sideQuestions;
   const sideShows = sideOpen && sideCan;
-  // The agent panel (Open its chat on an unfolded agent: AgentPanel): a subagent's own chat in the side questions' place
+  // The agent panel (Open Its Chat on an unfolded agent: AgentPanel): a subagent's own chat in the side questions' place
   // while it's open (they come back as they were once it closes), read by the extension only meanwhile (agentOpen,
   // agentClose); your words for it go to the main chat (agentRelay). Its conversation is the panel's alone (a store it
   // watches): a step of the agent's draws the panel, none of this view
@@ -1098,9 +1096,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     setSidePick(pick);
     post({ type: "sidePrefs", pick });
   };
-  // Open its chat: the panel on that agent (beside the chat or over it, as the side questions), read from now; closed
+  // Open Its Chat: the panel on that agent (beside the chat or over it, as the side questions), read from now; closed
   // (its ×, Esc in it, the side questions opened, another chat), its read ends (focus: back to the reply box). A card
-  // (Open its chat on the dashboard, its tile a card) shows its tile in full first, this same view, the panel in it: its
+  // (Open Its Chat on the dashboard, its tile a card) shows its tile in full first, this same view, the panel in it: its
   // read is asked for as it turns full (the effect on card below)
   const openAgent = (id: string) => {
     if (card && !onFull) return;
@@ -1169,7 +1167,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     setAskedCount((n) => n + 1);
     post({ type: "sideAsk", id, text, pick, ...(from ? { from } : {}) });
   };
-  // Where a part from that message starts (pane.py --part, its answer: sideTookNow); Ask from here opens the
+  // Where a part from that message starts (pane.py --part, its answer: sideTookNow); Ask from Here opens the
   // panel for it
   const partFor = (key: string) => {
     const id = ++sideId.current;
@@ -1210,7 +1208,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     setAsked((was) => was.flatMap((a) => (a.error ? [] : [{ ...a, gone: true }])));
     removeSides(sidesNow.current.list.map((s) => s.id), "all");
   };
-  // Ask again (one with no answer): it goes, and the same question is asked again on the pick now, about
+  // Ask Again (one with no answer): it goes, and the same question is asked again on the pick now, about
   // what it was asked about (from the same message, or all of the chat)
   const againSide = (s: ShownSide) => {
     removeSide(s);
@@ -1380,7 +1378,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     usualAt.current = Date.now();
     post({ type: "replies" });
   };
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set()); // (Don't suggest this: gone at once)
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set()); // (Don't Suggest This: gone at once)
   const ignored = useRef(0);
   const chipsSeen = useRef<ReplyChip[]>([]); // (the chips this turn showed: typing hides them, a send still counts)
   const [restUntil, setRestUntil] = useState(0); // (backing off: no chips till then)
@@ -1393,9 +1391,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [focused, setFocused] = useState(false);
   const [chipMenu, setChipMenu] = useState<{ chip: ReplyChip; x: number; y: number } | null>(null);
   const [editMenu, setEditMenu] = useState<EditAt | null>(null);   // (the right-click menu, editGroups)
-  // The context tag's menu (a click on it): Compact now, with what it must keep; Continue in a new chat
+  // The context tag's menu (a click on it): Compact Now, with what it must keep; Continue in a New Chat
   // (handoff: asked, Claude's note awaited; then a new chat in this folder with it in its box). What it's under: the
-  // tag, or Compact now… under the box
+  // tag, or Compact Now… under the box
   const [ctxMenu, setCtxMenu] = useState<HTMLElement | null>(null);
   const [keep, setKeep] = useState("");
   const [handoff, setHandoff] = useState(false);
@@ -1502,7 +1500,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const screenshot = () => {
     post({ type: "screenshot", id: pendingAt() });
   };
-  const micText = dictating === "recording" ? `Stop: write it down · ${Math.max(1, Math.round((Date.now() - recordedAt) / 1000))}s`
+  const micText = dictating === "recording" ? `Stop: Write It Down · ${Math.max(1, Math.round((Date.now() - recordedAt) / 1000))}s`
     : dictating === "starting" ? "Starting the microphone…"
     : dictating === "writing" ? "Writing it down…" : dictating === "model" ? "Downloading the speech model…"
     : dictating === "setup" ? "Setting up dictation (a few minutes)…" : "Dictate";
@@ -1514,7 +1512,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   };
 
   // The conversation's width (talpyDen.chatWidth): the view's whole width, or a column of a reading width in its middle
-  // (column); its ⋯'s Readable column sets it, for every chat
+  // (column); its ⋯'s Readable Column sets it, for every chat
   const [column, setColumn] = useState(!!config.column);
   // Talpy still (talpyDen.talpyLevel): the working line's Talpy shows his state without moving
   const [still, setStill] = useState(!!config.still);
@@ -1573,7 +1571,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       else if (m.type === "findAll") {   // (the find bar's matches in what it doesn't show: the newest ask's alone)
         if (m.id === farAsk.current) setFar((was) => (was ? { ...was, before: m.before, after: m.after, done: m.done } : was));
       }
-      else if (m.type === "prefill") {   // (a new chat's box: Continue in a new chat's note, to read and send)
+      else if (m.type === "prefill") {   // (a new chat's box: Continue in a New Chat's note, to read and send)
         setText(m.text);
         window.setTimeout(() => reply.current?.focus(), 0);
       }
@@ -1616,7 +1614,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       else if (m.type === "bookmarks") marksTookNow.current(m);
       else if (m.type === "side") sideTookNow.current(m);
       else if (m.type === "agent") agentTookNow.current(m.answer);   // (the agent panel's subagent, as it changes)
-      else if (m.type === "agentShow") agentOpenNow.current(m.agentId);   // (Open its chat on the dashboard, a card)
+      else if (m.type === "agentShow") agentOpenNow.current(m.agentId);   // (Open Its Chat on the dashboard, a card)
       else if (m.type === "goTo") reachMarkNow.current(m.key);   // (a bookmark in a copy of this chat, its message only here)
       else if (m.type === "findWords") findWordsNow.current({ words: m.words, key: m.key });   // (a chat Find a Chat found)
       // (what a made file shows, to the line that asked; a header ⋯ act's answer, to the menu: theirs come through the
@@ -1683,14 +1681,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                                   last: firstRead.current?.last ?? lastReply(a.items)?.key ?? "" };
           const el = list.current;
           if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; // (on another tab: as when you left)
-          // (Show earlier asked: what you read now stays where it is as this answer is drawn, the older part above it;
+          // (Show Earlier asked: what you read now stays where it is as this answer is drawn, the older part above it;
           // the answer that brings it, a first item other than the one at the click, ends the wait)
           if (earlierFrom.current !== null && el) {
             keepPlace.current = placeIn(el);
             if (keepPlace.current) follow.current = false;
             if (String(a.items?.[0]?.key ?? "") !== earlierFrom.current) earlierFrom.current = null;
           }
-          // (Show later asked, in the past view: the same, the newer part below it; what's above may be let go)
+          // (Show Later asked, in the past view: the same, the newer part below it; what's above may be let go)
           if (laterFrom.current !== null && el) {
             keepPlace.current = placeIn(el);
             if (keepPlace.current) follow.current = false;
@@ -2218,7 +2216,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       send("auto", false);
     }
   }, [text, chat]);
-  // Held: it goes to Claude when its moment is up, or at once with Send now (or
+  // Held: it goes to Claude when its moment is up, or at once with Send Now (or
   // Enter again in the empty box); Edit (or ↑ in an empty box) takes it back into the box, Cancel drops it
   const [now, setNow] = useState(0);
   // A picture of yours, big (its thumbnail clicked): over the tab, till a click, × or Esc
@@ -2364,7 +2362,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (close) closeMarks();
   };
   // A chat Find a Chat found (findWords): the words for the find bar, and the message to go to (key; reached: read back
-  // to it, or that failed; mores: Show earlier read for a prompt of yours further back), till it's gone to, or the bar
+  // to it, or that failed; mores: Show Earlier read for a prompt of yours further back), till it's gone to, or the bar
   // closed or on other words
   const findTo = useRef<(ChatFind & { asked?: boolean; reached?: boolean; mores?: number }) | null>(null);
   const [findToAgain, setFindToAgain] = useState(0);
@@ -2399,7 +2397,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // (a bookmark whose message this chat hasn't: in the chat it's a copy of, where it came along from one)
   const goneMark = (m?: Bookmark) => {
     if (m?.from) post({ type: "openOriginal", chat: m.from, key: m.key });
-    else setInfo({ ok: false, message: "That message isn't in the chat any more" });
+    else setInfo({ ok: false, message: "That message isn't in the chat anymore" });
   };
   const reachedNow = useRef((_key: string, _reached: Conversation["reached"], _error?: string) => {});
   reachedNow.current = (key, reached, error) => {
@@ -2473,9 +2471,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
 
   const panel = askHow === "panel" && chat?.route === "background";   // (still not open: one open now goes the way it takes a message)
   const terminal = chat?.route === "terminal" || askHow === true || panel;
-  // (open in VS Code's Claude panel, which takes no text from outside: Take over here (Send, Enter, Send when this turn
+  // (open in VS Code's Claude panel, which takes no text from outside: Take Over Here (Send, Enter, Send when this turn
   // ends) stops Claude there, as its Stop button does, and the chat itself goes on here, in the background; Continue
-  // as a copy has Claude go on with a copy here, the panel keeping the original; Copy and open its panel pastes there)
+  // as a copy has Claude go on with a copy here, the panel keeping the original; Copy and Open Its Panel pastes there)
   const inPanel = chat?.route === "vscode";
   const goesOn = terminal || inPanel;   // (its Send goes on in the background, as for a terminal that takes no text)
   const goesHow: SendHow = inPanel ? "takeover" : "background";
@@ -2527,7 +2525,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // A new chat's first message is on its way, or it isn't listed yet: "Starting…" (at once, here)
   const starting = !!chat?.starting || (!!chat?.fresh && outgoing.some((p) => p.state !== "held"));
   // (its dot and state: a new chat's muted, Starting… in the working colour)
-  // (a chat you put aside, Mark as done or Snooze: as its row shows it, chat.shown)
+  // (a chat you put aside, Mark as Done or Snooze: as its row shows it, chat.shown)
   const headState = starting && chat?.state !== "waiting" ? "working" : chat?.fresh ? "new" : chat?.shown ?? chat?.state ?? "done";
   // Suggested replies: once its turn is over and the box is empty (chipsWanted), not with yours on their way
   const pendingHere = outgoing.length > 0 || answersOut.length > 0 || !!chat?.queued || items.some((it) => it.queued);
@@ -2544,7 +2542,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   }, [suggest, !!chat]);
   const ghost = suggest && conversation && !acp && focused && !offered.items.length && cursor === text.length && text !== ghostOff
     ? completionOf(text, usual, turn.ended, hidden) : "";
-  // A chip: sent as if typed (Enter); Shift+click (or Edit before sending) puts it in the box
+  // A chip: sent as if typed (Enter); Shift+click (or Edit Before Sending) puts it in the box
   const takeChip = (c: ReplyChip, edit: boolean) => {
     setChipMenu(null);
     if (!edit) return send(enterHow, false, c.send);
@@ -2572,7 +2570,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   shownNow.current = shownItems;
   // A line before the first item of each new day (dayBreaks), and what came in below since you scrolled up
   const breaks = useMemo(() => dayBreaks(shownItems, tab === "steps"), [shownItems, tab]);
-  // (in the past view what Show later reads isn't new: ↓ Latest there)
+  // (in the past view what Show Later reads isn't new: ↓ Latest there)
   const unseen = useMemo(() => (seen && !past ? newBelow(seen, shownItems, tab === "steps") : 0), [seen, past, shownItems, tab]);
   // The context menu's actions: /compact (what it must keep), when the turn ends while Claude works or asks (typedLater);
   // the handoff prompt, then (the effect below) Claude's note in a new chat's box
@@ -2600,7 +2598,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   }, [handoff, items, chat?.state]);
 
   // Back to the newest (↓ Latest, a key past the last message or bookmark): at once, and the host reads
-  // the chat as at first again when it was read further back (a bookmark's, Show earlier: "latest"), so
+  // the chat as at first again when it was read further back (a bookmark's, Show Earlier: "latest"), so
   // each read after is as quick as before; a read further back on its way is given up
   const toEnd = () => {
     const el = list.current;
@@ -2641,7 +2639,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const t = window.setTimeout(() => setNewSince(null), NEW_SINCE_READ_MS);
     return () => window.clearTimeout(t);
   }, [newSinceRuns, newSince]);
-  // Show more / Show less (now: whether it shows all of it now). Show less keeps its button where it
+  // Show More / Show Less (now: whether it shows all of it now). Show Less keeps its button where it
   // was, under the pointer: the text above it folds away, not what's below
   const keepFold = useRef<{ key: string; top: number } | null>(null);
   const toggleFold = (key: string, now: boolean) => (e: MouseEvent) => {
@@ -2677,7 +2675,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   };
 
   // Search (Ctrl+F): what the tab shows, found a slice at a time (find.mjs findIn: at most ~4 ms
-  // at once), again as the chat is read again (Show earlier: more to search), its count in the bar;
+  // at once), again as the chat is read again (Show Earlier: more to search), its count in the bar;
   // the list moves only when you go to a match, and a match in what's folded unfolds it first.
   // The whole chat: the matches in what it doesn't show, before its first item (and in the past view
   // after its last), found by the core (chatFind.ts: read as the past view reads, searched the same),
@@ -2861,7 +2859,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       }
       return;
     }
-    // (a prompt of yours further back than what's read: further back, as Show earlier, up to its most)
+    // (a prompt of yours further back than what's read: further back, as Show Earlier, up to its most)
     if (!f.key && !found.hits.length && more && (f.mores ?? 0) < FIND_MORES) {
       findTo.current = { ...f, mores: (f.mores ?? 0) + 1 };
       earlierFrom.current = String(itemsNow.current[0]?.key ?? "");
@@ -2880,7 +2878,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     window.clearTimeout(findReachTimer.current);
   }, []);
 
-  // (Ask from here: a line above the message side questions see the chat from, whenever a part is picked,
+  // (Ask from Here: a line above the message side questions see the chat from, whenever a part is picked,
   // the panel open or not: over a narrow view's chat, the open panel hid it)
   const fromLine = sidePart ? sidePart.key : "";
   // (New since …: above the first item since you last looked, on this tab; "New since 14:32")
@@ -2935,7 +2933,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     });
     return out;
   }, [shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs, hour12, who, chat?.host]);
-  // (Show earlier's answer drawn: the row that was first in view back where it was on the screen, the older part above
+  // (Show Earlier's answer drawn: the row that was first in view back where it was on the screen, the older part above
   // it; from there, with the list no longer at its top, Chromium's scroll anchoring keeps it there as the rows' heights
   // settle: a picture decoded, a diff laid out side by side. Before a bookmark's jump, which goes where it goes)
   useLayoutEffect(() => {
@@ -3165,8 +3163,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     sel?.addRange(range);
     return true;
   };
-  // Quote in reply: what you selected in the conversation, as a Markdown quote at the top of the box, the
-  // cursor under it (quote.mjs withQuote); offered by a "Reply to this" button by the selection (it goes
+  // Quote in Reply: what you selected in the conversation, as a Markdown quote at the top of the box, the
+  // cursor under it (quote.mjs withQuote); offered by a "Reply to This" button by the selection (it goes
   // with the selection or a click elsewhere, and follows it through a scroll) and the right-click menu
   const [quoteAt, setQuoteAt] = useState<{ x: number; y: number; text: string } | null>(null);
   const quoteIn = (selected: string) => {
@@ -3175,9 +3173,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     window.getSelection()?.removeAllRanges();
     putText(q.text, q.cursor, true);
   };
-  // Explain this (beside Reply to this, and the right-click menu's): what you selected, asked as a side
+  // Explain This (beside Reply to This, and the right-click menu's): what you selected, asked as a side
   // question at once (the panel opens), on the panel's pick; nothing is added to the chat. It sees what side
-  // questions see now: the whole chat, or the part you picked with Ask from here (an explanation needs what
+  // questions see now: the whole chat, or the part you picked with Ask from Here (an explanation needs what
   // came before: it's never cut on its own)
   const explain = (selected: string) => {
     const q = explainQuestion(selected);
@@ -3196,7 +3194,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (shownNow.current.some((i) => String(i.key) === key)) goToMark(key);
     else reachMark(key);
   };
-  // An answer quoted in your reply (as Quote in reply quotes a selection); over the chat, the panel makes way
+  // An answer quoted in your reply (as Quote in Reply quotes a selection); over the chat, the panel makes way
   const quoteSide = (s: ShownSide) => {
     if (!s.a) return;
     if (!sideWide) closeSide(false);
@@ -3204,7 +3202,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   };
   // Where the bar goes, from the live selection: under the bottom of its last line (whichever way it was
   // dragged), by its right end, inside the list's rect (y null: that line is out of the list's view, so the
-  // bar is hidden). Reply to this, and Explain this after it where the chat has side questions: as wide as both.
+  // bar is hidden). Reply to This, and Explain This after it where the chat has side questions: as wide as both.
   // (in the view's root, where the bar is placed)
   const barWhere = (h: number, w: number) => {
     const el = list.current, sel = window.getSelection();
@@ -3384,7 +3382,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         setAskKey({ key: "enter", at: Date.now(), ask: agentAskNow.current.ask });
         return;
       }
-      // Ctrl+A outside a field: the whole conversation, as the right-click menu's Select all (not the
+      // Ctrl+A outside a field: the whole conversation, as the right-click menu's Select All (not the
       // tab's buttons and header: VS Code's own select-all, which it isn't given)
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") {
         const t = e.target as HTMLElement | null;
@@ -3562,7 +3560,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         // Enter sends, as in Claude's own prompt (Shift+Enter: a new line). For a
         // terminal that takes no text from outside, Enter copies it and opens its
         // terminal: Claude there never quits on an Enter. For a chat open in VS Code's
-        // Claude panel, Enter takes it over here (Take over here), once Claude is idle
+        // Claude panel, Enter takes it over here (Take Over Here), once Claude is idle
         // there; while it works there, Enter copies it for the panel.
         // (Ctrl+Enter, Alt+Enter, Ctrl+Shift+Enter: VS Code's commands, talpyDen.chat.*)
         if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
@@ -3582,7 +3580,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       {picturesIn(text).map((path) => (
         <span key={path} class="pane-picture" title={`A picture for ${who}\n${chat?.host ? `${path}, ${hostWhere(chat.host)}` : path}`}>
           {thumbs[path] ? <img src={thumbs[path]} alt="" /> : <span class="pane-picture-name">{path.split("/").pop()}</span>}
-          <button type="button" class="pane-picture-x" title="Take it out of your reply" aria-label="Take it out of your reply"
+          <button type="button" class="pane-picture-x" title="Take It Out of Your Reply" aria-label="Take It Out of Your Reply"
             onClick={() => setText((t) => withoutPicture(t, path))}>
             <Icon name={I.cancel} tone={T.cancel} />
           </button>
@@ -3600,36 +3598,36 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     : activity && !(tab === "steps" && last?.kind === "tool" && last.status === "open") ? activity : "Working") + "…";
   const folderText = (chat?.host ? hostLabel(chat.host) + ":" : "") + (chat?.fresh ? chat.fresh.folder : chat?.cwd ?? "");
   const attachButton = (
-    <IconButton icon={I.attach} class="pane-attach" label="Attach files…"
-      title={chat?.host ? `Attach pictures (copied to ${hostLabel(chat.host)})`
+    <IconButton icon={I.attach} class="pane-attach" label="Attach Files…"
+      title={chat?.host ? `Attach Pictures (copied to ${hostLabel(chat.host)})`
         : acp ? fillAgent(words(shell)[can.pictures ? "agentAttachTip" : "agentAttachTipFiles"], who) : words(shell).attachTip}
       onClick={() => post({ type: "pickFiles" })} />
   );
-  // (its send buttons: Copy and open its terminal for a terminal that takes no text, Open in its Claude Code panel for
-  // a chat last open there, Copy and open its panel for one open there, Send when this turn ends while it works, and Send)
+  // (its send buttons: Copy and Open Its Terminal for a terminal that takes no text, Open in Its Claude Code Panel for
+  // a chat last open there, Copy and Open Its Panel for one open there, Send When This Turn Ends while it works, and Send)
   const sendButtons = (
     <>
     {panel ? (
       <button type="button" class="btn secondary" disabled={!text.trim() || sending} onClick={() => send("panel", false)}
         title="Your message in its input there, where the chat opens again: press Enter in it">
-        Open in its Claude Code panel
+        Open in Its Claude Code Panel
       </button>
     ) : inPanel ? (
       <>
       {elsewhere ? null : (   // (a command: the main button copies it for the panel)
       <button type="button" class="btn secondary" disabled={!text.trim() || sending} onClick={() => send("panel", false)}
         title="Your message in the clipboard, and the chat's Claude Code panel opened: paste it there">
-        Copy and open its panel
+        Copy and Open Its Panel
       </button>)}
       <button type="button" class="btn secondary" disabled={!text.trim() || sending || !!chat?.busy || !!elsewhere}
         onClick={() => send("background", false)}
         title="Claude continues a copy of this chat here, in the background. Its Claude Code panel keeps the original.">
-        Continue as a copy
+        Continue as a Copy
       </button>
       </>
     ) : terminal ? (
       <button type="button" class="btn secondary" disabled={!text.trim() || sending} onClick={() => send("copy", false)}>
-        Copy and open its terminal
+        Copy and Open Its Terminal
       </button>
     ) : null}
     {/* (another agent's: its Send goes once its turn ends too, so it has this one only while Send Answers what it asks) */}
@@ -3641,7 +3639,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         title={keyed(`Kept, and sent once ${who}'s turn is over`, "sendLater")}
         onClick={() => send(goesOn ? goesHow : "auto", true)}
       >
-        <Icon name={I.later} />Send when this turn ends
+        <Icon name={I.later} />Send When This Turn Ends
       </button>
     ) : null}
     <button
@@ -3650,8 +3648,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       title={elsewhere ? undefined : panel && !asks ? keyed("Go on with it here, in the background: VS Code's Claude panel can "
         + "open it again once it's stopped", "sendBackground")
         : inPanel && !asks ? keyed("Stops Claude in its Claude Code panel, as its Stop button does, and continues this same "
-        + "chat here, in the background. The panel can continue it once this background chat is stopped (its ⋯ menu: Stop this background chat…).", "sendBackground")
-        : terminal && !asks ? keyed("Send, go on in the background", "sendBackground")
+        + "chat here, in the background. The panel can continue it once this background chat is stopped (its ⋯ menu: Stop This Background Chat…).", "sendBackground")
+        : terminal && !asks ? keyed("Send, Go On in the Background", "sendBackground")
         : acp && chat?.busy && !asks ? `Send (Enter): it goes once ${who}'s turn ends`
         : chat?.atWork && !asks ? `Send (Enter; ${keyText("sendNow", shell, MAC)}: without the 5 s wait while ${who} works)`
         : "Enter"}
@@ -3659,12 +3657,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                 || (asks ? answering > 0 : !elsewhere && !!chat?.permission && (chat.route === "tmux" || chat.where === "background"))}
       onClick={() => send(goesOn && !elsewhere ? goesHow : "auto", false)}
     >
-      {elsewhere === "terminal" && inPanel ? <>Copy and open its panel</>
-        : elsewhere === "terminal" ? <><Icon name={I.terminal} />Open in a terminal</>
+      {elsewhere === "terminal" && inPanel ? <>Copy and Open Its Panel</>
+        : elsewhere === "terminal" ? <><Icon name={I.terminal} />Open in a Terminal</>
         : elsewhere === "page" ? <><Icon name={I.permissions} />Open Permissions</>
-        : elsewhere === "picker" ? <><Icon name={I.send} />{ran?.arg ? "Set for this chat" : "List them"}</>
+        : elsewhere === "picker" ? <><Icon name={I.send} />{ran?.arg ? "Set for This Chat" : "List Them"}</>
         : asks ? <><Icon name={asks === "plan" ? I.edit : asks === "question" ? I.send : I.deny} tone={asks === "deny" || asks === "decline" ? T.deny : undefined} />{agentNo ? agentAnswerSend(agentNo) : REPLY_ANSWERS[asks].send}</>
-        : <><Icon name={I.send} />{sending ? "Sending…" : panel ? "Go on in Talpy Chat" : inPanel ? "Take over here" : terminal ? "Send, go on in the background" : chat?.fresh && !starting ? "Start" : "Send"}</>}
+        : <><Icon name={I.send} />{sending ? "Sending…" : panel ? "Go On in Talpy Chat" : inPanel ? "Take Over Here" : terminal ? "Send, Go On in the Background" : chat?.fresh && !starting ? "Start" : "Send"}</>}
     </button>
     </>
   );
@@ -3715,18 +3713,18 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const goneNote = gone ? <GoneNote onClose={onClose} /> : null;
   // Its bar (chat/ChatBar.tsx): on the chat page, its own, over the view (its name, state, machine, colour, tools and ⋯);
   // in a tile, its frame's (area/Frame.tsx), which has the rest: the view draws its tools into the frame's slot (in
-  // full: a card has none). Its tools: the text size, Move to a Claude Code panel, Remote Control, its window or terminal
+  // full: a card has none). Its tools: the text size, Move to a Claude Code Panel, Remote Control, its window or terminal
   const barTools = (
     <>
       <span class="pane-sizes">
-        <IconButton icon={I.zoomOut} label="Smaller text" title="Smaller text (Ctrl+wheel)" disabled={scale <= TEXT_SCALES[0] + 0.001} onClick={() => zoomNow.current(-1)} />
-        <IconButton icon={I.zoomIn} label="Larger text" title="Larger text (Ctrl+wheel)" disabled={scale >= TEXT_SCALES[TEXT_SCALES.length - 1] - 0.001} onClick={() => zoomNow.current(1)} />
+        <IconButton icon={I.zoomOut} label="Smaller Text" title="Smaller Text (Ctrl+wheel)" disabled={scale <= TEXT_SCALES[0] + 0.001} onClick={() => zoomNow.current(-1)} />
+        <IconButton icon={I.zoomIn} label="Larger Text" title="Larger Text (Ctrl+wheel)" disabled={scale >= TEXT_SCALES[TEXT_SCALES.length - 1] - 0.001} onClick={() => zoomNow.current(1)} />
       </span>
       {chat?.canMove && can.vscodePanel ? (
         <IconButton
           icon={I.moveTo}
-          label="Move to a Claude Code panel…"
-          title={"Move to a Claude Code panel…\nGo on with this chat in a Claude Code panel: Claude quits in its terminal (the terminal stays open) and the chat reopens in a Claude Code panel. Asks first; a chat that's working or waiting for you is stopped only once you say so."}
+          label="Move to a Claude Code Panel…"
+          title={"Move to a Claude Code Panel…\nGo on with this chat in a Claude Code panel: Claude quits in its terminal (the terminal stays open) and the chat reopens in a Claude Code panel. Asks first; a chat that's working or waiting for you is stopped only once you say so."}
           onClick={() => post({ type: "moveToClaudeCode" })}
         />
       ) : null}
@@ -3734,7 +3732,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         // Remote Control on or off in a background chat (pressed while it's on)
         <IconButton
           icon={I.remoteControl}
-          label={chat.remoteControl ? "Turn off Remote Control" : "Turn on Remote Control"}
+          label={chat.remoteControl ? "Turn Off Remote Control" : "Turn On Remote Control"}
           title={remoteSwitchTitle(!!chat.remoteControl, chat.remoteCan !== false)}
           pressed={!!chat.remoteControl}
           disabled={rcAsking || chat.remoteCan === false}
@@ -3745,16 +3743,16 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         chat.where === "background" ? (
           <IconButton
             icon={I.terminal}
-            label="Open in a terminal"
-            title={keyed("Open in a terminal", "openWindow") + "\nThe background chat in a terminal too (claude attach): what it shows there, and its own prompts. It goes on running; nothing is lost."}
+            label="Open in a Terminal"
+            title={keyed("Open in a Terminal", "openWindow") + "\nThe background chat in a terminal too (claude attach): what it shows there, and its own prompts. It goes on running; nothing is lost."}
             onClick={() => post({ type: "openWindow" })}
           />
         ) : (
-          // (its terminal's icon: the window icon is a tile's Open in its own window, beside it; a panel has no terminal)
+          // (its terminal's icon: the window icon is a tile's Open in Its Own Window, beside it; a panel has no terminal)
           <IconButton
             icon={chat.where === "claude" ? I.openWindow : I.terminal}
-            label="Open its window"
-            title={keyed("Open its window", "openWindow") + "\nThe terminal or Claude Code panel the chat runs in; a chat that isn't running reopens in a terminal, or in a Claude Code panel where Click opens says so."}
+            label="Open Its Window"
+            title={keyed("Open Its Window", "openWindow") + "\nThe terminal or Claude Code panel the chat runs in; a chat that isn't running reopens in a terminal, or in a Claude Code panel where Click opens says so."}
             onClick={() => post({ type: "openWindow" })}
           />
         )
@@ -3831,7 +3829,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // (what goes wrong said under them, as in full); nothing in it moves
   if (card) {
     return (
-      // (as in full, so the view's root is the same element in either form: ViewSeen's provider over it, and Open its chat's)
+      // (as in full, so the view's root is the same element in either form: ViewSeen's provider over it, and Open Its Chat's)
       <ViewSeen.Provider value={shown}>
       <AgentChatOpen.Provider value={agentOpener}>
       <div class="chat-view card" ref={root} data-chat-view={scope.id} tabIndex={-1}>
@@ -3861,7 +3859,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     );
   }
   return (
-    // (its blinking dots hold still while nobody sees it, as its Talpy does; an unfolded agent's Open its chat opens its panel)
+    // (its blinking dots hold still while nobody sees it, as its Talpy does; an unfolded agent's Open Its Chat opens its panel)
     <ViewSeen.Provider value={shown}>
     <AgentChatOpen.Provider value={agentOpener}>
     {/* (its root: the size its parts go by, the containing block of its fixed panels and menus, styles.css .chat-view)
@@ -3894,7 +3892,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       {help ? <KeysHelp onClose={() => setHelp(false)} place={place} agent={acp ? { who, pictures: can.pictures } : null} /> : null}
       <div class="pane-folder">
         {/* whose it is, as its row says it: Claude's with the account it goes on with, where there's more than one agent or
-            account (a click opens its menu's Share or move to another account…) */}
+            account (a click opens its menu's Share or Move to Another Account…) */}
         {chat?.account ? (
           <Tag text={chat.account} title={`The account this chat goes on with${chat.menu?.moveAccount ? ". Click to move it to another one." : ""}`}
             onClick={chat.menu?.moveAccount ? () => post({ type: "chatAct", act: { act: "moveAccount" } }) : undefined} />
@@ -3911,7 +3909,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           <Tag text={modeText(chat.mode)} warning={chat.mode === "bypassPermissions"} title={modeTagTitle(chat.mode, !!chat.modeSwitch)}
             onClick={chat.modeSwitch ? () => post({ type: "chatAct", act: { act: "pickMode" } }) : undefined} />
         ) : null}
-        {/* shared: a click opens its menu's Share or move to another account…, where the menu has it */}
+        {/* shared: a click opens its menu's Share or Move to Another Account…, where the menu has it */}
         {chat?.shared ? (
           <SharedTag shared={chat.shared} title={sharedTagTitle({ shared: chat.shared, profile: chat.profile, alsoOn: chat.alsoOn } as Session)} share={!!chat.menu?.share} why={chat.menu?.moveWhy}
             onClick={chat.menu?.moveAccount || chat.menu?.share ? () => post({ type: "chatAct", act: { act: "moveAccount" } }) : undefined} />
@@ -3971,7 +3969,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         {/* (the chat's bookmarks: on every tab alike, so the row is the same on each) */}
         {marks.list.length || marksOn ? (
           <button type="button" class="pane-tabs-marks" aria-pressed={marksOn} aria-label="Bookmarks"
-            title={`${keyed("Bookmarks in this chat", "bookmarks")}\n${keyText("bookmarkSteps", shell, MAC)}: the one before / after what you read`}
+            title={`${keyed("Bookmarks in This Chat", "bookmarks")}\n${keyText("bookmarkSteps", shell, MAC)}: the one before / after what you read`}
             onClick={() => onKey("bookmarks")}>
             <Icon name={I.bookmarked} />
             {marks.list.length}
@@ -4032,12 +4030,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               <FindBar query={find.query} count={!find.query ? "" : found.query ? findCount(hitsAll.length, findAt, findDone) : "…"} input={findInput}
                 onQuery={findQuery} onStep={stepFind} onClose={closeFind} />
             ) : null}
-            {/* (room for the bar above the first row, so Show earlier isn't under it: it's above what you read, which stays put) */}
+            {/* (room for the bar above the first row, so Show Earlier isn't under it: it's above what you read, which stays put) */}
             {find.open ? <div class="pane-find-room" aria-hidden="true" /> : null}
             {more ? (
               <button type="button" class="btn secondary small pane-more"
                 onClick={() => { earlierFrom.current = String(itemsNow.current[0]?.key ?? ""); post({ type: "more" }); }}>
-                Show earlier
+                Show Earlier
               </button>
             ) : null}
             {(!loaded || loadError) && !gone && !(loadError && loadClosed) ? <div class={`muted center${loadError && !loadMissing ? " bad" : ""}`}>{loadError || "Reading the chat…"}</div> : null}
@@ -4068,11 +4066,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                 {past.later ? (
                   <button type="button" class="btn secondary small"
                     onClick={() => { laterFrom.current = String(itemsNow.current.at(-1)?.key ?? ""); post({ type: "later" }); }}>
-                    Show later
+                    Show Later
                   </button>
                 ) : null}
                 <button type="button" class="btn secondary small" title="Back to the newest part of the chat (End)" onClick={toEnd}>
-                  Back to latest
+                  Back to Latest
                 </button>
               </div>
             ) : null}
@@ -4152,9 +4150,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                 ? `Cancel your ${chat.queued.count} messages to “${chat.name || "the chat"}”? They aren't sent, and their text goes back in the box.`
                 : `Cancel your message to “${chat.name || "the chat"}”? It isn't sent, and ${chat.queued.back ? "its text goes back in the box" : "its text is gone"}.`}</span>
               <button type="button" class="btn secondary small" onClick={() => { setUnqueueAsk(""); post({ type: "unqueue" }); }}>
-                <Icon name={I.cancel} tone={T.cancel} />{(chat.queued.count ?? 1) > 1 ? "Cancel them" : "Cancel it"}
+                <Icon name={I.cancel} tone={T.cancel} />{(chat.queued.count ?? 1) > 1 ? "Cancel Them" : "Cancel It"}
               </button>
-              <button type="button" class="btn secondary small" onClick={() => setUnqueueAsk("")}>{(chat.queued.count ?? 1) > 1 ? "Keep them" : "Keep it"}</button>
+              <button type="button" class="btn secondary small" onClick={() => setUnqueueAsk("")}>{(chat.queued.count ?? 1) > 1 ? "Keep Them" : "Keep It"}</button>
             </div>
           ) : null}
           {offersList}
@@ -4208,15 +4206,15 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                 { id: "compact", label: compactLabel(turnWaits(chat)), disabled: !!text.trim(), run: compactNow },
               ],
               [
-                { id: "continue", label: handoff ? "Waiting for Claude's handoff note…" : "Continue in a new chat…", disabled: handoff || !!text.trim(), run: continueNew },
+                { id: "continue", label: handoff ? "Waiting for Claude's handoff note…" : "Continue in a New Chat…", disabled: handoff || !!text.trim(), run: continueNew },
                 { part: <div class="pane-ctx-said">{HANDOFF_CAPTION}</div> },
               ],
             ]} />
           ) : null}
           {chipMenu ? (
             <ViewMenu key={`${chipMenu.x},${chipMenu.y}`} label="Suggested reply" at={chipMenu} onClose={() => setChipMenu(null)} groups={[[
-              { id: "edit", label: "Edit before sending", run: () => takeChip(chipMenu.chip, true) },
-              ...(chipMenu.chip.usual ? [{ id: "hide", label: "Don't suggest this", run: () => hideChip(chipMenu.chip) }] : []),
+              { id: "edit", label: "Edit Before Sending", run: () => takeChip(chipMenu.chip, true) },
+              ...(chipMenu.chip.usual ? [{ id: "hide", label: "Don't Suggest This", run: () => hideChip(chipMenu.chip) }] : []),
             ]]} />
           ) : null}
           {replyBox}
@@ -4228,22 +4226,22 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             <div class={`pane-hint pane-ctx-near lvl-high`}>
               {contextText(soFar.context)} ·{" "}
               <button type="button" class="linklike" aria-haspopup="menu" onClick={(e) => setCtxMenu(ctxMenu ? null : e.currentTarget)}>
-                Compact now…
+                Compact Now…
               </button>
             </div>
           ) : null}
           {offerSetup ? (
             <div class="pane-hint ask-buttons">
-              <span>Set up dictation? It installs faster-whisper, speech to text that runs on this computer, and its base speech model: about {offerSetup} MB from pypi.org and huggingface.co into ~/.local/share/talpy-den/whisper, no sudo needed; a few minutes. What you say never leaves the computer. Other models: Talpy Den: Dictation Models.</span>
-              <button type="button" class="btn" onClick={() => { setOfferSetup(0); post({ type: "dictate", action: "setup" }); }}>Set up</button>
-              <button type="button" class="btn secondary" onClick={() => setOfferSetup(0)}>Not now</button>
+              <span>Set up dictation? It installs faster-whisper, speech to text that runs on this computer, and its base speech model: about {offerSetup} MB from pypi.org and huggingface.co into ~/.local/share/talpy-den/whisper, no sudo needed; a few minutes. What you say never leaves the computer. Other models: Talpy Den: Dictation Models…</span>
+              <button type="button" class="btn" onClick={() => { setOfferSetup(0); post({ type: "dictate", action: "setup" }); }}>Set Up</button>
+              <button type="button" class="btn secondary" onClick={() => setOfferSetup(0)}>Not Now</button>
             </div>
           ) : null}
           {offerModel ? (
             <div class="pane-hint ask-buttons">
-              <span>To dictate, {offerModel} needs a speech model: download its base model (142 MB) from huggingface.co? It's kept in ~/.local/share/talpy-den/whisper; what you say never leaves the computer. Other models: Talpy Den: Dictation Models.</span>
+              <span>To dictate, {offerModel} needs a speech model: download its base model (142 MB) from huggingface.co? It's kept in ~/.local/share/talpy-den/whisper; what you say never leaves the computer. Other models: Talpy Den: Dictation Models…</span>
               <button type="button" class="btn" onClick={() => { setOfferModel(""); post({ type: "dictate", action: "getModel" }); }}>Download</button>
-              <button type="button" class="btn secondary" onClick={() => setOfferModel("")}>Not now</button>
+              <button type="button" class="btn secondary" onClick={() => setOfferModel("")}>Not Now</button>
             </div>
           ) : null}
           <div class="pane-hint">{(chat ? commandHint(ran, chat.route, chat.host, chatOptions) : null)
@@ -4254,7 +4252,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             {/* (icons, as in the widget; what dictation is doing shows beside the microphone) */}
             <button type="button" class={"icon-btn pane-mic" + (dictating === "recording" ? " on" : "")}
               disabled={dictating === "starting" || dictating === "writing" || dictating === "model" || dictating === "setup"}
-              title="Dictate: say your reply, click again to stop, and it's written down where you're typing. On this computer only (whisper): what you say doesn't leave it. The speech model: Talpy Den: Dictation Models."
+              title="Dictate: say your reply, click again to stop, and it's written down where you're typing. On this computer only (whisper): what you say doesn't leave it. The speech model: Talpy Den: Dictation Models…"
               aria-label={micText}
               onClick={() => {
                 if (dictating === "") setDictating("starting"); // (until it records, or says why not: no second recorder)
@@ -4264,7 +4262,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               {dictating === "" || dictating === "starting" ? null : <span>{micText}</span>}
             </button>
             {dictating === "recording" ? (
-              <IconButton icon={I.cancel} tone={T.cancel} label="Stop, don't write it down" onClick={() => post({ type: "dictate", action: "cancel" })} />
+              <IconButton icon={I.cancel} tone={T.cancel} label="Stop, Don't Write It Down" onClick={() => post({ type: "dictate", action: "cancel" })} />
             ) : null}
             {attachShown ? attachButton : null}
             {can.pictures ? <IconButton icon={I.screenshot} label="Screenshot…" title="Screenshot: pick a region of the screen, its picture goes in your reply"
@@ -4294,11 +4292,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                     <button type="button" class="btn secondary small"
                       title={"Every file as it was before the chat and now, side by side, in VS Code's changes view" + (config.local ? "" : REMOTE_DIFF_TIP)}
                       onClick={() => post({ type: "diff", path: "*" })}>
-                      Open all in VS Code
+                      Open All in VS Code
                     </button>
                   ) : null}
-                  <IconButton icon={I.sideBySide} label="Side by side" pressed={split}
-                    title="Side by side: each change as before | after, where the tab is wide enough; else removed and added lines one after the other."
+                  <IconButton icon={I.sideBySide} label="Side by Side" pressed={split}
+                    title="Side by Side: each change as before | after, where the tab is wide enough; else removed and added lines one after the other."
                     onClick={() => sideBySide(!split)} />
                 </div>
                 {review.files.map((f) => (
@@ -4322,7 +4320,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                         </button>
                       ) : null}
                       {!f.unknown && can.undo ? (
-                        <IconButton icon={I.undo} label="Undo this file" title={"Undo this file\nAsks first. Puts it back as it was before this chat."}
+                        <IconButton icon={I.undo} label="Undo This File" title={"Undo This File\nAsks first. Puts it back as it was before this chat."}
                           onClick={() => setUndoAsk(f.path)} />
                       ) : null}
                     </div>
@@ -4375,23 +4373,23 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           {undoAsk === "*" ? (
             <div class="confirm">
               <span>Put all of them back as they were before this chat? Files it made are deleted for good; later changes to them are lost too.</span>
-              <button type="button" class="btn secondary small" onClick={() => { setUndoAsk(""); post({ type: "undo", path: "*" }); }}><Icon name={I.undo} />Undo all</button>
+              <button type="button" class="btn secondary small" onClick={() => { setUndoAsk(""); post({ type: "undo", path: "*" }); }}><Icon name={I.undo} />Undo All</button>
               <button type="button" class="btn secondary small" onClick={() => setUndoAsk("")}>Cancel</button>
             </div>
           ) : null}
           <div class="pane-buttons">
-            <IconButton icon={I.refresh} label="Compare again"
+            <IconButton icon={I.refresh} label="Compare Again"
               onClick={() => { setReviewLoading(true); post({ type: "review", again: true }); }} />
             <span class="spacer" />
             {/* (Claude Code's: another agent's chat keeps no record to undo from (undo), nor acts on its changes from here
-                (reviewActs: commit them, mark them reviewed); Compare again is everyone's) */}
+                (reviewActs: commit them, mark them reviewed); Compare Again is everyone's) */}
             {can.undo ? (
-              <button type="button" class="btn secondary" disabled={!review?.files.length} onClick={() => setUndoAsk("*")}><Icon name={I.undo} />Undo all…</button>
+              <button type="button" class="btn secondary" disabled={!review?.files.length} onClick={() => setUndoAsk("*")}><Icon name={I.undo} />Undo All…</button>
             ) : null}
             {can.reviewActs ? (
               <>
                 <button type="button" class="btn secondary" disabled={!review?.files.length || !review.repos.length} onClick={() => setCommitOpen(!commitOpen)}>
-                  <Icon name={I.commit} />Commit these files…
+                  <Icon name={I.commit} />Commit These Files…
                 </button>
                 <button
                   type="button"
@@ -4400,7 +4398,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                   onClick={() => post({ type: "reviewed", on: !marked })}
                 >
                   {marked ? <Icon name={I.reviewed} tone={T.reviewed} /> : <Icon name={I.markReviewed} />}
-                  {marked ? "Reviewed" : "Mark reviewed"}
+                  {marked ? "Reviewed" : "Mark Reviewed"}
                 </button>
               </>
             ) : null}

@@ -202,13 +202,13 @@ test("the icon follows the overall state, light or dark", () => {
 
 // VS Code's hover (vscode/src/statusBar.ts), as plain text: "Talpy Den" ("(demo data)" after it in the demo), each of
 // the item's lines (the summary; each account's usage, by name; a host not reachable), then the account Claude runs
-// on, with two accounts or more. A tooltip has no bold title, no rule and no link (Change the default account…)
+// on, with two accounts or more. A tooltip has no bold title, no rule and no link (Change the Default Account…)
 test("the tooltip has the status label and lines", () => {
   const t = tray();
   assert.equal(t.icon.tooltip, "Talpy Den");
   const state = { ...withStates("waiting", "working", "working"), demo: false };
   const group = state.status!.groups.find((g) => g.limits?.windows.length)!;
-  const account: AccountShown = { name: group.name, group, tip: `Plain claude runs on ${group.title} (~/.claude), the default account.`, link: "Change the default account…" };
+  const account: AccountShown = { name: group.name, group, tip: `Plain claude runs on ${group.title} (~/.claude), the default account.`, link: "Change the Default Account…" };
   const shown = view(state, { account });
   t.tray.show(shown);
   const { lines } = shown.status;

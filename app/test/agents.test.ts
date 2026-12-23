@@ -107,7 +107,7 @@ step("1. Gemini CLI added from New chat's Add Agent…: ready, a chat with it; i
   await dash.keyboard.press("Enter");
   await add.locator("li.now", { hasText: "2 Sign in" }).waitFor({ timeout: 60000 });
   await add.getByRole("button", { name: "Continue" }).click();
-  assert.match(await add.locator(".add-agent-body").innerText(), /Gemini CLI is ready on this computer\. New chat lists it now\./);
+  assert.match(await add.locator(".add-agent-body").innerText(), /Gemini CLI is ready on this computer\. New Chat lists it now\./);
   assert.ok(await until(() => JSON.stringify(settingsNow().agents) === '{"gemini":true}', 10000), JSON.stringify(settingsNow()));
   // its New Chat: the dialog, on it
   await add.getByRole("button", { name: "New Chat" }).click();
@@ -123,14 +123,14 @@ step("1. Gemini CLI added from New chat's Add Agent…: ready, a chat with it; i
   assert.equal(got("session/new").length, 1);
 });
 
-step("2. its permission prompt, with no window focused: a desktop notification; its Allow once answers it", async () => {
+step("2. its permission prompt, with no window focused: a desktop notification; its Allow Once answers it", async () => {
   await app.evaluate(({ BrowserWindow }) => {
     for (const win of BrowserWindow.getAllWindows()) win.emit("blur");
   });
   fs.writeFileSync(go, "");
   assert.ok(await until(() => world!.notices().length > 0, 60000), "a desktop notification");
   const [notice] = world!.notices();
-  const allow = notice.actions.find((a) => a.title === "Allow once");
+  const allow = notice.actions.find((a) => a.title === "Allow Once");
   assert.ok(allow, JSON.stringify(notice.actions));
   world!.invoke(notice.id, allow.key);
   await chat.locator(".pane-claude", { hasText: "The flaky test is fixed." }).waitFor({ timeout: 60000 });
@@ -218,10 +218,10 @@ step("6. in the chat area, started again: its tile says the chat is closed, and 
   await group.locator("button.recent-name", { hasText: TASK }).click();
   chat = await opened;
   await chat.locator(".pane-claude", { hasText: "The flaky test is fixed." }).waitFor({ timeout: 60000 });
-  // (its row's menu: Open in ▸ Chat area, side by side)
+  // (its row's menu: Open In ▸ Chat Area, Side by Side)
   await group.locator("div.session button.session-name", { hasText: TASK }).click({ button: "right" });
-  await dash.getByRole("menuitem", { name: "Open in", exact: true }).click();
-  await dash.getByRole("menuitem", { name: "Chat area, side by side" }).click();
+  await dash.getByRole("menuitem", { name: "Open In", exact: true }).click();
+  await dash.getByRole("menuitem", { name: "Chat Area, Side by Side" }).click();
   const tile = () => dash.locator("#area .area-tile");
   await tile().locator(".pane-claude", { hasText: "The flaky test is fixed." }).waitFor({ timeout: 60000 });
   const loads = got("session/load").length;

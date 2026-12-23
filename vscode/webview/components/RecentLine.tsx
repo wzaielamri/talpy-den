@@ -33,7 +33,7 @@ export interface Reopen {
   codeHint: string;
   reopen: string;
   // no claude command on the chat's machine: what it brings and how to get it (claudeCommandHint), for what's greyed
-  // out for it (Open in ▸ Terminal, a line that can't reopen); "" when it's there
+  // out for it (Open In ▸ Terminal, a line that can't reopen); "" when it's there
   cliHint: string;
   // the claude found is the Claude Code extension's (bundledClaudeNote), for the tooltips; "" otherwise
   cliNote: string;
@@ -61,7 +61,7 @@ export function reopenOf(view: ViewState, group: Group): Reopen {
 // One of an account's chats that no Claude has open (Recent chats, ★ Starred
 // chats, a project's chats): a click opens its tab (else the chat itself);
 // its ⋯ (on hover), a right-click on it or Shift+F10 open its menu (ChatMenu.tsx: reopen it, star it, share it or
-// continue it on another account, delete it…); at a limit, Keep going stays on the line.
+// continue it on another account, delete it…); at a limit, Keep Going stays on the line.
 // In a project (project: its folder) the folder says only the part below the
 // project's, and accountTag whose it is when the project has several accounts or agents. where: a dashboard line, or a card's.
 // In the app a dashboard line drags its chat into the chat area (area/drag.ts)
@@ -148,7 +148,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
         <Tag
           icon={I.keepGoing}
           text=""
-          title={`Keep going after limits\nContinues the chat in the background at ${startText(goOn, view.now)}, a minute after the limit resets, and after every later limit, until you turn this off. It continues in the same permission mode.`}
+          title={`Keep Going After Limits\nContinues the chat in the background at ${startText(goOn, view.now)}, a minute after the limit resets, and after every later limit, until you turn this off. It continues in the same permission mode.`}
           onClick={() => post({ type: "queueContinue", chat, keep: true })}
         />
       ) : null}
@@ -169,7 +169,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
         </button>
       ) : <span class="star-mark" aria-hidden="true" />}
       <span class="recent-ago small muted nowrap">{ago(view.now - c.lastActive)}</span>
-      {/* its ⋯: everything that can be done to it (its state's one button, Keep going, is on the line) */}
+      {/* its ⋯: everything that can be done to it (its state's one button, Keep Going, is on the line) */}
       {menu ? (
         <div class="row-actions">
           <ChatMenuButton {...menu} />

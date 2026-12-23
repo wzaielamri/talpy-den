@@ -1,5 +1,5 @@
 // Talpy Chat's agent panel: a subagent's own chat, in the side questions' place (beside the chat where the view is wide
-// enough, SIDE_WIDE, over it under its tabs where it isn't), opened by Open its chat on an unfolded agent (its agents'
+// enough, SIDE_WIDE, over it under its tabs where it isn't), opened by Open Its Chat on an unfolded agent (its agents'
 // list, a workflow's; the dashboard's and a card's open the chat's Talpy Chat on it). Made only while it's open, outside
 // the chat's column (fixed), so opening it lays out none of the conversation again; the side questions, closed meanwhile,
 // come back as they were once it closes.

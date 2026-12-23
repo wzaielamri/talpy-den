@@ -90,7 +90,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     if (t.scrollHeight > t.clientHeight) t.style.height = `${Math.min(t.scrollHeight + (t.offsetHeight - t.clientHeight), room)}px`;
   }, [st.task]);
 
-  // One it opens with (a chat's summary, Continue with…) shows from its first line: it's read before it's sent
+  // One it opens with (a chat's summary, Continue With…) shows from its first line: it's read before it's sent
   useLayoutEffect(() => {
     if (taskBox.current) taskBox.current.scrollTop = 0;
   }, []);
@@ -426,7 +426,7 @@ function Label({ id, children }: { id?: string; children?: string }) {
   );
 }
 
-// Where it opens, by its icon: Talpy Chat's own (in colour, as the Open in ▸ menu shows it), a terminal, a window
+// Where it opens, by its icon: Talpy Chat's own (in colour, as the Open In ▸ menu shows it), a terminal, a window
 function PlaceIcon({ place }: { place: NewChatPlace }) {
   if (place === "talpy") return <TalpyChatLogo />;
   return <Icon name={place === "terminal" ? I.terminal : I.openWindow} />;

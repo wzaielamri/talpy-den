@@ -547,8 +547,8 @@ input:is([type="checkbox"], [type="radio"]):disabled {
   margin-top: 2px;
 }
 
-/* a message's action (the summary's Open, an SSH host's Log in… in its
-   error) in the link colour, as an account's Log in… and Set up… */
+/* a message's action (the summary's Open, an SSH host's Log In… in its
+   error) in the link colour, as an account's Log In… and Set Up… */
 .msg .link {
   color: var(--td-link);
 }
@@ -636,7 +636,7 @@ input:is([type="checkbox"], [type="radio"]):disabled {
   fill: currentColor;
 }
 
-/* A button with its words beside its icon (Allow once, Deny…, Reviewed) */
+/* A button with its words beside its icon (Allow Once, Deny…, Reviewed) */
 .btn .icon,
 .link > .icon {
   display: inline-block;
@@ -810,7 +810,7 @@ button:focus-visible {
   transition: none;
 }
 
-/* another agent's: nothing to click (no Compact now): a tag's border and words, its bar alone in its level's colour */
+/* another agent's: nothing to click (no Compact Now): a tag's border and words, its bar alone in its level's colour */
 .pane-ctx.pane-ctx-plain {
   border-color: var(--td-tag-border);
   color: inherit;
@@ -835,7 +835,7 @@ button.pane-ctx[aria-expanded="true"] {
 }
 
 /* Its menu (a click on it: ContextMenu.tsx): among its rows, in line with their labels, the numbers and captions, and
-   the field for what Compact now must keep */
+   the field for what Compact Now must keep */
 .pane-ctx-said {
   box-sizing: border-box;
   max-width: 340px;
@@ -857,7 +857,7 @@ button.pane-ctx[aria-expanded="true"] {
   font: inherit;
 }
 
-/* "Context 92% used · Compact now…" under the box, once it's close: in its level's colour, not the muted hint's */
+/* "Context 92% used · Compact Now…" under the box, once it's close: in its level's colour, not the muted hint's */
 .pane-ctx-near,
 .pane-hint.pane-ctx-near {
   color: var(--lvl-text, var(--lvl));
@@ -1715,7 +1715,7 @@ button.wf-phase-line:hover {
   color: var(--td-waiting-text);
 }
 
-/* A chat you put aside while it needed you (SessionRow: its menu's Snooze, Mark as done): it says so in words, no
+/* A chat you put aside while it needed you (SessionRow: its menu's Snooze, Mark as Done): it says so in words, no
    icon; "Snoozed till 14:00" muted, "Marked done · 4m" as a done chat's */
 .session.held-snooze > .session-main .state-text {
   color: var(--td-muted);
@@ -1974,7 +1974,7 @@ button.wf-phase-line:hover {
   gap: 5px;
 }
 
-/* A level's "Show N earlier agents" after its 5 newest, the running ones counted (AgentTree.tsx), muted as a chat's
+/* A level's "Show N Earlier Agents" after its 5 newest, the running ones counted (AgentTree.tsx), muted as a chat's
    "N earlier workflows" line, its fold arrow first; open, "N earlier agents" over them, indented under it */
 .agents-earlier {
   display: flex;
@@ -2016,7 +2016,7 @@ button.wf-phase-line:hover {
 }
 
 /* An agent that started others: a fold arrow where its branch would be, the ones it started under it until folded (as
-   big as a "Show N earlier agents" line's, and as far in: past the branch's width, so its dot stays in the column; its
+   big as a "Show N Earlier Agents" line's, and as far in: past the branch's width, so its dot stays in the column; its
    arrow takes the click too) */
 .agent-twisty {
   flex: none;
@@ -2096,7 +2096,7 @@ button.wf-phase-line:hover {
   background: var(--td-hover);
 }
 
-/* Its lines, and Open its chat over the first one's end, before the fold arrow, as a row's buttons (on hover or the
+/* Its lines, and Open Its Chat over the first one's end, before the fold arrow, as a row's buttons (on hover or the
    keyboard's focus, on the hovered line's ground): the figures stay in one column with the phases' and the workflow's */
 .agent-headrow {
   position: relative;
@@ -3214,7 +3214,7 @@ body.vscode-high-contrast .top.scrolled {
   display: block;
 }
 
-/* A chat a tip names: name | what the tip says of it | Stop or Keep going,
+/* A chat a tip names: name | what the tip says of it | Stop or Keep Going,
    every row as tall, a button or not */
 .week-tip-chat {
   display: grid;
@@ -3272,7 +3272,7 @@ body.vscode-high-contrast .top.scrolled {
 /* In a side bar two right-hand columns would leave the tips' words and the
    chats' names little room: the commands' column goes, so the shares and the
    chats' figures end on one line at the right edge, and a tip's command or
-   button, or a chat's Stop or Keep going, gets a line of its own under it */
+   button, or a chat's Stop or Keep Going, gets a line of its own under it */
 @container (max-width: 440px) {
   .week-tips.acting {
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -4302,7 +4302,7 @@ span.cv-unmarked {
   background: var(--td-hover);
 }
 
-/* (its line, and a picture's Open and Save as… at its right, as a code block's Copy, shown on hover or focus; their
+/* (its line, and a picture's Open and Save As… at its right, as a code block's Copy, shown on hover or focus; their
    room kept, so nothing moves; at the hover bar's right edge, 4 px in) */
 .pane-made-head {
   display: flex;
@@ -4576,7 +4576,7 @@ span.cv-unmarked {
 /* A Talpy Chat view (chat/ChatView.tsx): the chat page's one, or a tile of the chat area. Its parts go by its size,
    not the window's (a size container: cqw and cqh are its width's and height's hundredths); its layout containment
    makes it the containing block of its fixed panels (the side questions, the bookmarks, the big picture, the keys,
-   Reply to this), so a tile's sit in their tile (scope.ts point() places them). Its
+   Reply to This), so a tile's sit in their tile (scope.ts point() places them). Its
    own ground, opaque (as .pane-list's) */
 .chat-view {
   container-type: size;
@@ -4951,7 +4951,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 /* (narrow, by its width inside its padding: what goes into its ⋯ first. A tile's, with its own five buttons: the text
-   size at 560 px, the other tools at 400, Show as a Card, Maximize Tile and Open in its own window at 330 (its ⋯ has
+   size at 560 px, the other tools at 400, Show as a Card, Maximize Tile and Open in Its Own Window at 330 (its ⋯ has
    them too); the chat page's, with its ⋯ alone: the text size at 430, the rest at 330. At 410 its state's words
    without the time, whole, and its machine not named (the folder's line under it names it) unless its watcher can't
    reach it) */
@@ -5206,7 +5206,7 @@ body.vscode-light .chat-bar-state.st-waiting {
   align-self: center;
   margin-bottom: 8px;
 }
-/* (the past view's end: what it is, Show later, Back to latest; centred under its last row, wrapping when narrow) */
+/* (the past view's end: what it is, Show Later, Back to Latest; centred under its last row, wrapping when narrow) */
 .pane-past-end {
   display: flex;
   flex-wrap: wrap;
@@ -5647,8 +5647,8 @@ body.vscode-light .chat-bar-state.st-waiting {
   font-size: 0.92em;
 }
 
-/* A long text folded (find.mjs foldOf): "Show more · 17 more lines" under it, "Show less" once it
-   shows all; as the question card's Show the options and Show the plan. A button that says what it
+/* A long text folded (find.mjs foldOf): "Show More · 17 more lines" under it, "Show Less" once it
+   shows all; as the question card's Show the Options and Show the Plan. A button that says what it
    does: its arrow points where it goes (⌄ more, ⌃ less), never turns as a fold's beside a name does */
 .pane-fold-more,
 .pane-asked-toggle {
@@ -5761,7 +5761,7 @@ body.vscode-light .chat-bar-state.st-waiting {
   border-top: 1px solid color-mix(in srgb, var(--td-border) 70%, transparent);
 }
 
-/* Where side questions see the chat from (Ask from here), above that message: as a day's line, lighter,
+/* Where side questions see the chat from (Ask from Here), above that message: as a day's line, lighter,
    not part of what you copy */
 .pane-day.pane-from-line {
   font-weight: 400;
@@ -6343,7 +6343,7 @@ html.td-side-resizing * {
   font-variant-numeric: tabular-nums;
 }
 
-/* (on hover: Copy, Quote in reply, Remove, over the question's top right, as the chat's hover bar; held at
+/* (on hover: Copy, Quote in Reply, Remove, over the question's top right, as the chat's hover bar; held at
    the list's top while a long one goes on below it: a sticky line with no height of its own, nothing moves) */
 .pane-side-acts-at {
   position: sticky;
@@ -8046,8 +8046,8 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   visibility: hidden;
 }
 
-/* "Reply to this" by a selection in the conversation: what you selected, quoted at the top of the box;
-   "Explain this" after it: asked as a side question */
+/* "Reply to This" by a selection in the conversation: what you selected, quoted at the top of the box;
+   "Explain This" after it: asked as a side question */
 .pane-quote-at {
   position: fixed;
   z-index: 20;
@@ -8055,7 +8055,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   gap: 4px;
 }
 
-/* (the right-click menu open: it has Quote in reply and Explain this too) */
+/* (the right-click menu open: it has Quote in Reply and Explain This too) */
 .pane-quote-at.under-menu {
   display: none;
 }

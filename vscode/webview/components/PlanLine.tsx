@@ -26,7 +26,7 @@ import { Tag } from "./Tag";
 // project's, and accountTag the account it's on when the project is on
 // several. One whose project isn't known says "chat gone" there, as the
 // Projects tab's card of plans whose chat is gone (chatGoneCard: in it).
-// Move to project… puts its file into a project's own plans folder (one
+// Move to Project… puts its file into a project's own plans folder (one
 // there has Move back), after a question under the line (MoveAsk); in the
 // Projects tab (project set) its name drags onto another project's card,
 // which asks the same.
@@ -67,7 +67,7 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
           (p.cwd ? `\nFolder: ${host ? `${hostLabel(host)}:` : ""}${p.cwd}` : "") +
           (p.shared ? "\nShared with your other accounts." : "") +
           (p.inProject ? "\nIn its project's plans folder: every account has it." : "") +
-          (p.chatId ? "" : "\nThe chat that made it isn't here any more.")
+          (p.chatId ? "" : "\nThe chat that made it isn't here anymore.")
         }
         onClick={() => post({ type: "openPlan", ...ref(p.key) })}
       >
@@ -108,26 +108,26 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
           <IconButton
             icon={p.starred ? I.starred : I.star}
             tone={p.starred ? T.starred : undefined}
-            label={p.starred ? "Unstar this plan" : "Star this plan"}
-            title={p.starred ? "Unstar this plan\nStarred: kept under ★ Starred plans, however old it gets. Click to unstar it."
-              : "Star this plan\nKept under ★ Starred plans, however old it gets."}
+            label={p.starred ? "Unstar This Plan" : "Star This Plan"}
+            title={p.starred ? "Unstar This Plan\nStarred: kept under ★ Starred plans, however old it gets. Click to unstar it."
+              : "Star This Plan\nKept under ★ Starred plans, however old it gets."}
             onClick={() => post({ type: "star", ...ref(p.key), on: !p.starred })}
           />
           {copy && shell === "vscode" ? null : (
             <IconButton
               icon={I.edit}
-              label="Edit the plan"
-              title={`Edit the plan\nIts Markdown file ${copy ? fill(words(shell).editOnHost, hostLabel(host ?? "")) : words(shell).editHere}. What you change there is the plan.`}
+              label="Edit the Plan"
+              title={`Edit the Plan\nIts Markdown file ${copy ? fill(words(shell).editOnHost, hostLabel(host ?? "")) : words(shell).editHere}. What you change there is the plan.`}
               onClick={() => post({ type: "openPlan", ...ref(p.key), edit: true })}
             />
           )}
           {copy || host ? null : (
             <IconButton
               icon={I.send}
-              label="Send your feedback to Claude"
+              label="Send Your Feedback to Claude"
               disabled={!p.chatId}
               title={
-                "Send your feedback to Claude\n" + (!p.chatId ? "The chat that made it isn't here any more, so there's no chat to send your feedback to."
+                "Send Your Feedback to Claude\n" + (!p.chatId ? "The chat that made it isn't here anymore, so there's no chat to send your feedback to."
                   : (p.edited ? "You changed this plan since Claude wrote it. " : "") +
                     "Send what you changed in it, and your comments on its lines (the + next to a line, in its file), to the chat that made it: Claude revises the plan, in plan mode.")
               }
@@ -136,41 +136,41 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
           )}
           <IconButton
             icon={I.startNow}
-            label="Carry it out…"
-            title={"Carry it out…\nIn a new chat: the plan is the chat's first message, with what you add; in a terminal, in the background or in a Claude Code panel, in the plan's folder or another one."}
+            label="Carry It Out…"
+            title={"Carry It Out…\nIn a new chat: the plan is the chat's first message, with what you add; in a terminal, in the background or in a Claude Code panel, in the plan's folder or another one."}
             onClick={() => post({ type: "carryOutPlan", ...ref(p.key) })}
           />
           <IconButton
             icon={I.origin}
-            label="Continue the chat that made it"
+            label="Continue the Chat That Made It"
             disabled={!p.chatId}
             title={p.chatId
-              ? "Continue the chat that made it\nTo change the plan with Claude: it comes up, or reopens where Click opens says (Talpy Chat by default)."
-              : "Continue the chat that made it\nThe chat that made it isn't here any more."}
+              ? "Continue the Chat That Made It\nTo change the plan with Claude: it comes up, or reopens where Click opens says (Talpy Chat by default)."
+              : "Continue the Chat That Made It\nThe chat that made it isn't here anymore."}
             onClick={() => post({ type: "continuePlanChat", ...ref(p.key) })}
           />
           <IconButton
             icon={p.inProject ? I.moveBack : I.moveToProject}
-            label={p.inProject ? `Move back to ${account}…` : "Move to project…"}
+            label={p.inProject ? `Move Back to ${account}…` : "Move to Project…"}
             askFor={askKey}
             pressed={asking}
             title={p.inProject
-              ? `Move back to ${account}…\nMoves its file from its project's plans folder into ${account}'s own plans. It asks first.`
-              : "Move to project…\nMoves its file into a project's own plans folder (the one its plansDirectory setting names, else .claude/plans), so it's with the project and every account has it. It asks first." +
+              ? `Move Back to ${account}…\nMoves its file from its project's plans folder into ${account}'s own plans. It asks first.`
+              : "Move to Project…\nMoves its file into a project's own plans folder (the one its plansDirectory setting names, else .claude/plans), so it's with the project and every account has it. It asks first." +
                 (draggable ? " You can also drag it by its name onto another project." : "")}
             onClick={() => askMove(askKey, { groupId: group.id, ...(host ? { host } : {}), id: p.key, ...(p.inProject ? { back: true } : {}) }, !p.inProject)}
           />
           {share ? (
             <IconButton
               icon={I.share}
-              label="Share this plan…"
-              title={"Share this plan…\nWith your other accounts: one file on each of them, so a change shows on all of them. Sharing a chat shares its plan too."}
+              label="Share This Plan…"
+              title={"Share This Plan…\nWith your other accounts: one file on each of them, so a change shows on all of them. Sharing a chat shares its plan too."}
               onClick={() => post({ type: "sharePlan", ...ref(p.key) })}
             />
           ) : null}
-          <IconButton icon={I.delete} tone={T.delete} label="Delete this plan…" title={`Delete this plan…\n${deleteHint("plan")}`} askFor={deleteAskFor(askKey)}
+          <IconButton icon={I.delete} tone={T.delete} label="Delete This Plan…" title={`Delete This Plan…\n${deleteHint("plan")}`} askFor={deleteAskFor(askKey)}
             onClick={() => askDelete(askKey, { kind: "plan", groupId: group.id, ...(host ? { host } : {}), id: p.key })} />
-          <IconButton icon={I.hide} label="Hide this plan" title={`Hide this plan\n${hideHint("plans", host)}`}
+          <IconButton icon={I.hide} label="Hide This Plan" title={`Hide This Plan\n${hideHint("plans", host)}`}
             onClick={() => post({ type: "hide", kind: "plans", groupId: group.id, ...(host ? { host } : {}), id: p.key })} />
         </div>
       ) : null}

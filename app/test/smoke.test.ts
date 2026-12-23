@@ -457,7 +457,7 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   }), { label: true, category: [true, "0.9"], description: [true, "0.9"] });
   assert.equal(await row.locator(".setting-item-description").innerText(), "What a click on a chat opens: its name, its Talpy, a notification, Find a Chat, the Recap. Talpy Chat: its conversation as it goes,"
     + " a box to reply, what it asks for (Allow / Deny) and what it changed. Terminal: the chat itself, where it runs; a chat that isn't "
-    + "running reopens in a terminal (claude --resume). Claude Code panel: the same, but a chat that isn't running reopens in a Claude Code panel. A chat's menu (⋯, or a right-click) opens it in any of these with Open in.");
+    + "running reopens in a terminal (claude --resume). Claude Code panel: the same, but a chat that isn't running reopens in a Claude Code panel. A chat's menu (⋯, or a right-click) opens it in any of these with Open In.");
   assert.equal(await page.locator('.setting-item[data-key="openIn"]').count(), 0, "VS Code's only: not here");
   // (the two Click opens replaced: not here)
   assert.deepEqual(await Promise.all(["clickOpensPane", "reopenIn"].map((k) => page.locator(`.setting-item[data-key="${k}"]`).count())), [0, 0]);
@@ -892,7 +892,7 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   assert.equal(await page.locator(".view-title .view-switch").count(), 0, "the title bar's, not the toolbar's");
   const views = page.locator("#titlebar .view-switch > button");
   assert.deepEqual(await views.evaluateAll((all) => all.map((b) => [b.getAttribute("aria-label"), b.getAttribute("title"), b.getAttribute("aria-pressed")])), [
-    ["Dashboard", "Dashboard\nCtrl+B: the next view", "true"], ["Dashboard and chats", "Dashboard and chats\nCtrl+B: the next view", "false"],
+    ["Dashboard", "Dashboard\nCtrl+B: the next view", "true"], ["Dashboard and Chats", "Dashboard and Chats\nCtrl+B: the next view", "false"],
     ["Chats", "Chats\nCtrl+B: the next view", "false"]]);
   await moreButton().click();
   await page.locator(".toolbar-menu").waitFor({ timeout: 10000 });
@@ -1195,10 +1195,10 @@ test("the row keeps only Stop while the chat works", skip, async () => {
     })));
     assert.ok(await until(async () => (await rows()).some((r) => r.name === "Fix the date parser" && r.working), 30000), "a chat at work");
     const now = await rows();
-    assert.deepEqual(now.find((r) => r.name === "Fix the date parser")!.buttons, ["Interrupt or stop this chat…", "More Actions..."]);
+    assert.deepEqual(now.find((r) => r.name === "Fix the date parser")!.buttons, ["Interrupt or Stop This Chat…", "More Actions..."]);
     for (const r of now) {
       // (at work: its Stop, where it has one)
-      if (r.working) assert.ok(r.buttons.length === 1 || (r.buttons.length === 2 && /^(Interrupt or stop|Stop) this/.test(r.buttons[0]!)), `${r.name}: ${r.buttons.join(", ")}`);
+      if (r.working) assert.ok(r.buttons.length === 1 || (r.buttons.length === 2 && /^(Interrupt or Stop|Stop) This/.test(r.buttons[0]!)), `${r.name}: ${r.buttons.join(", ")}`);
       else assert.deepEqual(r.buttons, ["More Actions..."], r.name);
       assert.equal(r.buttons.at(-1), "More Actions...", r.name);
     }
@@ -1556,8 +1556,8 @@ test("a modal message and a toast are VS Code 1.147's modern dialog and notifica
       await shown.waitFor({ state: "detached", timeout: 5000 });
       return seen;
     };
-    const five = ["Allow once", "Always allow", "Deny", "Deny with a note…", "Open"];
-    assert.deepEqual(await sourceAndButtons(900005, ["Allow once", "Deny", "Open"]), { source: true, buttons: true, under: false, right: 3, lines: 1, inside: true });
+    const five = ["Allow Once", "Always Allow", "Deny", "Deny with a Note…", "Open"];
+    assert.deepEqual(await sourceAndButtons(900005, ["Allow Once", "Deny", "Open"]), { source: true, buttons: true, under: false, right: 3, lines: 1, inside: true });
     assert.deepEqual(await sourceAndButtons(900006, five), { source: true, buttons: true, under: true, right: 3, lines: 1, inside: true });
     await dashTo(380, 800);
     assert.deepEqual(await sourceAndButtons(900007, five), { source: true, buttons: true, under: true, right: 3, lines: 2, inside: true });
@@ -1713,7 +1713,7 @@ test("the toolbar is VS Code's action bar to the keys", skip, async () => {
   await page.keyboard.press("Shift+Tab");
   assert.equal(await keyboardOn(), "Dashboard", "the view switch, the stop before");
   await page.keyboard.press("ArrowRight");
-  assert.equal(await keyboardOn(), "Dashboard and chats");
+  assert.equal(await keyboardOn(), "Dashboard and Chats");
   await page.locator(".empty-title").click();
   await bar.getByRole("button", { name: "Refresh", exact: true }).click();
   assert.notEqual(await keyboardOn(), "Refresh", "a press takes no focus");
@@ -1882,7 +1882,7 @@ describe("Talpy Chat's windows", skip, () => {
 
   // A key VS Code's commands bind comes to the page's own handlers first, then runs as its {type: "key"} message does
   // there, after the page drew what they did: with the / list open, Ctrl+Enter takes the offer, then sends it (the
-  // box's Enter takes an offer whatever the modifiers); Alt+Enter takes it too (Send when this turn ends acts only while
+  // box's Enter takes an offer whatever the modifiers); Alt+Enter takes it too (Send When This Turn Ends acts only while
   // Claude works)
   test("with the / list open, Ctrl+Enter takes the offer, then sends it, as in VS Code", async () => {
     // (what the chat's page sends, as the main process hears it)
@@ -2023,15 +2023,15 @@ describe("Talpy Chat's windows", skip, () => {
 
   // The chat menu (core/src/shared/chatMenu.ts; webview/components/ChatMenu.tsx): VS Code's context menu, a chat's
   // ⋯ under its button (its end at the button's), a right-click at the pointer, Shift+F10 or the ContextMenu key at
-  // the row; its words, in its order. Star, Keep going after limits and Notify me switch in place, the menu left
+  // the row; its words, in its order. Star, Keep Going After Limits and Notify me switch in place, the menu left
   // open; the row follows once the status says so (jump.py --star on the made-up home)
   // (its Recent line; while its Talpy Chat window is open, its Not running row in its place)
   const line = () => dash.locator("li.recent-item, div.session", { has: dash.locator("button.recent-name, button.session-name", { hasText: "Bench short chat" }) });
   const chatMenuOn = (p: Page) => p.locator(".toolbar-menu");
   const menuLabels = (p: Page) => p.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
-  // (one account: no Share… nor Move to another account…; a recent chat: no Stop nor Hide; the app: Open in ▸, its
-  // places, Change default… and where it reopens)
-  const MENU = ["Reset to default", "Star", "Notify me for this chat", "Open in", "Rename…", "Continue with…", "Delete this chat…"];
+  // (one account: no Share… nor Move to Another Account…; a recent chat: no Stop nor Hide; the app: Open In ▸, its
+  // places, Change Default… and where it reopens)
+  const MENU = ["Reset to Default", "Star", "Notify Me for This Chat", "Open In", "Rename…", "Continue With…", "Delete This Chat…"];
   const starred = (on: boolean) => line().locator("button.star-mark").waitFor({ state: on ? "visible" : "detached", timeout: 30000 });
   // The menu at a point or at a row, as VS Code's context view places it (util/menuPlace.ts: noe and U2e): below it where
   // it fits, else above it, else pushed in from the window's bottom; its left at the anchor's where it fits, else its
@@ -2164,8 +2164,8 @@ describe("Talpy Chat's windows", skip, () => {
     await line().getByRole("button", { name: "More Actions...", exact: true }).click();
     await chatMenuOn(dash).waitFor({ timeout: 10000 });
     const opened = chatsApp.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
-    await chatMenuOn(dash).getByRole("menuitem", { name: "Open in", exact: true }).click();
-    await chatMenuOn(dash).getByRole("menuitem", { name: "Its own window" }).click();
+    await chatMenuOn(dash).getByRole("menuitem", { name: "Open In", exact: true }).click();
+    await chatMenuOn(dash).getByRole("menuitem", { name: "Its Own Window" }).click();
     chat = await opened;
     const head = chat.locator(".pane-head");
     const more = head.getByRole("button", { name: "More Actions...", exact: true });
@@ -2180,12 +2180,12 @@ describe("Talpy Chat's windows", skip, () => {
     await more.click();
     const open = chatMenuOn(chat);
     await open.waitFor({ timeout: 10000 });
-    // (the chat's own items; then the view's: the tools its bar's width hides, if any, and Readable column)
+    // (the chat's own items; then the view's: the tools its bar's width hides, if any, and Readable Column)
     const labels = await menuLabels(chat);
-    // (Open in ▸ without Its own window: it's in it)
-    const own = MENU.filter((l) => l !== "Delete this chat…");
+    // (Open In ▸ without Its Own Window: it's in it)
+    const own = MENU.filter((l) => l !== "Delete This Chat…");
     assert.deepEqual(labels.slice(0, own.length), own);
-    assert.equal(labels[labels.length - 1], "Readable column", labels.join(" | "));
+    assert.equal(labels[labels.length - 1], "Readable Column", labels.join(" | "));
     // Star there: the dashboard's line follows, and back
     const star = open.getByRole("menuitemcheckbox", { name: "Star" });
     await star.click();
@@ -2228,7 +2228,7 @@ describe("Talpy Chat's windows", skip, () => {
     await more.click();
     const open = chatMenuOn(p);
     await open.waitFor({ timeout: 10000 });
-    await open.getByRole(label === "Reset to default" ? "menuitem" : "menuitemradio", { name: label, exact: true }).click();
+    await open.getByRole(label === "Reset to Default" ? "menuitem" : "menuitemradio", { name: label, exact: true }).click();
     await open.waitFor({ state: "detached", timeout: 5000 });
   };
   const lineMore = async () => {
@@ -2274,8 +2274,8 @@ describe("Talpy Chat's windows", skip, () => {
     await (await lineMore()).click();
     await chatMenuOn(dash).waitFor({ timeout: 10000 });
     const opened = chatsApp.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
-    await chatMenuOn(dash).getByRole("menuitem", { name: "Open in", exact: true }).click();
-    await chatMenuOn(dash).getByRole("menuitem", { name: "Its own window" }).click();
+    await chatMenuOn(dash).getByRole("menuitem", { name: "Open In", exact: true }).click();
+    await chatMenuOn(dash).getByRole("menuitem", { name: "Its Own Window" }).click();
     chat = await opened;
     const head = chat.locator(".pane-head");
     const bar = chat.locator(".chat-bar.colored[data-bar-color=red]");
@@ -2375,7 +2375,7 @@ describe("Talpy Chat's windows", skip, () => {
     assert.ok(await until(async () => (await names()).join() === all.join(), 10000), (await names()).join());
     assert.deepEqual([await button.getAttribute("aria-pressed"), await filled()], ["false", false]);
     // (no colour again, as the tests after it expect)
-    await giveColor(dash, await lineMore(), "Reset to default");
+    await giveColor(dash, await lineMore(), "Reset to Default");
     await line().locator(".chat-dot").waitFor({ state: "detached", timeout: 30000 });
   });
 
@@ -2975,7 +2975,7 @@ describe("end to end", skip, () => {
   });
 
   // (focus left every window of the app's, as the window manager says when you click elsewhere)
-  step("8. with no window focused, a chat that turns waiting notifies on the desktop: Allow once and Deny; Deny answers its hook", async () => {
+  step("8. with no window focused, a chat that turns waiting notifies on the desktop: Allow Once and Deny; Deny answers its hook", async () => {
     await e2eApp.evaluate(({ BrowserWindow }) => {
       for (const win of BrowserWindow.getAllWindows()) win.emit("blur");
     });
@@ -2985,7 +2985,7 @@ describe("end to end", skip, () => {
     const [notice] = e2e!.notices();
     // (VS Code's toast for it, its words and its buttons in their order; a click on the notification itself is Open)
     assert.deepEqual([notice.summary, notice.body], ["Bench turn chat asks for a permission", "npm test -- --grep live-1 · ~/repos/bench-app"]);
-    assert.deepEqual(notice.actions.map((a) => [a.key, a.title]), [["0", "Allow once"], ["1", "Deny"], ["2", "Deny with a note…"], ["3", "Open"], ["default", ""]]);
+    assert.deepEqual(notice.actions.map((a) => [a.key, a.title]), [["0", "Allow Once"], ["1", "Deny"], ["2", "Deny with a Note…"], ["3", "Open"], ["default", ""]]);
     assert.equal(await dash.locator(".dialog-toast").count(), 0, "not a toast in a window nobody looks at");
     e2e!.invoke(notice.id, notice.actions.find((a) => a.title === "Deny")!.key);
     assert.ok(await until(() => e2e!.answers().length > 0, 30000), "answered");

@@ -1,8 +1,8 @@
-// What a chat waiting for a permission asks, with Allow once / Always allow /
+// What a chat waiting for a permission asks, with Allow Once / Always Allow /
 // Deny (with a note), or Claude's questions to answer: in its row and in its
 // chat tab (a change it asks for as CodeView.tsx draws it). Another coding
 // agent's: a button for each of its own choices, in its order, by its names
-// (its Nos as Deny, with a note), and its form's questions as Claude's are.
+// (its Nos as Deny, with a Note), and its form's questions as Claude's are.
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -78,12 +78,12 @@ const ARG_ROWS = 3;
 // Another agent's own words for its form (what it asks), as a dashboard row has them
 const SAID_CHARS = 120;
 
-// What a waiting chat asks, with Allow once / Always allow / Deny (a note);
+// What a waiting chat asks, with Allow Once / Always Allow / Deny (a note);
 // Claude's questions: each with its options, Send Answers / Decline (a note)
 export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stopping = false, busy = false, max = 12, compact = false, pressed = null, keyed, who = "Claude", answered }: {
   ask: PermissionAsk;
-  // (Talpy Chat's tab: Alt+Y / Alt+A / Alt+N pressed, as a click on Allow once / Always allow / Deny… (a plan: Approve /
-  // Approve, accept edits / Keep planning…; questions: Decline…); keyed: a button's tooltip with its key. Another agent's
+  // (Talpy Chat's tab: Alt+Y / Alt+A / Alt+N pressed, as a click on Allow Once / Always Allow / Deny… (a plan: Approve /
+  // Approve, Accept Edits / Keep Planning…; questions: Decline…); keyed: a button's tooltip with its key. Another agent's
   // ask: Enter, its first allow_once; Esc, its first reject_once, at once. ask: the prompt it was pressed for (askKey),
   // which only that one takes, and only while it showed: never the next prompt, nor one shown after it was pressed)
   pressed?: { key: "allow" | "always" | "deny" | "enter" | "escape"; at: number; ask: string } | null;
@@ -194,19 +194,19 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
         </div>
       ) : null}
       {plan && (compact || plan.cut) && onWholePlan ? (
-        <button type="button" class="link small" onClick={onWholePlan}>Read the whole plan</button>
+        <button type="button" class="link small" onClick={onWholePlan}>Read the Whole Plan</button>
       ) : null}
       {canAnswer && !denying && plan ? (
         <div class="ask-buttons">
           <button type="button" class="btn secondary" disabled={off} onClick={() => onAnswer("approve-edits", "")}
             title={tip("It starts on the plan and changes files without asking for the rest of this chat (accept edits mode); commands still ask.", "always")}>
-            <Icon name={I.always} tone={T.always} /><strong>Approve, accept edits</strong>
+            <Icon name={I.always} tone={T.always} /><strong>Approve, Accept Edits</strong>
           </button>
           <button type="button" class="btn secondary" disabled={off} onClick={() => onAnswer("approve", "")}
             title={tip("It starts on the plan and asks before each change, as “Yes, manually approve edits” in its dialog.", "allow")}>
             <Icon name={I.allow} tone={T.allow} />Approve
           </button>
-          <button type="button" class="btn secondary" disabled={off} onClick={() => setDenying(true)} title={keyed ? tip("Say what should change", "deny") : undefined}><Icon name={I.edit} />Keep planning…</button>
+          <button type="button" class="btn secondary" disabled={off} onClick={() => setDenying(true)} title={keyed ? tip("Say what should change", "deny") : undefined}><Icon name={I.edit} />Keep Planning…</button>
         </div>
       ) : null}
       {ask.diff.length ? <Diff lines={ask.diff} max={max} path={ask.file} /> : null}
@@ -240,7 +240,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
       ) : null}
       {canAnswer && !denying && !questions.length && !plan && !choices.length ? (
         <div class="ask-buttons">
-          <button type="button" class="btn secondary" disabled={off} onClick={() => onAnswer("allow", "")} title={keyed ? tip("Allow once", "allow") : undefined}><Icon name={I.allow} tone={T.allow} />Allow once</button>
+          <button type="button" class="btn secondary" disabled={off} onClick={() => onAnswer("allow", "")} title={keyed ? tip("Allow Once", "allow") : undefined}><Icon name={I.allow} tone={T.allow} />Allow Once</button>
           {/* (where it says what it lets through: with keys, an edit's alone, talpy_den.KEYS_ALWAYS) */}
           {ask.always ? (
             <button
@@ -250,11 +250,11 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
               title={tip(`From now on, without asking: ${ask.always}.`, "always")}
               onClick={() => onAnswer("always", "")}
             >
-              {/* (what it does, when that changes the chat's mode: Allow all edits, talpy_den.always_label) */}
-              <Icon name={I.always} tone={T.always} />{ask.alwaysLabel || "Always allow"}
+              {/* (what it does, when that changes the chat's mode: Allow All Edits, talpy_den.always_label) */}
+              <Icon name={I.always} tone={T.always} />{ask.alwaysLabel || "Always Allow"}
             </button>
           ) : null}
-          <button type="button" class="btn secondary" disabled={off} onClick={() => noteFor(null)} title={keyed ? tip("Deny, with a note", "deny") : undefined}><Icon name={I.deny} tone={T.deny} />Deny…</button>
+          <button type="button" class="btn secondary" disabled={off} onClick={() => noteFor(null)} title={keyed ? tip("Deny, with a Note", "deny") : undefined}><Icon name={I.deny} tone={T.deny} />Deny…</button>
         </div>
       ) : null}
       {canAnswer && denying ? (
@@ -271,13 +271,13 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
               if (ownEnter(e)) deny();
             }}
           />
-          <button type="button" class="btn secondary" disabled={off} onClick={deny}>{plan ? <Icon name={I.edit} /> : <Icon name={I.deny} tone={T.deny} />}{plan ? "Keep planning" : questions.length ? "Decline" : no ? no.label : "Deny"}</button>
+          <button type="button" class="btn secondary" disabled={off} onClick={deny}>{plan ? <Icon name={I.edit} /> : <Icon name={I.deny} tone={T.deny} />}{plan ? "Keep Planning" : questions.length ? "Decline" : no ? no.label : "Deny"}</button>
           <button type="button" class="btn secondary" onClick={() => noteGone()}>Cancel</button>
         </div>
       ) : null}
       {!canAnswer && onTerminal ? (
         <div class="ask-buttons">
-          <button type="button" class="btn" onClick={onTerminal}><Icon name={I.terminal} />Answer it in a terminal</button>
+          <button type="button" class="btn" onClick={onTerminal}><Icon name={I.terminal} />Answer It in a Terminal</button>
         </div>
       ) : null}
       {!canAnswer && onTerminal ? (

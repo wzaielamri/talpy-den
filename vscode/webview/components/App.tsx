@@ -264,8 +264,8 @@ function NoChats() {
       </p>
       <p class="muted">
         Claude's chats are read from ~/.claude and ~/.claude-*; other folders go in {shell === "app" ? "Settings > Extra config dirs" : "Settings (Extra Config Dirs)"}.
-        {shell === "app" ? " Chats on other machines: SSH Hosts, in the toolbar."
-          : editorTab ? " Chats on other machines: the SSH hosts button above." : " Chats on other machines: SSH hosts, in the view's title bar."}
+        {shell === "app" ? " Chats on other machines: Show SSH Hosts and Containers…, in the toolbar."
+          : editorTab ? " Chats on other machines: Show SSH Hosts…, above." : " Chats on other machines: Show SSH Hosts and Containers…, in the view's title bar."}
       </p>
     </div>
   );

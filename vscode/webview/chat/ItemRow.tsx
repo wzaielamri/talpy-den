@@ -42,11 +42,11 @@ export interface RowView {
 
 // What a row does: the view's own, made once per view (rowActsOf), so it never draws a row again
 export interface RowActs {
-  fold(key: string, whole: boolean, e: MouseEvent): void;   // Show more / Show less (whole: all of it shows now)
+  fold(key: string, whole: boolean, e: MouseEvent): void;   // Show More / Show Less (whole: all of it shows now)
   toggle(key: string): void;   // a step's details, a made file: unfolded or folded
   toggleAsked(key: string): void;   // an answered question or plan: unfolded or folded (Ctrl+O's as it is)
   big(picture: { path: string; src: string }): void;   // a picture of yours, big
-  release(id: number): void;   // Send now (a message of yours held back)
+  release(id: number): void;   // Send Now (a message of yours held back)
   takeBack(id: number, edit: boolean): void;   // its Edit (back in the box) and Cancel
   copyCode(code: string): void;   // a code block's Copy
   sideBySide(split: boolean): void;   // an edit's change side by side or one after the other
@@ -147,11 +147,11 @@ export class ItemRow extends Component<ItemRowProps> {
   render({ item: it, view: v, act }: ItemRowProps) {
     if (it.kind === "you") {
       // (queued: grey, as Claude's terminal shows it, with what becomes of it: held a moment,
-      // Edit / Send now / Cancel, then in Claude's queue till it takes it in at its next step)
+      // Edit / Send Now / Cancel, then in Claude's queue till it takes it in at its next step)
       const id = it.until ? Number(String(it.key).slice("pending-".length)) : 0;
       // (a command you ran: in the code font, $ before a shell command as Claude's ! mode, what it printed under it)
       const ran = !!it.command?.shell;
-      // (a long one folded: its first lines, then Show more)
+      // (a long one folded: its first lines, then Show More)
       const said = saidOf(it);
       const fold = textFold(it);
       const all = !fold || v.whole;
@@ -182,7 +182,7 @@ export class ItemRow extends Component<ItemRowProps> {
                       <button type="button" class="btn secondary small" title="Back in the box, to change it (↑ in an empty box too)"
                               onClick={() => act.takeBack(id, true)}><Icon name={I.edit} />Edit</button>
                       <button type="button" class="btn secondary small" title={keyed(`To ${v.who} now: it takes it in at its next step`, "sendNow").replace("(", "(Enter or ").replace(")", ", in an empty box)")}
-                              onClick={() => act.release(id)}><Icon name={I.send} />Send now</button>
+                              onClick={() => act.release(id)}><Icon name={I.send} />Send Now</button>
                       <button type="button" class="btn secondary small" title="Don't send it"
                               onClick={() => act.takeBack(id, false)}><Icon name={I.cancel} tone={T.cancel} />Cancel</button>
                     </>
@@ -238,8 +238,8 @@ function saidOf(it: PaneItem): string {
   return it.command?.shell ? (it.text ?? "").replace(/^!\s*/, "") : numberedPictures(it.text ?? "");
 }
 
-// A long text, folded (find.mjs foldOf: past about 40 lines its first 24 show): "Show more · 17 more
-// lines" under it, "Show less" once unfolded. Each item's fold is worked out once (its object is the
+// A long text, folded (find.mjs foldOf: past about 40 lines its first 24 show): "Show More · 17 more
+// lines" under it, "Show Less" once unfolded. Each item's fold is worked out once (its object is the
 // same while its content is: sameItems.ts)
 const textFolds = new WeakMap<object, Fold | null>();
 const outFolds = new WeakMap<object, Fold | null>();
@@ -261,7 +261,7 @@ function FoldMore({ id, fold, whole, onToggle }: { id: string; fold: Fold; whole
     <button type="button" class="pane-fold-more" data-fold={id} aria-expanded={whole} onClick={onToggle}
       title={`${whole ? "Fold it again" : "Show all of it"} (${keyText("fold", shell, MAC)}: unfold or fold every long one)`}>
       <Icon name={whole ? I.peekOpen : I.peekClosed} class={whole ? "up" : "down"} />
-      {whole ? "Show less" : `Show more · ${fold.more === 1 ? "1 more line" : `${fold.more} more lines`}`}
+      {whole ? "Show Less" : `Show More · ${fold.more === 1 ? "1 more line" : `${fold.more} more lines`}`}
     </button>
   );
 }
@@ -369,7 +369,7 @@ function AskedCard({ item, open, onToggle, gap, copyCode }: { item: PaneItem; op
         {(a.questions ? a.questions.some((q) => q.options.length) : !!a.plan) ? (
           <button type="button" class="pane-asked-toggle" aria-expanded={open} onClick={onToggle}>
             <Icon name={open ? I.peekOpen : I.peekClosed} class={open ? "up" : "down"} />
-            {a.questions ? (open ? "Hide the options" : "Show the options") : open ? "Hide the plan" : "Show the plan"}
+            {a.questions ? (open ? "Hide the Options" : "Show the Options") : open ? "Hide the Plan" : "Show the Plan"}
           </button>
         ) : null}
         {open && a.plan ? (

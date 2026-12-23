@@ -1,10 +1,10 @@
 // What Claude made, under the step that made it or the reply that names it (pane.py made.py,
 // Plasma's MadeLine.qml: the same words and rules): "icon.svg · 2 KB", folded, on both tabs.
 // Unfolded: a picture at the tab's width; a video in a player, which starts when you press play; a
-// plan rendered; a page never drawn here, Open in browser and Show source; another file, Open. What it shows is read only then (the
+// plan rendered; a page never drawn here, Open in Browser and Show Source; another file, Open. What it shows is read only then (the
 // extension: pane.py --made, a picture as a data: URL, a video by its file's address in Talpy
 // Den's folder), again at each unfold (the file as it is now; a picture Claude read: what it saw,
-// from the transcript). A picture's and a video's line has Open and Save as… at its right, shown on
+// from the transcript). A picture's and a video's line has Open and Save As… at its right, shown on
 // hover or focus (and in its right-click menu: ChatView's editGroups), folded or not: an SSH host's,
 // or a picture Claude saw that isn't here any more, is brought here first (the core's madeHere);
 // one that can't be, they say why. In a narrow chat the two are icons, over the line's end
@@ -44,9 +44,9 @@ const CANT_PLAY = "It can't be played here: Open plays it in your video player."
 // bring here from where the chat runs (host, "": this computer; pane.py's caps: 8 MB, a video 100 MB)
 export function pictureCant(m: Made, host: string, shown: Shown | null): string {
   if (!host && !m.gone) return "";
-  if (m.gone && !m.step) return "It isn't there any more";
+  if (m.gone && !m.step) return "It isn't there anymore";
   if (shown && !shown.ok && shown.big) return host ? `It's too big to bring here from ${hostLabel(host)}` : shown.message || "It's too big";
-  if (shown && !shown.ok && shown.gone) return shown.message || "It isn't there any more";
+  if (shown && !shown.ok && shown.gone) return shown.message || "It isn't there anymore";
   return "";
 }
 
@@ -56,7 +56,7 @@ export function madeWhere(host: string, path: string): string {
   return `${where.charAt(0).toUpperCase()}${where.slice(1)}: ${path}`;
 }
 
-// A picture's or a video's Open and Save as… (madeHere: brought here first, for an SSH host's)
+// A picture's or a video's Open and Save As… (madeHere: brought here first, for an SSH host's)
 export const openMade = (post: (m: PaneMessage) => void, m: Made) => post({ type: "openMade", path: m.path, ...(m.step ? { step: m.step } : {}) });
 export const saveMade = (post: (m: PaneMessage) => void, m: Made) => post({ type: "saveMade", path: m.path, ...(m.step ? { step: m.step } : {}) });
 
@@ -87,7 +87,7 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
     if (open && shown) onGrew?.();
   }, [shown]);
   const video = !!m.video;
-  const picture = m.type === "picture" || video;   // (either has Open and Save as…)
+  const picture = m.type === "picture" || video;   // (either has Open and Save As…)
   const cant = picture ? pictureCant(m, host, shown) : "";
   const openIt = () => (picture ? openMade(post, m) : post({ type: "openMade", path: m.path }));
   const canOpen = !host && !m.gone;
@@ -99,7 +99,7 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
       <div class="pane-body">
         <div class="pane-made-head">
           <button type="button" class="pane-made-line" aria-expanded={open} onClick={onToggle}
-            title={m.gone ? `${m.path}\nIt isn't there any more` : `${m.path}\n${open ? "Fold it" : "Click to see it"}`}>
+            title={m.gone ? `${m.path}\nIt isn't there anymore` : `${m.path}\n${open ? "Fold it" : "Click to see it"}`}>
             <Icon name={I.folded} class={"chevron" + (open ? " open" : "")} />
             <Icon name={ICONS[video ? "video" : m.type] ?? I.madeFile} />
             <span class="pane-made-name">{madeLine(item)}</span>
@@ -108,8 +108,8 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
             <span class="pane-made-acts">
               <button type="button" class="md-copy" aria-label="Open" aria-disabled={cant ? "true" : undefined} title={cant || opens}
                 onClick={cant ? undefined : openIt}><Icon name={I.openRun} /><span>Open</span></button>
-              <button type="button" class="md-copy" aria-label="Save as…" aria-disabled={cant ? "true" : undefined} title={cant || SAVE_PICTURE_TIP}
-                onClick={cant ? undefined : () => saveMade(post, m)}><Icon name={SAVE_ICON} /><span>Save as…</span></button>
+              <button type="button" class="md-copy" aria-label="Save As…" aria-disabled={cant ? "true" : undefined} title={cant || SAVE_PICTURE_TIP}
+                onClick={cant ? undefined : () => saveMade(post, m)}><Icon name={SAVE_ICON} /><span>Save As…</span></button>
             </span>
           ) : null}
         </div>
@@ -140,18 +140,18 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
             ) : null}
             {wanted && !shown ? <div class="pane-made-note">{video && host ? "Bringing it here…" : "Reading it…"}</div> : null}
             {shown && !shown.ok ? <div class="pane-made-note">{shown.message}</div> : null}
-            {m.gone ? <div class="pane-made-note">It isn't there any more</div> : null}
+            {m.gone ? <div class="pane-made-note">It isn't there anymore</div> : null}
             {host && (m.type === "page" || (m.type === "file" && !video)) ? <div class="pane-made-note">{madeWhere(host, m.path)}</div> : null}
             <div class="pane-made-tools">
               {m.type === "page" && canOpen ? (
                 <button type="button" class="btn secondary small" title="Pages aren't drawn in Talpy Chat: in your browser" onClick={openIt}>
-                  <Icon name={I.web} />Open in browser
+                  <Icon name={I.web} />Open in Browser
                 </button>
               ) : null}
               {m.type === "page" && !m.gone ? (
                 <button type="button" class="btn secondary small" aria-pressed={source} onClick={() => setSource((s) => !s)}
                   title={source ? "Hide its HTML" : "Its HTML, as text (its first lines)"}>
-                  <Icon name={I.showSource} />{source ? "Hide source" : "Show source"}
+                  <Icon name={I.showSource} />{source ? "Hide Source" : "Show Source"}
                 </button>
               ) : null}
               {(m.type === "plan" || (m.type === "file" && !video)) && canOpen ? (

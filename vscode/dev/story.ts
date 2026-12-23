@@ -1,10 +1,10 @@
 // The dashboard with four coding agents' chats at work (harness.tsx's ?story=1: Claude, GitHub Copilot, Codex and Gemini
 // CLI, one chat each on this computer, and the SSH host build-server with none), for recordings of the page in use. Its
 // chats stay as they are till they're told or answered, each in the words the core would use:
-// - window.story.tell("ask"): GitHub Copilot's chat asks to run a command; Allow once (a click) sends it back to work
+// - window.story.tell("ask"): GitHub Copilot's chat asks to run a command; Allow Once (a click) sends it back to work
 // - window.story.tell("limit"): Claude's chat stops at its usage limit
 // - New Chat…: the dialog, those four agents on both machines; Start brings the chat's row, on the machine picked
-// - a chat's ⋯ → Continue with…: the dialog on another agent, with the summary shared/continueWith.ts makes of it
+// - a chat's ⋯ → Continue With…: the dialog on another agent, with the summary shared/continueWith.ts makes of it
 
 import type { AgentId } from "../../core/src/agents";
 import type { AgentOptions } from "../../core/src/shared/agentOptions";
@@ -54,7 +54,7 @@ function sessionOf(c: StoryChat, like: Session, at: number): Session {
     ...(c.state === "waiting" ? {
       reason: "permission", waitingFor: "permission prompt",
       permission: { tool: "execute", line: "npm test -- login", key: "ask-1", command: "npm test -- login", file: "", diff: [], always: "", request: "ask-1", toolUse: null, answer: "acp",
-        options: [{ id: "once", label: "Allow once", kind: "allow_once" }, { id: "always", label: "Always allow", kind: "allow_always" }, { id: "no", label: "Deny", kind: "reject_once" }] },
+        options: [{ id: "once", label: "Allow Once", kind: "allow_once" }, { id: "always", label: "Always Allow", kind: "allow_always" }, { id: "no", label: "Deny", kind: "reject_once" }] },
     } : {}),
     ...(c.state === "stopped" ? { stopped: { kind: "limit", window: "five_hour", text: `You've hit your session limit · resets ${clock(resetsAt(c))}`, at: c.since, resetsAt: resetsAt(c), over: false } } : {}),
   } as Session;
@@ -104,7 +104,7 @@ function form(more: Partial<NewChatForm> = {}): NewChatForm {
   return { ...like, machines: [{ id: "", label: "This computer", note: "" }, { id: HOST, label: HOST, note: "" }], entries, entry: entries[0].id, machine: "", ...more };
 }
 
-// What Continue with… is told of Claude's chat: what was asked in it, its tasks, its files and its last reply
+// What Continue With… is told of Claude's chat: what was asked in it, its tasks, its files and its last reply
 function brief(c: StoryChat): string {
   const items = [
     { kind: "you", key: "u1", text: "Move the orders table to the new schema, and keep the old columns readable until the next release." },

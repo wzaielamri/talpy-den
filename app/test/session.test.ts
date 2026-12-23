@@ -147,7 +147,7 @@ test("the core turned on: joined at once, or once the app's own agents' chats ar
   source.view = {};
   changed.fire();
   changed.fire();
-  assert.equal(retries, 2, "none at work any more: joined, once");
+  assert.equal(retries, 2, "none at work anymore: joined, once");
   // (the app quitting meanwhile: nothing joined)
   source.view = { agentsAtWork: true };
   await joining.join();

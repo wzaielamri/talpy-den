@@ -21,7 +21,7 @@ export const asideOf = (at: EventTarget | null): boolean => {
   return typeof el?.closest === "function" && !!el.closest(`.pane-side, .pane-bookmarks, .pane-find, ${POPUPS}`);
 };
 
-// Enter as a box of its own sends: alone, or with Ctrl (Cmd on a Mac), which is the reply box's Send now anywhere else.
+// Enter as a box of its own sends: alone, or with Ctrl (Cmd on a Mac), which is the reply box's Send Now anywhere else.
 // Taken here, it goes no further: neither VS Code's command nor the app's runs, which would send the reply box's draft
 export function ownEnter(e: KeyboardEvent): boolean {
   if (e.key !== "Enter" || e.isComposing || e.shiftKey || e.altKey) return false;
@@ -29,3 +29,12 @@ export function ownEnter(e: KeyboardEvent): boolean {
   e.stopPropagation();
   return true;
 }
+
+// What a key of keys.mjs's table does, as the list of keys (ChatView's KeysHelp) says it. The table's words are Plasma's
+// too (its spelling, its buttons in sentence case): here a row that names a button has the button's own words, and the
+// last reply and the turn are named whatever the chat's agent
+const BUTTONS = ["Send Now", "Send When This Turn Ends", "Send, Go On in the Background", "Allow Once", "Send Answers", "Always Allow",
+  "Approve, Accept Edits", "Keep Planning", "Open Its Window"];
+const BUTTON = new RegExp(`\\b(?:${BUTTONS.join("|")})\\b`, "gi");
+export const keyWhat = (what: string): string => what.replace("Copy Claude's last reply", "Copy the last reply").replace(/\bStop$/, "stops the turn")
+  .replace(/\bgrey\b/g, "gray").replace(BUTTON, (said) => BUTTONS.find((b) => b.toLowerCase() === said.toLowerCase())!);

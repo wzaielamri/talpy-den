@@ -41,7 +41,7 @@ export function MemoryLine({ memory: m, group, project, accountTag }: { memory: 
           `${m.name}\n` +
           (m.description ? `${m.description}\n` : "") +
           (m.type ? `\nKind: ${m.type}` : "") +
-          (m.folder ? `\nFolder: ${host ? `${hostLabel(host)}:` : ""}${m.folder}${m.folderGone ? " (not there any more)" : ""}` : "") +
+          (m.folder ? `\nFolder: ${host ? `${hostLabel(host)}:` : ""}${m.folder}${m.folderGone ? " (not there anymore)" : ""}` : "") +
           (away ? `\n\n${fill(words(shell).memoryOnHost, hostLabel(host))}` : "\n\nClick to read it.")
         }
         onClick={() => !elsewhere && post(ref())}
@@ -50,7 +50,7 @@ export function MemoryLine({ memory: m, group, project, accountTag }: { memory: 
       </button>
       {accountTag ? <Tag text={accountTag} title={accountTag} /> : null}
       {folder ? (
-        <Elided text={folder} class="recent-folder small muted" title={m.folderGone ? `${m.folder} (not there any more)` : m.folder} />
+        <Elided text={folder} class="recent-folder small muted" title={m.folderGone ? `${m.folder} (not there anymore)` : m.folder} />
       ) : (
         <span class="recent-folder" title={m.folder || undefined} />
       )}
@@ -61,14 +61,14 @@ export function MemoryLine({ memory: m, group, project, accountTag }: { memory: 
           {elsewhere ? null : (
             <IconButton
               icon={I.edit}
-              label="Edit this memory"
-              title={`Edit this memory\nIts file ${edits}. What you change there is what Claude remembers; it reads it in new chats in that folder.`}
+              label="Edit This Memory"
+              title={`Edit This Memory\nIts file ${edits}. What you change there is what Claude remembers; it reads it in new chats in that folder.`}
               onClick={() => post(ref(true))}
             />
           )}
-          <IconButton icon={I.delete} tone={T.delete} label="Delete this memory…" title={`Delete this memory…\n${deleteHint("memory")}`} askFor={deleteAskFor(askKey)}
+          <IconButton icon={I.delete} tone={T.delete} label="Delete This Memory…" title={`Delete This Memory…\n${deleteHint("memory")}`} askFor={deleteAskFor(askKey)}
             onClick={() => askDelete(askKey, { kind: "memory", groupId: group.id, ...(host ? { host } : {}), id: m.key })} />
-          <IconButton icon={I.hide} label="Hide this memory" title={`Hide this memory\n${hideHint("memories", host)}`}
+          <IconButton icon={I.hide} label="Hide This Memory" title={`Hide This Memory\n${hideHint("memories", host)}`}
             onClick={() => post({ type: "hide", kind: "memories", groupId: group.id, ...(host ? { host } : {}), id: m.key })} />
         </div>
       ) : null}

@@ -172,7 +172,7 @@ test("Delete…'s question: Cancel has the keyboard, Escape and a press elsewher
   const asked = async () => {
     await more.focus();
     await page.keyboard.press("Enter");
-    await page.getByRole("menuitem", { name: /^Delete this chat/ }).click();
+    await page.getByRole("menuitem", { name: /^Delete This Chat/ }).click();
     await ask.getByRole("button", { name: "Cancel" }).first().waitFor({ timeout: 5000 });
   };
   await asked();
@@ -206,7 +206,7 @@ test("a chat's right-click menu stays clear of the page's scroll bar, its submen
     }, x);
     const menu = page.locator(".toolbar-menu");
     await menu.first().waitFor({ timeout: 5000 });
-    await menu.getByRole("menuitem", { name: /^Open in/ }).focus();
+    await menu.getByRole("menuitem", { name: /^Open In/ }).focus();
     await page.keyboard.press("ArrowRight");
     for (const box of await page.locator(".toolbar-menu, .toolbar-menu [role=menu]").all()) {
       const b = (await box.boundingBox())!;
@@ -282,7 +282,7 @@ test("nothing yet: the two buttons apart, and the places named as the app has th
   await dashboard("empty=1", ".empty-actions");
   const [chat, agent] = await page.locator(".empty-actions .btn").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON() as DOMRect));
   assert.ok(agent.left - chat.right >= 6, `${agent.left - chat.right} px apart`);
-  assert.match((await page.locator(".empty").textContent())!, /Settings > Extra config dirs\..*SSH Hosts, in the toolbar\./);
+  assert.match((await page.locator(".empty").textContent())!, /Settings > Extra config dirs\..*Show SSH Hosts and Containers…, in the toolbar\./);
   await dashboard("container=stopped", ".host-stopped");
   const line = (await page.locator(".host-stopped .link").boundingBox())!;
   assert.ok(line.height < 24, `Start is ${line.height} px high`);
@@ -342,13 +342,13 @@ test("a box you type in goes right to left while it holds Hebrew or Arabic, and 
   assert.deepEqual(await box.evaluate((e) => [getComputedStyle(e).direction, getComputedStyle(e).unicodeBidi]), ["ltr", "normal"]);
 });
 
-test("a narrow chat: a made file's line has its whole name, its Open and Save as… over the line's end on hover", skip, async () => {
+test("a narrow chat: a made file's line has its whole name, its Open and Save As… over the line's end on hover", skip, async () => {
   await load("chat.html", "theme=dark-2026&width=300&made=video&idle=1&agents=0&tasks=0&tab=steps", ".pane-made-line", 300, 600);
   const names = page.locator(".pane-made-name");
   assert.equal(await names.count(), 2);
   for (const n of await names.all()) assert.ok(await n.evaluate((e) => e.scrollWidth <= e.clientWidth), (await n.textContent())!);
   await page.locator(".pane-made-line").first().hover();
-  const save = page.locator(".pane-made-acts").first().getByRole("button", { name: "Save as…" });
+  const save = page.locator(".pane-made-acts").first().getByRole("button", { name: "Save As…" });
   const [line, button] = [(await page.locator(".pane-made-line").first().boundingBox())!, (await save.boundingBox())!];
   assert.ok(button.x + button.width <= line.x + line.width && button.y >= line.y && button.y + button.height <= line.y + line.height, JSON.stringify([line, button]));
 });

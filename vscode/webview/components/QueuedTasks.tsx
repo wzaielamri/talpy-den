@@ -16,7 +16,7 @@ import { Tag } from "./Tag";
 // tag: whose they are, where there's more than one agent or account
 export function QueuedTasks({ group, failedFirst = false, tag = "" }: { group: Group; failedFirst?: boolean; tag?: string }) {
   const view = useView();
-  const [asking, setAsking] = useState(""); // the task whose Cancel it asks first
+  const [asking, setAsking] = useState(""); // the task whose Cancel It asks first
   const listed = queuedFor(view.status, group).filter((t) => !onItsRow(t, group, view.status));
   const tasks = failedFirst ? [...listed.filter((t) => t.error), ...listed.filter((t) => !t.error)] : listed;
   if (!tasks.length) return null;
@@ -75,19 +75,19 @@ function QueuedLine({ task: t, tag, asking, ask }: { task: QueuedTask; tag: stri
           <div class={"row-actions" + (asking ? " shown" : "")}>
             <IconButton
               icon={I.startNow}
-              label="Start it now"
+              label="Start It Now"
               title={
                 t.scheduled
-                  ? "Start it now\nIn the background, without waiting for its time."
+                  ? "Start It Now\nIn the background, without waiting for its time."
                   : t.waits
-                    ? "Start it now\nEnds the commands it waits for at once and goes on in the background."
-                    : "Start it now\nIn the background, without waiting for the limit to reset. While the limit lasts, Claude stops again at once."
+                    ? "Start It Now\nEnds the commands it waits for at once and goes on in the background."
+                    : "Start It Now\nIn the background, without waiting for the limit to reset. While the limit lasts, Claude stops again at once."
                     + (t.chat ? " Commands it still runs in the background are ended first." : "")
               }
               onClick={() => post({ type: "startQueued", id: t.id, now: true })}
             />
-            <IconButton icon={I.cancel} tone={T.cancel} label="Cancel it"
-              title={"Cancel it\nIt doesn't start." + (kept ? " It stops keeping going after usage limits too." : "")
+            <IconButton icon={I.cancel} tone={T.cancel} label="Cancel It"
+              title={"Cancel It\nIt doesn't start." + (kept ? " It stops keeping going after usage limits too." : "")
                 + (wrote ? " It asks first: what you wrote for it is gone with it." : "")}
               onClick={() => (wrote ? ask(!asking) : post({ type: "unqueue", id: t.id }))} />
           </div>
@@ -100,8 +100,8 @@ function QueuedLine({ task: t, tag, asking, ask }: { task: QueuedTask; tag: stri
         <div class="confirm queued-ask">
           <span>{t.afterTurn ? `Cancel your message to “${t.name || "the chat"}”? It isn't sent, and its text is gone.`
             : "Cancel this task? It doesn't start, and what you wrote for it is gone."}</span>
-          <button type="button" class="btn secondary small" onClick={() => { ask(false); post({ type: "unqueue", id: t.id }); }}><Icon name={I.cancel} tone={T.cancel} />Cancel it</button>
-          <button type="button" class="btn secondary small" onClick={() => ask(false)}>Keep it</button>
+          <button type="button" class="btn secondary small" onClick={() => { ask(false); post({ type: "unqueue", id: t.id }); }}><Icon name={I.cancel} tone={T.cancel} />Cancel It</button>
+          <button type="button" class="btn secondary small" onClick={() => ask(false)}>Keep It</button>
         </div>
       ) : null}
     </li>

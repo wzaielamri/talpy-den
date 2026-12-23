@@ -114,7 +114,7 @@ const chat: PaneChat = {
            state: ask ? "waiting" : "working", tmux: true },
     fresh: false, color: (params.get("color") as ChatColor | null) ?? null, notify: true, starred: false, keep: ask ? "none" : "off", kept: null, goOnAt: null,
     place: "Switch to the terminal running this chat", rename: true, continueWith: "", share: false, moveAccount: false, moveToClaudeCode: false, remote: null,
-    remoteCan: !ask, stop: "Interrupt or stop this chat…", working: !ask, hide: false, remove: false,
+    remoteCan: !ask, stop: "Interrupt or Stop This Chat…", working: !ask, hide: false, remove: false,
   },
 };
 // ?tags=1: shared (it can move to another account) and keeping going: the header's tags a click acts on
@@ -162,7 +162,7 @@ if (wf) {
     }, 700);
 }
 
-// ?ask=keys&held=done|snooze: the chat that waits, put aside (its menu's Mark as done, Snooze for 2 hours 4 minutes
+// ?ask=keys&held=done|snooze: the chat that waits, put aside (its menu's Mark as Done, Snooze for 2 hours 4 minutes
 // ago): its bar says it as its row does (chatPanes.ts: shown, stateText)
 const heldOf = params.get("held");
 if (heldOf === "done" || heldOf === "snooze") {
@@ -176,7 +176,7 @@ if (params.get("agents") === "one" && chat.agents) {
   chat.agents = { ...chat.agents, tree, running: 1, total: tree.length };
 }
 // ?agents=many: 14 more that ended before them, the oldest first as the status lists them (one with one it started):
-// the 5 newest listed (the running one and 4 that ended), "Show 12 earlier agents" for the others
+// the 5 newest listed (the running one and 4 that ended), "Show 12 Earlier Agents" for the others
 if (params.get("agents") === "many" && chat.agents) {
   const older: Agent[] = Array.from({ length: 14 }, (_, i) => ({ id: `e${i}`, parent: null, depth: 0, type: "Explore", description: `Check module-${i + 1}`,
     status: i === 3 ? "failed" : "done", activity: "", started: now - (40 - i) * 60_000, updated: now - (39 - i) * 60_000 }));
@@ -185,7 +185,7 @@ if (params.get("agents") === "many" && chat.agents) {
   chat.agents = { ...chat.agents, tree, done: tree.length - 3, failed: 1, total: tree.length };
 }
 // ?agents=deep: the running one started 8 (7 more that ended): its own 5 newest listed under it, the running one
-// counted, "Show 3 earlier agents" under them
+// counted, "Show 3 Earlier Agents" under them
 if (params.get("agents") === "deep" && chat.agents) {
   const kids: Agent[] = Array.from({ length: 7 }, (_, i) => ({ id: `k${i}`, parent: "a2", depth: 1, type: "Explore", description: `Read part ${i + 1} of the calendar`,
     status: "done", activity: "", started: now - (190 - i * 10) * 1000, updated: now - (180 - i * 10) * 1000 }));
@@ -249,7 +249,7 @@ const agentForm = formOf({ type: "object", required: ["branch"], properties: {
 // (a permission of its own, with four choices)
 const agentRunAsk = (request: string, allowOnly = false) => ({
   tool: "execute", line: "npm test -- parser", key: request, command: "npm test -- parser", file: "", diff: [], always: "", request, toolUse: "tool/t9", answer: "acp" as const,
-  options: [{ id: "proceed_once", label: "Allow once", kind: "allow_once" as const }, { id: "proceed_always", label: copilot ? "Always allow" : "Always allow npm", kind: "allow_always" as const },
+  options: [{ id: "proceed_once", label: "Allow Once", kind: "allow_once" as const }, { id: "proceed_always", label: copilot ? "Always Allow" : "Always allow npm", kind: "allow_always" as const },
             ...(allowOnly ? [] : copilot ? [{ id: "cancel", label: "Deny", kind: "reject_once" as const }] : [{ id: "cancel", label: "Reject", kind: "reject_once" as const }, { id: "cancel_always", label: "Always reject", kind: "reject_always" as const }])] });
 if (agentId) {
   const asks = params.get("ask") ?? "permission";
@@ -267,7 +267,7 @@ if (agentId) {
       { subject: "Find why week 53 becomes week 1", status: "completed" }, { subject: "Fix isoWeek for long years", status: "in_progress" },
       { subject: "Add a test for 2026-12-31", status: "pending" }] },
     menu: { ...chat.menu, ref: { ...chat.menu.ref, profileDir: agentId, pid: null, kind: "chat", tmux: false }, keep: "none", goOnAt: null, place: "", rename: true,
-            share: false, moveAccount: false, moveToClaudeCode: false, remote: null, remoteCan: false, stop: permission ? null : "Interrupt this chat", go: [] },
+            share: false, moveAccount: false, moveToClaudeCode: false, remote: null, remoteCan: false, stop: permission ? null : "Interrupt This Chat", go: [] },
     // (&usage=1: how much of its plan is used, as GitHub Copilot's says)
     ...(params.get("usage") === "1" ? { usage: { login: "octocat", updatedAt: Date.now() - 240_000, window: { key: "premium_interactions", label: "AI credits", unit: "AI credits",
       pct: 72, used: 1080, total: 1500, resetsAt: Date.now() + 9.3 * 86400_000, reset: false } } } : {}),
@@ -323,7 +323,7 @@ if (params.get("pics")) {
     setTimeout(() => document.querySelector<HTMLButtonElement>(".pane-you-pic")?.click(), 900);
 }
 
-// ?queue=1: a message in Claude's queue, and one sent while it works (held: Edit / ✕ / Send now)
+// ?queue=1: a message in Claude's queue, and one sent while it works (held: Edit / ✕ / Send Now)
 if (params.get("queue") === "1") {
   items.push({ kind: "you", key: "q1", text: "Also check week 1 of 2027.", queued: true, at: now });
   setTimeout(() => {
@@ -371,7 +371,7 @@ if (params.get("answers")) {
 
 // ?made=1: what Claude made under its steps and its reply (a picture it wrote, a big one, one it read, a plan, a
 // page, one gone, a PDF); ?made=open: each unfolded (a page's source too); &host=lab: an SSH host's (the big picture
-// can't be brought here: its Open and Save as… say why); a picture's Save as… answers as the core does.
+// can't be brought here: its Open and Save As… say why); a picture's Save As… answers as the core does.
 // ?made=video&video=ADDRESS: the videos a chat made, one that plays (from ADDRESS) and one no player here can
 const madeSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#2aa198"/>'
   + '<path d="M18 34l9 9 19-21" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/></svg>';
@@ -480,7 +480,7 @@ turnEnd.context = contextOf === "0" ? null : contextOf === "near"
     : { used: 300000, window: 1000000, compactAt: 967000, left: 69, near: false };
 const turnOf = params.get("turn");
 turnEnd.turn = turnOf === "0" ? null : turnOf === "new" ? { startedAt: Date.now() - 7000, steps: 1 } : { startedAt: Date.now() - 252000, steps: 12 };
-// ?ctxmenu=1: the context tag's menu, open (Compact now, Continue in a new chat)
+// ?ctxmenu=1: the context tag's menu, open (Compact Now, Continue in a New Chat)
 if (params.get("ctxmenu") === "1")
   setTimeout(() => document.querySelector<HTMLButtonElement>(".pane-ctx")?.click(), 400);
 if (params.get("chipmenu") === "1")
@@ -530,7 +530,7 @@ window.addEventListener("harness-post", (e: Event) => {
     const f = madeFiles[a.path];
     setTimeout(() => send(f && !("ok" in f) ? { type: "made", id: a.id, ok: true, ...f }
                                            : f ? { type: "made", id: a.id, ...f }
-                                           : { type: "made", id: a.id, ok: false, message: "It isn't there any more", gone: true }), 120);
+                                           : { type: "made", id: a.id, ok: false, message: "It isn't there anymore", gone: true }), 120);
   } else if (m.type === "saveMade") {   // (the save dialog, then: saved, under the box)
     const name = (m as unknown as { path: string }).path.split("/").pop();
     setTimeout(() => send({ type: "result", kind: "saveMade", ok: true, message: `Saved as ~/Downloads/${name}` }), 300);
@@ -572,7 +572,7 @@ window.addEventListener("harness-post", (e: Event) => {
     const made = agentId && a.decision === "answer" && chat.permission?.questions?.length ? agentForm.content(a.answers ?? {}) : null;
     const refused = made && "message" in made ? made.message : "";
     const fail = params.get("answer") === "fail" || !!refused;
-    const why = refused || `${agentId ? agentName : "Claude"} isn't asking that any more`;
+    const why = refused || `${agentId ? agentName : "Claude"} isn't asking that anymore`;
     setTimeout(() => send({ type: "result", kind: "answer", ok: !fail, message: fail ? why : "" }), 300);
     // (?next=1: answered, the chat goes on and asks its next thing a moment later: a key pressed for the first never
     // answers the next; another agent's form asked so is that form asked again, with its own defaults)
@@ -603,7 +603,7 @@ window.addEventListener("harness-post", (e: Event) => {
     // (a reply shown cut is read whole first: a moment; ?copy=fail: it couldn't be)
     const c = m as unknown as { id: number; text: string };
     setTimeout(() => send({ type: "copied", id: c.id, ok: params.get("copy") !== "fail",
-                            message: params.get("copy") === "fail" ? "Couldn't copy all of it: That message isn't in the chat any more" : "" }),
+                            message: params.get("copy") === "fail" ? "Couldn't copy all of it: That message isn't in the chat anymore" : "" }),
                c.text.endsWith("\n…") ? 300 : 0);
   } else if (m.type === "bookmark") {
     // (kept, or ?mark=fail: it couldn't be: the page undoes it and says why)
@@ -644,8 +644,8 @@ window.addEventListener("harness-post", (e: Event) => {
     setTimeout(() => send({ type: "conversation", answer: { ok: true, items: [...items], more: true,
       stamp: `r${Date.now()}`, ...turnEnd, ...marksOf(), limit: 240, reach: key, reached } }), 400);
   } else if (m.type === "more") {
-    // (Show earlier: ?earlier=N more made-up messages before the first, read a moment later, as pane.py reads further
-    // back; each click N more, till ?earlierAll (default 3) clicks, then no Show earlier; &earlierCode=1: some with a
+    // (Show Earlier: ?earlier=N more made-up messages before the first, read a moment later, as pane.py reads further
+    // back; each click N more, till ?earlierAll (default 3) clicks, then no Show Earlier; &earlierCode=1: some with a
     // code block, &earlierPics=1: some with a picture of yours)
     const n = Number(params.get("earlier") ?? 0), all = Number(params.get("earlierAll") ?? 3);
     if (!n) return;
@@ -669,7 +669,7 @@ window.addEventListener("harness-post", (e: Event) => {
       ? [{ key: FAR_FIND, n: 0, hidden: false }] : [];
     setTimeout(() => send({ type: "findAll", id: f.id, before, after: [], done: true }), 150);
   } else if (m.type === "later" && pastItems.length) {
-    // (Show later in the past view: four more after its last, twice, then it reaches the newest part's start)
+    // (Show Later in the past view: four more after its last, twice, then it reaches the newest part's start)
     const last = pastItems.at(-1)!;
     pastLater -= 1;
     pastItems.push(...Array.from({ length: 4 }, (_, i): PaneItem => ({ kind: i % 2 ? "claude" : "you", key: `${last.key}+${i}`,
@@ -688,7 +688,7 @@ window.addEventListener("harness-post", (e: Event) => {
                             message: unhookedText("Talpy Den couldn't put its permission hook in place: others may write in /srv/shared/talpy-den") }), 600);
   } else if (m.type === "send" && route === "vscode") {
     // (?route=vscode: a chat open in VS Code's Claude panel, answered as chatPanes.ts does, &sendMs=N later (600):
-    // Take over here and Continue as a copy went, and say how; the others are in the clipboard for the panel)
+    // Take Over Here and Continue as a Copy went, and say how; the others are in the clipboard for the panel)
     const s = m as unknown as { id?: number; how: string };
     const said = s.how === "takeover" ? "Sent: Claude in its Claude Code panel was stopped, and the chat goes on here (1a2b3c4d)."
       : s.how === "background" ? "Sent: it goes on here as a copy (1a2b3c4d). Its Claude Code panel keeps the original." : "";
@@ -706,13 +706,13 @@ window.addEventListener("harness-post", (e: Event) => {
 // shown; "far…" ones further back than the newest part, gone to in the past view, "gone…" ones not in
 // the chat any more, as a read for them finds); &open=1: their list open (not the steps unfolded); with
 // ?width=1500 (or &wide=1) beside the chat; &mark=fail: keeping one fails (it's undone); &go=KEY: that
-// one clicked in the list (&then=later|latest: the past view's Show later or Back to latest clicked after);
+// one clicked in the list (&then=later|latest: the past view's Show Later or Back to Latest clicked after);
 // ?long=N: N more made-up messages first, to go up and down in
 let marks: Bookmark[] = [];
 const FAR_FIND = "far-find", FAR_FIND_TEXT = "An earlier message about the lighthouse";   // (find in the whole chat)
 let marksV = 0;
 let earlierReads = 0;
-let pastItems: PaneItem[] = [], pastLater = 0;   // (the past view's items, and how many Show later clicks it has)
+let pastItems: PaneItem[] = [], pastLater = 0;   // (the past view's items, and how many Show Later clicks it has)
 // (made-up items around a message far back, as pane.py --slice reads them: two before it, a few after)
 function pastAround(key: string, text: string, at: number): PaneItem[] {
   const say = (i: number, you: boolean, words: string): PaneItem => ({ kind: you ? "you" : "claude", key: `${key}~${i}`, text: words, at: at + i * 60_000 });
@@ -755,7 +755,7 @@ function settleMarks(): void {
   if (go) setTimeout(() => document.querySelector<HTMLButtonElement>(`.pane-bm[data-mark="${CSS.escape(go)}"] .pane-bm-go`)?.click(), 1000);
   const then = params.get("then");
   if (go && then) setTimeout(() => [...document.querySelectorAll<HTMLButtonElement>(".pane-past-end button")]
-    .find((b) => b.textContent?.trim() === (then === "later" ? "Show later" : "Back to latest"))?.click(), 2000);
+    .find((b) => b.textContent?.trim() === (then === "later" ? "Show Later" : "Back to Latest"))?.click(), 2000);
 }
 
 // ?commands=1: commands you ran in the conversation, with what they printed (Claude's colours)
@@ -931,7 +931,7 @@ if (params.get("scroll") === "top")
 // so: dev/chat.html); a question asked is answered after ?sidewait=MS (1500), or fails with ?sidefail=1;
 // ?sideask=TEXT: asked from the box; ?sidemenu=1: the model's menu open; ?sideclear=1: Remove all's
 // question; ?sidehover=N: the pointer on the Nth (its actions); ?explain=1: a reply's words selected
-// (Reply to this and Explain this by them), ?explain=go: Explain this clicked
+// (Reply to This and Explain This by them), ?explain=go: Explain This clicked
 let sides: Side[] = [];
 let sidesV = 0;
 let sideN = 0;

@@ -2316,9 +2316,9 @@ class NewChatTests(unittest.TestCase):
         self.assertIn("root.pasteImage(pane.host, pane.pasteTarget)", pane[pane.index("function pasteInBox"):])
         # Ctrl+A in a message selects the whole conversation, as the menu's Select all does
         self.assertIn("event.matches(StandardKey.SelectAll)", pane)
-        # VS Code: the same items and words
+        # VS Code: the same items and words, in its own case
         chat = (ROOT.parent.parent / "vscode/webview/chat/ChatView.tsx").read_text()
-        for words in ("Copy message", "Select all", "Undo", "Redo", "Cut", "Paste"):
+        for words in ("Copy Message", "Select All", "Undo", "Redo", "Cut", "Paste"):
             self.assertIn(f'"{words}"', chat)
 
     def test_times_copy_and_new_below_add_nothing_per_message(self):
@@ -2345,7 +2345,7 @@ class NewChatTests(unittest.TestCase):
         chat = (ROOT.parent.parent / "vscode/webview/chat/ChatView.tsx").read_text()
         for words in ("Copy this reply, as Markdown", "Copy your message, as you wrote it"):
             self.assertIn(words, tools)
-            self.assertIn(words, chat)
+            self.assertIn(plain(words), plain(chat))
         below = (ROOT / "ui/NewBelow.qml").read_text()
         self.assertIn("%1 new items below, since you scrolled up. Click to go back to the latest.", below)
         self.assertIn("new items`} below, since you scrolled up. Click to go back to the latest.", shared)
@@ -3042,11 +3042,11 @@ class NewChatTests(unittest.TestCase):
         bar = (ROOT / "ui/FindBar.qml").read_text()
         for words in ("Find in the chat", "Previous match (Shift+Enter, Shift+F3)", "Next match (Enter, F3)", "Close (Esc)"):
             self.assertIn(words, bar)
-            self.assertIn(words, chat)
+            self.assertIn(plain(words), plain(chat))
         more = (ROOT / "ui/FoldMore.qml").read_text()
         for words in ("Show less", "Show more · ", " more lines", "Fold it again", "Show all of it", ": unfold or fold every long one)"):
             self.assertIn(words, more)
-            self.assertIn(words, chat)
+            self.assertIn(plain(words), plain(chat))
 
     def test_a_window_makes_only_what_its_first_frame_shows(self):
         # Talpy Chat's parts a window's first frame doesn't show are files of their own, read and made only

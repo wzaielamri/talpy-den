@@ -6,7 +6,7 @@
 // (its action items stop their mousedown). For a bar whose buttons (its children) are its items: the app's toolbar
 // (components/AppToolbar.tsx); and Talpy Chat's bar (chat/ChatBar.tsx: a tile's frame, area/Frame.tsx, and the chat
 // page's), whose items are its buttons and its tools' (items), some of which its width hides (watch: hides, the
-// tools'): only those it shows are its items to the keys then, and a button turned off (disabled: Smaller text at the
+// tools'): only those it shows are its items to the keys then, and a button turned off (disabled: Smaller Text at the
 // smallest) is none. Its stop is set after each draw: the one last focused while it's there, else the first it shows;
 // as its width changes (watch), the first it shows if its stop hid. restop: set them again (its tools drawn by another
 // part of the page: a tile's view).

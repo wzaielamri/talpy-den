@@ -43,7 +43,7 @@ export function Messages({ state }: { state: ViewState }) {
         <div class="msg digest" role="status">
           <div class="digest-head">
             <strong class="digest-title">{state.digest.title}</strong>
-            <IconButton icon={I.close} label="Close" title="Close this summary" onClick={() => post({ type: "dismissDigest" })} />
+            <IconButton icon={I.close} label="Close" title="Close This Summary" onClick={() => post({ type: "dismissDigest" })} />
           </div>
           {state.digest.lines.map((line, i) => (
             <div key={i} class="digest-line">

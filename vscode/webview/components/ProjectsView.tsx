@@ -160,8 +160,8 @@ function HostProjectsSection({ read, lead, now, agents, filter }: { read: HostPr
         {hidden > 0 ? (
           <IconButton
             icon={I.showHidden}
-            label="Show hidden ones again…"
-            title={`Show hidden ones again…\nThe chats, plans, memories or projects of ${name} you hid (${hidden})`}
+            label="Show Hidden Ones Again…"
+            title={`Show Hidden Ones Again…\nThe chats, plans, memories or projects of ${name} you hid (${hidden})`}
             onClick={() => post({ type: "showHidden", host: read.host })}
           />
         ) : null}
@@ -253,8 +253,8 @@ function Project({ p, host = "", groups, open, here, now, agents }:
           <span class="project-title">
             <strong>{unfiled ? "Plans whose chat is gone" : p.name}</strong>
             <span class="small muted project-meta" title={p.path || undefined}>
-              {unfiled ? "Their folder isn't known any more"
-                : `${p.gone ? `${p.short} (not there any more)` : p.short} · last at work ${duration(Math.max(60000, now - p.lastAt))} ago`}
+              {unfiled ? "Their folder isn't known anymore"
+                : `${p.gone ? `${p.short} (not there anymore)` : p.short} · last at work ${duration(Math.max(60000, now - p.lastAt))} ago`}
             </span>
           </span>
         </button>
@@ -267,11 +267,11 @@ function Project({ p, host = "", groups, open, here, now, agents }:
         {/* on hover (or Tab), over the end of its folder's line: the dots stay in sight, and nothing moves */}
         {unfiled ? null : (
           <span class="project-actions">
-            <button type="button" class="icon-btn" title={`New chat here\n${host ? hostLabel(host) + ":" : ""}${p.short}`} aria-label="New chat here"
+            <button type="button" class="icon-btn" title={`New Chat Here\n${host ? hostLabel(host) + ":" : ""}${p.short}`} aria-label="New Chat Here"
               onClick={() => post({ type: "newChatIn", path: p.path, short: p.short, profileDir, ...(host ? { host } : {}) })}>
               <Icon name={I.newChat} />
             </button>
-            <button type="button" class="icon-btn" title={`Hide this project\n${hideHint("projects", host || undefined)}`} aria-label="Hide this project"
+            <button type="button" class="icon-btn" title={`Hide This Project\n${hideHint("projects", host || undefined)}`} aria-label="Hide This Project"
               onClick={() => post({ type: "hide", kind: "projects", id: p.path, ...(host ? { host } : {}) })}>
               <Icon name={I.hide} />
             </button>

@@ -2,7 +2,7 @@
 // VS Code's page never does): beside the dashboard ("both") or alone ("area").
 // - Its tiles, each where rects() places it (one maximized: it alone), a Talpy Chat view on its channel
 //   (area/tiles.ts) under its frame (area/Frame.tsx, VS Code's editor group title: the chat's name, state, time
-//   and machine, its colour, Show as a Card, Maximize Tile, Open in its own window, its ⋯, Close). A tile isn't shown
+//   and machine, its colour, Show as a Card, Maximize Tile, Open in Its Own Window, its ⋯, Close). A tile isn't shown
 //   (hidden: it draws nothing) when it's under another maximized; the area itself isn't in the dashboard alone. The
 //   tiles are drawn in the order they came, whatever their places: a layout that changes moves none of their views (a
 //   moved element loses its scroll).
@@ -33,7 +33,7 @@
 //   not told; told once, as the drag ends), a double-click sharing its split evenly, as VS Code's grid resets a split
 //   of editor groups (they have no preferred size: distributeViewSizes on that branch). A tile's frame drags it
 //   (area/drag.ts), its double-click expands it or shares the whole area evenly again (VS Code's double-click on a tab), its
-//   Maximize Tile and Open in its own window (VS Code's Maximize Group, with Tile; the chat's own Talpy Chat window).
+//   Maximize Tile and Open in Its Own Window (VS Code's Maximize Group, with Tile; the chat's own Talpy Chat window).
 //   While something's dragged over the area, VS Code's drop overlay shows where it'd go (drag.ts dropShown). A tile
 //   smaller than a tile can be (a window made small: every tile shrinks in proportion, none hidden) scrolls.
 // - Nothing in it runs while nothing changes: the sash's timer only while the pointer is on it, its frame only while

@@ -1,7 +1,7 @@
 // A plan, a subagent's run or a memory, as Talpy Den's own page (src/doc.ts):
 // its Markdown rendered as the chat tab renders replies (util/markdown.tsx:
 // made into elements, nothing in it runs or loads; no pictures from the web,
-// the page's CSP lets none in), Open as text for its file in the editor
+// the page's CSP lets none in), Open as Text for its file in the editor
 // (a plan's comments and Send Feedback to Claude are there), and Copy on
 // its code blocks. Its text comes with the page, then again when the file
 // changes.
@@ -38,7 +38,7 @@ function Doc() {
         <span class="doc-file" title={config.file}>{config.file}</span>
         <button type="button" class="btn secondary small" title="Open its file in the editor, to read or change it as text"
           onClick={() => api.postMessage({ type: "openText" })}>
-          Open as text
+          Open as Text
         </button>
       </div>
       <div class="pane-list doc-body">

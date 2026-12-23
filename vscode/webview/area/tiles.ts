@@ -17,7 +17,7 @@
 //   (chat/scope.ts activeView, a press or the focus in its frame or its view; kept while its own menu is open). A
 //   tile's view is told it's hidden as soon as the page doesn't show it, before the app says so (its own view and its
 //   window's are one: visible is both), so nothing in it moves while it isn't seen. The tile with the keyboard is the
-//   area's active one (Open side by side splits it), as VS Code's active group is the one you're in.
+//   area's active one (Open Side by Side splits it), as VS Code's active group is the one you're in.
 // - A tile nobody sees draws nothing: what comes for its view meanwhile is kept (its chat and its conversation
 //   the newest only), its frame's chat too, and its card's row draws no newer state (tileSeen); seen again, all of it
 //   is drawn, as heldView.ts holds the dashboard. Its view asks for no beat meanwhile (its Talpy and its blinking dot
@@ -516,7 +516,7 @@ export function closeTileByYou(key: string): void {
 // ---------------------------------------------------------------- the tree of splits
 
 // A chat dropped in the area (a row dragged: area/drag.ts): put in its place (dropChat: an empty area filled, a tile's
-// edge split, its centre's chat swapped out, one already there moved), asked for as a tile as Open side by side asks
+// edge split, its centre's chat swapped out, one already there moved), asked for as a tile as Open Side by Side asks
 // (openPane tile: the core opens its pane, the app tells tileOpen, its view's drawn), the chat it took the place of
 // closed. No room: the area as it was, and why (AREA_FULL); else null
 export function dropOnArea(chat: ChatRef, at: DropAt): string | null {
@@ -641,7 +641,7 @@ export function focusTile(key: string, move = true): void {
 }
 
 // What the page shows of its tiles, told on each change; the tile the keyboard goes into made the area's active one
-// (Open side by side splits it), only as it goes there: a tile an add, a reveal, a drop or a move made the active
+// (Open Side by Side splits it), only as it goes there: a tile an add, a reveal, a drop or a move made the active
 // one stays so till the keyboard really goes to another (its view may not be there yet to take it). Made active, it's
 // restored as VS Code restores a group it activates (activate: another maximized, the area whole again; at its minimum,
 // expanded)

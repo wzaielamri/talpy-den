@@ -97,7 +97,7 @@ export interface DeleteAsk {
 }
 export const deleteAsk = createStore<DeleteAsk | null>(null);
 
-// The question before a plan moves into a project (Move to project…, or a
+// The question before a plan moves into a project (Move to Project…, or a
 // plan dropped on another project's card), one at a time: busy while the
 // extension looks where it would go, then its answer, or why it can't
 // (message); keepThere: "Keep this project's new plans there too"

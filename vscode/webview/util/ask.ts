@@ -1,4 +1,4 @@
-// A question under a line, or on a card (a Delete…'s, a Move to project…'s: DeleteAsk.tsx, MoveAsk.tsx): while it's
+// A question under a line, or on a card (a Delete…'s, a Move to Project…'s: DeleteAsk.tsx, MoveAsk.tsx): while it's
 // there, Escape and a press anywhere else let it be; once it can be answered, the button that lets it be has the
 // keyboard, so Enter never does it. Gone, the keyboard is back where it was asked from.
 

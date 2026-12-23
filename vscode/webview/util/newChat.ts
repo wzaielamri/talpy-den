@@ -39,7 +39,7 @@ export const WORDS = {
   typedHint: "/home/you/project or ~/project",
   typedProblem: "The folder's full path, e.g. /home/you/project or ~/project",
   noFolder: "Choose the folder it starts in",
-  startOther: "Other ways to start",
+  startOther: "Other Ways to Start",
   agent: "Agent",
   machine: "Machine",
   isDefault: "Default",
@@ -51,7 +51,7 @@ export const WORDS = {
   starred: "Starred",
   allModels: "All models",
   star: "Star",
-  unstar: "Remove star",
+  unstar: "Remove Star",
   search: (n: number) => `Search ${n} models`,
   noModels: "No model matches",
   rest: (n: number) => `${n} more. Type to search them.`,
@@ -70,7 +70,7 @@ export const WORDS = {
   needsTaskLater: "Type what Claude should do first: a chat with no window starts with it",
   notTrusted: "Claude doesn't trust this folder yet, and a chat with no window can't ask",
   noPlace: "No chat can open here",
-  notOffered: (kind: string, value: string) => `${value} isn't offered any more: pick another ${kind}`,
+  notOffered: (kind: string, value: string) => `${value} isn't offered anymore: pick another ${kind}`,
 };
 
 // The entry picked (null: none can start on the machine picked; one that can't start any more is there still: its problem)

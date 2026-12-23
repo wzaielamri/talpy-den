@@ -44,7 +44,7 @@ test("an agent's card: how it is on the machine shown, in a few words, its comma
   assert.match(agentButtons(HERE, null, false).at(-1)!.tip, /on every machine\. The agent itself stays installed\.$/);
 });
 
-test("New chat starts with: Claude (its default account, with several), each agent added, each model server; one that's gone is Claude", () => {
+test("New Chat starts with: Claude (its default account, with several), each agent added, each model server; one that's gone is Claude", () => {
   const told = { agents: [HERE, { ...GOOSE, added: false }], servers: [{ key: "server-1", name: "Work models (OpenCode)" }], newChatAgent: "gemini" };
   const work = { label: "work", default: true } as AccountInfo;
   assert.deepEqual(startChoices(told, [work, { label: "personal" } as AccountInfo]),
@@ -77,7 +77,7 @@ test("Add Agent's steps: Install, Sign in, Ready, each with its words and button
     note: "Other programs are also called goose. Start it only if it's goose. Talpy Den doesn't ask again for this command." });
   assert.deepEqual([stepOf(HERE, false), acts(HERE), stepOf(HERE, true), stepOf({ ...HERE, signedIn: true }, false)], ["signIn", ["Sign In…", "Continue"], "ready", "ready"]);
   assert.equal(stepWords({ ...HERE, signedIn: false }, null, "signIn").text, "Gemini CLI isn't signed in on this computer.");
-  assert.deepEqual([stepWords(HERE, null, "ready").text, acts(HERE, true)], ["Gemini CLI is ready on this computer. New chat lists it now.", ["New Chat", "Done"]]);
+  assert.deepEqual([stepWords(HERE, null, "ready").text, acts(HERE, true)], ["Gemini CLI is ready on this computer. New Chat lists it now.", ["New Chat", "Done"]]);
   assert.deepEqual((["install", "allow", "signIn", "ready"] as const).map(stepAt), [0, 0, 1, 2]);
 });
 
