@@ -85,6 +85,12 @@ TRASH_FAILS = (OSError, ValueError, subprocess.SubprocessError)  # what moving t
 store_root = td.shared_store  # (home): the store's folder
 
 
+def why_failed(exc):
+    """An error in words: "No space left on device", not Python's own line
+    of it, with its number and paths."""
+    return getattr(exc, "strerror", None) or str(exc)
+
+
 @contextlib.contextmanager
 def one_at_a_time(root):
     """One change of who has which chat at a time on this machine, whichever
@@ -489,7 +495,7 @@ def join_copies(profiles, chat_id, root, home):
                     trashed = True
                 replace_link(t, file)
     except TRASH_FAILS as exc:
-        return False, f"Couldn't bring the copies of this chat together: {exc}"
+        return False, f"Couldn't bring the copies of this chat together: {why_failed(exc)}"
     if not joined:
         return True, ""
     return True, (f"The older copy of this chat on {and_list(joined)} was replaced by the current one"
@@ -624,15 +630,18 @@ def link_folders(sharers, keys, chat_id, store, parts=FOLDERS):
             os.unlink(str(there))  # (what bring_back left, when it couldn't take it)
         heres = [in_profile(p, keys, chat_id, part) for p in sharers]
         linked = any(here.is_symlink() and target(here) == there for here in heres)
-        if part == TASKS:  # (one list: the one changed last)
-            heres.sort(key=lambda here: -(changed_at(here) if here.is_dir() and not here.is_symlink() else 0))
+        # (first the accounts with a folder of their own that has something in it: it goes to the store, and the
+        # others get a link to it. The task list is one: the one changed last)
+        has = {here: here.is_dir() and not here.is_symlink() and any(here.iterdir()) for here in heres}
+        heres.sort(key=lambda here: -(changed_at(here) if here.is_dir() and not here.is_symlink() else 0) if part == TASKS
+                   else not has[here])
         for here in heres:
             if here.is_symlink():
                 if target(here) == there and not there.exists():
                     there.mkdir(parents=True)  # its store folder went missing
             elif here.is_dir():
-                if not linked and there.is_dir() and not any(there.iterdir()):
-                    there.rmdir()  # left over, empty
+                if (has[here] or not linked) and there.is_dir() and not any(there.iterdir()):
+                    there.rmdir()  # left over, empty (or made for a link while this one was left out)
                 if not present(there):
                     there.parent.mkdir(parents=True, exist_ok=True)
                     move_folder(here, there)
@@ -754,7 +763,7 @@ def share(profiles, chat_id, into, root, source=None, check=False):
                         os.unlink(str(link))
         if fresh:
             keep_only(profiles, chat_id, sharers[0], root)
-        return False, f"Couldn't share the chat: {exc}"
+        return False, f"Couldn't share the chat: {why_failed(exc)}"
     finally:
         os.umask(old_umask)
     on = [p.label for p in profiles if p.real in have]
@@ -793,7 +802,7 @@ def keep_only(profiles, chat_id, keep, root, running=False):
     try:
         mend(sharers, keys, chat_id, store, running)
     except OSError as exc:
-        return False, f"Couldn't finish what was cut off before: {exc}"
+        return False, f"Couldn't finish what was cut off before: {why_failed(exc)}"
     shared = len(entries) > 1 or links(path) > 1 or any(present(store[part]) for part in FOLDERS) or any(
         in_profile(p, keys, chat_id, part).is_symlink() for p in sharers for part in FOLDERS)
     if not shared:
@@ -888,7 +897,7 @@ def keep_only(profiles, chat_id, keep, root, running=False):
                 except OSError:
                     pass
     except OSError as exc:
-        return False, f"Couldn't finish unsharing the chat: {exc}"
+        return False, f"Couldn't finish unsharing the chat: {why_failed(exc)}"
     finally:
         os.umask(old_umask)
     message = f"This chat is now a normal chat of {keep.label} again."
@@ -935,11 +944,13 @@ def settle(profiles, root):
                 if len(chat) > 1 and odd_key(chat) is None:
                     key, sharers = chat[0][1].parent.name, [p for p, _ in chat]
                     keys = project_keys(chat, key)
+                    store, busy = store_paths(sharers, key, chat_id, root, keys), open_on(profiles, chat_id)
                     try:
-                        mend(sharers, keys, chat_id, store_paths(sharers, key, chat_id, root, keys),
-                             running=bool(open_on(profiles, chat_id)))
+                        mend(sharers, keys, chat_id, store, running=bool(busy))
+                        if not busy and len({entry(t) for _, t in chat}) > 1:
+                            link_folders(sharers, keys, chat_id, store)  # (a share cut off before its last ones)
                     except OSError as exc:
-                        problems.append(f"shared chat {chat_id[:8]}: {exc}")
+                        problems.append(f"shared chat {chat_id[:8]}: {why_failed(exc)}")
             if len(groups) != 1 or len({entry(t) for _, t in groups[0]}) != 1:
                 continue
             keep, path = groups[0][0]
@@ -1042,7 +1053,7 @@ def keep_plan_only(profiles, slug, keep):
                 os.unlink(str(path))
                 removed.append(q.label)
     except OSError as exc:
-        return False, f"Couldn't finish: {exc}"
+        return False, f"Couldn't finish: {why_failed(exc)}"
     if not removed:
         return False, "This plan isn't shared"
     return True, f"The plan is only on {keep.label} now. Removed from {', '.join(removed)}."
@@ -1093,7 +1104,7 @@ def bring_plan(profiles, chat_id, into, home=None):
                 replace_link(dest, src)
                 older.append(q.label)
     except TRASH_FAILS as exc:
-        failed = str(exc)
+        failed = why_failed(exc)
     finally:
         os.umask(old_umask)
     if failed or left:
@@ -1542,7 +1553,7 @@ def bring_beside(profiles, chat_id, root):
         mend(sharers, keys, chat_id, store)
         link_folders(sharers, keys, chat_id, store)
     except OSError as exc:
-        return f"Not all of its subagents, checkpoints, task list and uploads came along: {exc}."
+        return f"Not all of its subagents, checkpoints, task list and uploads came along: {why_failed(exc)}."
     finally:
         os.umask(old_umask)
     return ""
@@ -1932,7 +1943,7 @@ def to_trash(paths, home):
             accounts.move_to_trash(path, home)
             done += 1
     except (OSError, ValueError, accounts.subprocess.SubprocessError) as exc:
-        return False, f"Couldn't finish: {exc}" + (f" ({done} of {len(paths)} moved to the Trash)" if done else "")
+        return False, f"Couldn't finish: {why_failed(exc)}" + (f" ({done} of {len(paths)} moved to the Trash)" if done else "")
     return True, "Moved to the Trash"
 
 
