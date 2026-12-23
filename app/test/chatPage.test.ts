@@ -384,8 +384,10 @@ describe("the chat's own menus are the dashboard's: their keys, the keyboard bac
     await field.click();
     await press("Enter");
     await gone();
-    const sent = await page.evaluate(() => (window as unknown as { posts: { type: string; text?: string }[] }).posts.filter((p) => p.type === "send").map((p) => p.text));
-    assert.deepEqual(sent, ["/compact the 5week numbers"]);
+    // (it goes once the chat's commands are read)
+    const sent = () => page.evaluate(() => (window as unknown as { posts: { type: string; text?: string }[] }).posts.filter((p) => p.type === "send").map((p) => p.text));
+    for (let i = 0; i < 50 && !(await sent()).length; i++) await page.waitForTimeout(50);
+    assert.deepEqual(await sent(), ["/compact the 5week numbers"]);
     assert.equal(await tag.evaluate((t) => t === document.activeElement), true);
   });
 

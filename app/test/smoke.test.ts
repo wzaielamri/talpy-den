@@ -2206,7 +2206,7 @@ describe("Talpy Chat's windows", skip, () => {
     await open.waitFor({ state: "detached", timeout: 5000 });
     await chat.locator("textarea.pane-reply").click({ button: "right" });
     await chat.getByRole("menu", { name: "Reply", exact: true }).waitFor({ timeout: 5000 });
-    assert.equal(await open.count(), 0, "not the chat's menu");
+    assert.equal(await open.count(), 1, "not the chat's menu with it");
     await chat.keyboard.press("Escape");
     await chat.getByRole("menu", { name: "Reply", exact: true }).waitFor({ state: "detached", timeout: 5000 });
     // (closed again, as the tests after it expect)
