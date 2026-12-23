@@ -14,6 +14,7 @@ import * as vscode from "vscode";
 import { cacheDir } from "../../core/src/settings";
 import { inside, isComparison, remoteCopy, type Comparison } from "../../core/src/comparisons";
 import { noLinks } from "../../core/src/notify";
+import { hostWhere } from "../../core/src/shared/model";
 import { windowHostFile } from "./remoteHost";
 
 const ONE_BY_ONE = 25; // diffs opened one by one where the changes view is missing
@@ -55,7 +56,7 @@ export function changesResources(c: Comparison, uri: (file: string) => vscode.Ur
 // Opens it; the error to report, or "" when it opened. A host's, only in a window connected to a host (to that one:
 // jump.py raised it before it handed the link over, and the core opens it here only in a window that is)
 export async function openComparison(c: Comparison): Promise<string> {
-  if (c.host && !windowHostFile(vscode, "/")) return `its files are on ${c.host}: open it from a VS Code window connected to it`;
+  if (c.host && !windowHostFile(vscode, "/")) return `its files are ${hostWhere(c.host)}: open it from a VS Code window connected to it`;
   const uri = (file: string) => (c.host && windowHostFile(vscode, file)) || vscode.Uri.file(file);
   try {
     await vscode.commands.executeCommand("vscode.changes", c.title, changesResources(c, uri));

@@ -11,6 +11,7 @@ import {
   placeOfKey,
   clockText,
   dateText,
+  chatsNeedingYou,
   colorName,
   colorShown,
   colorVar,
@@ -236,6 +237,10 @@ test("this computer hidden: an account it shares with a host shows its usage the
   assert.deepEqual([here.limits, here.limitsHidden, here.accountLimits?.windows[0].pct], [null, true, 80]);
   const groups = allGroups(shown.status, shown.hosts);
   assert.deepEqual(tooltipLines(groups, countStates(groups), shown.hosts).slice(1), ["lab: work: 5h 80%"]);
+  // a machine that couldn't be checked: why, as the dashboard has it
+  const down = (name: string, why: Partial<HostState>) => ({ name, ok: false, error: "x", result: null, ...why }) as HostState;
+  assert.deepEqual(tooltipLines([], countStates([]), [down("docker:web", { stopped: true }), down("lab", { login: true }), down("far", { unreachable: true }), down("old", {})]).slice(1),
+                   ["web: stopped", "lab: log in to check it", "far: not reachable", "old: couldn't be checked"]);
   assert.equal(panelWindow(groups, here.id)?.window.pct, 80);
   // (no usage on hosts: this computer's copy shows it, as when shown)
   const none = shareUsage(status, hosts, "none", true);
@@ -464,6 +469,27 @@ test("a host's memories come onto this computer's clock too, like its plans", ()
   assert.equal(result.groups[0].memories![0].updatedAt, NOW - 60_000); // (the answer itself stays as it was)
 });
 
+test("a host's running calls, plan usage and instructions are on this computer's clock too", () => {
+  const at = NOW - 60_000, off = 600_000, late = NOW + off;
+  const agent = { started: at, firstStarted: at, updated: at, running: [{ line: "Bash: npm test", since: at }, { line: "Read: a.md", since: null }] };
+  const g = account("work", 10, NOW, { usageFetchAt: at, cap: { pct: 90, label: "5-hour", key: "five_hour", resetsAt: NOW }, instructions: [{ key: "i", updatedAt: at }] as never });
+  g.sessions = [{ ...demoState(NOW).status!.groups[0].sessions[0], agents: { tree: [agent] }, workflows: { runs: [{ agents: [agent] }] } } as never];
+  const local = toLocalClock({ ...machine([g]), agentFiles: [{ agent: "codex-acp", name: "AGENTS.md", path: "/a", updatedAt: at }, { agent: "x", name: "y", path: "/y", updatedAt: null }] }, off);
+  const { sessions: [s], usageFetchAt, cap, instructions } = local.groups[0];
+  const put = { started: at + off, firstStarted: at + off, updated: at + off, running: [{ line: "Bash: npm test", since: at + off }, { line: "Read: a.md", since: null }] };
+  assert.deepEqual([s.agents!.tree[0], s.workflows!.runs[0].agents[0]], [put, put]);
+  assert.deepEqual([usageFetchAt, cap!.resetsAt, instructions![0].updatedAt, local.agentFiles!.map((f) => f.updatedAt)], [at + off, late, at + off, [at + off, null]]);
+});
+
+test("the headline's chat is the one that waits longest, over every account", () => {
+  const [a] = demoState(NOW).status!.groups[0].sessions;
+  const waits = (key: string, since: number): Session => ({ ...a, key, chatId: key, sessionId: key, state: "waiting", held: undefined, since });
+  const groups = [account("work", 10, NOW), account("personal", 10, NOW)];
+  groups[0].sessions = [waits("new", NOW - 60_000)];
+  groups[1].sessions = [waits("less", NOW - 120_000), waits("old", NOW - 3_600_000)];
+  assert.deepEqual([heroWaiting(machine(groups), groups)?.session.key, chatsNeedingYou(groups, new Map())[0].session.key], ["old", "old"]);
+});
+
 test("a new account's name: the backend's rule, and not one there already", () => {
   const folders = ["~/.claude", "~/.claude-work"];
   assert.equal(accountNameProblem("side", folders), "");
@@ -480,6 +506,7 @@ test("an account's plan usage line reads as in the widget", () => {
   assert.equal(planUsageText(limits(5 * 60_000), "", NOW), "Plan usage as of 5m ago");
   assert.equal(planUsageText(limits(20_000), "lab", NOW), "Plan usage updated just now, on lab");
   assert.equal(planUsageText(limits(5 * 60_000), "lab", NOW), "Plan usage as of 5m ago, on lab");
+  assert.equal(planUsageText(limits(5 * 60_000), "docker:web@lab", NOW), "Plan usage as of 5m ago, in web on lab");
 });
 
 // Set Up Plan Usage Bars… is offered while a Claude plan account of the machine (logged in, its numbers shown here) has

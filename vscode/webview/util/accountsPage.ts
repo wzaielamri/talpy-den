@@ -60,7 +60,7 @@ export function cardButtons(a: AccountInfo, ctx: CardContext): CardButton[] {
     ? { id: "show", label: "Show", enabled: on(can.show), tip: "Lists it in the view again, with its usage and recent chats." }
     : { id: "hide", label: "Hide", enabled: on(can.hide),
         tip: a.default ? "The default account is always shown." : shown < 2 ? "The other accounts are hidden: one is always shown." : HIDE_TIP };
-  const remove: CardButton = { id: "remove", label: "Remove…", enabled: on(can.remove), tip: a.notRemovable || "Logs out and moves the folder to the Trash." };
+  const remove: CardButton = { id: "remove", label: "Remove…", enabled: on(can.remove), tip: a.notRemovable || "Signs out and moves the folder to the Trash." };
   return [makeDefault, login, hide, remove];
 }
 

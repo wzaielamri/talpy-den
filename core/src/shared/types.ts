@@ -394,6 +394,7 @@ export interface Session {
   // not a chat Claude runs: listed because Talpy Chat has it open (model.ts openRows, the dashboard page's; never the
   // backend's), "Not running", till its Talpy Chat closes or Claude runs it again
   notRunning?: boolean;
+  closed?: boolean; // (such a row of another agent's chat its agent doesn't have open: OpenChat.closed)
 }
 
 // "tmux": typed into its pane; "vscode": its Claude Code panel's input;
@@ -887,6 +888,7 @@ export interface OpenChat {
   cwdShort: string;
   profileDir: string;
   openCommand?: string | null; // an SSH host's: what reopens it there (the one its Talpy Chat opened with, while its id is that one's)
+  closed?: boolean; // another agent's chat its agent doesn't have open (its page has Reopen): only the agent has its messages
 }
 
 export type PetEventKind = "waiting" | "done" | "failed" | "stopped" | "limit" | "reset" | "oops";

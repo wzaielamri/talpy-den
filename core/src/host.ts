@@ -179,8 +179,12 @@ export interface HostServices {
   readonly clipboard: { read(): Promise<string>; write(text: string): Promise<void> };
   openExternal(url: string): Promise<boolean>;
   // This computer's file (a picture, a Markdown file a chat made) opened to look at, in the host's own viewer
-  // or the system's default app for it (chatPanes' openPicture and openMade); VS Code: "vscode.open"
-  openFile(path: string): Promise<void>;
+  // or the system's default app for it (chatPanes' openPicture and openMade); VS Code: "vscode.open". false: nothing
+  // opened it
+  openFile(path: string): Promise<boolean>;
+  // This computer's page, PDF or video in the system's default app for it (chatPanes' openMade, which checked that a
+  // chat made it and that it's one of these); false: nothing opened it
+  openInApp(path: string): Promise<boolean>;
   // This computer's file shown in the system's file manager (actions' Show It); VS Code: "revealFileInOS"
   revealFile(path: string): Promise<void>;
   // The settings shown at one: query is a talpyDen setting's full id ("talpyDen.oldChats"; the dashboard's

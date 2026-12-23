@@ -13,7 +13,7 @@
 
 import { acpId, isAcp, type AgentId } from "../../agents";
 import { Emitter, type Disposable } from "../../events";
-import { hostLabel, plural } from "../../shared/model";
+import { hostWhere, plural } from "../../shared/model";
 import type { PermsData, RuleNote, RuleWait, WeekGrant } from "../../shared/types";
 import { agentInfo } from "../info";
 import { Consent, RISKY_ENV, type ListedYes } from "./consent";
@@ -188,7 +188,7 @@ export class AgentRules {
   private async copilots(id: string, machine: string, agreed: { stop: Set<string>; anyway?: boolean }, waited?: AcpHost): Promise<Answer | null> {
     const ask = !waited, began = waited ?? this.p.host();
     const at = machineOf(machine);
-    const on = machine ? `on ${hostLabel(machine)}` : "on this computer";
+    const on = machine ? hostWhere(machine) : "on this computer";
     let look = await this.look(machine);
     let wait = false;
     for (;;) {

@@ -9,12 +9,12 @@ import { noLinks } from "../../core/src/notify";
 import { currentRemoteAuthority } from "./remoteHost";
 
 // What openExternal opens: a web link as the app opens one (safeExternal: as the URL parser writes it), and VS Code's
-// own two: Claude Code's link to a chat in its panel, and a file here by its file: URL (a page or PDF Claude made); else
-// null (never a command: link, another extension's or a script's)
+// own: Claude Code's link to a chat in its panel; else null (never a command: link, another extension's or a script's, nor
+// a file: that's openInApp's)
 const CLAUDE_CHAT_LINK = "vscode://anthropic.claude-code/open?";
 function externalOf(url: string): string | null {
   if (typeof url !== "string") return null;
-  return safeExternal(url) ?? (url.startsWith(CLAUDE_CHAT_LINK) || /^file:\/\/\/[^/]/.test(url) ? url : null);
+  return safeExternal(url) ?? (url.startsWith(CLAUDE_CHAT_LINK) ? url : null);
 }
 
 // In use: interacted with recently (VS Code's `active`, newer than the typings), else focused
@@ -189,8 +189,13 @@ export class VsCodeHost implements HostServices {
     return vscode.env.openExternal(/^https?:/.test(shown) ? (shown as unknown as vscode.Uri) : vscode.Uri.parse(shown));
   }
 
-  async openFile(path: string): Promise<void> {
+  async openFile(path: string): Promise<boolean> {
     await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(path));
+    return true; // (what it couldn't open says so in its editor)
+  }
+
+  async openInApp(path: string): Promise<boolean> {
+    return vscode.env.openExternal(vscode.Uri.file(path));
   }
 
   async revealFile(path: string): Promise<void> {

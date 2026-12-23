@@ -30,7 +30,7 @@ import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { absolutePath } from "../../platform/linux/searchPath";
-import { hostLabel } from "../../shared/model";
+import { hostLabel, hostWhere } from "../../shared/model";
 import { xdgDir } from "../../settings";
 import { COPY_DIR, copyPath, forgetFound, OPENCODE_VERSION } from "./find";
 import { AGENT_MARK, homeOf, type Machine, type MachineDeps } from "./machine";
@@ -76,11 +76,11 @@ export interface InstallDeps extends MachineDeps {
 
 /** OpenCode installed on m as Talpy Den's copy (the registry's version): its path there, or why not */
 export async function installOpenCode(m: Machine, deps: InstallDeps): Promise<{ ok: true; path: string } | { ok: false; message: string }> {
-  const where = m.kind === "here" ? "this computer" : hostLabel(m.ident);
+  const where = m.kind === "here" ? "on this computer" : hostWhere(m.ident);
   const platform = await (m.kind === "here" ? (deps.platformHere ?? localPlatform)() : remotePlatform(m.ident, deps)).catch((e: unknown) => e as Error);
   if (platform instanceof Error) return { ok: false, message: platform.message };
   const entry = platform ? (deps.binary ?? registryAgent("opencode")?.distribution.binary)?.[platform] : undefined;
-  if (!platform || !entry?.sha256 || !OPENCODE_VERSION) return { ok: false, message: `OpenCode has no build Talpy Den can install on ${where}.` };
+  if (!platform || !entry?.sha256 || !OPENCODE_VERSION) return { ok: false, message: `OpenCode has no build Talpy Den can install ${where}.` };
   const downloads = join(xdgDir(deps.env, "XDG_CACHE_HOME", ".cache"), "talpy-den", "downloads");
   // (a name of its own: another install at the same time, from another window or for another machine, has another)
   const file = join(downloads, `opencode-${OPENCODE_VERSION}-${platform}-${randomBytes(6).toString("hex")}.tar.gz`);
@@ -240,7 +240,7 @@ async function unpackThere(ident: string, read: ArchiveRead, deps: InstallDeps):
   const last = lines.at(-1)?.slice(AGENT_MARK.length + 1) ?? "";
   if (out.code === 0 && last.startsWith("copy /")) return last.slice("copy ".length);
   if (last && !last.startsWith("copy ")) throw new Error(last);
-  throw new Error(out.code === 255 ? `The connection to ${hostLabel(ident)} was lost.` : `OpenCode couldn't be installed on ${hostLabel(ident)}.`);
+  throw new Error(out.code === 255 ? `The connection to ${hostLabel(ident)} was lost.` : `OpenCode couldn't be installed ${hostWhere(ident)}.`);
 }
 
 /** The real download, on fetch (Node's): https only; a redirect followed only to REDIRECT_HOSTS, HOPS at most;

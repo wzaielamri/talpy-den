@@ -7,7 +7,7 @@ import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { absolutePath } from "../../platform/linux/searchPath";
-import { hostLabel, shellQuote } from "../../shared/model";
+import { hostWhere, shellQuote } from "../../shared/model";
 import { commandLine, nodeDir } from "./registry";
 
 export type Machine = { kind: "here" } | { kind: "remote"; ident: string }; // ident: an SSH host or a container id as remote.py's place() reads it
@@ -171,9 +171,9 @@ export async function runLine(
     return { file: argv[0], args: argv.slice(1), env: { ...all, PATH: absolutePath(all.PATH, all.HOME) } };
   }
   const secret = Object.entries(more.secretEnv ?? {});
-  const cant = `Talpy Den can't pass a key to an agent on ${hostLabel(m.ident)}.`;
+  const cant = `Talpy Den can't pass a key to an agent ${hostWhere(m.ident)}.`;
   if (secret.length > 1 || secret.some(([k, v]) => !KEY_NAME.test(k) || NOT_FOR_STDIN.includes(k) || /[\0\r\n]/.test(v))) throw new Error(cant);
-  if (more.config && !CONFIG_NAME.test(more.config.name)) throw new Error(`Talpy Den can't pass the agent its settings on ${hostLabel(m.ident)}.`);
+  if (more.config && !CONFIG_NAME.test(more.config.name)) throw new Error(`Talpy Den can't pass the agent its settings ${hostWhere(m.ident)}.`);
   const vars = [...new Set(more.profileVars ?? [])].filter(keyName).slice(0, PROFILE_VARS_MAX);
   const ended = [...new Set(more.ended ?? [])].filter((t) => TOKEN.test(t)).slice(-ENDED_MAX);
   const input = [...secret.map(([, v]) => v), ...(more.config ? [Buffer.from(more.config.text, "utf8").toString("base64")] : [])];

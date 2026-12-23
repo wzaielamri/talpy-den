@@ -17,7 +17,7 @@ import {
   limitNoChangeText, limitShareText, limitShareTip, limitShown, limitSizeTip, limitTokensText, limitTokensTip, limitWeekLabel, limitWeekNote,
   limitWeekPct, limitStart, limitValueText, doneText, doneTip, commitsShown, workBeforeText, listedChatRef,
   planUseText, planUseTip, planWeeksShown, weekShareShort, weekShareTip,
-  daysBack, laneHoverText, laneTicks, mixLabel, mixTip, mixValue, modelRowText, tipChatAct, tipChatFigure, tipsShown, tipShareShown, tipWas,
+  daysBack, laneHoverText, laneTicks, mixLabel, mixTip, mixValue, modelRowText, modelTip, tipChatAct, tipChatFigure, tipsShown, tipShareShown, tipWas,
 } from "../../core/src/shared/week";
 import { DashboardPages } from "../../core/src/dashboardPages";
 import { COPILOT, GEMINI, withOthers } from "../dev/weekMix";
@@ -713,6 +713,7 @@ test("your plan's limits over time: the demo's accounts, one estimate everywhere
   assert.ok(dots.dots.length > 10 && dots.dots.every((d) => d.x >= 0 && d.x <= 1 && d.y > 0 && d.y <= 1));
   assert.ok(dots.dots.some((d) => d.dim) && dots.dots.some((d) => !d.dim));
   assert.deepEqual(dots.lines.map((l) => l.dim), [true, false]);
+  assert.match(dots.dots[0].tip, /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d+ [A-Z][a-z]{2}, \d\d:\d\d: \d+% used by \d\d:\d\d$/, "the chart spans weeks: which one");
   assert.equal(dots.lines[0].y, dots.lines[1].y); // (each estimate at the same height: its own scale)
   const mine = max.windows.filter((w) => w.era === 1).map((w) => w.full);
   assert.deepEqual([dots.lo, dots.hi, dots.estimate], [Math.min(...mine), Math.max(...mine), five.cost]);
@@ -816,4 +817,23 @@ test("Monday's message says Claude, or your agents once others worked that week;
   const r = { workedMs: 3 * HOUR, chats: 3, youMs: 30 * MIN, prompts: 1, project: "webapp", workedBefore: 4 * HOUR };
   assert.equal(mondayText(r), "Your week with Claude: Claude worked 3h 0m over 3 chats; you, 30m and 1 prompt. Most of it in webapp. 25% less than the week before.");
   assert.equal(mondayText({ ...r, project: "", workedBefore: null, others: true }), "Your week with your agents: they worked 3h 0m over 3 chats; you, 30m and 1 prompt.");
+  // hours, as the Recap it opens; a week alike says so; one before with next to nothing in it (a holiday) isn't compared
+  const long = { ...r, workedMs: 51 * HOUR, chats: 1234, youMs: 26 * HOUR, prompts: 4321, project: "" };
+  const said = "Your week with Claude: Claude worked 51h 0m over 1,234 chats; you, 26h 0m and 4,321 prompts.";
+  assert.equal(mondayText({ ...long, workedBefore: 51 * HOUR + MIN }), said + " About as much as the week before.");
+  assert.equal(mondayText({ ...long, workedBefore: 12 * MIN }), said);
+});
+
+test("a tooltip's large counts have their thousands, and the Day's say this day", () => {
+  const recap = demoWeek(NOW), day = demoWeek(NOW, 0, "", "day");
+  assert.match(modelTip({ ...recap.models[0], requests: 2750 }, recap), / of the amount of these days · 2,750 requests/);
+  assert.match(dayTip({ ...recap.days[5], prompts: 1234 }), /\n1,234 prompts · /);
+  assert.equal(promptsText({ answered: 1234, refused: 0, waitMs: 0 } as never), "You answered 1,234 permission prompts.");
+  const work = { ...recap.planUse![0], weeks: { seven_day: 7 }, weekly: [], fiveFull: 1, fiveUsed: 2 };
+  assert.match(planUseTip(work, day), /^How much of your plan's week this day used: .*\n1 of the 2 5-hour windows begun on this day ran full/);
+  for (const tip of [modelTip(recap.models[0], day), mixTip(recap.usageMix![0], day), planUseTip({ ...work, readings: false }, day), tipShareTip({ key: "long_context", pct: 41, before: null }, day),
+                     weekShareTip({ weekShare: [{ account: work.account, pct: 7 }] }, day)]) {
+    assert.match(tip, /this day/);
+    assert.doesNotMatch(tip, /these days/);
+  }
 });

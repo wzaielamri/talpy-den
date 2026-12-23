@@ -162,9 +162,17 @@ export function toLocalClock(result: Status, offset: number): Status {
   const shift = (o: Record<string, unknown> | null | undefined, keys: string[]) => {
     if (o) for (const k of keys) o[k] = at(o[k]);
   };
+  // (a subagent's times, or a workflow agent's, its running calls' too)
+  const agent = (a: Agent) => {
+    shift(a as unknown as Record<string, unknown>, ["started", "firstStarted", "updated"]);
+    for (const r of a.running ?? []) shift(r as unknown as Record<string, unknown>, ["since"]);
+  };
   const out = JSON.parse(JSON.stringify(result)) as Status;
   out.generatedAt = at(out.generatedAt) as number;
+  for (const f of out.agentFiles ?? []) shift(f as unknown as Record<string, unknown>, ["updatedAt"]);
   for (const g of out.groups ?? []) {
+    shift(g as unknown as Record<string, unknown>, ["usageFetchAt"]);
+    shift(g.cap as unknown as Record<string, unknown>, ["resetsAt"]);
     for (const s of g.sessions ?? []) {
       shift(s as unknown as Record<string, unknown>, ["since", "startedAt"]);
       shift(s.peek as unknown as Record<string, unknown>, ["at"]);
@@ -175,10 +183,10 @@ export function toLocalClock(result: Status, offset: number): Status {
       shift(s.stats as unknown as Record<string, unknown>, ["startedAt", "lastAt"]);
       shift(s.review as unknown as Record<string, unknown>, ["editedAt"]);
       shift(s.review?.tests as unknown as Record<string, unknown>, ["at"]);
-      for (const a of s.agents?.tree ?? []) shift(a as unknown as Record<string, unknown>, ["started", "updated"]);
+      for (const a of s.agents?.tree ?? []) agent(a);
       for (const r of s.workflows?.runs ?? []) {
         shift(r as unknown as Record<string, unknown>, ["startedAt", "endedAt", "updatedAt"]);
-        for (const a of r.agents) shift(a as unknown as Record<string, unknown>, ["started", "firstStarted", "updated"]);
+        for (const a of r.agents) agent(a);
       }
     }
     for (const c of [...(g.recent ?? []), ...(g.starred ?? [])]) {
@@ -190,7 +198,7 @@ export function toLocalClock(result: Status, offset: number): Status {
     }
     for (const c of g.sharedHere ?? []) shift(c as unknown as Record<string, unknown>, ["lastActive", "since"]);
     for (const p of [...(g.plans ?? []), ...(g.starredPlans ?? [])]) shift(p as unknown as Record<string, unknown>, ["updatedAt"]);
-    for (const m of g.memories ?? []) shift(m as unknown as Record<string, unknown>, ["updatedAt"]);
+    for (const m of [...(g.memories ?? []), ...(g.instructions ?? [])]) shift(m as unknown as Record<string, unknown>, ["updatedAt"]);
     if (g.limits) {
       shift(g.limits as unknown as Record<string, unknown>, ["updatedAt"]);
       for (const w of g.limits.windows ?? []) {
@@ -1028,9 +1036,11 @@ export function petKeyOf(session: Pick<Session, "sessionId" | "key"> & { chatId?
   return `${host ? `ssh:${host}|` : ""}${session.profileDir ?? ""}/${session.chatId || session.sessionId || session.key}`;
 }
 
+// The chat that waits longest for you (as chatsNeedingYou has them: the shortcut, Focus and the notifications)
 export function firstWaiting(groups: Group[]): { session: Session; group: Group } | null {
-  for (const g of groups) for (const s of g.sessions) if (needsYou(s)) return { session: s, group: g };
-  return null;
+  let first: { session: Session; group: Group } | null = null;
+  for (const g of groups) for (const s of g.sessions) if (needsYou(s) && (!first || (s.since ?? 0) < (first.session.since ?? 0))) first = { session: s, group: g };
+  return first;
 }
 
 // The chat the hero's headline is a button to: the one that waits longest, once a check answered (checkAnswered: the
@@ -1129,7 +1139,7 @@ export function formatTokens(n: number): string {
 export function planUsageText(limits: Limits, from: string, now: number, fetchAt?: number | null): string {
   if (fetchingUsage(limits, now, fetchAt)) return "Fetching the plan usage…";
   if (!Number.isFinite(limits.updatedAt)) return "";
-  const on = from ? `, on ${hostLabel(from)}` : "";
+  const on = from ? `, ${hostWhere(from)}` : "";
   return now - limits.updatedAt < 60000 ? `Plan usage updated just now${on}` : `Plan usage as of ${duration(now - limits.updatedAt)} ago${on}`;
 }
 
@@ -1283,7 +1293,8 @@ export function tooltipLines(groups: Group[], counts: Counts, hosts: HostState[]
       (g.host ? hostLabel(g.host) + ": " : "") + g.title + ": " + g.limits.windows.map((w) => `${w.label} ${Math.round(w.pct)}%`).join(" · "),
     );
   }
-  for (const h of hosts) if (h.error) lines.push(`${hostLabel(h.name)}: not reachable`);
+  const why = (h: HostState) => (h.stopped ? "stopped" : h.login ? "log in to check it" : h.unreachable ? "not reachable" : "couldn't be checked");
+  for (const h of hosts) if (h.error) lines.push(`${hostLabel(h.name)}: ${why(h)}`);
   return lines;
 }
 
@@ -1999,7 +2010,10 @@ function openUnlisted(open: readonly OpenChat[] | undefined, groups: readonly Gr
 // Recent or Starred line (its key, so the core knows it by that), else from what Talpy Chat knows of it (its key
 // "…/open", OpenChat's). Another agent's chat is that agent's row, as its running row is
 export function openRows(open: readonly OpenChat[] | undefined, groups: readonly Group[], group: Group, host: string | undefined): Session[] {
-  return openUnlisted(open, groups, host).filter((x) => x.g.id === group.id).map(({ o, line: c }) => ({
+  return openUnlisted(open, groups, host).filter((x) => x.g.id === group.id).map(openRow);
+}
+function openRow({ o, line: c }: { o: OpenChat; line: RecentChat | undefined }): Session {
+  return {
     key: c?.key ?? o.key, profileDir: c?.profileDir ?? o.profileDir, sessionId: o.chatId, chatId: o.chatId,
     ...(isAcp(o.profileDir as AgentId) ? { agent: o.profileDir as AgentId } : {}),
     ...(c?.starred ? { starred: true } : {}),
@@ -2007,8 +2021,14 @@ export function openRows(open: readonly OpenChat[] | undefined, groups: readonly
     profile: c?.profile ?? "", kind: "chat", entrypoint: "", state: "idle", reason: "", waitingFor: "", detail: "",
     since: c?.lastActive ?? null, startedAt: null, context: null, model: null, costUsd: null, agents: null, shared: null,
     jobId: null, jobSessionId: null, stopped: c?.stopped ?? null, changes: c?.changes ?? null, review: c?.review ?? null,
-    openCommand: c?.openCommand ?? o.openCommand ?? null, notRunning: true,
-  }));
+    openCommand: c?.openCommand ?? o.openCommand ?? null, notRunning: true, ...(o.closed ? { closed: true } : {}),
+  };
+}
+
+// The row of one of them (openRows') and its account, for its Talpy Chat's own menu; none: an account not shown
+export function openRowOf(o: OpenChat, groups: readonly Group[], host: string | undefined): { session: Session; group: Group } | null {
+  const [x] = openUnlisted([o], groups, host);
+  return x ? { session: openRow(x), group: x.g } : null;
 }
 
 // The chats of host's that Talpy Chat has open and a row of their own lists (openRows), by their chatIdKey, to leave
@@ -2201,12 +2221,14 @@ export function chatsNeedingYou(groups: Group[], unseen: ReadonlyMap<string, num
 }
 
 // Which one a press of the shortcut goes to: the first, or (pressed again
-// soon) the one after the last it went to
-export function nextChatIndex(list: ChatSpot[], last: { id: string; at: number } | null, now: number, againMs = 30000): number {
+// soon) the one after the last it went to; that one off the list (opened, a finished chat is seen): the first one it
+// hasn't gone to in this round of presses (visited)
+export function nextChatIndex(list: ChatSpot[], last: { id: string; at: number } | null, now: number, againMs = 30000,
+                              visited: ReadonlySet<string> = new Set()): number {
   if (!list.length) return -1;
   if (!last || now - last.at > againMs) return 0;
   const i = list.findIndex((c) => c.id === last.id);
-  return i < 0 ? 0 : (i + 1) % list.length;
+  return i < 0 ? Math.max(0, list.findIndex((c) => !visited.has(c.id))) : (i + 1) % list.length;
 }
 
 // ---------------------------------------------------------------- stats

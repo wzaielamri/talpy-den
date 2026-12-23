@@ -2,11 +2,11 @@
 // together; whose each is; the filter; the plan usage once on top
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentChoices, chatStateOf, filterNow, filterOn, filterText, hiddenNeeding, instructionsTag, lineShown, machineChoices, machineInstructions, machineRecent, machineRows, machineStarred,
+import { agentChoices, chatStateOf, filterNow, filterOn, filterText, hiddenNeeding, instructionsTag, lineShown, machineChoices, machineInstructions, machinePlans, machineRecent, machineRows, machineStarred,
          NO_FILTER, otherShown, resetShort, rowTag, sessionShown, usageFolded, usageLines, type ChatFilter } from "../src/shared/machine";
 import { withInstructions } from "../src/agents/instructions";
 import { findMemory } from "../src/shared/model";
-import type { AgentFile, ChatMark, Group, HostState, LimitWindow, Memory, OpenChat, RecentChat, Session, Status } from "../src/shared/types";
+import type { AgentFile, ChatMark, Group, HostState, LimitWindow, Memory, OpenChat, PlanItem, RecentChat, Session, Status } from "../src/shared/types";
 
 const NOW = 1_800_000_000_000, MIN = 60_000, HOUR = 60 * MIN;
 const COPILOT = "acp:github-copilot-cli";
@@ -131,6 +131,17 @@ test("a machine's starred chats, each once; its instructions, a file several acc
   assert.deepEqual(machineStarred(groups, new Set(["run"]), () => true).map((l) => l.item.sessionId), ["y", "x"]);
   const files = machineInstructions(groups);
   assert.deepEqual(files.map((f) => [f.item.key, instructionsTag(f.groups, agentChoices(groups))]), [["w", "Claude (2 accounts)"], ["c", "GitHub Copilot"]]);
+});
+
+// A plan two accounts share is one file with two names, and its star is by its name for the machine: one line
+test("a starred plan two accounts have is one line, the newest", () => {
+  const plan = (account: string, slug: string, ago: number) => ({ key: `.claude-${account}/${slug}/starred`, slug, updatedAt: NOW - ago * HOUR }) as PlanItem;
+  const groups = [
+    account("work", { starredPlans: [plan("work", "red-fox", 3), plan("work", "old-owl", 8), plan("work", "blue-hen", 5)] }),
+    account("personal", { starredPlans: [plan("personal", "red-fox", 3), plan("personal", "old-owl", 2)] }),
+  ];
+  assert.deepEqual(machinePlans(groups).map((l) => [l.item.key, l.group.name]),
+                   [[".claude-personal/old-owl/starred", "personal"], [".claude-work/red-fox/starred", "work"], [".claude-work/blue-hen/starred", "work"]]);
 });
 
 test("each agent's instructions join its group from what its machine's check lists: a model server's are OpenCode's, an account with none has where a new one goes", () => {

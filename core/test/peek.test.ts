@@ -129,4 +129,8 @@ test("the shortcut goes to the chat waiting longest, then to finished ones you h
   assert.equal(nextChatIndex(list, { id: list[3].id, at: NOW - 10000 }, NOW), 0, "round and round");
   assert.equal(nextChatIndex(list, { id: list[1].id, at: NOW - 60000 }, NOW), 0, "a while later: from the top");
   assert.equal(nextChatIndex([], null, NOW), -1);
+  // the last one opened is seen, off the list: on to the first the round hasn't gone to, else the top again
+  const left = list.filter((c) => c !== list[2]), last = { id: list[2].id, at: NOW - 10000 };
+  assert.equal(nextChatIndex(left, last, NOW, undefined, new Set(list.slice(0, 3).map((c) => c.id))), 2);
+  assert.equal(nextChatIndex(left, last, NOW, undefined, new Set(list.map((c) => c.id))), 0);
 });

@@ -1,6 +1,6 @@
 import { useMemo, useRef } from "preact/hooks";
 import { isAcp } from "../../../core/src/agents";
-import { chatIdKey, hostLabel, machineStatus, markIdOf, onItsRow, queuedFor } from "../../../core/src/shared/model";
+import { chatIdKey, hostWhere, machineStatus, markIdOf, onItsRow, queuedFor } from "../../../core/src/shared/model";
 import { type ChatFilter, type Choice, filterOn, groupShown, lineShown, machineKeyOf, machineRows, type MachineRow, NO_FILTER, otherShown, rowTag, rowTagTitle, sessionShown } from "../../../core/src/shared/machine";
 import type { Group, ViewState } from "../../../core/src/shared/types";
 import { post } from "../env";
@@ -92,7 +92,7 @@ function Trouble({ group: g, agents }: { group: Group; agents: readonly Choice[]
             class="link"
             title={
               host
-                ? `Opens a terminal with Claude's own login on ${hostLabel(host)} (over ssh): open the address it shows in your browser, sign in, and paste the code you get back.`
+                ? `Opens a terminal with Claude's own login ${hostWhere(host)} (over ssh): open the address it shows in your browser, sign in, and paste the code you get back.`
                 : "Opens a terminal with Claude's own login (claude auth login): sign in in your browser with the account for this folder. Talpy Den never sees the login."
             }
             onClick={() => post(host ? { type: "login", groupId: g.id, host } : { type: "login", groupId: g.id })}

@@ -19,13 +19,14 @@ import type { SearchDeps } from "./agents/acp/offers";
 import { stateDirOf } from "./agents/acp/recordsPath";
 import { helperEnv, type Answer, type Backend, type FindAnswer, type Holder } from "./agents/claudeCode/backend";
 import { filedUnder } from "./agents/claudeCode/claudePanel";
+import { sessionDirs } from "./agents/claudeCode/live";
 import type { AgentChats, ClaudeRow } from "./agents/newChat";
 import type { AgentSearch } from "./agents/acp/offers";
 import { setStarred } from "./agents/choices";
 import { NewChatDialogForms, type OpensOn } from "./newChatForms";
 import { type Choice, choiceText, CLAUDE_OPTIONS } from "./shared/agentOptions";
 import { allShown, foundLines, showAll, wordsToFind } from "./agents/claudeCode/found";
-import { wordsFor } from "./clientWords";
+import { DEMO_ONLY, demoOnly, wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
 import { type Disposable, Emitter } from "./events";
 import type { HostServices, NewChatForms, PickButton, PickItem } from "./host";
@@ -33,7 +34,7 @@ import { folderOf, tildeFolder, typedFolder, windowFolders } from "./folders";
 import { chatRef, noLinks } from "./notify";
 import { canRaiseWindows, isGnome } from "./platform/linux/desktop";
 import type { ChatPanesPort, EditorPort, TerminalHandle, TerminalPort } from "./ports";
-import { cacheDir, chatOptionArgsOf, type ChatStartOptions, type Settings, settingsOf } from "./settings";
+import { cacheDir, chatOptionArgsOf, type ChatStartOptions, homeOf, type Settings, settingsOf } from "./settings";
 import {
   agentTag,
   ago,
@@ -86,9 +87,10 @@ import {
   type NewChatPlace, type NewChatPlaceOffer,
 } from "./shared/newChat";
 import { continueBrief, editedFiles, type ContinuedChat } from "./shared/continueWith";
+import { asWords } from "./shared/dialogs";
 import { remoteControlPage, type ChatFind, type PaneItem } from "./shared/pane";
 import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, Memory, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
-import { asPaste, attachClients, localAncestors, type Place, terminalLine } from "./terminal";
+import { attachClients, localAncestors, type Place, terminalLine, typeInto } from "./terminal";
 
 const CHAT_LINK = "vscode://anthropic.claude-code/open?session=";
 // (Find a Chat: the pause after a key before it searches; a key typed within it searches once, for all of it)
@@ -361,9 +363,7 @@ export class Actions {
 
   // (also for what the view's tabs do with a chat: its tab, an answer, a queued task)
   demoOnly(): boolean {
-    if (!this.dash.demo) return false;
-    void this.host.message("info", "Demo mode: these chats are made up. Run “Talpy Den: Toggle Demo Data” to go back.");
-    return true;
+    return demoOnly(this.dash, this.host);
   }
 
   // ---------------------------------------------------------------- open
@@ -471,7 +471,7 @@ export class Actions {
         const choice = await this.host.message("warning", answer.message, { modal: true }, open, terminal);
         if (choice === open) return this.openSystem(chat, true);
         if (choice === terminal) {
-          if (!chat.terminalCommand) return this.fail(`This chat runs in a terminal on ${hostLabel(host)}; Talpy Den can't bring it here.`);
+          if (!chat.terminalCommand) return this.fail(`This chat runs in a terminal ${hostWhere(host)}; Talpy Den can't bring it here.`);
           await this.inTerminal(`${host}|${chat.key}`, chat.name, chat.terminalCommand, this.place(host), this.chatOn(host));
         }
         return;
@@ -763,7 +763,7 @@ export class Actions {
 
   // The question before Delete (ok), or why it can't be deleted (not ok)
   async describeDelete(kind: "chat" | "plan" | "memory", id: string, profileDir: string, host?: string): Promise<{ ok: boolean; question: string; message: string }> {
-    if (this.dash.demo) return { ok: false, question: "", message: "Demo mode: these chats are made up. Run “Talpy Den: Toggle Demo Data” to go back." };
+    if (this.dash.demo) return { ok: false, question: "", message: DEMO_ONLY };
     const ask = await this.deleteRun(kind, id, profileDir, host, true);
     return ask.ok ? { ok: true, question: ask.question || ask.message || "Delete it? It goes to the Trash.", message: "" }
       : { ok: false, question: "", message: ask.message || "It can't be deleted." };
@@ -1010,13 +1010,13 @@ export class Actions {
       if (chat?.pid && chat.state === "idle" && chat.entrypoint !== "claude-vscode") {
         const terminal = await this.terminals.find(localAncestors(chat.pid), false);
         if (terminal) {
-          // as a paste (Claude takes it in as one), then Enter
-          terminal.sendText(asPaste(text), false);
-          await new Promise((r) => setTimeout(r, 300));
-          terminal.sendText("\r", false);
-          terminal.show();
-          this.dash.setActionInfo("Sent your feedback to the chat");
-          return this.refresh();
+          const typed = await typeInto(terminal, chat.pid, text, sessionDirs(homeOf(this.host.environment.variables), this.settings.extraConfigDirs()));
+          if (typed !== "asks") { // (it asks something by now: to paste once you've answered, as one that isn't idle)
+            terminal.show();
+            if (typed === "sent") this.dash.setActionInfo("Sent your feedback to the chat");
+            else this.dash.setActionError("It asks something first: your feedback waits in its prompt, to send once you've answered");
+            return this.refresh();
+          }
         }
       }
       await this.host.clipboard.write(text);
@@ -1197,6 +1197,8 @@ export class Actions {
     // answers come in (another host's after this computer's)
     const render = (keep?: string, held?: string) => {
       const now = Date.now();
+      const chatLine = (c: FoundChat) => ({ label: (c.shared ? "$(link) " : "") + asWords(c.name),
+                                            description: asWords(`${c.account} · ${c.cwdShort || "~"} · ${ago(now - c.lastActive)}`) });
       const items = foundLines(answers, answerHosts, folds, replies).flatMap((line, at): Item | Item[] => {
         const indent = line.depth || undefined;
         if ("searching" in line) return { label: line.searching, alwaysShow: true, indent }; // (the box's busy bar moving meanwhile)
@@ -1216,14 +1218,13 @@ export class Actions {
         if (line.kind === "replies") {
           // (found in one of Claude's replies: its words there)
           const c = replies[line.source]!.results[line.index];
-          return { label: (c.shared ? "$(link) " : "") + c.name, description: `${c.account} · ${c.cwdShort || "~"} · ${ago(now - c.lastActive)}`,
-                   detail: `Claude: ${c.match}`, alwaysShow: true, found: c, host, indent };
+          return { ...chatLine(c), detail: asWords(`Claude: ${c.match}`), alwaysShow: true, found: c, host, indent };
         }
         const answer = answers[line.source]!;
         if (line.kind === "projects") {
           const p = answer.projects[line.index];
           return {
-            label: `$(folder) ${p.folderShort || p.folder}`,
+            label: `$(folder) ${asWords(p.folderShort || p.folder)}`,
             description: `${p.account} · ${p.chats === 1 ? "1 chat" : `${p.chats} chats`} · ${ago(now - p.lastActive)}`,
             detail: "New chat in this folder",
             alwaysShow: true,
@@ -1234,22 +1235,21 @@ export class Actions {
         }
         if (line.kind === "plans") {
           const p = answer.plans[line.index];
-          return { label: `$(checklist) ${p.title}`, description: `${p.account} · ${ago(now - p.updatedAt)}`, alwaysShow: true, plan: p, host, indent };
+          return { label: `$(checklist) ${asWords(p.title)}`, description: `${p.account} · ${ago(now - p.updatedAt)}`, alwaysShow: true, plan: p, host, indent };
         }
         if (line.kind === "memories") {
           const m = answer.memories[line.index];
           // (another machine's opens only from a VS Code window connected to it, as the view says: picking it does
           // nothing; the app's opens in VS Code connected to it, openMemory)
           const elsewhere = !!host && host !== this.dash.currentHost && !this.app;
-          return { label: `$(note) ${m.description || m.name}`, description: `${m.account} · ${m.folderShort || "every folder"}`,
+          return { label: `$(note) ${asWords(m.description || m.name)}`, description: asWords(`${m.account} · ${m.folderShort || "every folder"}`),
                    detail: elsewhere ? `Open it from a ${wordsFor(this.host).name} window connected to ${hostLabel(host)}.` : undefined, alwaysShow: true, memory: m, host,
                    indent };
         }
         const c = answer.results[line.index];
         return {
-          label: (c.shared ? "$(link) " : "") + c.name,
-          description: `${c.account} · ${c.cwdShort || "~"} · ${ago(now - c.lastActive)}`,
-          detail: c.match || undefined,
+          ...chatLine(c),
+          detail: c.match ? asWords(c.match) : undefined,
           alwaysShow: true,
           found: c,
           host,
@@ -2731,7 +2731,7 @@ export class Actions {
       this.visited.clear();
     }
     const list = this.dash.needingYou();
-    const i = nextChatIndex(list, this.lastNext, now, AGAIN_MS);
+    const i = nextChatIndex(list, this.lastNext, now, AGAIN_MS, this.visited);
     if (i < 0) {
       this.lastNext = null;
       await this.host.showView();

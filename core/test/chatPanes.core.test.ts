@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
 import { after, test } from "node:test";
 import type { Actions } from "../src/actions";
 import { applyUpdate, newChatState, turnStarted } from "../src/agents/acp/chat";
@@ -25,7 +24,7 @@ import { Emitter } from "../src/events";
 import type { EditorPort, TerminalPort } from "../src/ports";
 import { demoState } from "../src/shared/demo";
 import { bareMenuFacts, chatMenu, chatMenuFacts } from "../src/shared/chatMenu";
-import { chatRefOf, recentRef } from "../src/shared/model";
+import { chatRefOf, openRows, recentRef } from "../src/shared/model";
 import { shownAsk, type PaneItem } from "../src/shared/pane";
 import { ACP_OPTION, type AskShown, type ChatRef, type Group, type QueuedTask, type RecentChat, type Session } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
@@ -549,22 +548,37 @@ test("the page knows when Talpy is still, from its start and as the level change
   }
 });
 
-test("Open on a file Claude made: a picture or a plan in the host's viewer, another file in its own app", async () => {
+test("Open on a file Claude made: a picture or a plan in the host's viewer, another file in its own app; why not, said", async () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-open-"));
+  const [icon, report, plan, page, video, gone] = ["icon.svg", "my report #2.pdf", "x.md", "page.html", "demo.mkv", "gone.pdf"].map((n) => path.join(at, n));
+  for (const file of [icon, report, plan, video]) fs.writeFileSync(file, "x");
+  fs.writeFileSync(path.join(at, "run.desktop"), "x");
+  fs.symlinkSync(path.join(at, "run.desktop"), page);
   const made = (key: string, path: string, type: string): PaneItem =>
     ({ kind: "made", key, of: key.split("/made/")[0], at: NOW, text: path, made: { type, name: path, size: null, path } }) as PaneItem;
-  const { fake, surfaces, panes } = setup([made("w1/made/0", "/a/icon.svg", "picture"), made("w2/made/0", "/a/my report #2.pdf", "file"),
-                                           made("p1/made/0", "/p/plans/x.md", "plan")]);
+  const { fake, surfaces, panes } = setup([made("w1/made/0", icon, "picture"), made("w2/made/0", report, "file"),
+                                           made("p1/made/0", plan, "plan"), made("w3/made/0", page, "page"),
+                                           made("w4/made/0", video, "video"), made("w5/made/0", gone, "file")]);
   try {
     panes.open({ key: "m-1", chatId: "m-1", sessionId: "m-1", profileDir: ".claude", name: "x" } as ChatRef);
     const surface = surfaces.opened[0];
     surface.say({ type: "ready" });
     await tick();
-    for (const path of ["/a/icon.svg", "/a/my report #2.pdf", "/p/plans/x.md", "/etc/passwd"]) surface.say({ type: "openMade", path });
-    await tick();
-    assert.deepEqual(fake.recorded.files, ["/a/icon.svg", "/p/plans/x.md"]);
-    assert.deepEqual(fake.recorded.external, [pathToFileURL("/a/my report #2.pdf").href], "(as a file: URL, its # and spaces kept)");
+    fake.answer.openInApp = (file) => file === report;
+    const said: string[] = [];
+    for (const file of [icon, report, plan, "/etc/passwd", page, video, gone]) {
+      const before = [surface.of("result").length, fake.recorded.files.length, fake.recorded.inApp.length].join();
+      surface.say({ type: "openMade", path: file });
+      await until(() => [surface.of("result").length, fake.recorded.files.length, fake.recorded.inApp.length].join() !== before, 3000);
+      await tick();
+      said.push(String((surface.of("result").at(-1) as { message?: string } | undefined)?.message ?? ""));
+    }
+    assert.deepEqual([fake.recorded.files, fake.recorded.inApp, fake.recorded.external], [[icon, plan], [report, video], []]);
+    assert.deepEqual(said, ["", "", "", "Couldn't open it: it isn't a file this chat made", "Couldn't open it: it isn't a picture, a plan, a page, a PDF or a video",
+                            "Couldn't open it: no app on this computer opened it", "Couldn't open it: it isn't there any more"], "a link to a program never opens");
   } finally {
     panes.dispose();
+    fs.rmSync(at, { recursive: true, force: true });
   }
 });
 
@@ -615,8 +629,8 @@ test("a video plays from Talpy Den's folder only, opens in your video player, an
       here.fake.answer.saveTo = (o) => o.defaultPath;
       here.surface.say({ type: "openMade", path: demo });
       here.surface.say({ type: "saveMade", path: demo });
-      await until(() => here.fake.recorded.external.length === 1 && here.surface.of("result").length === 1, 3000);
-      assert.deepEqual([here.fake.recorded.external, here.fake.recorded.files, asked.length], [[pathToFileURL(demo).href], [], before]);
+      await until(() => here.fake.recorded.inApp.length === 1 && here.surface.of("result").length === 1, 3000);
+      assert.deepEqual([here.fake.recorded.inApp, here.fake.recorded.files, asked.length], [[demo], [], before]);
       const { title, filters } = here.fake.recorded.saves[0];
       assert.deepEqual({ title, filters }, { title: "Save Video As", filters: { "MP4 video": ["mp4"] } });
     } finally {
@@ -628,8 +642,8 @@ test("a video plays from Talpy Den's folder only, opens in your video player, an
       answer = { ok: true, type: "video", mime: "video/mp4", file: kept, size: 13 };
       assert.equal((await unfold(lab.surface, 1) as { src?: string }).src, lab.surface.resourceUri(kept));
       lab.surface.say({ type: "openMade", path: demo });
-      await until(() => lab.fake.recorded.external.length === 1, 3000);
-      assert.deepEqual(lab.fake.recorded.external, [pathToFileURL(kept).href]);
+      await until(() => lab.fake.recorded.inApp.length === 1, 3000);
+      assert.deepEqual(lab.fake.recorded.inApp, [kept]);
     } finally {
       lab.panes.dispose();
     }
@@ -684,11 +698,11 @@ test("Open and Save as on a picture: this computer's file, else its copy here; s
       // Escape: nothing; a file the conversation doesn't show: not even a dialog
       here.fake.answer.saveTo = () => undefined;
       surface.say({ type: "saveMade", path: shot });
-      surface.say({ type: "saveMade", path: "/etc/passwd" });
+      surface.say({ type: "saveMade", path: "/usr/share/logo.png" });
       await until(() => here.fake.recorded.saves.length === 2, 3000);
       await tick();
       assert.equal(here.fake.recorded.saves.length, 2);
-      assert.equal(surface.of("result").length, 1);
+      assert.deepEqual(surface.of("result").slice(1).map((r) => [r.kind, r.ok, r.message]), [["saveMade", false, "Couldn't save it: it isn't a file this chat made"]]);
     } finally {
       here.panes.dispose();
     }
@@ -968,17 +982,26 @@ test("PaneChat carries its row's menu facts, bare where no list shows it", async
     surfaces.opened[0].say({ type: "ready" });
     await tick();
     assert.deepEqual(menuOf(surfaces.opened[0]), chatMenuFacts({ session: row }, group, undefined, state));
-    // a chat no list shows: its colour, its star, Notify me and where it opens
-    const gone = { key: "x/gone/recent", sessionId: "gone", chatId: "gone", profileDir: ".claude", name: "Gone", kind: "chat", openCommand: "claude --resume gone" } as ChatRef;
+    // a chat no list shows, of no account shown: its colour, its star, Notify me and where it opens
+    const gone = { key: "x/gone/recent", sessionId: "gone", chatId: "gone", profileDir: ".claude-gone", name: "Gone", kind: "chat", openCommand: "claude --resume gone" } as ChatRef;
     panes.open(gone);
     surfaces.opened[1].say({ type: "ready" });
     await tick();
     assert.deepEqual(menuOf(surfaces.opened[1]), bareMenuFacts(gone, state));
-    // a new chat: nothing in it yet
-    panes.openNew(group, { path: "/home/alice/app", short: "~/app" });
+    // one of an account, past its Recent chats: as the Not running row the dashboard makes of it while it's open
+    const old = { ...gone, key: "x/old/recent", sessionId: "old", chatId: "old", profileDir: group.chatProfile, name: "Old", cwd: "/w/app" } as ChatRef;
+    panes.open(old);
     surfaces.opened[2].say({ type: "ready" });
     await tick();
-    const fresh = menuOf(surfaces.opened[2]);
+    const open = { host: "", chatId: "old", key: `${group.chatProfile}/old/open`, name: "Old", cwd: "/w/app", cwdShort: "/w/app", profileDir: group.chatProfile };
+    const [made] = openRows([open], state.status!.groups, group, undefined);
+    assert.deepEqual(menuOf(surfaces.opened[2]), chatMenuFacts({ session: made }, group, undefined, state));
+    assert.deepEqual(["rename", "continueWith", "hide"].filter((id) => !chatMenu(menuOf(surfaces.opened[2])!, "header", "app").flat().some((i) => i.id === id && !i.disabled)), []);
+    // a new chat: nothing in it yet
+    panes.openNew(group, { path: "/home/alice/app", short: "~/app" });
+    surfaces.opened[3].say({ type: "ready" });
+    await tick();
+    const fresh = menuOf(surfaces.opened[3]);
     assert.equal(fresh?.fresh, true);
     assert.deepEqual(chatMenu(fresh!, "header", "app"), []);
   } finally {
@@ -1747,7 +1770,7 @@ const pastPlaces = (sliced: (args: string[]) => Promise<Record<string, unknown>>
   };
   const last = (s: (typeof surfaces.opened)[number]) => s.of("conversation").at(-1)!.answer as unknown as Record<string, any>;
   const keys = (s: (typeof surfaces.opened)[number]) => (last(s).items as { key: string }[]).map((it) => it.key);
-  return { surfaces, panes, ref: chatRefOf(row), slices, reads, step, last, keys };
+  return { fake, surfaces, panes, ref: chatRefOf(row), slices, reads, step, last, keys };
 };
 const pastItems = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => ({ kind: "you", key: `old${from + i}`, text: "x", at: NOW }));
 
@@ -1789,6 +1812,38 @@ test("a bookmark further back than the newest part: the past view around it, in 
     assert.equal("past" in last(tile), false);
   } finally {
     panes.dispose();
+  }
+});
+
+// What Claude made in the past view unfolds, opens and is saved as in the newest part; a file neither shows: said so
+test("a picture in the past view opens and is saved; back at the newest part, it isn't one the chat shows any more", async () => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-past-")), chart = path.join(at, "chart.png");
+  fs.writeFileSync(chart, "x");
+  const { surfaces, panes, ref, fake } = pastPlaces(() => ({
+    ok: true, found: true, earlier: true, later: true,
+    items: [...pastItems(4998, 5003), { kind: "made", key: "old5000/made/0", of: "old5000", at: NOW, text: "chart.png", made: { type: "picture", name: "chart.png", size: 4, path: chart } }],
+  }));
+  const said = () => surface.of("result").map((r) => [r.kind, r.ok, r.message]);
+  panes.open(ref);
+  const [surface] = surfaces.opened;
+  try {
+    surface.say({ type: "ready" });
+    await tick();
+    surface.say({ type: "reach", key: "old5000" });
+    await until(() => surface.of("conversation").some((c) => "past" in (c.answer as object)), 2000);
+    surface.say({ type: "made", id: 1, path: chart });
+    surface.say({ type: "openMade", path: chart });
+    surface.say({ type: "saveMade", path: chart });
+    await until(() => surface.of("made").length > 0 && fake.recorded.files.length > 0 && fake.recorded.saves.length > 0, 2000);
+    assert.deepEqual([surface.of("made").map((m) => m.ok), fake.recorded.files, fake.recorded.saves.length, said()], [[true], [chart], 1, []]);
+    surface.say({ type: "latest" });
+    await tick();
+    surface.say({ type: "openMade", path: chart });
+    await tick();
+    assert.deepEqual([fake.recorded.files.length, said()], [1, [["openMade", false, "Couldn't open it: it isn't a file this chat made"]]]);
+  } finally {
+    panes.dispose();
+    fs.rmSync(at, { recursive: true, force: true });
   }
 });
 
@@ -2565,6 +2620,35 @@ test("rename on an agent's chat: Talpy Den keeps the name; nothing is sent to th
   }
 });
 
+// Continue with… is offered on another agent's chat no list shows only while the agents' host has it open (its messages
+// are there); closed, its page's Reopen first
+test("an agent's chat open in Talpy Chat that no list shows: its header has its row's menu, Continue with… once it's open there", async () => {
+  const agents = new FakeAgents();
+  agents.closed = true;
+  const { surfaces, panes, state } = setup();
+  state.status!.groups = [...state.status!.groups, { ...state.status!.groups[0], id: "acp:gemini", agent: "acp:gemini", agentName: "Gemini CLI", chatProfile: "acp:gemini",
+                                                     profileKeys: ["acp:gemini"], sessions: [], recent: [], starred: [] } as Group];
+  panes.agents = () => agents.host;
+  const menuNow = () => {
+    surfaces.opened.at(-1)!.say({ type: "ready" });
+    return until(() => surfaces.opened.at(-1)!.of("chat").length > 0, 2000)
+      .then(() => chatMenu(surfaces.opened.at(-1)!.of("chat").at(-1)!.chat.menu, "header", "app", NOW).flat());
+  };
+  const said = (items: Awaited<ReturnType<typeof menuNow>>, id: string) => {
+    const i = items.find((x) => x.id === id);
+    return i && [!!i.disabled, i.title!.split("\n")[1]];
+  };
+  try {
+    panes.open(agentRef(agents), "chat", true, true);
+    const closed = await menuNow();
+    assert.deepEqual([said(closed, "rename")?.[0], said(closed, "continueWith")], [false, [true, "Reopen the chat first: Talpy Den reads its messages from its agent."]]);
+    agents.closed = false;
+    assert.equal(said(await menuNow(), "continueWith")?.[0], false);
+  } finally {
+    panes.dispose();
+  }
+});
+
 // A claude-acp chat has the id of the Claude chat it is, and pane.py finds a Claude chat by its id whatever profile it's
 // told: no action of an agent's Talpy Chat runs pane.py. Each goes to its driver, is answered from the agents' host, or
 // is refused, saying so
@@ -2646,6 +2730,8 @@ test("an agent's Talpy Chat never runs pane.py with its chat's id: each action i
     const subagents = "Subagents are available for Claude Code chats only.";
     const review = "Diff, Undo, Commit and Mark reviewed are available for Claude Code chats only.";
     assert.deepEqual(results(), [
+      ["openMade", false, "Couldn't open it: it isn't a file this chat made"],
+      ["saveMade", false, "Couldn't save it: it isn't a file this chat made"],
       ["options", false, "Claude Agent has no such setting."],
       ["typein", false, "/config is available for Claude Code chats only."],
       ["openPlan", false, "Opening the plan this chat made is available for Claude Code chats only."],
@@ -2966,6 +3052,36 @@ test("words back in a box whose Talpy Chat opens once its place is made: an agen
   }
 });
 
+// In the app a chat opens in the chat area: what's promised in its reply box is in its tile's, a Claude chat's and
+// another agent's, before its page is ready and with the tile open; a chat that went on under a new id: its own box
+test("a draft is in the reply box of the tile the app opens the chat in", async () => {
+  const agents = new FakeAgents();
+  const { surfaces, panes, state, fake } = tileSetup();
+  fake.set("chatOpensIn", "full");
+  panes.agents = () => agents.host;
+  const claude = chatRefOf(state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!);
+  const drafts = () => surfaces.opened.at(-1)!.of("result").filter((m) => m.kind === "draft").map((m) => m.message);
+  try {
+    for (const [n, chat] of [claude, agentRef(agents)].entries()) {
+      panes.draft(chat, "Run the tests");
+      assert.deepEqual([surfaces.opened.length, surfaces.opened.at(-1)!.page.tile], [n + 1, true]);
+      surfaces.opened.at(-1)!.say({ type: "ready" });
+      await tick();
+      panes.draft(chat, "Then commit");
+      assert.deepEqual([surfaces.opened.length, drafts()], [n + 1, ["Run the tests", "Then commit"]]);
+    }
+    const NEW = "66666666-7777-4888-9999-000000000000";
+    state.status!.moved = { old: NEW };
+    const old = { ...claude, key: "k", sessionId: "old", chatId: "old", name: "Moved" };
+    panes.open({ ...old, sessionId: NEW, chatId: NEW });
+    surfaces.opened.at(-1)!.say({ type: "ready" });
+    panes.draft(old, "Go on");
+    assert.deepEqual([surfaces.opened.length, drafts()], [3, ["Go on"]]);
+  } finally {
+    panes.dispose();
+  }
+});
+
 // Your pictures to an agent: refused before any is read when the agent takes none, one is gone or too big, or all of
 // them together are
 test("an agent's chat: a picture gone, too big, too many together, or to an agent that takes none: refused, nothing sent", async () => {
@@ -3081,6 +3197,43 @@ test("a Claude chat's read follows its own row's state, not a claude-acp chat's 
   });
   try {
     assert.equal((read as unknown as { stateNow(): string }).stateNow(), claude.state);
+  } finally {
+    read.dispose();
+  }
+});
+
+// A read that failed (an SSH host that didn't answer for a moment): its error goes with the next read that goes well,
+// even one that says nothing changed; a place that opens meanwhile gets the conversation too, not the error alone; and
+// what the chat did meanwhile is asked for till it's answered
+test("a read's error goes with the next good one; a place opened meanwhile gets the conversation too", async () => {
+  const good = { ok: true, items: [{ key: "a", kind: "you", at: NOW, text: "hi" }], more: false, stamp: "1:10", away: null };
+  let down = false;
+  const asked: string[][] = [];
+  const read = new ChatRead("lab", "c-1", {
+    backend: { pane: async (args: string[]) => (asked.push(args), down ? { ok: false, message: "Connection timed out" }
+      : args.includes("--if-changed") ? { ok: true, unchanged: true } : good) } as never,
+    dash: { state: () => demoState(NOW), onState: () => ({ dispose() {} }), liveHook: false } as never, suggest: () => false, configDirArgs: () => [],
+  });
+  const place = (to: string[]) => ({ reading: true, visible: true, startedAt: 0, profileDir: ".claude", away: () => {},
+                                     show: (r: Record<string, any>) => void to.push(r.ok ? `${r.items.length} item` : r.message) });
+  const first: string[] = [], second: string[] = [], third: string[] = [];
+  try {
+    down = true;
+    read.join(place(first));
+    await tick();
+    down = false;
+    await read.load();
+    assert.deepEqual(first, ["Connection timed out", "1 item"]);
+    assert.deepEqual(asked.map((a) => a.includes("--away")), [true, true], "what it did meanwhile: asked again after a failure");
+    down = true;
+    await read.load();
+    read.join(place(second));
+    assert.deepEqual([first.slice(2), second], [["Connection timed out"], ["1 item", "Connection timed out"]]);
+    down = false;
+    await read.load();
+    await read.load();
+    read.join(place(third));
+    assert.deepEqual([first.slice(3), second.slice(2), third], [["1 item"], ["1 item"], ["1 item"]], "its error gone, though nothing changed; said once");
   } finally {
     read.dispose();
   }

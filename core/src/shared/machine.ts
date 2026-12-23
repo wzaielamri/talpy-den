@@ -224,9 +224,12 @@ export function machineStarred(groups: readonly Group[], listed: ReadonlySet<str
     });
 }
 
-// Its ★ Starred plans, newest first
+// Its ★ Starred plans, newest first, each once: files of one name are one plan (one two accounts share, or its newer
+// copy), as talpy_den.py's plans are and its star is
 export function machinePlans(groups: readonly Group[]): MachineLine<PlanItem>[] {
-  return groups.flatMap((group) => (group.starredPlans ?? []).map((item) => ({ item, group }))).sort((a, b) => b.item.updatedAt - a.item.updatedAt);
+  const seen = new Set<string>();
+  return groups.flatMap((group) => (group.starredPlans ?? []).map((item) => ({ item, group }))).sort((a, b) => b.item.updatedAt - a.item.updatedAt)
+    .filter(({ item: p }) => !seen.has(p.slug) && !!seen.add(p.slug));
 }
 
 // Its instructions: a line per file, one that accounts or agents share once (file: which file it is on its machine's

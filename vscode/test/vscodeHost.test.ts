@@ -453,15 +453,18 @@ test("openExternal opens a web link as it was shown, its escapes kept", async ()
 });
 
 // What the app opens outside (safeExternal: a web link as written, as the URL parser writes it), and VS Code's own two:
-// Claude Code's link to a chat in its panel, and a file here by its file: URL (a page or PDF Claude made); nothing else
-test("openExternal opens a web link as the app does, and VS Code's own links; nothing else", async () => {
+// Claude Code's link to a chat in its panel; nothing else. A file here (a page or PDF Claude made) is openInApp's
+test("openExternal opens a web link as the app does, and VS Code's own link; a file is openInApp's", async () => {
   const host = make();
   const opened = () => stub.calls.filter((c) => c.method === "openExternal").map((c) => (typeof c.args[0] === "string" ? c.args[0] : (c.args[0] as { path: string }).path));
   const before = opened().length;
-  for (const url of ["HTTPS://Example.com/a", "vscode://anthropic.claude-code/open?session=c1", "file:///home/me/report.pdf"]) assert.equal(await host.openExternal(url), true, url);
-  for (const url of ["javascript:alert(1)", "http:/example.com", " https://example.com", "vscode://other.ext/run", "file://lab/share/x", "command:workbench.action.terminal.new", "data:text/html,x"])
+  for (const url of ["HTTPS://Example.com/a", "vscode://anthropic.claude-code/open?session=c1"]) assert.equal(await host.openExternal(url), true, url);
+  for (const url of ["javascript:alert(1)", "http:/example.com", " https://example.com", "vscode://other.ext/run", "file://lab/share/x", "file:///home/me/report.pdf", "command:workbench.action.terminal.new", "data:text/html,x"])
     assert.equal(await host.openExternal(url), false, url);
-  assert.deepEqual(opened().slice(before), ["https://example.com/a", "vscode://anthropic.claude-code/open?session=c1", "file:///home/me/report.pdf"]);
+  assert.deepEqual(opened().slice(before), ["https://example.com/a", "vscode://anthropic.claude-code/open?session=c1"]);
+  assert.equal(await host.openInApp("/home/me/my report #2.pdf"), true);
+  assert.deepEqual([stub.calls.filter((c) => c.method === "openExternal").at(-1)?.args[0]].map((u) => [(u as vscode.Uri).scheme, (u as vscode.Uri).fsPath]),
+                   [["file", "/home/me/my report #2.pdf"]]);
 });
 
 test("statusMessage sets the status bar message", () => {

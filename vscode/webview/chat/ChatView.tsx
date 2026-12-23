@@ -43,7 +43,7 @@ import { useActionBar } from "../util/actionBar";
 import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
 import { Diff, Listing } from "../components/CodeView";
 import type { AgentUsage, Answers, Decision, Session } from "../../../core/src/shared/types";
-import { agentsNow, agentStatusText, agentUsageTitle, clockText, formatTokens, modeTagTitle, modeText, ranFor, setClock, usageLevel, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
+import { agentsNow, agentStatusText, agentUsageTitle, clockText, formatTokens, hostWhere, modeTagTitle, modeText, ranFor, setClock, usageLevel, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
 import { alsoOnTag, alsoOnTitle, APART_TAG, apartTitle, sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
@@ -3481,7 +3481,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const pictures = picturesIn(text).length ? (
     <div class="pane-pictures">
       {picturesIn(text).map((path) => (
-        <span key={path} class="pane-picture" title={`A picture for ${who}\n${chat?.host ? `${path}, on ${chat.host}` : path}`}>
+        <span key={path} class="pane-picture" title={`A picture for ${who}\n${chat?.host ? `${path}, ${hostWhere(chat.host)}` : path}`}>
           {thumbs[path] ? <img src={thumbs[path]} alt="" /> : <span class="pane-picture-name">{path.split("/").pop()}</span>}
           <button type="button" class="pane-picture-x" title="Take it out of your reply" aria-label="Take it out of your reply"
             onClick={() => setText((t) => withoutPicture(t, path))}>

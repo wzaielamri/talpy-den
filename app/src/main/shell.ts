@@ -120,9 +120,10 @@ export class ElectronShell implements AppShell, Disposable {
     }
   }
 
-  async openPath(path: string): Promise<void> {
+  async openPath(path: string): Promise<boolean> {
     const failed = await shell.openPath(path);
     if (failed) this.log("warn", `A file didn't open: ${failed}`);
+    return !failed;
   }
 
   async showItemInFolder(path: string): Promise<void> {

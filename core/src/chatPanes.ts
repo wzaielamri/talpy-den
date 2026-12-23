@@ -13,7 +13,6 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
 import { type Actions, paneAsked } from "./actions";
 import { tildeFolder } from "./folders";
 import { AgentRead } from "./agentRead";
@@ -41,12 +40,12 @@ import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, down
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { agentChoices, rowTag } from "./shared/machine";
-import { agentUsageOf, chatRefOf, doingText, duration, findPaneRow, hostLabel, liveOf, modeSwitch, NOT_RUNNING, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
+import { agentUsageOf, chatRefOf, doingText, duration, findPaneRow, hostLabel, hostWhere, liveOf, machineStatus, modeSwitch, NOT_RUNNING, openRowOf, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
 import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReplies, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
-import { asPaste, localAncestors } from "./terminal";
+import { asPaste, localAncestors, typeInto } from "./terminal";
 
 export const ASKS_SOMETHING_ELSE = "It asks something else now"; // (pane.py --keys --expect says the same)
 const TEXT_MAX = 100_000; // (as a queued task's prompt may be)
@@ -290,6 +289,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const known = host ? this.agentChatOf({ ...chat, chatId: chat.chatId || chat.sessionId }, host) : null;
     if (!host || !known) return null;
     const { going, opening } = this.opens().open(host, known);
+    if (opening && !going) void opening.then(() => this.openChanged()); // (open now, or not: OpenChat.closed)
     // (a read made before Talpy Den knew the chat's session, by the key of its route-safe id (no record of it, its
     // agent's list not here yet): made again for its panes, so they read the chat, being opened here or open already
     // (another window opened it); told of this window's open first, so its page goes on saying it's opening)
@@ -306,6 +306,13 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       }
     } else if (opening && !going) read?.opening?.(opening);
     return opening ?? null;
+  }
+
+  // Whether the agents' host has another agent's chat open now (at work, idle, stopped, opening): its messages are here
+  agentHas(chat: ChatRef): boolean {
+    const host = this.agents?.();
+    const known = host && this.agentChatOf({ ...chat, chatId: chat.chatId || chat.sessionId }, host);
+    return !!known && (host.chat(known.key)?.state.state ?? "closed") !== "closed";
   }
 
   // Reopen on another agent's chat its page says is closed (a kept tile's, a window's restored): opened as Recent chats
@@ -711,12 +718,13 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     }
   }
 
-  // The chat's tab, open with text as its unsent reply (once its place is made, where that waits, as open)
+  // The chat's Talpy Chat, open or opened where chats open (its window, its tab, its tile), with text as its unsent reply
+  // (once its place is made, where that waits, as open)
   draft(chat: ChatRef, text: string): void {
-    const key = paneKeyOf(chat.host ?? "", chat.profileDir, chat.chatId || chat.sessionId);
-    if (!this.panes.has(key) && this.surfaces.openLater(() => this.draft(chat, text))) return;
+    const key = this.keyOf(chat);
+    if (!this.panesOf(key).length && this.surfaces.openLater(() => this.draft(chat, text))) return;
     this.open(chat, "chat");
-    this.panes.get(key)?.draft(text);
+    this.panesOf(key)[0]?.draft(text);
   }
 
   // Your message to a chat: typed into this window's terminal it runs in, or
@@ -799,19 +807,11 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     // in one of this window's terminals: typed in, as a paste, then Enter
     const terminal = !afterTurn ? await this.windowTerminal(session, host) : undefined;
     if (terminal && session) {
-      // (its session file read again right before what's typed, and before the Enter, which would pick the Yes of a
-      // dialog that came up meanwhile: then the message waits in its prompt, as pane.py tmux_type leaves it)
-      const asks = () => asksNow(session.pid!, sessionDirs(homeOf(this.host.environment.variables), this.settings.extraConfigDirs()));
-      if (session.state === "waiting" || asks()) return { ok: false, message: "It's asking you something: answer that first" };
-      terminal.sendText(asPaste(text), false);
-      await new Promise((r) => setTimeout(r, 300));
-      if (asks()) {
-        this.refresh(host);
-        return { ok: false, message: ASKS_FIRST };
-      }
-      terminal.sendText("\r", false);
+      const typed = session.state === "waiting" ? "asks"
+        : await typeInto(terminal, session.pid!, text, sessionDirs(homeOf(this.host.environment.variables), this.settings.extraConfigDirs()));
+      if (typed === "asks") return { ok: false, message: "It's asking you something: answer that first" };
       this.refresh(host);
-      return { ok: true, message: "Sent (typed into its terminal)", went: true };
+      return typed === "pasted" ? { ok: false, message: ASKS_FIRST } : { ok: true, message: "Sent (typed into its terminal)", went: true };
     }
     const sid = session?.sessionId ?? (movedTo ? "" : chat.sessionId);
     const r = await this.paneSend(chat, text, how, afterTurn, session, movedTo);
@@ -1073,26 +1073,11 @@ export function renameRun(ran: CommandRun | null): "here" | "terminal" | { why: 
   return { why: ran?.run === "off" && ran.why ? ran.why : "This chat can't take /rename where it runs" };
 }
 
-// A chat of this computer that may run in a terminal of this window (windowTerminal asks the window which): one
-// with a process of its own, not in Claude Code's panel, the background or tmux
 // (pane.py's words for a message left in Claude's prompt as a dialog came up)
 const ASKS_FIRST = "It asks something first: your message waits in its prompt, to send once you've answered";
 
-// Whether the chat of Claude process pid asks something now, by its session file as it is (sessions/<pid>.json in
-// one of the Claude folders' sessions folders, dirs): a few small reads, right before an Enter typed into its terminal
-function asksNow(pid: number, dirs: string[]): boolean {
-  for (const dir of dirs) {
-    let entry: unknown;
-    try {
-      entry = JSON.parse(fs.readFileSync(path.join(dir, `${pid}.json`), "utf8"));
-    } catch {
-      continue;
-    }
-    return !!entry && typeof entry === "object" && (entry as { status?: unknown }).status === "waiting";
-  }
-  return false;
-}
-
+// A chat of this computer that may run in a terminal of this window (windowTerminal asks the window which): one
+// with a process of its own, not in Claude Code's panel, the background or tmux
 function inSomeTerminal(session: Session | undefined, host: string): boolean {
   // (an SSH host's: only its pid is known, not its ancestors here)
   return !!session?.pid && session.entrypoint !== "claude-vscode" && session.kind !== "bg" && !session.tmux && !host;
@@ -1114,11 +1099,25 @@ export function videosDir(env: Readonly<NodeJS.ProcessEnv>): string {
 }
 // (how long a chat that changed files rests before its review is compared ahead: Pane.reviewAhead)
 const REVIEW_AHEAD_MS = 1500;
+// (how long a chat started here is Starting… while no check lists it: a host that doesn't answer)
+const ROW_AWAITED_MS = 60_000;
 let panesMade = 0;
 // (a picture Claude made or read, as pane.py made.py PICTURES names one)
 const MADE_PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
 // (a video it made, sent you or named: made.py VIDEOS)
 const MADE_VIDEO = /\.(mp4|m4v|webm|mov|mkv)$/i;
+// (what opens in the system's app for it: that, a page or a PDF, made.py PAGES and FILES; never a program or a .desktop file)
+const MADE_IN_APP = /\.(html?|pdf|mp4|m4v|webm|mov|mkv)$/i;
+// A made file here opened to look at: a picture or a plan in the host's viewer, another in the system's app for it, the
+// file a link leads to checked too. Why not, "" once it's open
+async function openedHere(host: HostServices, file: string): Promise<string> {
+  const real = await fs.promises.realpath(file).catch(() => "");
+  if (!real) return "it isn't there any more";
+  const viewed = /\.(png|jpe?g|gif|webp|svg|md|markdown)$/i;
+  if (viewed.test(file) && viewed.test(real)) return (await host.openFile(file)) ? "" : "no app on this computer opened it";
+  if (!MADE_IN_APP.test(file) || !MADE_IN_APP.test(real)) return "it isn't a picture, a plan, a page, a PDF or a video";
+  return (await host.openInApp(file)) ? "" : "no app on this computer opened it";
+}
 // (a host's video comes here in parts, up to 100 MB: pane.py --made)
 const VIDEO_BRING_MS = 300000;
 // (a path in the home folder as ~/…, as a line under the box says it)
@@ -1145,8 +1144,8 @@ class Pane implements Disposable, ReadPlace {
   private terminalHere = false;
   private starting: Promise<{ ok: boolean; message: string; went?: boolean }> | null = null; // (a new chat's first message, on its way)
   startedAt = 0; // (it started: its transcript may not be there for a moment)
-  // (started here, and no check has listed it yet: not told as open meanwhile, or it would be a Not running row while
-  // it runs; told once its row is there)
+  // (started here, and no check has listed it yet, for a minute at most: Starting…, and not told as open meanwhile, or it
+  // would be a Not running row while it runs; told once its row is there)
   private rowAwaited = false;
   private startedNote = ""; // (it started, or may have, but its chat wasn't found: pane.py --start's "started", "maybe")
   // Bookmarks: written one at a time, in click order (the last write on its way)
@@ -1438,7 +1437,7 @@ class Pane implements Disposable, ReadPlace {
     else if (recent) this.chat = recentRef(recent, this.host || undefined);
     if (movedTo) this.follow(movedTo);
     this.agentListed(session);
-    if (this.rowAwaited && (session || recent)) {
+    if (this.rowAwaited && (session || recent || Date.now() - this.startedAt > ROW_AWAITED_MS)) {
       this.rowAwaited = false;
       this.owner.openChanged();
     }
@@ -1449,7 +1448,7 @@ class Pane implements Disposable, ReadPlace {
     const waiting = driver ? [] : queuedReplies(state.status, this.chatId, this.host || undefined);
     const queued = waiting[0];
     // (a new chat: till it's listed, "Starting…" once your first message went)
-    const starting = !!this.starting || (!!this.startedAt && !session && !recent);
+    const starting = !!this.starting || this.rowAwaited;
     const chat: PaneChat = {
       host: this.host,
       chatId: this.chatId,
@@ -1526,13 +1525,16 @@ class Pane implements Disposable, ReadPlace {
     return group ? rowTag(group, agentChoices([...(state.status?.groups ?? []), ...state.hosts.flatMap((h) => h.result?.groups ?? [])])) : "";
   }
 
-  // What the ⋯ in its header offers: its row's menu (the account that lists it), else a chat no list shows (bare); a
-  // new chat's has nothing yet
+  // What the ⋯ in its header offers: its row's menu (the account that lists it; one no list has, the Not running row the
+  // dashboard makes of it while it's open: openRows), else bare (a chat of no account shown); a new chat's has nothing yet
   private menuOf(state: ViewState, session: Session | undefined, recent: RecentChat | undefined): PaneChat["menu"] {
     if (this.fresh) return { ...bareMenuFacts(this.chat, state), fresh: true };
     const group = session || recent ? paneGroup(state, this.host, this.chatId, this.chat.profileDir, !this.original) : undefined;
     if (group && session) return chatMenuFacts({ session }, group, this.host || undefined, state);
     if (group && recent) return chatMenuFacts({ recent }, group, this.host || undefined, state);
+    const open = this.openChat;
+    const row = open && openRowOf(open, machineStatus(state, this.host)?.groups ?? [], this.host || undefined);
+    if (row) return chatMenuFacts({ session: row.session }, this.host ? { ...row.group, host: this.host } : row.group, this.host || undefined, state);
     return bareMenuFacts(this.chat, state);
   }
 
@@ -1605,7 +1607,8 @@ class Pane implements Disposable, ReadPlace {
     // (a host's command reopens the chat it opened with: not one it moved on from)
     const reopens = this.host && this.chat.openCommand && (this.chat.chatId || this.chat.sessionId) === this.chatId ? this.chat.openCommand : null;
     return { host: this.host, chatId: this.chatId, key: `${this.chat.profileDir}/${this.chatId}/open`, name: this.chat.name, cwd,
-             cwdShort: this.host ? cwd : tildeFolder(cwd, os.homedir()), profileDir: this.chat.profileDir, ...(reopens ? { openCommand: reopens } : {}) };
+             cwdShort: this.host ? cwd : tildeFolder(cwd, os.homedir()), profileDir: this.chat.profileDir, ...(reopens ? { openCommand: reopens } : {}),
+             ...(this.agentChat && !this.owner.agentHas(this.chat) ? { closed: true } : {}) };
   }
 
   // In the side bar's view (VS Code), which holds one chat: openChanged
@@ -1697,7 +1700,7 @@ class Pane implements Disposable, ReadPlace {
       if (!r.ok && (typeof r.started === "string" || r.maybe === true)) {
         this.startedNote = typeof r.started === "string"
           ? `It started already${r.started ? ` (${r.started})` : ""}, but its chat wasn't found in time: open it from the list`
-          : `It may have started on ${this.host || "this computer"}: look for it in the list (sending again here won't start another)`;
+          : `It may have started ${this.host ? hostWhere(this.host) : "on this computer"}: look for it in the list (sending again here won't start another)`;
         this.owner.refresh(this.host);
       }
       if (this.disposed || !r.ok || typeof r.chat !== "string") return { ok: false, message: String(r.message ?? "It didn't start") };
@@ -1728,11 +1731,14 @@ class Pane implements Disposable, ReadPlace {
 
   // A made file as a file here, to open or save: this computer's own, as it is; a picture of an SSH host's chat, or one
   // Claude saw (a Read's step) that isn't here any more, as a copy kept here (pane.py --made --as-file, as Plasma's Talpy
-  // Chat shows it: a picture of at most 8 MB, an SVG 2 MB; kept in Talpy Den's pictures folder, gone after 30 days)
-  private async madeHere(file: string, step: string | undefined): Promise<{ file: string } | { message: string }> {
-    if (this.agentChat) return { message: "it isn't a file this chat made" }; // (pane.py reads Claude's transcripts)
+  // Chat shows it: a picture of at most 8 MB, an SVG 2 MB; kept in Talpy Den's pictures folder, gone after 30 days). Only
+  // one the conversation shows, as its page names it (asked: the step it says)
+  private async madeHere(file: string, asked: unknown): Promise<{ file: string } | { message: string }> {
+    const shown = this.read.made;
+    if (this.agentChat || !shown.paths.has(file)) return { message: "it isn't a file this chat made" }; // (pane.py reads Claude's transcripts)
+    const step = typeof asked === "string" && shown.steps.has(asked) ? asked : undefined;
     if (!this.host && (!step || (await fs.promises.stat(file).catch(() => null))?.isFile())) return { file };
-    if (!MADE_PICTURE.test(file) && !MADE_VIDEO.test(file)) return { message: "it's on the SSH host" };
+    if (!MADE_PICTURE.test(file) && !MADE_VIDEO.test(file)) return { message: `it's ${hostWhere(this.host)}` };
     const r = await this.owner.ext.backend.pane([
       "--made", this.chatId, "--path", file, ...(step ? ["--step", step] : []), "--as-file",
       ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []), ...(this.host ? ["--host", this.host] : this.settings.configDirArgs()),
@@ -2242,8 +2248,9 @@ class Pane implements Disposable, ReadPlace {
         // checks the transcript names it, and caps it); a picture as a data: URL, which the tab's CSP allows; a video by
         // the address of its file in Talpy Den's folder, which pane.py puts there (nothing elsewhere has one)
         if (typeof m.id !== "number" || typeof m.path !== "string") break;
-        const step = typeof m.step === "string" && this.read.made.steps.has(m.step) ? m.step : undefined;
-        if (this.agentChat || !this.read.made.paths.has(m.path) || (m.step !== undefined && !step)) {
+        const shown = this.read.made;
+        const step = typeof m.step === "string" && shown.steps.has(m.step) ? m.step : undefined;
+        if (this.agentChat || !shown.paths.has(m.path) || (m.step !== undefined && !step)) {
           this.post({ type: "made", id: m.id, ok: false, message: "Not a file this chat made" });
           break;
         }
@@ -2264,24 +2271,21 @@ class Pane implements Disposable, ReadPlace {
       }
       case "openMade": {
         // this computer's: a picture in VS Code's image viewer (the app: the system's), a plan in its editor, a page in
-        // your browser, a video or a PDF in its app (by its file: URL, as the host opens a link); an SSH host's picture or
-        // video, or a picture Claude saw that isn't here any more, from its copy here (madeHere)
-        if (typeof m.path !== "string" || !this.read.made.paths.has(m.path)) break;
-        const step = typeof m.step === "string" && this.read.made.steps.has(m.step) ? m.step : undefined;
-        const here = await this.madeHere(m.path, step);
-        if ("message" in here) this.result("openMade", { ok: false, message: `Couldn't open it: ${here.message}` });
-        else if (/\.(png|jpe?g|gif|webp|svg|md|markdown)$/i.test(here.file)) await services.openFile(here.file);
-        else await services.openExternal(pathToFileURL(here.file).href);
+        // your browser, a video or a PDF in its app; an SSH host's picture or video, or a picture Claude saw that isn't
+        // here any more, from its copy here (madeHere). Not opened: why not, said under the box
+        if (typeof m.path !== "string") break;
+        const here = await this.madeHere(m.path, m.step);
+        const why = "message" in here ? here.message : await openedHere(services, here.file);
+        if (why) this.result("openMade", { ok: false, message: `Couldn't open it: ${why}` });
         break;
       }
       case "saveMade": {
         // a picture or a video saved as…: the save dialog in your Downloads folder, with its name; copied there (an SSH host's
         // from its copy here: madeHere). Saved, or why not, said under the box
-        if (typeof m.path !== "string" || !this.read.made.paths.has(m.path)) break;
+        if (typeof m.path !== "string") break;
         const video = MADE_VIDEO.test(m.path);
         if (!video && !MADE_PICTURE.test(m.path)) break;
-        const step = typeof m.step === "string" && this.read.made.steps.has(m.step) ? m.step : undefined;
-        const here = await this.madeHere(m.path, step);
+        const here = await this.madeHere(m.path, m.step);
         if ("message" in here) {
           this.result("saveMade", { ok: false, message: `Couldn't save it: ${here.message}` });
           break;
@@ -2365,7 +2369,7 @@ class Pane implements Disposable, ReadPlace {
         }
         if (m.type === "attach" && "picture" in got && got.picture === false) {
           if (this.host) this.post({ type: "picture", id: m.id, path: "", error: this.agentChat
-            ? `Only pictures go to a chat on ${hostLabel(this.host)} (in your message): that file is on this computer.`
+            ? `Only pictures go to a chat ${hostWhere(this.host)} (in your message): that file is on this computer.`
             : `Only pictures go to ${hostLabel(this.host)}'s chat (copied there): that file is on this computer` });
           else this.post({ type: "file", id: m.id, path: got.path });
           break;

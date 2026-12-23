@@ -7,16 +7,21 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AccountSwitch } from "../src/accountSwitch";
 import { Actions } from "../src/actions";
+import { turnStarted } from "../src/agents/acp/chat";
+import { sessionOf } from "../src/agents/acp/status";
+import type { AcpAgentId } from "../src/agents";
+import { nameServerAgents } from "../src/agents/info";
 import type { Answer, Backend } from "../src/agents/claudeCode/backend";
 import { paneAsked } from "../src/actions";
 import { runChatAct, type ChatActDeps } from "../src/chatActs";
 import { ChatPanes, renameRun } from "../src/chatPanes";
 import type { Dashboard } from "../src/dashboard";
 import { queueGoOn } from "../src/dashboardPages";
-import type { ChatAct } from "../src/shared/chatMenu";
+import { chatMenu, chatMenuFacts, type ChatAct } from "../src/shared/chatMenu";
 import { chatRefOf, holdSaid, markIdOf } from "../src/shared/model";
 import type { ChatRef, Group, RecentChat, Session, ViewState } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
+import { askOf, FakeAgents } from "./support/fakeAgents";
 import { FakeEditor, FakeSurfaces, FakeTerminals } from "./support/fakePorts";
 
 const NOW = 1_800_000_000_000;
@@ -45,7 +50,7 @@ function dashOf(state: ViewState) {
   const dash = {
     demo: false, currentHost: undefined, state: () => state, opened() {}, isVisible: () => true, setActionError: (m: string) => void errors.push(m),
     setActionInfo() {}, refresh: async () => undefined, pollHost: async () => undefined, hostCheckedAt: () => undefined,
-    claudeCodeInfo: () => ({ available: false, profileKey: null }), moreRecentChat: () => null, moreChat: () => null, openChat: () => null,
+    claudeCodeInfo: () => ({ available: false, profileKey: null }), moreRecentChat: () => null, moreChat: () => null, openChat: () => null, agentChatOf: () => null, answeringHosts: () => [],
     onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false,
   } as unknown as Dashboard;
   return { dash, errors };
@@ -82,7 +87,7 @@ test("an agent's chat: Claude Code's acts refused by name, Stop through Talpy Ch
   const deps: ChatActDeps = { actions, panes, dash, queueContinue: (chat, keep) => (calls.push({ name: "queueContinue", args: [chat, keep] }), Promise.resolve({ ok: true, message: "" })) };
   const chat = { key: "acp|lab|acp:claude-acp|c1", sessionId: "c1", chatId: "c1", profileDir: "acp:claude-acp", name: "Fix it", host: "lab", pid: null } as ChatRef;
   const refused: [ChatAct, string][] = [
-    [{ act: "keepGoing", on: true }, "Keep going after limits"], [{ act: "goOn" }, "Go on at the limit's reset"], [{ act: "rename" }, "Rename"],
+    [{ act: "keepGoing", on: true }, "Keep going after limits"], [{ act: "goOn" }, "Go on at the limit's reset"],
     [{ act: "share" }, "Share or move to another account"], [{ act: "moveAccount" }, "Move to another account"],
     [{ act: "moveToClaudeCode" }, "Move to a Claude Code panel"], [{ act: "remoteControl", on: true }, "Remote Control"],
     [{ act: "pickMode" }, "Permission mode"],
@@ -95,6 +100,50 @@ test("an agent's chat: Claude Code's acts refused by name, Stop through Talpy Ch
   assert.deepEqual(await runChatAct(deps, chat, { act: "window" }), { ok: true, message: "" });
   assert.deepEqual(calls.map((c) => c.name), ["panes.interrupt", "panes.open"]);
   assert.deepEqual(calls[0].args, [chat]);
+});
+
+// Every item an agent's chat's menu offers, run as a click on it runs (the real actions and Talpy Chat's panes): each
+// does what it says and none is refused; Rename… asks the name and the agents' host keeps it
+test("an agent's chat: every item of its menu works, Rename… among them, whichever agent it is", async () => {
+  nameServerAgents([{ id: "lab", name: "Lab" }]);
+  for (const [agent, name] of [["acp:gemini", "Gemini CLI"], ["acp:claude-acp", "Claude Agent"], ["acp:server-lab", "Lab (OpenCode)"]] as [AcpAgentId, string][])
+    for (const client of ["app", "vscode"] as const)
+      for (const turn of ["idle", "working", "waiting"] as const) {
+        const agents = new FakeAgents({ agent, sessionId: "c1" });
+        if (turn === "waiting") agents.view.asks = [askOf("a1", agents.key)];
+        turnStarted(agents.state, "Fix it", NOW);
+        agents.state.state = turn;
+        const renamed: string[] = [];
+        (agents.host as unknown as { rename: unknown }).rename = (chat: { agent: string; sessionId: string }, to: string) => void renamed.push(`${chat.agent}|${chat.sessionId}: ${to}`);
+        const row = sessionOf(agents.view, NOW);
+        const group = account(name, null, { agent, agentName: name, sessions: [row], profileKeys: [agent] } as Partial<Group>);
+        const state = stateOf([account("personal", 40), account("work", 40), group]);
+        const { fake, errors, actions, deps } = realActions(state);
+        fake.environment.client = client;
+        fake.answer.input = () => "Parser fix";
+        const chats = new ChatPanes(fake, {} as Backend, deps.dash, new FakeSurfaces(), actions, new FakeTerminals(), new FakeEditor());
+        Object.assign(actions, { panes: chats, agents: () => agents.host, agentsIfMade: () => agents.host, agentEnv: { PATH: "/nonexistent" }, agentFind: async () => ({}), agentLookMs: 1 });
+        chats.agents = () => agents.host;
+        try {
+          const chat = chatRefOf(row);
+          const offered = chatMenu(chatMenuFacts({ session: row }, group, undefined, state), "row", client, NOW).flat()
+            .flatMap((i) => i.items ?? [i]).filter((i) => i.act && !i.disabled);
+          assert.ok(["rename", "continueWith", "star", "notify"].every((id) => offered.some((i) => i.id === id)));
+          for (const { act, label } of offered) {
+            const r = runChatAct({ ...deps, panes: chats }, chat, act!);
+            for (let i = 0; i < 200 && act!.act === "continueWith" && !fake.recorded.quickPicks.at(-1)?.shown && !fake.recorded.newChats.length; i++) await new Promise((done) => setTimeout(done, 5));
+            fake.recorded.quickPicks.at(-1)?.hide();
+            assert.deepEqual(await r, { ok: true, message: "" }, `${name}, ${client}, ${turn}: ${label}`);
+          }
+          assert.deepEqual(errors, [], `${name}, ${client}, ${turn}`);
+          assert.deepEqual(fake.recorded.inputs.map((o) => [o.title, o.value]), [["Rename “Fix it”", "Fix it"]]);
+          assert.match(fake.recorded.inputs[0].prompt!, new RegExp(name.replace(/[()]/g, "\\$&")));
+          assert.deepEqual(renamed, [`${agent}|c1: Parser fix`]);
+          assert.deepEqual(fake.recorded.messages, []);
+        } finally {
+          chats.dispose();
+        }
+      }
 });
 
 test("each act runs its action once, with the chat's id and host", async () => {

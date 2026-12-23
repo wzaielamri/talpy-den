@@ -31,7 +31,7 @@ import type { NewChatAnswer, NewChatForm } from "../src/shared/newChat";
 import { NEW_CHAT_EFFORTS, ULTRACODE_DETAIL } from "../src/shared/pane";
 import type { ChatRef, FoundChat, Group, PlanItem } from "../src/shared/types";
 import { FakeHost, type FakeQuickPick } from "./fakeHost";
-import { FakeEditor, FakeTerminals } from "./support/fakePorts";
+import { FakeEditor, FakeTerminal, FakeTerminals } from "./support/fakePorts";
 import { repoPath } from "./support/repo";
 
 const work = (host?: string) => ({
@@ -473,6 +473,25 @@ test("Find a Chat: Enter on words not searched yet searches now and stays open; 
 // Claude's replies are searched too, a second pass whose
 // chats come after the ones found directly: 3 of them, the rest behind a line; a chat picked opens in Talpy Chat with its
 // find bar on the words, at the reply they're in (its key); where Click opens a terminal, as before
+test("Find a Chat: $(…) in a chat's name, its words or a plan's title is no icon's markup", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const chat = { key: ".claude-work/c1/chat", sessionId: "c1", name: "$(warning) Talpy Den needs an update", cwd: "/w/app", cwdShort: "~/app", lastActive: Date.now(),
+                 profile: "work", profileDir: ".claude-work", groupId: "w", account: "work", shared: false, match: "make -j$(nproc) fails on arm" };
+  const answer = (...results: FoundChat[]): FindAnswer => ({ ok: true, more: false, message: "", plans: [], memories: [], projects: [], results });
+  const { fake, actions } = setup({ found: answer(chat), replies: answer({ ...chat, key: ".claude-work/c2/chat", sessionId: "c2", inReplies: true, replyKey: "m1" }) });
+  const listed = actions.findChat();
+  const qp = fake.recorded.quickPicks[0];
+  qp.type("fails on arm");
+  t.mock.timers.tick(300);
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  const shown = (text: string | undefined) => text?.replaceAll("\u200b", "");
+  const [, found, reply] = qp.items;
+  for (const it of [found, reply]) assert.doesNotMatch(`${it.label} ${it.detail}`, /\$\([\w-]+\)/);
+  assert.deepEqual([shown(found.label), shown(found.detail), shown(reply.detail)], [chat.name, chat.match, `Claude: ${chat.match}`]);
+  qp.hide();
+  await listed;
+});
+
 test("Find a Chat lists chats found in Claude's replies after the others, and opens one at the reply", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const now = Date.now();
@@ -2225,6 +2244,33 @@ test("Continue with… on a chat it can't read, or with nothing said in it, says
   assert.deepEqual([...errors, ...fake.recorded.messages.map((m) => m.text)], [
     "Couldn't read “Fix the parser”.", "“Fix the parser” has no messages to go on from yet.", "Open “Fix the parser” first: Talpy Den reads its messages from its agent."]);
   assert.deepEqual([fake.recorded.newChats, opened], [[], []]);
+});
+
+// ---------------------------------------------------------------- a plan's feedback
+
+// Typed into the window's terminal its chat runs in, idle at the last check: its session file is read again before the
+// paste and before the Enter, which would pick the Yes of a permission dialog that came up meanwhile
+test("a plan's feedback typed into its chat's terminal never answers a dialog that came up meanwhile", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-feedback-"));
+  after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const sessions = path.join(home, ".claude", "sessions");
+  fs.mkdirSync(sessions, { recursive: true });
+  const status = (s: string) => fs.writeFileSync(path.join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, status: s }));
+  const run = async (before: string, meanwhile?: string) => {
+    status(before);
+    const row = { ...parser, state: "idle", pid: process.pid, kind: "interactive" };
+    const v = setup({ groups: [{ ...work(), sessions: [row] } as unknown as Group], answers: [{ ok: true, how: "clipboard", text: "Change step 2", message: "Paste it there" } as Partial<Answer>] });
+    v.fake.environment.variables.HOME = home;
+    v.terminals.found = new FakeTerminal();
+    const sent = v.actions.sendPlanFeedback({ slug: "p", path: "/w/plans/p.md", profileDir: ".claude-work", chatId: "c1", title: "Plan" });
+    if (meanwhile) setTimeout(() => status(meanwhile), 100);
+    await sent;
+    return { typed: v.terminals.found.sent.map((s) => s.text), shown: v.terminals.found.shown, copied: v.fake.clip, said: [...v.infos, ...v.errors] };
+  };
+  const pasted = "\x1b[200~Change step 2\x1b[201~";
+  assert.deepEqual(await run("idle"), { typed: [pasted, "\r"], shown: 1, copied: "", said: ["Sent your feedback to the chat"] });
+  assert.deepEqual(await run("waiting"), { typed: [], shown: 1, copied: "Change step 2", said: [] }, "asking already: on the clipboard, its terminal brought up");
+  assert.deepEqual(await run("idle", "waiting"), { typed: [pasted], shown: 1, copied: "", said: ["It asks something first: your feedback waits in its prompt, to send once you've answered"] });
 });
 
 // ---------------------------------------------------------------- Add Agent…, where an agent gets ready

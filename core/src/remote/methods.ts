@@ -78,7 +78,8 @@ export interface ToWindow {
   "host.clipboard.read": { p: Record<string, never>; r: string };
   "host.clipboard.write": { p: { text: string }; r: void };
   "host.openExternal": { p: { url: string }; r: boolean };
-  "host.openFile": { p: { path: string }; r: void };
+  "host.openFile": { p: { path: string }; r: boolean };
+  "host.openInApp": { p: { path: string }; r: boolean };
   "host.revealFile": { p: { path: string }; r: void };
   "host.openSettings": { p: { query: string }; r: void };
   "host.showView": { p: Record<string, never>; r: void };

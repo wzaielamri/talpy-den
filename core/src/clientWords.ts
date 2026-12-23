@@ -36,6 +36,14 @@ export function wordsFor(host: Pick<HostServices, "environment">): Readonly<Clie
   return CLIENT_WORDS[host.environment.client] ?? CLIENT_WORDS.vscode;
 }
 
+// What an action says with the demo data on: its chats, accounts and hosts are made up, so nothing is done with them
+export const DEMO_ONLY = "Demo mode: these chats are made up. Run “Talpy Den: Toggle Demo Data” to go back.";
+// Whether that's so (said then)
+export function demoOnly(dash: { readonly demo: boolean }, host: Pick<HostServices, "message">): boolean {
+  if (dash.demo) void host.message("info", DEMO_ONLY);
+  return dash.demo;
+}
+
 // A sentence that starts with a word of these ("plain claude runs on…"): its first letter a capital
 export function sentence(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);

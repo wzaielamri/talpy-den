@@ -32,7 +32,7 @@ import type { ChatReader, ReadPlace } from "./chatReader";
 import type { Dashboard } from "./dashboard";
 import type { Disposable } from "./events";
 import { findPaneRow } from "./shared/model";
-import { madeOf, shownUpTo, sidesOf, stampFresher } from "./shared/pane";
+import { madeOf, shownUpTo, sidesOf, stampFresher, type PaneItem } from "./shared/pane";
 
 export const LIMIT = 120;
 export const LIMIT_MAX = 2000;
@@ -74,7 +74,7 @@ export class ChatRead implements ChatReader {
   // (an SSH host's chat its host's watcher says was written there: read at most once per gap, 5 s or twice the last
   // read, and the last change of a burst too; loadWritten)
   writtenGap = 5000;
-  made: ReturnType<typeof madeOf> = madeOf([]); // (the files and Read steps the conversation shows as made)
+  private items: PaneItem[] = []; // (the newest part's, as last read)
   private readonly places = new Set<ReadPlace>();
   private stamp = "";
   private readonly wants = new Map<ReadPlace, number>(); // (how far back each place wants it read)
@@ -82,7 +82,8 @@ export class ChatRead implements ChatReader {
   private readonly awayFor = new Set<ReadPlace>(); // (the places whose next answer says what it did meanwhile: --away)
   private readonly pasts = new Map<ReadPlace, Past>(); // (the places that show a past view)
   private readonly pastAsks = new Map<ReadPlace, number>(); // (each place's newest slice asked: one answered after another, or after latest, is dropped)
-  private answer: Record<string, any> | null = null; // (the last one shown, without a reach: a place that opens after it gets it)
+  private answer: Record<string, any> | null = null; // (the last good one, without a reach: a place that opens after it gets it)
+  private failed: Record<string, any> | null = null; // (the newest read's failure, shown with it till one goes well)
   private seen = false; // (a place showed it, at the last look)
   private seenAgain = false; // (it was seen again just now, after nobody saw it)
   private asked: Promise<void> | null = null; // (a read asked for, about to start)
@@ -123,6 +124,11 @@ export class ChatRead implements ChatReader {
     return Math.max(LIMIT, ...this.wants.values());
   }
 
+  // The files and Read steps its places show as made: the newest part's, and each past view's
+  get made(): ReturnType<typeof madeOf> {
+    return madeOf([...this.items, ...[...this.pasts.values()].flatMap((p) => p.items as PaneItem[])]);
+  }
+
   // A place that shows the chat now (its first answer says what it did since a window last showed it); one whose page
   // is ready gets the last answer at once
   join(place: ReadPlace): void {
@@ -152,6 +158,7 @@ export class ChatRead implements ChatReader {
       if (this.seen) this.awayFor.delete(place);
       place.show(this.shownTo(place, this.answer));
     }
+    if (this.failed) place.show(this.failed);
     this.viewChanged();
   }
 
@@ -371,16 +378,19 @@ export class ChatRead implements ChatReader {
         ...this.profileArgs(), ...(this.host ? ["--host", this.host] : this.deps.configDirArgs()),
       ], this.host ? 60000 : 30000);
       if (this.disposed) return;
-      for (const p of away) {   // (asked once: what it did since, or nothing new since it showed)
+      if (r.ok) for (const p of away) {   // (asked till it's answered: what it did since, or nothing new since it showed)
         this.awayFor.delete(p);
-        if (!r.ok || r.unchanged || !this.places.has(p)) continue;
+        if (r.unchanged || !this.places.has(p)) continue;
         p.away(r.away ?? null);
         // (read back to where you left it, more than the newest LIMIT items ago: what it wants now, taken first, so
         // its stamp is one to show, as a reach's)
         if (r.away && typeof r.limit === "number" && r.limit > (this.wants.get(p) ?? LIMIT) && !this.pasts.has(p))
           this.wants.set(p, Math.min(LIMIT_MAX, r.limit));
       }
-      if (r.ok && r.unchanged) return void this.watch(); // (seen again, nothing new: it waits on it again)
+      if (r.ok && r.unchanged) {
+        if (this.failed && this.answer) this.show(this.answer); // (one before it failed: the conversation as it is, its error gone)
+        return void this.watch(); // (seen again, nothing new: it waits on it again)
+      }
       // (a chat just started has no transcript for a moment: your message shows meanwhile)
       const started = Math.max(0, ...[...this.places].map((p) => p.startedAt));
       if (!r.ok && r.missing && started && Date.now() - started < 60000) return;
@@ -415,17 +425,23 @@ export class ChatRead implements ChatReader {
     if (r.ok && !stampFresher(r.stamp, this.stamp, this.limit)) return false;
     if (r.ok && typeof r.stamp === "string") this.stamp = r.stamp;
     if (r.ok && Array.isArray(r.items)) {
-      this.made = madeOf(r.items); // (what a place may unfold: madeOf)
+      this.items = r.items; // (what a place may unfold: made)
       this.shownUpTo = shownUpTo(r.items, this.shownUpTo);
     }
     // (its side questions, each only as what it can be)
     const sides = r.ok && r.sides !== undefined
       ? { sides: sidesOf(r.sides), sidesV: typeof r.sidesV === "number" && Number.isFinite(r.sidesV) ? r.sidesV : 0 } : {};
     const answer = r.ok ? { ...r, more: !!r.more, ...sides } : r;
-    const shared = withoutReach(answer);
-    this.answer = shared;
-    for (const p of this.places) if (p.reading) p.show(p === reacher ? answer : this.shownTo(p, shared));
+    this.show(withoutReach(answer), reacher, answer);
     return true;
+  }
+
+  // An answer to every place (whole: the reach's, to the place it's for), kept for the ones that open after it: a good one
+  // in place of the last, and of a failure since; a failure beside it
+  private show(shared: Record<string, any>, reacher: ReadPlace | null = null, whole = shared): void {
+    if (shared.ok) this.answer = shared;
+    this.failed = shared.ok ? null : shared;
+    for (const p of this.places) if (p.reading) p.show(p === reacher ? whole : this.shownTo(p, shared));
   }
 
   // The watcher: a chat of this computer is read the moment its transcript changes (pane.py --conversation --wait: it

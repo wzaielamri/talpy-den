@@ -26,6 +26,7 @@ import type { ChatPanesPort } from "./ports";
 import { cacheDir, type Settings, settingsOf } from "./settings";
 import { gnomeSoundTheme } from "./platform/linux/desktop";
 import type { Digest } from "./away";
+import { asWords } from "./shared/dialogs";
 import { agentNameOf, showUnseen } from "./shared/model";
 import { oneChoice, questionsOf, sameAsk, shownAsk } from "./shared/pane";
 import { ACP_OPTION, answersFrom, ownAnswer, type Answers, type AskShown, type ChatRef, type PermissionAsk, type Question, type Session } from "./shared/types";
@@ -612,8 +613,8 @@ export class Notifier implements Disposable {
         answers.push([q.question, ownAnswer(own, q.question) ?? []]);
         continue;
       }
-      const items: (PickItem & { own?: boolean })[] = [
-        ...q.options.map((o) => ({ label: o.label, detail: o.description || undefined })),
+      const items: (PickItem & { own?: boolean; value?: string })[] = [
+        ...q.options.map((o) => ({ label: asWords(o.label), detail: o.description ? asWords(o.description) : undefined, value: o.label })),
         ...(!form || q.other ? [{ label: "Other…", description: "answer in your own words", own: true }] : []),
       ];
       const title = `${s.name}: ${q.header || q.question}${questions.length > 1 ? ` (${i + 1}/${questions.length})` : ""}`;
@@ -622,7 +623,7 @@ export class Notifier implements Disposable {
         ? await this.host.pickMany(items, opts)
         : await this.host.pick(items, opts).then((one) => (one ? [one] : undefined));
       if (!picked?.length) return null;
-      const values = picked.filter((it) => !it.own).map((it) => it.label);
+      const values = picked.filter((it) => !it.own).map((it) => it.value ?? it.label);
       if (picked.some((it) => it.own)) {
         const own = await this.ownWords(s, q);
         if (!own) return null;

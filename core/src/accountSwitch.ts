@@ -17,13 +17,13 @@ import type { Backend } from "./agents/claudeCode/backend";
 import { panelConfigDir, profileKey } from "./agents/claudeCode/claudePanel";
 import { profileDirs } from "./agents/claudeCode/profiles";
 import { configDirFor, withConfigDir } from "./agents/claudeCode/vscodeAccount";
-import { sentence, wordsFor } from "./clientWords";
+import { demoOnly, sentence, wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
 import type { HostServices, PickItem } from "./host";
 import { noLinks } from "./notify";
 import type { EditorPort } from "./ports";
 import { type Settings, settingsOf } from "./settings";
-import { claudeGroups, hostLabel, machineStatus } from "./shared/model";
+import { claudeGroups, hostLabel, hostWhere, machineStatus } from "./shared/model";
 import type { Group, ViewState } from "./shared/types";
 
 function tildify(p: string): string {
@@ -147,12 +147,13 @@ export class AccountSwitch {
     return {
       name: on ? on.name : "?",
       group: on,
-      tip: `Claude Code on ${hostLabel(host)} runs on ${on ? on.title : "an account Talpy Den can't tell"}.`,
+      tip: `Claude Code ${hostWhere(host)} runs on ${on ? on.title : "an account Talpy Den can't tell"}.`,
       link: `Change ${hostLabel(host)}'s default account…`,
     };
   }
 
   async switch(): Promise<void> {
+    if (demoOnly(this.dash, this.host)) return;
     if (this.host.environment.remoteName) return this.switchOnHost();
     const words = wordsFor(this.host);
     if (!this.app && !this.editor.claudeCodeInstalled()) {
@@ -217,6 +218,7 @@ export class AccountSwitch {
   // running through ~/.claude (accounts.py refuses: it would go on on the
   // other account).
   async switchTo(group: Group): Promise<void> {
+    if (demoOnly(this.dash, this.host)) return;
     if (this.app) return this.makeDefault(group);
     const words = wordsFor(this.host);
     const onIt = group.profileKeys.includes(this.editor.localPanelProfileKey());
@@ -370,8 +372,8 @@ export class AccountSwitch {
       void this.host.message("info",
         noLinks(
           hidden
-            ? `The other Claude account${hidden === 1 ? " is" : "s are"} hidden on ${hostLabel(host)}: Claude Accounts → Show lists ${hidden === 1 ? "it" : "them"} again.`
-            : `There's one Claude account on ${hostLabel(host)}, so there's nothing to switch to.`,
+            ? `The other Claude account${hidden === 1 ? " is" : "s are"} hidden ${hostWhere(host)}: Claude Accounts → Show lists ${hidden === 1 ? "it" : "them"} again.`
+            : `There's one Claude account ${hostWhere(host)}, so there's nothing to switch to.`,
         ),
       );
       return;
@@ -381,7 +383,7 @@ export class AccountSwitch {
         label: g.title,
         description: [
           g.defaultHere ? "$(star-full) default" : "",
-          g.vscodeHere ? `Claude Code on ${hostLabel(host)}` : "",
+          g.vscodeHere ? `Claude Code ${hostWhere(host)}` : "",
           g.plainHere ? "plain claude" : "",
         ]
           .filter((d) => d)
@@ -389,18 +391,18 @@ export class AccountSwitch {
         group: g,
       })),
       {
-        title: `Default Claude account on ${hostLabel(host)}`,
+        title: `Default Claude account ${hostWhere(host)}`,
         placeHolder: "Claude Code there (its new chats, in its other windows too) and plain claude there (~/.claude, where it's a link) run on it",
       },
     );
     if (!pick) return;
     if (pick.group.vscodeHere && pick.group.plainHere !== false) {
-      void this.host.message("info", noLinks(`${pick.group.name} is the default account on ${hostLabel(host)} already.`));
+      void this.host.message("info", noLinks(`${pick.group.name} is the default account ${hostWhere(host)} already.`));
       return;
     }
     if (await this.switchHost(pick.group, true))
       void this.host.message("info",
-        noLinks(`${pick.group.name} is the default account on ${hostLabel(host)} now: new chats start there. Chats already open keep their account.`),
+        noLinks(`${pick.group.name} is the default account ${hostWhere(host)} now: new chats start there. Chats already open keep their account.`),
       );
   }
 
@@ -411,15 +413,16 @@ export class AccountSwitch {
   // asDefault: plain claude there too (the host's ~/.claude, where it's a
   // link, through accounts.py there; refused while a chat runs through it).
   async switchHost(group: Group, asDefault = false): Promise<boolean> {
+    if (demoOnly(this.dash, this.host)) return false;
     if (group.configDir === undefined) {
-      this.fail(`Can't tell which folder ${group.name} has on ${hostLabel(group.host ?? "")}: that host's status comes from an older Talpy Den.`);
+      this.fail(`Can't tell which folder ${group.name} has ${hostWhere(group.host ?? "")}: that host's status comes from an older Talpy Den.`);
       return false;
     }
     let value = group.configDir;
     if (asDefault && this.backend && group.host) {
       const r = await this.backend.accounts(["--default", group.chatProfile, "--no-vscode"], group.host);
       if (!r.ok) {
-        this.fail(String(r.message || `Couldn't make ${group.name} the default on ${hostLabel(group.host)}`));
+        this.fail(String(r.message || `Couldn't make ${group.name} the default ${hostWhere(group.host)}`));
         return false;
       }
       // (~/.claude may lead there now: the name terminals there use)
@@ -429,7 +432,7 @@ export class AccountSwitch {
     try {
       await this.host.settings.updateOther("claudeCode", "environmentVariables", next.length ? next : undefined);
     } catch (err) {
-      this.fail(`Couldn't change Claude Code's settings on ${hostLabel(group.host ?? "")}: ${(err as Error).message}`);
+      this.fail(`Couldn't change Claude Code's settings ${hostWhere(group.host ?? "")}: ${(err as Error).message}`);
       return false;
     }
     void this.dash.refreshAll(); // the host's accounts and the status bar item follow

@@ -4,6 +4,8 @@
 // folder; these are its answers and the words the settings and the Old Chats
 // command say them with (as Plasma's configChats.qml and GNOME's prefs.js).
 
+import { hostLabel } from "../../shared/model";
+
 // What a run deleted, or would delete (and what stayed of what it would have)
 export interface CleanupCounts {
   chats?: number;
@@ -126,7 +128,7 @@ export function runsLines(status: CleanupStatus, when: (ms: number) => string): 
     if (r.ok && (r.message || errors)) what += ` · ${r.message || errors}`;
     else if (!r.ok && !r.message && errors) what += ` · ${errors}`;
     if (place && r.overrides && r.overrides.length) what += ` · Claude Code still cleans up by ${overridesText(r.overrides)}`; // (this computer's: said above)
-    return `${place || "This computer"}, ${r.at ? when(r.at) : ""}: ${what}`;
+    return `${place ? hostLabel(place) : "This computer"}, ${r.at ? when(r.at) : ""}: ${what}`;
   });
 }
 

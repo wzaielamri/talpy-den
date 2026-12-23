@@ -397,8 +397,12 @@ export class RemoteHost implements HostServices, Disposable {
     return (await call(this.conn, "host.openExternal", { url })) === true;
   }
 
-  async openFile(path: string): Promise<void> {
-    await call(this.conn, "host.openFile", { path });
+  async openFile(path: string): Promise<boolean> {
+    return (await call(this.conn, "host.openFile", { path })) === true;
+  }
+
+  async openInApp(path: string): Promise<boolean> {
+    return (await call(this.conn, "host.openInApp", { path })) === true;
   }
 
   async revealFile(path: string): Promise<void> {

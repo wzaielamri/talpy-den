@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { containerOf, hostLabel, startText, unseenHostItems, type UnseenItem } from "../../../core/src/shared/model";
+import { containerOf, hostWhere, startText, unseenHostItems, type UnseenItem } from "../../../core/src/shared/model";
 import { post } from "../env";
 import { Icon, I, T } from "../util/icons";
 import { useView } from "./context";
@@ -31,14 +31,14 @@ export function UnseenLines({ shown }: { shown: string[] }) {
 function UnseenLine({ item, asking, ask }: { item: UnseenItem; asking: boolean; ask: (on: boolean) => void }) {
   const view = useView();
   const { host, kept, task: t, name } = item;
-  const where = hostLabel(host);
+  const where = hostWhere(host);
   const what = kept
-    ? `“${name}” keeps going on ${where}, which isn't shown`
+    ? `“${name}” keeps going ${where}, which isn't shown`
     : t?.afterTurn
-      ? `Your message to “${name}” on ${where}, which isn't shown`
+      ? `Your message to “${name}” ${where}, which isn't shown`
       : t?.chat
-        ? `“${name}” goes on by itself on ${where}, which isn't shown`
-        : `A task queued on ${where}, which isn't shown`;
+        ? `“${name}” goes on by itself ${where}, which isn't shown`
+        : `A task queued ${where}, which isn't shown`;
   const when = t && !t.error && !t.afterTurn ? ` · ${t.chat ? "goes on" : "starts"} at ${startText(t.startAt, view.now)}` : "";
   const wrote = !!t && !t.chat;
   const message = !!t?.afterTurn;

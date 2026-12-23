@@ -41,6 +41,7 @@ test("an agent's words: its tag, the line under the box, Stop and the answer hin
   assert.deepEqual(agentTag("Gemini CLI").tag, "Gemini CLI");
   assert.equal(agentHint("Gemini CLI", "", "idle"), "Your message goes to Gemini CLI.");
   assert.equal(agentHint("Gemini CLI", "lab", "working"), "Gemini CLI is working: your message is sent when its turn ends. (on lab)");
+  assert.equal(agentHint("Gemini CLI", "docker:web", "idle"), "Your message goes to Gemini CLI. (in web)");
   // (it waits for you: what it asks, above; never "working")
   assert.equal(agentHint("Gemini CLI", "", "waiting"), "Gemini CLI is waiting for your answer above. A message you send now goes once its turn ends.");
   assert.deepEqual(agentStopOf({ state: "working", atWork: true }, "Gemini CLI"),

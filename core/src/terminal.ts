@@ -3,8 +3,10 @@
 // that are its ancestors or show a background job.
 
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { attachCommandLine } from "./agents/claudeCode/backend";
 import { controlOptions } from "./agents/claudeCode/sshControl";
+import type { TerminalHandle } from "./ports";
 import { containerOf, shellQuote } from "./shared/model";
 
 export type Place = { kind: "local" } | { kind: "windowHost" } | { kind: "ssh"; host: string };
@@ -55,6 +57,35 @@ export function terminalLine(place: Place, command: string, python: string, code
 // are left out, but tabs and new lines (a CR is one); as pane.py's as_typed
 export function asPaste(text: string): string {
   return `\x1b[200~${text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "")}\x1b[201~`;
+}
+
+// Your words typed into the terminal a chat's Claude (process pid) runs in: one paste, then Enter. Its session file is
+// read again right before each, since the last check may not know yet that it asks something: the Enter would pick the
+// Yes of a dialog that came up meanwhile. "asks": it asks something now, nothing typed; "pasted": it came to ask right
+// after the paste, so the words wait in its prompt, as pane.py tmux_type leaves them. dirs: the sessions folders
+// (sessionDirs)
+export async function typeInto(terminal: Pick<TerminalHandle, "sendText">, pid: number, text: string, dirs: string[]): Promise<"sent" | "asks" | "pasted"> {
+  if (asksNow(pid, dirs)) return "asks";
+  terminal.sendText(asPaste(text), false);
+  await new Promise((r) => setTimeout(r, 300));
+  if (asksNow(pid, dirs)) return "pasted";
+  terminal.sendText("\r", false);
+  return "sent";
+}
+
+// Whether the chat of Claude process pid asks something now, by its session file as it is (sessions/<pid>.json in
+// one of dirs): a few small reads
+function asksNow(pid: number, dirs: string[]): boolean {
+  for (const dir of dirs) {
+    let entry: unknown;
+    try {
+      entry = JSON.parse(fs.readFileSync(path.join(dir, `${pid}.json`), "utf8"));
+    } catch {
+      continue;
+    }
+    return !!entry && typeof entry === "object" && (entry as { status?: unknown }).status === "waiting";
+  }
+  return false;
 }
 
 // Parent of a process here, from /proc (Linux); null when unknown

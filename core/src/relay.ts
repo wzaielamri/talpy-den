@@ -10,13 +10,13 @@ import type { Dashboard } from "./dashboard";
 import type { HostServices, PickItem } from "./host";
 import { noLinks } from "./notify";
 import { settingsOf } from "./settings";
-import { hostLabel } from "./shared/model";
+import { hostLabel, hostWhere } from "./shared/model";
 
 export async function answerPermissionsHere(host: HostServices, backend: Backend, dash: Dashboard): Promise<void> {
   const status = await backend.pane(["--relay", "status", ...settingsOf(host).configDirArgs()], 30000);
   const on = !!status.on;
   const hosts = dash.shownHosts();
-  const where = hosts.length ? ` (and on ${hosts.map(hostLabel).join(", ")})` : "";
+  const where = hosts.length ? ` (and ${hosts.map(hostWhere).join(", ")})` : "";
   const items: (PickItem & { on: boolean })[] = [
     {
       label: `${on ? "$(check) " : ""}Answer them from Talpy Den too`,
