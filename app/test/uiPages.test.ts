@@ -303,3 +303,30 @@ test("Revoke's question: across the row under its rule, its two buttons together
     assert.equal(await focused(), "Revoke false");
   }
 });
+
+// (what an empty box says is a colour of the theme's that few themes made to be read: 2.3:1 in Dark 2026)
+test("what an empty box says can be read in every theme: 4.5:1", skip, async () => {
+  const BOXES: [string, string, string][] = [
+    ["harness.html", "width=720&still=1&banner=0&shell=app&dialog=newchat", ".nc-task"],
+    ["harness.html", "width=720&still=1&banner=0&shell=app&dialog=find", ".quick-input-box"],
+    ["chat.html", "width=700&ask=question", ".pane-reply, .ask-own"],
+  ];
+  for (const theme of ["dark-2026", "light-2026", "dark-plus", "hc-black", "hc-light"]) {
+    for (const [file, query, boxes] of BOXES) {
+      await load(file, `theme=${theme}&${query}`, boxes, 720, 700);
+      const low = await page.evaluate((selector) => {
+        const g = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true })!;
+        const light = (px: Uint8ClampedArray) => [0.2126, 0.7152, 0.0722].reduce((sum, k, i) => {
+          const c = px[i] / 255;
+          return sum + k * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        }, 0);
+        return [...document.querySelectorAll<HTMLElement>(selector)].map((box) => {
+          const over = (color: string) => { g.fillStyle = color; g.fillRect(0, 0, 1, 1); return light(g.getImageData(0, 0, 1, 1).data); };
+          const ground = over(getComputedStyle(box).backgroundColor), words = over(getComputedStyle(box, "::placeholder").color);
+          return `${box.className} ${((Math.max(ground, words) + 0.05) / (Math.min(ground, words) + 0.05)).toFixed(2)}`;
+        }).filter((x) => Number(x.split(" ").pop()) < 4.45);   // (a canvas holds whole numbers: a hair under what's drawn)
+      }, boxes);
+      assert.deepEqual(low, [], `${theme}, ${file}`);
+    }
+  }
+});

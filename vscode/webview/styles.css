@@ -202,6 +202,17 @@ code {
   color: inherit; /* (VS Code gives code the colour that goes with another ground, white in High Contrast Light) */
 }
 
+/* What an empty box says, in every box: the theme's colour for it, moved as far as it takes to read where it doesn't
+   (Dark 2026's #555555 is 2.3:1). High Contrast's, see-through, reads as it is */
+::placeholder {
+  color: color(from var(--vscode-input-placeholderForeground, var(--td-muted)) var(--td-ink-own));
+  opacity: 1;
+}
+
+body.vscode-high-contrast ::placeholder {
+  color: var(--vscode-input-placeholderForeground, var(--td-muted));
+}
+
 /* A checkbox and a radio button, in the theme's colours (as a list's to pick from, .quick-input-check; Settings' own are
    VS Code's, .setting-value-checkbox); a place's own rules, its margin, win over these */
 :where(input[type="checkbox"]:not(.setting-value-checkbox), input[type="radio"]) {
@@ -8276,10 +8287,6 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   font: inherit;
 }
 
-.quick-input-box::placeholder {
-  color: var(--vscode-input-placeholderForeground, var(--td-muted));
-}
-
 .quick-input-box:focus {
   outline: 1px solid var(--vscode-focusBorder, #0078d4);
   outline-offset: -1px;
@@ -8881,11 +8888,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   padding: 0 8px;
 }
 
-.nc-task::placeholder,
-.nc-typed::placeholder {
-  color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground));
-}
-
 .nc-task:focus,
 .nc-typed:focus {
   border-color: var(--vscode-focusBorder, #0078d4);
@@ -9218,10 +9220,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
   font: inherit;
-}
-
-.nc-menu-search::placeholder {
-  color: var(--vscode-input-placeholderForeground);
 }
 
 .nc-menu-search:focus {
@@ -9636,10 +9634,6 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
   background: transparent;
   color: var(--vscode-input-foreground, inherit);
   font: inherit;
-}
-
-.settings-search-input::placeholder {
-  color: var(--vscode-input-placeholderForeground, var(--td-muted));
 }
 
 .settings-search-widgets {
