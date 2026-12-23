@@ -142,6 +142,15 @@ test("a run that's stopped says what its agent deleted till then, and that's for
   const run = await w.deleter.old("", 90, 7);
   assert.deepEqual([run.ok, run.message, run.agents], [false, "The Old chats setting was changed", [{ agent: "qwen-code", name: "Qwen Code", chats: 24, bytes: 240, stay: { refused: 1 } }]]);
   assert.deepEqual([w.asked().length, w.forgotten.length], [25, 24]);
+  // (one that's asked for and never answered: its store says whether it went)
+  const late = world([{ agent: "qwen-code", ids: ["a", "b", "c"] }]), ask = late.host.deleteSession.bind(late.host);
+  late.host.deleteSession = async (...a: Parameters<typeof ask>) => {
+    await ask(...a);
+    if (a[3] === "b") throw new Error("Qwen Code didn't answer.");
+    return { ok: true };
+  };
+  assert.deepEqual((await late.deleter.old("", 90, 7)).agents, [{ agent: "qwen-code", name: "Qwen Code", chats: 2, bytes: 20, problem: "Qwen Code didn't answer." }]);
+  assert.deepEqual([late.asked().length, late.forgotten.length], [2, 2]);
 });
 
 // What says a chat may go is cleanup.py's Guard: it deletes the files' itself, and is asked right before an agent is

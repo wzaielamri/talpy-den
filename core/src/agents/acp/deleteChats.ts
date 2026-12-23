@@ -177,8 +177,9 @@ export class ChatDeleter {
           batch.shift();
           continue;
         }
+        let began = false;
         try {
-          const r = await this.askedOf(machine, agent, run.name, c.sessionId, c.cwd, when, () => !this.p.open(machine).includes(c.id));
+          const r = await this.askedOf(machine, agent, run.name, c.sessionId, c.cwd, when, () => (began = !this.p.open(machine).includes(c.id)));
           if (r === "stale") {
             if (++stale > LOOKS_MAX) throw new Error(`${run.name} didn't answer in time`);
             break; // (looked at again first)
@@ -189,6 +190,7 @@ export class ChatDeleter {
           batch.shift();
         } catch (e) {
           run.problem = messageOf(e);
+          if (began) sent.set(c.id, count(bytes[c.id])); // (it didn't answer: it may have deleted it all the same)
           break;
         }
       }
