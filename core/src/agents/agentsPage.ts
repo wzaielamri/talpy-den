@@ -43,7 +43,7 @@ import { DEMO_AGENTS, DEMO_HOST, DEMO_SERVER } from "../shared/demo";
 import { agentUsageOf, containerOf, hasClaude, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import type { AccountsOn, AgentAct, AgentRow, HostMessage, LocalAddresses, OpenCodeThere, ServerRow, ViewState, WebviewMessage } from "../shared/types";
 import { Consent, CONSENT_FILE } from "./acp/consent";
-import { askFirst, askWhy, COPY_ID, copyVersion, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
+import { adaptedId, askFirst, askWhy, COPY_ID, copyVersion, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
 import type { AcpHost } from "./acp/host";
 import { downloadWith, installOpenCode } from "./acp/install";
 import { KEYRING_GONE, NO_KEY_FOUND, secretToolKeyring, type Keyring } from "./acp/keyring";
@@ -382,6 +382,7 @@ export class AgentsPage {
     const groups = (machine ? state.hosts.find((h) => h.name === machine)?.result : state.status)?.groups ?? [];
     return all.map((a) => {
       const f = found.find((x) => x.agentId === a.id);
+      const adapted = f ? undefined : found.find((x) => x.agentId === adaptedId(a.id));
       const own = Object.hasOwn(custom, a.id) ? launchOf(a, undefined, custom[a.id]) : null;
       const pkg = packageLaunches(a)[0] ?? null;
       const allowed = !!pkg && consent.allowed(a.id, a.version, pkg.kind, Object.keys(pkg.env));
@@ -393,6 +394,7 @@ export class AgentsPage {
         id: a.id, name: shortLine(a.name, 80) || a.id, version: shortLine(a.version, 40), license: shortLine(a.license, 60),
         description: shortLine(a.description, 300), featured: FEATURED.includes(a.id), added,
         found: f ? showControls(f.path) : "",
+        ...(adapted ? { adapted: showControls(adapted.path) } : {}),
         ...(f && askFirst(f.path, m, this.p.env()) && !consent.commandAllowed(a.id, f.path) ? { ask: true, askWhy: askWhy(f.path) } : { ask: false }),
         command: own ? showControls(own.shown) : "",
         own: own && !own.argv.some((w) => /[\r\n]/.test(w)) ? [...own.argv] : [],

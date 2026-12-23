@@ -19,12 +19,17 @@
   started with (a mode that asks you nothing isn't kept). Agents… can set one agent it always opens on.
 - New Chat… never sends your first message in another permission mode or to another model than you picked: it waits in
   the reply box, with a line that says why.
-- Agents… opens your agents in an editor tab, a card for each, Claude first with its accounts, then your model servers:
+- Agents… opens your agents in an editor tab, a card for each by name, then your model servers:
   what new chats start with (model, reasoning effort, permission mode), Sign In… or Sign Out…, Set Up… and Remove, for
   this computer or a host or container you pick. Default Agent… picks the one New Chat… starts with.
-- Add Agent… (in New Chat, on that page, and in the view's **⋯** menu under **Agents**) lists the agents, a model server
-  and one more Claude account in one place, then goes through what's left to do on that machine: install it, sign in,
-  ready.
+- Add Agent… (in New Chat, on that page, and in the view's **⋯** menu under **Agents**) lists the agents, Claude
+  Code among them, and a model server in one place, the ones installed on that machine first, then goes through what's
+  left to do there: install it, sign in, ready.
+- Claude Code is one agent among the others: Add Agent… installs it and signs in to a first account like any other agent,
+  New Chat… lists the agents by name, the one used last first, and the commands and settings that act on Claude alone say
+  so, and leave the Command Palette where there's no Claude Code.
+- Codex counts as installed without its ACP adapter too: Add Agent… lists it with the installed ones, and says that the
+  adapter is what's left.
 - Star the models you use: they come first where you pick a model, in New Chat… and over a chat's reply box; a long list
   has the ones you used last next, and a search box.
 - Continue With… in every chat's ⋯ menu carries its work on with any agent, also after a usage limit: New Chat opens on

@@ -416,6 +416,15 @@ test("the coding agents found here are offered in one question, only those not a
   assert.deepEqual(w.deps.settings.agents(), { "codex-acp": true, goose: true, gemini: true });
   assert.equal(fs.existsSync(ran), false, "none started");
 
+  // Codex itself, without the adapter Talpy Den talks to it through: offered all the same (pi's name is other programs' too)
+  const own = world();
+  write(path.join(own.home, ".local", "bin", "codex"), "#!/bin/sh\n", 0o755);
+  write(path.join(own.home, ".local", "bin", "pi"), "#!/bin/sh\n", 0o755);
+  own.answer(setUpAnd({ [ADD_AGENTS]: "Yes" }));
+  assert.equal((await firstStart(own.deps))?.agents, "done");
+  assert.ok(own.host.recorded.messages.find((m) => m.text === ADD_AGENTS)?.options?.detail?.startsWith("Found: Codex, pi ACP (~/.local/bin/pi). "));
+  assert.deepEqual(own.deps.settings.agents(), { "codex-acp": true, "pi-acp": true });
+
   // none here: not asked, one line
   const none = world();
   none.deps.claudeHere = () => false;

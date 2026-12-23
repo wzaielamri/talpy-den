@@ -472,7 +472,7 @@ test("npx and uvx are looked for with the agents that can start with them; what 
 // the folders agents' installers use (on PATH: /usr/bin, /usr/local/bin), may not be the agent: its first start is
 // asked about
 test("a found command is asked about first when its name is generic or it's outside the agents' folders", () => {
-  assert.deepEqual([...GENERIC_NAMES], ["goose", "kilo", "muse", "cortex", "devin", "junie", "harn"]);
+  assert.deepEqual([...GENERIC_NAMES], ["goose", "pi", "kilo", "muse", "cortex", "devin", "junie", "harn"]);
   for (const path of ["/home/u/.local/bin/goose", "/home/u/.opencode/bin/kilo", "/usr/bin/junie", "/usr/local/bin/gemini", "/opt/tools/opencode",
                       "/usr/bin/copilot", "/home/u/bin/gemini", "/home/u/.nvm/versions/node/bin/gemini"])
     assert.equal(askFirst(path, HERE, { HOME: "/home/u" }), true, path);

@@ -9,7 +9,7 @@ import { after, test } from "node:test";
 import { AgentsPage, agentsAsk, serversAsk, type AgentsPagePorts, type AgentsTold, type ServersTold } from "../src/agents/agentsPage";
 import type { AuthAction } from "../src/agents/acp/auth";
 import { Consent, CONSENT_FILE } from "../src/agents/acp/consent";
-import { COPY_ID, forgetFound, keepOwn, OPENCODE_VERSION, type Found } from "../src/agents/acp/find";
+import { adaptedId, COPY_ID, forgetFound, keepOwn, OPENCODE_VERSION, type Found } from "../src/agents/acp/find";
 import { machineOf } from "../src/agents/acp/machine";
 import { serverOf } from "../src/agents/acp/movedServers";
 import { ownOpenCode, serverAgentId } from "../src/agents/acp/opencode";
@@ -128,6 +128,14 @@ test("the agents on a machine: the featured first, in their order, then the rest
     ["Gemini CLI", "0.73.0", "Apache-2.0", GEMINI_PATH, false, true, false, true], "found in ~/.local/bin: ready to add, not added on its own");
   assert.deepEqual([t.agents.filter((a) => a.added), t.newChatAgent, gemini.options], [[], "", undefined], "none added till you add it: Claude alone");
   assert.match(t.claude.install, /claude/);
+  // (Codex itself there, not the adapter it starts with: said, and nothing to start yet; with its adapter, that alone)
+  const codexOn = async (...ids: string[]) => {
+    const found = ids.map((agentId) => ({ agentId, bin: agentId, path: `/home/me/.local/bin/${agentId.replace(/.*\//, "")}` }));
+    const r = row(lastAgents(await pageOf({ found }).hear({ type: "agentsPage", act: "load", host: null })), "codex-acp");
+    return [r.found, r.adapted, r.ready];
+  };
+  assert.deepEqual([await codexOn(adaptedId("codex-acp")), await codexOn("codex-acp", adaptedId("codex-acp"))],
+    [["", "/home/me/.local/bin/codex-acp", false], ["/home/me/.local/bin/codex-acp", undefined, true]]);
   // (Claude: known once a machine shown has it, its command or an account, also one you hid)
   const known = async (claude?: object) => lastAgents(await pageOf({ claude }).hear({ type: "agentsPage", act: "load", host: null })).claude.known;
   assert.deepEqual([t.claude.known, await known({ cli: { installed: true } }), await known({ groups: [{ name: "work" }] }), await known({ hiddenGroups: [{ name: "work" }] }), await known({ groups: [{ agent: "acp:gemini" }] })],

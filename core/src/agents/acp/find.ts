@@ -22,7 +22,7 @@ import { constants } from "node:fs";
 import { access, lstat, readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { registryIdOf, type AcpAgentId } from "../../agents";
-import { launch, ownCommand, packageLaunches, registryAgent } from "./registry";
+import { ADAPTS, launch, ownCommand, packageLaunches, registryAgent } from "./registry";
 import type { Launch, RegistryAgent } from "./registry";
 import { AGENT_DIRS, agentDirs, answerError, homeOf, machineKey } from "./machine";
 import type { Machine, MachineDeps } from "./machine";
@@ -55,6 +55,9 @@ const RUNNERS: readonly string[] = ["npx", "uvx"];
 // is under a home folder (COPY_DIR/<version>/opencode); the version an install puts there (the registry's)
 export const COPY_ID = "talpy-den/opencode";
 const COPY_BIN = "talpy-den:opencode";
+/** The agentId of the Found that is the program an agent's adapter speaks for (registry.ts ADAPTS: Codex's own `codex`):
+ * never what the agent starts with */
+export const adaptedId = (id: string): string => `talpy-den/adapted/${id}`;
 export const COPY_DIR: readonly string[] = Object.freeze([".local", "share", "talpy-den", "agents", "opencode"]);
 export const OPENCODE_VERSION: string = registryAgent("opencode")?.version ?? "";
 // (your own OpenCode runs your model servers' chats at these versions alone: ownOpenCode.ts)
@@ -142,7 +145,7 @@ export function forgetOwn(m: Machine): void {
 
 // The agents' own command names that other programs use too (seen in the registry: pressly's goose is a database
 // migration tool, kilo a text editor): a command found by one of them may not be the agent
-export const GENERIC_NAMES: readonly string[] = Object.freeze(["goose", "kilo", "muse", "cortex", "devin", "junie", "harn"]);
+export const GENERIC_NAMES: readonly string[] = Object.freeze(["goose", "pi", "kilo", "muse", "cortex", "devin", "junie", "harn"]);
 // AGENT_DIRS as a folder's end ("*": one version's folder), the folders agents' installers and Node's version managers
 // put them in under a home (a host's home isn't known here)
 const AGENT_DIR_END = new RegExp(`/(?:${AGENT_DIRS.map((d) => d.split("/").map((part) => (part === "*" ? "[^/]+" : part.replace(/[.+]/g, "\\$&"))).join("/")).join("|")})$`);
@@ -232,12 +235,14 @@ function runnersOf(agents: readonly RegistryAgent[]): string[] {
   return RUNNERS.filter((r) => agents.some((a) => !!a.distribution[r as "npx" | "uvx"]));
 }
 
-// Each of agents' own command, where it has one remote.py takes; with OpenCode's, Talpy Den's copy of it
+// Each of agents' own command, where it has one remote.py takes; with OpenCode's, Talpy Den's copy of it; with an
+// adapter's, the program it speaks for
 function commandsOf(agents: readonly RegistryAgent[]): { agentId: string; bin: string }[] {
   return agents.flatMap((a) => {
     const own = ownCommand(a);
-    const copy = a.id === "opencode" && OPENCODE_VERSION ? [{ agentId: COPY_ID, bin: COPY_BIN }] : [];
-    return own && COMMAND_NAME.test(own.bin) ? [{ agentId: a.id, bin: own.bin }, ...copy] : copy;
+    const more = a.id === "opencode" && OPENCODE_VERSION ? [{ agentId: COPY_ID, bin: COPY_BIN }]
+      : Object.hasOwn(ADAPTS, a.id) ? [{ agentId: adaptedId(a.id), bin: ADAPTS[a.id] }] : [];
+    return own && COMMAND_NAME.test(own.bin) ? [{ agentId: a.id, bin: own.bin }, ...more] : more;
   });
 }
 

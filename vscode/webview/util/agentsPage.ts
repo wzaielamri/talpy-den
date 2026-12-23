@@ -76,6 +76,8 @@ export const defaultAsk = (host: string | null, value: string): AgentsAsk => ({ 
 const missing = (r: AgentRow) => !r.found && !r.command;
 const canRun = (r: AgentRow) => missing(r) && !!r.runner && !r.runner.allowed && r.runner.found;
 
+const NEEDS_ADAPTER = "Installed · Needs its adapter";
+
 // How an agent is there, in a few words, and what says more on its hover (its command); problem: it can't start there
 // yet, so its Set Up… shows
 export function agentState(r: AgentRow, host: string | null, checking: boolean, failed = false): { text: string; tip: string; problem: boolean } {
@@ -89,7 +91,7 @@ export function agentState(r: AgentRow, host: string | null, checking: boolean, 
   if (r.runner?.allowed && r.runner.found) return { text: [signIn, `runs with ${r.runner.kind}`].filter(Boolean).join(" · ").replace(/^r/, "R"), tip, problem: false };
   if (checking) return { text: CHECKING, tip, problem: false };
   if (r.runner?.allowed) return { text: `Runs with ${r.runner.kind}, which isn't found ${there}`, tip, problem: true };
-  return { text: `Not installed ${there}`, tip, problem: true };
+  return { text: r.adapted ? NEEDS_ADAPTER : `Not installed ${there}`, tip: r.adapted ?? tip, problem: true };
 }
 
 // How much of its plan is used, on its card: "524 of 1,500 AI credits used · resets Thu 1 Jan"
@@ -150,7 +152,7 @@ export const NO_AGENT_FOUND = "No agent matches";
 
 // An agent as the window lists it: the registry's, or Claude Code (claudeRow); again: what it says once it's added,
 // where there's more of it to add; words: what else a search finds it by
-export type AddRow = Pick<AgentRow, "id" | "name" | "description" | "featured" | "added" | "found" | "ask" | "signedIn"> & { again?: string; words?: string };
+export type AddRow = Pick<AgentRow, "id" | "name" | "description" | "featured" | "added" | "found" | "ask" | "signedIn" | "adapted"> & { again?: string; words?: string };
 
 // Claude Code as one of them, from what its accounts there say: added with an account, installed with its command alone
 export function claudeRow(t: AccountsTold | undefined): AddRow {
@@ -167,14 +169,14 @@ export function addRows(rows: readonly AddRow[], query: string): { installed: Ad
   const words = wordsOf(query);
   const named = (r: AddRow) => (words.length ? found(`${r.name} ${r.id}`, words) : r.featured);
   const hit = [...byName(rows.filter((r) => r.featured)), ...rows.filter((r) => !r.featured)].filter((r) => found(`${r.name} ${r.id} ${r.description} ${r.words ?? ""}`, words));
-  const there = (r: AddRow) => !words.length && !!r.found && !r.added;
+  const there = (r: AddRow) => !words.length && !!(r.found || r.adapted) && !r.added;
   const rest = hit.filter((r) => !there(r));
   return { installed: byName(hit.filter(there)), first: rest.filter(named), more: rest.filter((r) => !named(r)) };
 }
 export const installedOn = (host: string | null): string => `Installed ${thereOf(host)}`;
 export function addDetail(r: AddRow): string {
   if (r.added) return r.again ?? "Added";
-  if (!r.found) return r.description;
+  if (!r.found) return r.adapted ? NEEDS_ADAPTER : r.description;
   return r.ask ? `Found at ${r.found}` : r.signedIn ? "Installed · Signed in" : "Installed";
 }
 export const ADD_SERVER = { label: "Model Server…", detail: "Your own address and key" };
@@ -197,7 +199,8 @@ export function stepWords(r: AgentRow, host: string | null, step: AddStep): { te
   switch (step) {
     case "install": {
       const runner = r.runner?.allowed && !r.runner.found ? ` It's set to run with ${r.runner.kind}, which isn't found there.` : "";
-      return { text: `${r.name} isn't installed ${there}.${runner}`, command: r.installShown ?? "", note: canRun(r) ? runNote(r.name, r.version, r.runner!.kind) : "" };
+      const text = r.adapted ? `${r.name} is installed ${there}. Talpy Den talks to it through its adapter, which isn't there yet.` : `${r.name} isn't installed ${there}.`;
+      return { text: text + runner, command: r.installShown ?? "", note: canRun(r) ? runNote(r.name, r.version, r.runner!.kind) : "" };
     }
     case "allow": {
       const q = commandQuestion(r.name, r.name, r.found, host ? there : "", r.askWhy ?? "");

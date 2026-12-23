@@ -341,21 +341,22 @@ async function coreStep(d: SetupDeps): Promise<Step> {
 // An agent found here: its id in the registry, and its name as the question gives it
 interface AgentFound { id: string; name: string; added: boolean }
 
-// The coding agents whose command is on this computer now (searched again each time: one may have been installed since);
+// The coding agents whose command is on this computer now (searched again each time: one may have been installed since),
+// or whose own program is, without the adapter Talpy Den talks to it through (find.ts adaptedId: Codex's `codex`);
 // where the command may be another program's (find.ts askFirst), its path is in the name. Their code is loaded for it
 // (agentsSplit.mjs), at a setup alone
 async function agentsHere(d: SetupDeps): Promise<AgentFound[]> {
-  const { askFirst, COPY_ID, findAgents, forgetFound } = require("../agents/acp/find") as typeof import("../agents/acp/find");
+  const { adaptedId, askFirst, findAgents, forgetFound } = require("../agents/acp/find") as typeof import("../agents/acp/find");
   const { HERE } = require("../agents/acp/machine") as typeof import("../agents/acp/machine");
-  const { registryAgent, registryAgents } = require("../agents/acp/registry") as typeof import("../agents/acp/registry");
+  const { registryAgents } = require("../agents/acp/registry") as typeof import("../agents/acp/registry");
   forgetFound(HERE);
   const added = d.settings.agents();
-  const found = await findAgents(HERE, registryAgents(), { env: d.env, backendJson: () => Promise.reject(new Error("asked of this computer alone")) });
-  return found.filter((f) => f.agentId !== COPY_ID)
-    .map((f) => ({
-      id: f.agentId, added: added[f.agentId] === true,
-      name: shortLine(registryAgent(f.agentId)?.name ?? f.agentId, 80) + (askFirst(f.path, HERE, d.env) ? ` (${showControls(tilde(f.path, d.env))})` : ""),
-    }))
+  const all = registryAgents();
+  const found = await findAgents(HERE, all, { env: d.env, backendJson: () => Promise.reject(new Error("asked of this computer alone")) });
+  return all.flatMap((a) => {
+    const f = found.find((x) => x.agentId === a.id) ?? found.find((x) => x.agentId === adaptedId(a.id));
+    return f ? [{ id: a.id, added: added[a.id] === true, name: shortLine(a.name, 80) + (askFirst(f.path, HERE, d.env) ? ` (${showControls(tilde(f.path, d.env))})` : "") }] : [];
+  })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 

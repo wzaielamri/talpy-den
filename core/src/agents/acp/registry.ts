@@ -82,6 +82,10 @@ export const OWN_COMMANDS: Readonly<Record<string, { bin: string; args: string[]
   cursor: { bin: "cursor-agent", args: ["acp"] },
 });
 
+// The agents that are an adapter for a program of its own name, which is what people have: found there without its adapter,
+// the agent counts as installed (setup offers it, Add Agent… lists it as such), and its adapter is what's left to add
+export const ADAPTS: Readonly<Record<string, string>> = deepFreeze({ "codex-acp": "codex", "pi-acp": "pi" });
+
 // Agents whose command name other programs also use, so a match on PATH isn't the agent (seen 2026-12-15: with the
 // Antigravity editor installed, /usr/bin/antigravity is its launcher, while the ACP agent's archive also runs
 // `antigravity acp`), or another agent of the registry does: the legacy kimi's `kimi acp` is kimi-code's own

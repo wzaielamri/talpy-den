@@ -83,6 +83,11 @@ test("Add Agent's list: the ones installed there first, the featured agents, mor
   assert.deepEqual([names("", there), names("goose", there)], [[["Claude Code", "Cline", "Codex", "goose"], ["Gemini CLI"], []], [[], ["goose"], []]]);
   assert.deepEqual([addDetail(codexThere), addDetail(goose), ...[HERE, claude, claudeRow(told(0, true)), claudeRow(told(2, true)), claudeRow(undefined)].map(addDetail)],
     ["Installed · Signed in", "Found at /usr/bin/goose", "Added", "Anthropic's coding agent", "Installed", "Added · Add another account", "Anthropic's coding agent"]);
+  // Codex itself there, without the adapter Talpy Den talks to it through: installed, and what's left says so
+  const alone = { ...codex, added: false, adapted: "/home/me/.local/bin/codex" };
+  assert.deepEqual([names("", [alone, cline]), addDetail(alone), agentState(alone, null, false)],
+    [[["Codex"], [], ["Cline"]], "Installed · Needs its adapter", { text: "Installed · Needs its adapter", tip: alone.adapted, problem: true }]);
+  assert.equal(stepWords(alone, null, "install").text, "Codex is installed on this computer. Talpy Den talks to it through its adapter, which isn't there yet.");
 });
 
 test("Add Agent's steps: Install, Sign in, Ready, each with its words and buttons, Allow first for a command that may be another program", () => {

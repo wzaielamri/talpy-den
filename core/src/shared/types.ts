@@ -1623,6 +1623,7 @@ export interface AgentRow {
   added: boolean; found: string; ask: boolean; askWhy?: string; command: string; own: string[];
   runner: { kind: "npx" | "uvx"; shown: string; allowed: boolean; found: boolean } | null;
   install: "command" | "page" | null; installShown?: string; signedIn: boolean | null; signOut?: true; ready: boolean;
+  adapted?: string; // (the agent's own program there, whose adapter isn't: Codex's `codex` without codex-acp)
   options?: AgentOptions; starts?: StartsWith; starred?: string[]; recent?: string[];
   usage?: AgentUsage; // (its plan's, where the machine says it)
 }
