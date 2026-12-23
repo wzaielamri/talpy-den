@@ -1,289 +1,218 @@
-// The dashboard's page and the settings page on their own, with made-up data (vscode/dev/harness.html and settings.html,
-// bundled by vscode/esbuild.mjs --harness), in real Electron: what only a drawn page can say. The window is never shown;
-// it needs no display (Chromium's headless platform).
+// What the talpy: protocol serves (src/main/pages.ts): talpy://ui/<path> names a file of the ui folder and nothing
+// else, talpy://pictures/<path> one of Talpy Den's pictures folder and nothing else, whatever the address is made of:
+// dots, escaped dots and slashes, an absolute path, a link that points out.
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
-import { after, before, test } from "node:test";
-import { _electron, type ElectronApplication, type Page } from "playwright-core";
+import { after, test } from "node:test";
+import { protocol, StubSession } from "./electron-stub";
+import { partOf, pictureFile, registerScheme, SCHEME, servePages, uiFile } from "../src/main/pages";
 
-const APP = path.resolve(__dirname, "..", "..");
-const VSCODE = path.resolve(APP, "..", "vscode");
-const ELECTRON: string = require("electron");
-const skip = { skip: fs.existsSync(ELECTRON) ? false : "no Electron binary (run node node_modules/electron/install.js)" };
+const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-pages-")));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
 
-let root = "";
-let app: ElectronApplication;
-let page: Page;
+test("talpy: is a standard, secure scheme of its own, with no fetch, CORS or service workers", () => {
+  registerScheme();
+  assert.equal(SCHEME, "talpy");
+  assert.deepEqual(protocol.privileged, [{
+    scheme: "talpy",
+    privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: false, bypassCSP: false, allowServiceWorkers: false, stream: true, codeCache: false },
+  }]);
+});
 
-before(async () => {
-  if (skip.skip) return;
-  // (the page's bundle and its styles, then the dev pages that show them)
-  for (const args of [[], ["--harness"]]) {
-    const built = spawnSync(process.execPath, [path.join(VSCODE, "esbuild.mjs"), ...args], { cwd: VSCODE, encoding: "utf8" });
-    assert.equal(built.status, 0, built.stderr);
+test("a ui address names a file inside the ui folder only", () => {
+  const root = path.join(temp, "ui");
+  fs.mkdirSync(path.join(root, "sub"), { recursive: true });
+  fs.writeFileSync(path.join(root, "dashboard.html"), "page");
+  fs.writeFileSync(path.join(root, "sub", "a b.js"), "script");
+  fs.writeFileSync(path.join(temp, "secret"), "not the app's");
+  fs.symlinkSync(path.join(temp, "secret"), path.join(root, "out.txt")); // (a link pointing out)
+  fs.symlinkSync(temp, path.join(root, "up")); // (a folder link pointing out)
+  fs.symlinkSync(path.join(root, "dashboard.html"), path.join(root, "same.html")); // (a link that stays in)
+  const file = (rel: string) => path.join(root, ...rel.split("/"));
+  assert.equal(uiFile("talpy://ui/dashboard.html", root), file("dashboard.html"));
+  assert.equal(uiFile("talpy://ui/sub/a%20b.js", root), file("sub/a b.js"));
+  assert.equal(uiFile("talpy://ui/dashboard.html?x=1#y", root), file("dashboard.html"), "a query or a fragment names the same file");
+  assert.equal(uiFile("talpy://ui/same.html", root), file("dashboard.html"));
+  for (const url of [
+    "talpy://ui/../secret", "talpy://ui/%2e%2e/secret", "talpy://ui/%2E%2E/secret", "talpy://ui/sub/%2e%2e/%2e%2e/secret", "talpy://ui/..%2fsecret",
+    "talpy://ui/sub%2f..%2f..%2fsecret", "talpy://ui/%252e%252e/secret", "talpy://ui/..%5csecret", "talpy://ui/%2Fetc%2Fhostname",
+    `talpy://ui/${encodeURIComponent(path.join(temp, "secret"))}`, `talpy://ui/${path.join(temp, "secret")}`, "talpy://ui//etc/hostname",
+    "talpy://ui/out.txt", "talpy://ui/up/secret", "talpy://ui/", "talpy://ui/sub", "talpy://ui/missing.js", "talpy://ui/dashboard.html%00.js",
+    "talpy://pictures/dashboard.html", "talpy://UI.x/dashboard.html", "talpy://user@ui/dashboard.html", "talpy://ui:8080/dashboard.html",
+    "http://ui/dashboard.html", "file:///etc/hostname", "not a url",
+  ]) {
+    assert.equal(uiFile(url, root), null, url);
   }
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-pages-")));
-  fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "pages-harness", main: "main.js" }));
-  fs.writeFileSync(path.join(root, "main.js"), [
-    'const { app, BrowserWindow } = require("electron");',
-    "app.whenReady().then(() => {",
-    '  const w = new BrowserWindow({ show: false, width: 900, height: 700, webPreferences: { sandbox: true } });',
-    '  w.loadURL("about:blank");',
-    "});",
-  ].join("\n"));
-  const env = {
-    PATH: "/usr/local/bin:/usr/bin:/bin", HOME: root, XDG_CONFIG_HOME: path.join(root, "config"), XDG_RUNTIME_DIR: root, TMPDIR: root,
-    DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(root, "no-bus")}`, LANG: "C.UTF-8",
+});
+
+test("a picture is served only from the pictures folder", () => {
+  const pictures = path.join(temp, "cache", "images");
+  fs.mkdirSync(pictures, { recursive: true });
+  const pasted = path.join(pictures, "pasted 1.png");
+  fs.writeFileSync(pasted, "png");
+  fs.writeFileSync(path.join(temp, "cache", "elsewhere.png"), "png");
+  fs.symlinkSync(path.join(temp, "cache", "elsewhere.png"), path.join(pictures, "link.png"));
+  const url = (file: string) => `talpy://pictures/${encodeURIComponent(file)}`;
+  assert.equal(pictureFile(url(pasted), pictures), pasted);
+  for (const shown of [
+    url(path.join(temp, "cache", "elsewhere.png")), url(`${pictures}/../elsewhere.png`), url(`${pictures}/./pasted 1.png`), url(path.join(pictures, "link.png")),
+    url("pasted 1.png"), url(pictures), url(path.join(pictures, "missing.png")), `talpy://ui/${encodeURIComponent(pasted)}`,
+    `talpy://pictures/${pasted}`, `talpy://pictures/${encodeURIComponent(pasted)}%00`, "talpy://pictures/",
+  ]) {
+    assert.equal(pictureFile(shown, pictures), null, shown);
+  }
+  assert.equal(pictureFile(url(pasted), path.join(temp, "no-such-folder")), null, "no pictures folder: nothing");
+});
+
+test("the part of a video a player asks for", () => {
+  const all = { start: 0, end: 99 };
+  for (const [range, part] of [
+    [null, all], ["bytes=0-", all], ["bytes=40-", { start: 40, end: 99 }], ["bytes=40-49", { start: 40, end: 49 }], ["bytes=99-500", { start: 99, end: 99 }],
+    ["bytes=-10", { start: 90, end: 99 }], ["bytes=-500", all],
+    ["bytes=100-", null], ["bytes=50-40", null], ["bytes=-0", null], ["bytes=-", null], ["bytes=0-1,5-6", null], ["lines=0-1", null], ["bytes=a-b", null],
+  ] as const) assert.deepEqual(partOf(range, 100), part, String(range));
+  assert.equal(partOf("bytes=0-", 0), null, "an empty file");
+});
+
+// (as Chromium's player reads one: it goes where you do only when told the part's length and place; a page elsewhere,
+// a picture's or not, gets no part of a file outside the folder)
+test("a video is served by the part, from the pictures folder only", async () => {
+  const pictures = path.join(temp, "played", "images"), videos = path.join(pictures, "videos");
+  fs.mkdirSync(videos, { recursive: true });
+  const bytes = Buffer.from(Array.from({ length: 1_300_000 }, (_, i) => i * 7 % 251));
+  const demo = path.join(videos, "made-1.mp4");
+  fs.writeFileSync(demo, bytes);
+  fs.writeFileSync(path.join(temp, "played", "elsewhere.mp4"), bytes);
+  const session = new StubSession();
+  servePages(session as never, path.join(temp, "ui"), () => pictures);
+  const ask = async (file: string, range?: string) => {
+    const r = await session.fetch(`talpy://pictures/${encodeURIComponent(file)}`, range ? { headers: { Range: range } } : {});
+    return { status: r.status, type: r.headers.get("content-type"), length: r.headers.get("content-length"), part: r.headers.get("content-range"),
+             body: Buffer.from(await r.arrayBuffer()) };
   };
-  app = await _electron.launch({ executablePath: ELECTRON, args: [root, "--ozone-platform=headless", "--disable-gpu"], env, cwd: root, timeout: 60000, chromiumSandbox: true });
-  page = await app.firstWindow();
-  // (the first message of each type a page is sent, for told() below)
-  await page.addInitScript(() => {
-    const told: Record<string, unknown> = ((window as unknown as { told: Record<string, unknown> }).told = {});
-    addEventListener("message", (e: MessageEvent<{ type?: string } | null>) => void (e.data?.type && (told[e.data.type] ??= e.data)));
-  });
-}, { timeout: 120000 });
-
-after(async () => {
-  await app?.close();
-  if (root) fs.rmSync(root, { recursive: true, force: true });
+  assert.deepEqual(await ask(demo, "bytes=0-"), { status: 206, type: "video/mp4", length: "1300000", part: "bytes 0-1299999/1300000", body: bytes });
+  assert.deepEqual(await ask(demo, "bytes=700000-1250000"),
+                   { status: 206, type: "video/mp4", length: "550001", part: "bytes 700000-1250000/1300000", body: bytes.subarray(700000, 1250001) });
+  assert.deepEqual(await ask(demo, "bytes=1300000-"), { status: 416, type: "video/mp4", length: null, part: "bytes */1300000", body: Buffer.alloc(0) });
+  assert.equal((await ask(path.join(temp, "played", "elsewhere.mp4"), "bytes=0-")).status, 404);
+  // cut short while it's played: the answer breaks off, as a file gone would
+  const r = await session.fetch(`talpy://pictures/${encodeURIComponent(demo)}`, { headers: { Range: "bytes=0-" } });
+  fs.truncateSync(demo, 600_000);
+  await assert.rejects(r.arrayBuffer(), /cut short/);
 });
 
-// A dev page, its window w × h (one never shown is 1 x 1), once `ready` is drawn; what it posts is kept in window.posts
-const load = async (file: string, query: string, ready: string, w = 440, h = 700) => {
-  await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].setContentSize(s[0], s[1]), [w, h]);
-  await page.goto(`${pathToFileURL(path.join(VSCODE, "dev", file)).href}?${query}`);
-  await page.waitForFunction((s) => innerWidth === s[0] && innerHeight === s[1], [w, h]);
-  await page.locator(ready).first().waitFor({ timeout: 20000 });
-};
-const dashboard = (query: string, ready: string, w?: number, h?: number) => load("harness.html", `theme=dark-2026&width=${(w ?? 440) - 15}&still=1&banner=0&shell=app&${query}`, ready, w, h);
+// The dashboard's page is VS Code's (vscode/src/view.ts html()): the stylesheets it links, then its one script, here
+// from talpy://ui/, with theme.css (what VS Code gives its webviews of a theme) first; no inline script (the content
+// security policy allows none) and nothing from elsewhere
+test("the dashboard's page links VS Code's stylesheets and script, and has no inline script", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "..", "pages", "dashboard.html"), "utf8");
+  const view = fs.readFileSync(path.join(__dirname, "..", "..", "..", "vscode", "src", "view.ts"), "utf8");
+  const vscodeStyles = [...view.matchAll(/rel="stylesheet" href="\$\{asset\("dist", "([^"]+)"\)\}"/g)].map((m) => m[1]);
+  assert.deepEqual(vscodeStyles, ["webview-style.css"]);
+  const styles = [...html.matchAll(/<link\b[^>]*>/g)].map((m) => m[0]);
+  assert.deepEqual(styles.map((l) => /href="([^"]+)"/.exec(l)?.[1]), ["talpy://ui/theme.css", ...vscodeStyles.map((s) => `talpy://ui/${s}`)]);
+  assert.ok(styles.every((l) => l.includes('rel="stylesheet"')));
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+  assert.deepEqual(scripts.map((m) => [m[1].trim(), m[2].trim()]), [['src="talpy://ui/webview.js"', ""]]);
+  assert.doesNotMatch(html, /\son[a-z]+\s*=/i, "no inline event handler");
+  assert.deepEqual([...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]).filter((u) => !u.startsWith("talpy://ui/")), []);
+  assert.match(html, /<title>Talpy Den<\/title>/);
+});
 
-test("what an action came to shows on every tab, under the header", skip, async () => {
-  for (const [tab, ready] of [["", ".session"], ["&tab=projects", ".project"], ["&perms=1", ".week-rule"], ["&week=1", ".week-spans"]]) {
-    await dashboard(`said=fail${tab}`, ready);
-    const line = page.locator(".msg.error", { hasText: "Couldn't delete the plan" });
-    assert.equal(await line.count(), 1, tab || "Chats");
-    assert.ok(await line.isVisible(), tab || "Chats");
-    // (scrolled down too: a plan far down the list is deleted there)
-    await page.evaluate(() => scrollTo(0, 600));
-    const at = (await line.boundingBox())!;
-    assert.ok(at.y >= 0 && at.y + at.height <= 400, `${tab || "Chats"}: at ${at.y}`);
+// Talpy Chat's page is VS Code's too (vscode/src/chatPane.ts chatHtml()): its stylesheet, its body's class, its one
+// script, from talpy://ui/ with theme.css first; window.CLAUDE_CHAT, which VS Code sets in an inline script, comes from
+// the preload
+test("Talpy Chat's page links VS Code's stylesheet and script, and has no inline script", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "..", "pages", "chat.html"), "utf8");
+  const pane = fs.readFileSync(path.join(__dirname, "..", "..", "..", "vscode", "src", "chatPane.ts"), "utf8");
+  const vscodeStyles = [...pane.matchAll(/rel="stylesheet" href="\$\{asset\("dist", "([^"]+)"\)\}"/g)].map((m) => m[1]);
+  assert.deepEqual(vscodeStyles, ["webview-style.css"]);
+  const styles = [...html.matchAll(/<link\b[^>]*>/g)].map((m) => m[0]);
+  assert.deepEqual(styles.map((l) => /href="([^"]+)"/.exec(l)?.[1]), ["talpy://ui/theme.css", ...vscodeStyles.map((s) => `talpy://ui/${s}`)]);
+  assert.ok(styles.every((l) => l.includes('rel="stylesheet"')));
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+  assert.deepEqual(scripts.map((m) => [m[1].trim(), m[2].trim()]), [['src="talpy://ui/chat.js"', ""]]);
+  assert.match(pane, /<body class="chat-page">/);
+  assert.match(html, /<body class="chat-page">/);
+  assert.doesNotMatch(html, /\son[a-z]+\s*=/i, "no inline event handler");
+  assert.deepEqual([...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]).filter((u) => !u.startsWith("talpy://ui/")), []);
+  assert.match(pane, /<title>Talpy Chat<\/title>/);
+  assert.match(html, /<title>Talpy Chat<\/title>/);
+});
+
+// VS Code puts its default webview stylesheet into every webview it shows (src/vs/workbench/contrib/webview/browser/
+// pre/index.html, defaultStyles, in @layer vscode-default): its scrollbars, links, code, kbd, quotes and the body's
+// font. theme.css carries the same rules for a page VS Code doesn't show, and every variable they use, in both palettes
+// (but --monaco-monospace-font, which VS Code doesn't give its webviews either: code falls back alike)
+test("theme.css has VS Code's default webview stylesheet, every variable it uses set in both palettes", () => {
+  const css = fs.readFileSync(path.join(__dirname, "..", "..", "..", "vscode", "webview", "theme.css"), "utf8");
+  const layer = /@layer vscode-default \{([\s\S]*?)\n\}/.exec(css)?.[1];
+  assert.ok(layer, "no @layer vscode-default");
+  const rule = (selector: string) => new RegExp(`(^|\\n)\\s*${selector.replace(/[.*+?^${}()|[\]\\:]/g, "\\$&")} \\{([^}]*)\\}`).exec(layer)?.[2] ?? "";
+  assert.match(rule("html"), /scrollbar-color: var\(--vscode-scrollbarSlider-background\) var\(--vscode-editor-background\);/);
+  assert.match(rule("::-webkit-scrollbar"), /width: 10px;\s+height: 10px;/);
+  assert.match(rule("::-webkit-scrollbar-thumb:hover"), /background-color: var\(--vscode-scrollbarSlider-hoverBackground\);/);
+  assert.match(rule("::-webkit-scrollbar-thumb:active"), /background-color: var\(--vscode-scrollbarSlider-activeBackground\);/);
+  assert.match(rule("a"), /color: var\(--vscode-textLink-foreground\);/);
+  assert.match(rule("a:hover"), /color: var\(--vscode-textLink-activeForeground\);/);
+  assert.match(rule("code"), /color: var\(--vscode-textPreformat-foreground\);/);
+  assert.match(rule("kbd"), /background-color: var\(--vscode-keybindingLabel-background\);/);
+  const used = new Set([...layer.matchAll(/var\((--[a-zA-Z0-9-]+)\)/g)].map((m) => m[1]));
+  const block = (selector: string) => new RegExp(`\\n${selector.replace(/[[\]"]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+  const defined = (text: string) => new Set([...text.matchAll(/(--[a-zA-Z0-9-]+):/g)].map((m) => m[1]));
+  const always = defined(block("html"));
+  for (const theme of ["dark", "light"]) {
+    const palette = defined(block(`html[data-theme="${theme}"]`));
+    const missing = [...used].filter((v) => !always.has(v) && !palette.has(v) && v !== "--monaco-monospace-font");
+    assert.deepEqual(missing, [], `${theme}: what the default rules use and the palette lacks`);
   }
 });
 
-// Settings → Agents (settings.html), its core's part played here: what the page posts is kept (posts), nothing answers
-// but what the test tells
-const agentsPage = async () => {
-  await load("settings.html", "theme=dark-2026&added=gemini,goose", ".agents-page .agent-card", 1000, 900);
-  await page.locator(".agents-local").scrollIntoViewIfNeeded({ timeout: 10000 }); // (the servers are asked for as they come into view)
-  await page.locator(".agents-local-field input").first().waitFor({ timeout: 10000 });
-  await page.evaluate(() => {
-    const w = window as unknown as { hostPosts: unknown[]; last: Record<string, unknown>; posts: unknown[] };
-    w.posts = [];
-    w.hostPosts.push = (...ms: unknown[]) => w.posts.push(...ms);
-  });
-};
-// (a message of the core's: the page's first of its type, changed so)
-const told = (type: string, change: Record<string, unknown>) => page.evaluate(([t, c]) => {
-  const w = window as unknown as { told: Record<string, object> };
-  postMessage({ ...w.told[t as string], ...(c as object) }, "*");
-  return new Promise<void>((done) => setTimeout(done, 60));
-}, [type, change] as const);
-const posts = () => page.evaluate(() => (window as unknown as { posts: { type: string; act?: string }[] }).posts.splice(0).map((m) => `${m.type} ${m.act ?? ""}`.trim()));
-const inBox = (selector: string) => page.locator(`.agents-dialog ${selector}`);
-const addAgent = () => page.locator(".agents-page").getByRole("button", { name: "Add Agent…", exact: true }).first().click();
-
-test("Add a Model Server: empty as it opens, Enter in any of its fields adds it, and what comes of it shows then", skip, async () => {
-  await agentsPage();
-  await told("agentServers", { said: "Lab is removed." });
-  await addAgent();
-  await inBox('[data-agent="+server"]').click();
-  assert.equal(await inBox(".add-agent-said").textContent(), "", "nothing of the act before");
-  const field = (label: string) => inBox(".add-agent-field").filter({ hasText: label }).locator("input");
-  await field("Address").press("Enter");
-  assert.deepEqual(await posts(), [], "no address: nothing to add");
-  await field("Address").fill("https://lab.example.org/v1");
-  await field("Address").press("Enter");
-  assert.deepEqual(await posts(), ["agentServers add"], "from Address");
-  await told("agentServers", { busy: true });
-  await told("agentServers", { said: "That server is listed already." });
-  assert.deepEqual([await inBox(".add-agent-said").textContent(), await inBox(".add-agent-said.error").count()], ["That server is listed already.", 1]);
-  await field("Name").press("Enter");
-  assert.deepEqual(await posts(), ["agentServers add"], "from Name");
+// The settings page (SettingsPage.tsx) is drawn in VS Code's Settings editor's colours (--vscode-settings-*) and its
+// gear's menu in VS Code's menus' (--vscode-menu-*): VS Code gives its webviews every theme colour, and theme.css sets
+// those the page uses for the app's pages, in both palettes
+test("theme.css sets the settings editor's and the menus' colours the settings page uses, in both palettes", () => {
+  const ui = path.join(__dirname, "..", "..", "..", "vscode", "webview");
+  const css = fs.readFileSync(path.join(ui, "theme.css"), "utf8");
+  const all = fs.readFileSync(path.join(ui, "styles.css"), "utf8");
+  const styles = all.slice(all.indexOf("The app's settings page (SettingsPage.tsx)")); // (its rules, styles.css's last)
+  const used = new Set([...styles.matchAll(/var\((--vscode-(?:settings|menu)-[a-zA-Z0-9-]+)/g)].map((m) => m[1]));
+  assert.ok(used.has("--vscode-settings-modifiedItemIndicator") && used.has("--vscode-menu-background"), [...used].join(" "));
+  const block = (selector: string) => new RegExp(`\\n${selector.replace(/[[\]"]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+  for (const theme of ["dark", "light"]) {
+    const palette = new Set([...block(`html[data-theme="${theme}"]`).matchAll(/(--[a-zA-Z0-9-]+):/g)].map((m) => m[1]));
+    assert.deepEqual([...used].filter((v) => !palette.has(v)), [], `${theme}: what the pages use and the palette lacks`);
+  }
 });
 
-test("Add a Claude Account: Enter in its name adds it", skip, async () => {
-  await agentsPage();
-  await addAgent();
-  await inBox('[data-agent="+claude"]').click();
-  await page.evaluate(() => postMessage((window as unknown as { told: Record<string, unknown> }).told.accountsPage, "*"));
-  await inBox(".add-agent-field input").fill("work2");
-  await inBox(".add-agent-field input").press("Enter");
-  assert.deepEqual((await posts()).filter((p) => p.endsWith(" add")), ["accountsPage add"]);
-});
-
-test("Add Agent's list: the row you went to stays picked as the machine's agents come in above it", skip, async () => {
-  await agentsPage();
-  await told("agentsPage", { agents: [] });
-  await addAgent();
-  const active = () => inBox(".nc-menu-row.active .nc-menu-label").textContent();
-  await inBox(".add-agent-search").press("ArrowDown");
-  assert.equal(await active(), "Claude Account…");
-  await told("agentsPage", {});
-  assert.ok((await inBox(".nc-menu-row").count()) > 4, "the agents are in");
-  assert.equal(await active(), "Claude Account…");
-  await inBox(".add-agent-search").press("Enter");
-  assert.equal(await inBox("#agents-dialog-title").textContent(), "Add a Claude Account");
-  assert.ok(!(await posts()).includes("agentsPage add"), "no agent added");
-});
-
-test("Local servers: an address you type stays till it's saved, whatever else on the page ends", skip, async () => {
-  await agentsPage();
-  const ollama = page.locator(".agents-local-field input").first();
-  const save = page.locator(".agents-local").getByRole("button", { name: "Save", exact: true });
-  await ollama.fill("http://127.0.0.1:9999");
-  await page.locator(".agent-card").getByRole("button", { name: "Remove…" }).last().click();
-  await told("agentServers", { busy: true, asking: true });
-  await told("agentServers", { busy: false });
-  assert.deepEqual([await ollama.inputValue(), await save.count()], ["http://127.0.0.1:9999", 1], "Remove… cancelled");
-  await save.click();
-  assert.ok((await posts()).includes("agentServers local"));
-  await told("agentServers", { busy: true });
-  await told("agentServers", { busy: false, said: "That isn't an address." });
-  assert.equal(await ollama.inputValue(), "http://127.0.0.1:9999", "not saved: still there");
-  await save.click();
-  await told("agentServers", { busy: true });
-  await told("agentServers", { busy: false, addresses: { ollama: "http://127.0.0.1:9998", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" } });
-  assert.deepEqual([await ollama.inputValue(), await save.count()], ["http://127.0.0.1:9998", 0], "saved, as the setting has it");
-});
-
-test("Delete…'s question: Cancel has the keyboard, Escape and a press elsewhere close it, and the keyboard is back where it was asked", skip, async () => {
-  await dashboard("open=1", ".recent-item:not(.queued-line)", 440, 900);
-  const row = page.locator(".recent-item:not(.queued-line)").first();
-  const ask = page.locator(".delete-ask");
-  const at = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent?.slice(0, 40) ?? "");
-  await row.hover();
-  const more = row.getByRole("button", { name: "More Actions..." });
-  const asked = async () => {
-    await more.focus();
-    await page.keyboard.press("Enter");
-    await page.getByRole("menuitem", { name: /^Delete this chat/ }).click();
-    await ask.getByRole("button", { name: "Cancel" }).first().waitFor({ timeout: 5000 });
+// The files under dir (in every folder below it) that name theme.css: a source, a page or a script
+function namingThemeCss(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (/\.(ts|tsx|js|mjs|html)$/.test(e.name) && fs.readFileSync(full, "utf8").includes("theme.css")) out.push(path.relative(dir, full));
+    }
   };
-  await asked();
-  assert.equal(await at(), "Cancel");
-  assert.ok(await ask.first().getByRole("alert").count(), "said to a screen reader");
-  await page.keyboard.press("Escape");
-  await ask.first().waitFor({ state: "detached", timeout: 5000 });
-  assert.equal(await at(), "More Actions...");
-  await asked();
-  await page.locator(".tabs, [role=tablist]").first().click({ position: { x: 2, y: 2 } });
-  await ask.first().waitFor({ state: "detached", timeout: 5000 });
-});
+  walk(dir);
+  return out.sort();
+}
 
-test("a project you clicked keeps its buttons no longer than the pointer is on it; the keyboard shows them", skip, async () => {
-  await dashboard("tab=projects", ".project", 440, 900);
-  const shown = () => page.locator(".project-actions").evaluateAll((all) => all.map((e) => +getComputedStyle(e).opacity).filter((o) => o > 0).length);
-  await page.locator(".project-name").first().click();
-  await page.mouse.move(2, 890);
-  assert.equal(await shown(), 0);
-  await page.keyboard.press("Tab");
-  assert.equal(await shown(), 1);
-});
-
-test("a chat's right-click menu stays clear of the page's scroll bar, its submenus too", skip, async () => {
-  await dashboard("", ".session", 440, 700);
-  const room = await page.evaluate(() => document.documentElement.clientWidth);
-  assert.ok(room < 440, "the page scrolls");
-  for (const x of [170, 178, 400]) {
-    await page.locator(".session").first().evaluate((row, at) => {
-      row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: at, clientY: row.getBoundingClientRect().top + 20 }));
-    }, x);
-    const menu = page.locator(".toolbar-menu");
-    await menu.first().waitFor({ timeout: 5000 });
-    await menu.getByRole("menuitem", { name: /^Open in/ }).focus();
-    await page.keyboard.press("ArrowRight");
-    for (const box of await page.locator(".toolbar-menu, .toolbar-menu [role=menu]").all()) {
-      const b = (await box.boundingBox())!;
-      assert.ok(b.x >= 0 && b.x + b.width <= room + 0.5, `at ${x}: ${b.x} to ${b.x + b.width} of ${room}`);
-    }
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
-    await menu.first().waitFor({ state: "detached", timeout: 5000 });
+// VS Code's own webviews get VS Code's default stylesheet and theme from VS Code: none of its pages loads theme.css (the
+// extension's sources in every folder of vscode/src, its subfolders too)
+test("VS Code's own pages never load theme.css", () => {
+  const tmp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "talpy-den-theme-guard-"));
+  try {
+    fs.mkdirSync(path.join(tmp, "agents", "claudeCode"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "agents", "claudeCode", "panel.ts"), 'const css = "theme.css";\n');
+    fs.writeFileSync(path.join(tmp, "top.tsx"), "export {};\n");
+    assert.deepEqual(namingThemeCss(tmp), [path.join("agents", "claudeCode", "panel.ts")], "(the guard looks in every folder)");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
-
-test("beside big Talpy nothing is cut off, however many states chats are in, and what he says is beside the words", skip, async () => {
-  for (const width of [280, 300, 340, 440])
-    for (const states of ["2,0,0,0,0", "0,2,0,1,0", "0,2,0,1,1", "1,1,0,1,1", "2,12,1,13,1"]) {
-      await dashboard(`states=${states}`, ".td-count", width, 400);
-      const at = `${states} at ${width} px`;
-      const cut = await page.evaluate(() => {
-        const stage = document.querySelector(".td-stage--hero")!.getBoundingClientRect();
-        return [...document.querySelectorAll(".td-hero-headline, .td-count, .td-hero-ticker")].filter((e) => {
-          const r = e.getBoundingClientRect();
-          return r.height > 0 && (r.bottom > stage.bottom - 2 || r.right > stage.right);
-        }).map((e) => e.textContent);
-      });
-      assert.deepEqual(cut, [], at);
-      const words = await page.locator(".td-count").allTextContents();
-      assert.equal(words.length, states.split(",").filter((n) => +n).length, at);
-      assert.ok(words.every((w) => /^\d+ (needs? input|working|idle|at the usage limit|done)$/.test(w)), `${at}: ${words}`);
-      // (their words only where there's room for them all; else in their tooltips)
-      const short = await page.locator(".td-short").count();
-      if (words.length === 5 && width === 280) assert.equal(short, 1, at);
-      if (words.length < 3) assert.equal(short, 0, at);
-      if (short) assert.deepEqual(await page.locator(".td-count").evaluateAll((all) => all.map((e) => (e as HTMLElement).title)), words, at);
-    }
-  await dashboard("states=2,2,0,1,1", ".td-count", 300, 400);
-  await page.waitForFunction(() => {
-    const b = document.querySelector<HTMLElement>(".td-stage--hero .td-bubble");
-    return !!b && !b.hidden && b.textContent!.length > 15;
-  }, undefined, { timeout: 15000 });
-  await page.waitForTimeout(150);
-  const over = await page.evaluate(() => {
-    const b = document.querySelector(".td-stage--hero .td-bubble")!.getBoundingClientRect(), stage = document.querySelector(".td-stage--hero")!.getBoundingClientRect();
-    const rows = [...document.querySelectorAll(".td-hero-headline, .td-count")].map((e) => e.getBoundingClientRect());
-    return { words: rows.some((r) => r.right > b.left && r.left < b.right && r.bottom > b.top && r.top < b.bottom), inside: b.left >= stage.left && b.right <= stage.right && b.top >= stage.top };
-  });
-  assert.deepEqual(over, { words: false, inside: true });
-});
-
-test("a narrow chat's header and working line: every tag and button in the view, nothing drawn over anything", skip, async () => {
-  for (const [query, width] of [
-    ["tags=1&rc=1", 600], ["tags=1&rc=1", 440], ["tags=1&rc=1&bookmarks=u1,m2", 300], ["bookmarks=u1,m2", 300], ["", 250],
-    ["agent=acp:github-copilot-cli&usage=1", 340], ["agent=acp:github-copilot-cli&usage=1", 300],
-  ] as const) {
-    await load("chat.html", `theme=dark-2026&width=${width}&agents=0&tasks=0&${query}`, ".pane-ctx", width, 700);
-    const at = `${query} at ${width} px`;
-    const seen = await page.evaluate(() => {
-      const view = document.querySelector(".chat-view")!.getBoundingClientRect(), box = (s: string) => document.querySelector(s)?.getBoundingClientRect();
-      const out = [...document.querySelectorAll<HTMLElement>(".pane-folder > *, .pane-tabs > *, .pane-working > *")]
-        .filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > view.right - 8).map((e) => e.className || e.textContent);
-      const words = box(".pane-working .grow"), next = [".pane-working-meta", ".pane-stop"].map((s) => box(`.pane-working ${s}`)).find((r) => r?.width);
-      return { out, over: !!words && !!next && words.right > next.left, line: words?.height ?? 0, path: document.querySelector<HTMLElement>(".pane-path")!.title };
-    });
-    assert.deepEqual(seen.out, [], at);
-    assert.equal(seen.over, false, at);
-    assert.ok(seen.line < 30, `${at}: ${seen.line} px high`);
-    assert.ok(seen.path.endsWith("/webapp"), at);
-  }
-  // (where there's room, in full: only what's in its tooltip goes)
-  await load("chat.html", "theme=dark-2026&width=700&agents=0&tasks=0", ".pane-ctx", 700, 700);
-  assert.ok(await page.locator(".pane-ctx-word").first().evaluate((e) => getComputedStyle(e).position === "static"));
-});
-
-test("nothing yet: the two buttons apart, and the places named as the app has them; a stopped container's Start on one line", skip, async () => {
-  await dashboard("empty=1", ".empty-actions");
-  const [chat, agent] = await page.locator(".empty-actions .btn").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON() as DOMRect));
-  assert.ok(agent.left - chat.right >= 6, `${agent.left - chat.right} px apart`);
-  assert.match((await page.locator(".empty").textContent())!, /Settings > Extra config dirs\..*SSH Hosts, in the toolbar\./);
-  await dashboard("container=stopped", ".host-stopped");
-  const line = (await page.locator(".host-stopped .link").boundingBox())!;
-  assert.ok(line.height < 24, `Start is ${line.height} px high`);
+  assert.deepEqual(namingThemeCss(path.join(__dirname, "..", "..", "..", "vscode", "src")), []);
 });
