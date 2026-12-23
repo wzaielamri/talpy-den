@@ -1036,8 +1036,10 @@ export function highUsage(groups: Group[], now: number): UsageWarning[] {
   for (const g of groups)
     for (const w of g.limits ? g.limits.windows : []) {
       if (w.pct < 90 || w.reset || (w.resetsAt !== null && w.resetsAt <= now)) continue;
-      const who = agentTag(g, groups), full = w.pct >= 100, key = `${who}|${w.key}|${full ? "full" : "high"}`;
-      const what = w.unit ? w.label : `${w.label.replace(/^(\d+)h\b/, "$1-hour").replace(/^(\d+)d\b/, "$1-day")} limit`;
+      const who = agentTag(g, groups), full = w.pct >= 100;
+      // (a Claude account by its id: the name shown for it changes once a host has another)
+      const key = `${isAcp(g.agent) ? who : g.id}|${w.key}|${full ? "full" : "high"}`;
+      const what = w.unit || `${w.label.replace(/^(\d+)h\b/, "$1-hour").replace(/^(\d+)d\b/, "$1-day")} limit`;
       if (!out.has(key)) out.set(key, { key, text: `${who}: ${Math.round(w.pct)}% of the ${what} used`, full, until: w.resetsAt ?? 0 });
     }
   return [...out.values()];

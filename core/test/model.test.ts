@@ -213,6 +213,13 @@ test("a plan window at 90% or more is said once, whichever agent's it is, and no
     account("gc", 0, NOW, { ...copilot, ...windows({ key: "premium_interactions", label: "AI credits", unit: "AI credits", pct: 95 }) }),
     account("work", 91, NOW, { host: "lab" }),
   ), ["Claude: 92% of the 5-hour limit used", "Claude: 100% of the 7-day Opus limit used", "GitHub Copilot: 95% of the AI credits used"], "the same account on a host isn't said again");
+  // (what Copilot counts, on a plan of premium requests or of chat messages alone)
+  assert.deepEqual([["Requests", "premium requests"], ["Messages", "chat messages"]].flatMap(([label, unit]) => said(account("gc", 0, NOW, { ...copilot, ...windows({ key: "chat", label, unit, pct: 95 }) }))),
+    ["GitHub Copilot: 95% of the premium requests used", "GitHub Copilot: 95% of the chat messages used"]);
+  // (the same warning once a host's other account gives this one its name: it isn't said a second time)
+  const work = account("work", 92, NOW), keys = (...groups: Group[]) => highUsage(groups, NOW).map((w) => [w.key, w.text]);
+  const [[alone, short]] = keys(work), [[named, long]] = keys(work, account("team", 10, NOW, { host: "lab" }));
+  assert.deepEqual([alone === named, short, long], [true, "Claude: 92% of the 5-hour limit used", "Claude (work): 92% of the 5-hour limit used"]);
   assert.deepEqual(said(account("work", 0, NOW, windows({ key: "five_hour", label: "5h", pct: 95, reset: true }, { key: "seven_day", label: "7d", pct: 95, resetsAt: NOW - 1 }))), []);
 });
 
