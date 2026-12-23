@@ -829,6 +829,15 @@ class TokenTests(Fixture):
         today = td.token_totals([cache], self.now + 1)["today"]
         self.assertEqual((today["messages"], today["shared"]), (2, today["total"]))
 
+    def test_a_workflows_agents_count_to_their_chat(self):
+        write(self.transcript(), assistant("a1", self.now - 9, 5) + "\n")
+        agents = self.transcript().with_suffix("") / "subagents"
+        write(agents / "agent-a.jsonl", assistant("s1", self.now - 8, 5) + "\n")
+        for n in "bc":
+            write(agents / f"workflows/wf_1/agent-{n}.jsonl", assistant("w" + n, self.now - 7, 5) + "\n")
+        group = self.group(self.collect(), "work")
+        self.assertEqual((group["tokens"]["today"]["messages"], group["stats"]["sum"]["chats"]), (4, 1))
+
 
 # The shells a status-line script may be written for (on Debian and Ubuntu, sh is dash)
 SHELLS = [s for s in ("sh", "dash", "bash", "zsh") if shutil.which(s)]

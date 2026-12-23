@@ -50,7 +50,7 @@ TOKEN_SCAN_INTERVAL = 60  # seconds between transcript scans
 TOKEN_DAYS = 8  # days of per-message token records kept in the cache
 STATS_DAYS = 30  # days of per-day sums kept for the stats (token_stats)
 STATS_SHOWN_DAYS = 14  # days the stats show
-CACHE_VERSION = 3  # token cache; 3 = keyed by the real profile folder, linked folders followed
+CACHE_VERSION = 4  # token cache; 3 = keyed by the real profile folder, linked folders followed; 4 = a workflow's agents count to their chat
 # (the stats' history, prompts and chatFolders were added without a new version: older
 # copies of this script, e.g. a VS Code extension not updated yet, keep them as they are)
 
@@ -13561,12 +13561,14 @@ def scan_transcripts(profile, cache, now):
         messages[key] = [day, model, *vals, int(shared), cwd, chat]
 
     shared_chats = set()  # the chats whose transcripts are shared now
+    below = len(profile.real.parts) + 1  # (projects/)
     for path, linked in transcript_files(profile):
         try:
             st = path.stat()
         except OSError:
             continue
-        chat = path.stem if path.parent.name != "subagents" else path.parent.parent.name
+        parts = path.parts[below:]  # <project>/<chat>.jsonl, or <project>/<chat>/subagents/… (a workflow's agents: deeper)
+        chat = parts[1] if len(parts) > 3 and parts[2] == "subagents" else path.stem
         if st.st_nlink > 1 or linked:
             shared_chats.add(chat)
         rec = old_files.get(str(path))
