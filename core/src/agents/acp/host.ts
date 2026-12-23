@@ -53,7 +53,7 @@ import { join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import { registryIdOf, type AcpAgentId } from "../../agents";
 import { Emitter, type Disposable, type Event } from "../../events";
-import { hostLabel, shortLine, UNSEEN_CHARS, wordList } from "../../shared/model";
+import { hostLabel, hostWhere, shortLine, UNSEEN_CHARS, wordList } from "../../shared/model";
 import type { Picture } from "../../chatDriver";
 import { OPTION_KINDS, type OptionKind, type StartsWith } from "../../shared/agentOptions";
 import type { Answers } from "../../shared/types";
@@ -872,7 +872,7 @@ export class AcpHost implements Disposable {
     if (a.kind === "env") {
       if (machine.kind === "here") return { ok: true, message: envStep(wordList(a.vars), this.deps.runsIn) };
       this.restart(machine, agent);
-      return { ok: true, message: `Set ${wordList(a.vars)} in ~/.profile on ${hostLabel(machine.ident)}, then start a chat again.` };
+      return { ok: true, message: `Set ${wordList(a.vars)} in ~/.profile ${hostWhere(machine.ident)}, then start a chat again.` };
     }
     if (a.kind === "terminal") {
       this.restart(machine, agent);

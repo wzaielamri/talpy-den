@@ -6,7 +6,7 @@ import type { Dashboard } from "../../dashboard";
 import type { HostServices } from "../../host";
 import { noLinks } from "../../notify";
 import type { TerminalHandle, TerminalPort } from "../../ports";
-import { hostLabel, showControls, wordList } from "../../shared/model";
+import { hostWhere, showControls, wordList } from "../../shared/model";
 import { linkLine } from "../../shared/pane";
 import type { Place } from "../../terminal";
 import { agentInfo } from "../info";
@@ -65,7 +65,7 @@ export class AgentSignIns {
         ? `\n\nIt sets ${wordList(names)}.${risky.length ? ` ${wordList(risky)} ${risky.length === 1 ? "changes" : "change"} how programs start.` : ""}`
         : "";
       const run = "Run";
-      const asked = await this.p.host.message("warning", `Sign in to ${name} in a terminal${host ? ` on ${hostLabel(host)}` : ""}?`,
+      const asked = await this.p.host.message("warning", `Sign in to ${name} in a terminal${host ? ` ${hostWhere(host)}` : ""}?`,
         { modal: true, detail: `It runs:\n${showControls(a.shown)}${sets}` }, run);
       if (asked !== run || this.p.disposed()) return { ok: false, message: "" };
       const place = this.p.place(host);

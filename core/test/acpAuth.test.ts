@@ -136,7 +136,7 @@ test("on a host the agent's own sign-in (its browser would open there) is its co
   // a package runner's: its package, without the ACP arguments; in a container, said so
   const npx: Launch = { kind: "npx", argv: ["npx", "-y", "@google/gemini-cli@0.73.0", "--acp"], env: {}, needsYes: true, shown: "" };
   assert.deepEqual(authActions(init([OAUTH]), npx, { kind: "remote", ident: "docker:web" })[0], {
-    kind: "terminal", methodId: "oauth", label: "Sign in on web in a terminal", argv: ["npx", "-y", "@google/gemini-cli@0.73.0"], env: {}, shown: "npx -y @google/gemini-cli@0.73.0",
+    kind: "terminal", methodId: "oauth", label: "Sign in in web in a terminal", argv: ["npx", "-y", "@google/gemini-cli@0.73.0"], env: {}, shown: "npx -y @google/gemini-cli@0.73.0",
   });
   // an ACP adapter (nothing to take off its command) or your own command: a login shell there, to sign in by hand
   const shell = ["sh", "-c", 'exec "${SHELL:-/bin/sh}" -l'];
@@ -486,7 +486,7 @@ test("a terminal's sign-in, or a variable set on a host: the agent's idle proces
   assert.deepEqual(await h.signIn(LAB, GEMINI, { kind: "env", methodId: "k", label: "", vars: ["A_KEY", "B_KEY"] }),
     { ok: true, message: "Set A_KEY and B_KEY in ~/.profile on lab, then start a chat again." });
   assert.deepEqual(await h.signIn({ kind: "remote", ident: "docker:web" }, GEMINI, { kind: "env", methodId: "k", label: "", vars: ["A_KEY"] }),
-    { ok: true, message: "Set A_KEY in ~/.profile on web, then start a chat again." });
+    { ok: true, message: "Set A_KEY in ~/.profile in web, then start a chat again." });
   assert.equal(authenticates(w).length, 0, "never authenticate: a terminal's method isn't the agent's");
 });
 
@@ -673,11 +673,11 @@ test("a terminal's sign-in on a host: ssh's line there (on the PATH a start find
   // a container: remote.py's attach line for an agent's sign-in (an ssh to a container's host forwards nothing
   // either), in a terminal here
   const shown = "npx -y @google/gemini-cli@0.73.0";
-  const onWeb: AuthAction = { kind: "terminal", methodId: "oauth", label: "Sign in on web in a terminal", argv: shown.split(" "), env: {}, shown };
+  const onWeb: AuthAction = { kind: "terminal", methodId: "oauth", label: "Sign in in web in a terminal", argv: shown.split(" "), env: {}, shown };
   const c = actionsOf({ ways: { "docker:web": [onWeb] } });
   c.fake.answer.message = () => "Run";
   assert.equal((await c.actions.agentSignIn(GEMINI, "oauth", "docker:web")).ok, true);
-  assert.equal(c.fake.recorded.messages[0].text, "Sign in to Gemini CLI in a terminal on web?");
+  assert.equal(c.fake.recorded.messages[0].text, "Sign in to Gemini CLI in a terminal in web?");
   assert.deepEqual(c.terminals.runs.map((r) => [r.command, r.place]),
     [[`python3 -I /opt/talpy/code/remote.py --attach-agent docker:web ${shellQuote(AGENT_PATH + shown)} && exit`, { kind: "local" }]]);
   assert.deepEqual(c.signIns.map((s) => s.machine), [{ kind: "remote", ident: "docker:web" }]);
