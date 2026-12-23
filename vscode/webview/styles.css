@@ -2824,6 +2824,13 @@ body.vscode-high-contrast .top.scrolled {
   border-top: 1px solid var(--td-border);
 }
 
+/* (the first thing in the Permissions tab: no line above it, as Projects' first machine) */
+.week > :is(.week:first-child, .filter-bar + .week) > .week-section:first-child {
+  margin-top: 0;
+  padding-top: 10px;
+  border-top: none;
+}
+
 .week-section h2 {
   margin: 0 0 2px;
   font-size: 1.25em;
@@ -7644,6 +7651,12 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   scroll-margin-top: 3.5em; /* (brought into view from the Recap: below the sticky top) */
   padding: 6px 0;
   border-bottom: 1px solid var(--vscode-widget-border, color-mix(in srgb, var(--td-fg) 12%, transparent));
+}
+
+/* (a machine's last one: the next machine has its line above it) */
+.project:last-child,
+.project:has(+ .host) {
+  border-bottom: none;
 }
 
 /* A project's line: its name, a dot for each of its open chats at the top
