@@ -797,12 +797,13 @@ class Guard:
         self.gone, self.stay, self.went = set(), set(), set()  # (the chats that went, those seen to stay, the files that went)
         self.seen = None  # (load_seen's)
 
-    def over(self):
-        """Does nothing more go (stopped: why; more: the part's end)? What stays is looked at again first."""
+    def over(self, begun=False):
+        """Does nothing more go (stopped: why; more: the part's end, but for a chat that's begun: another account's copy of it
+        went)? What stays is looked at again first."""
         now = time.monotonic()
         self.end = self.end or now + PART_S
         self.more = self.more or self.part and now > self.end
-        if self.stopped or self.more:
+        if self.stopped or self.more and not begun:
             return True
         try:
             stamp = kept_stamp(self.cache_root)
@@ -831,15 +832,16 @@ class Guard:
             self.there = {id_key(c) for p in self.profiles for c in chats_of(p.real)}
         self.kept, self.plans = {id_key(c) for c in chats}, plans | self.plans_kept
 
-    def last_used(self, paths):
-        """(the latest date of paths, the latest time one of them was changed or put there), None when one isn't there."""
+    def last_used(self, paths, mtimes=False):
+        """(the latest date of paths, the latest time one of them was changed or put there; mtimes: not looked at), None when
+        one isn't there."""
         try:
             stats = [os.lstat(str(p)) for p in paths]
         except OSError:
             return None
         # (one of the links to a file that went changed the others' times)
         return max([st.st_mtime for st in stats] or [0]), max(
-            [st.st_mtime if self.mtimes or (st.st_dev, st.st_ino) in self.went else stores.later(st) for st in stats] or [0])
+            [st.st_mtime if mtimes or self.mtimes or (st.st_dev, st.st_ino) in self.went else stores.later(st) for st in stats] or [0])
 
     def since(self, root, chat, at):
         """Since when a chat is in root (load_seen), s: 0 where the last daily run saw it, or it was used since then (at), or
@@ -859,19 +861,20 @@ class Guard:
     def why(self, what, ids, files, name="", chat=None, store=None, closely=True, root=""):
         """Why something stays, "" when it may go now. "back": it's old by its date, but was put there, or its files were
         changed, within the days kept. what: "chat" (Claude's: files is its transcript), "left" (what's beside a chat, or
-        named after it), "link" (to a chat's things in sharing.py's store, of an account that has the chat no more), "job" (a
-        background job's folder, name), "plan" (name), "other" (another agent's chat, of store; closely: whether it's open
+        named after it), "stored" (in sharing.py's store, of a chat no account has any more: by its files' dates, which an
+        account's link that goes leaves as they are), "link" (to a chat's things there, of an account that has the chat no
+        more), "job" (a background job's folder, name), "plan" (name), "other" (another agent's chat, of store; closely: whether it's open
         there too) or "" (nobody's). ids: of the chats it's of. files: by whose times it's old. root: the account's folder a
         chat is in."""
         keys = {id_key(i) for i in ids}
-        if what in ("left", "link") and keys and keys <= self.gone and (what == "link" or not keys & self.stay):
+        if what in ("left", "stored", "link") and keys and keys <= self.gone and (what == "link" or not keys & self.stay):
             return ""  # (what's left of a chat that went goes with it, once the rest stopped too)
         if what == "link":
             return "there"
-        if self.over():
+        if self.over(what == "chat" and keys <= self.gone):
             return "stopped"
         if self.asked is not None:
-            used = self.last_used(files)
+            used = self.last_used(files, what == "stored")
             if used is None:
                 return "used"
             date, at = (max(used[0], chat.date), max(used[1], chat.at)) if chat else used
@@ -883,7 +886,7 @@ class Guard:
                 at = max(at, self.since(root_of(store) if store else root, stores.chat_id_of(chat.id) if chat else ids[0], at))
             if at >= self.cutoff:
                 return "back"
-        if what in ("left", "job") and any(self.lives(i) for i in ids):
+        if what in ("left", "stored", "job") and any(self.lives(i) for i in ids):
             return "there"
         if what == "chat" and from_desktop(files[0]):
             return "desktop"
@@ -1081,8 +1084,10 @@ def sweep_chats(guard, root, t):
                     continue
                 parts = [e.path] + [os.path.join(d.path, chat + c) for c in COMPANIONS] + [os.path.join(d.path, chat)]
                 why, size = let_go(guard, t, f"chat {chat[:8]}", "chat", [chat], [e.path], parts + aside.get(chat, []), root=root)
-                if why == "stopped":
+                if why == "stopped" and guard.stopped:
                     return
+                if why == "stopped":
+                    continue  # (the part's end: only another copy of a chat that went goes)
                 if why:
                     guard.stay.add(id_key(chat))
                     if why == "kept" and t.first(("kept", chat)):
@@ -1136,7 +1141,7 @@ def sweep_shared(guard, t):
         links = [x for x in links if x.is_symlink() and sharing.target(x) in parts]
         with_it = id_key(chat) in guard.gone  # (counted with its chat)
         size = sum(size_of(str(x)) for x in parts)
-        why, _size = let_go(guard, t, f"shared chat {chat[:8]}", "left", [chat], parts, parts + links)
+        why, _size = let_go(guard, t, f"shared chat {chat[:8]}", "stored", [chat], parts, parts + links)
         if why:
             continue
         if not guard.dry:

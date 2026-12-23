@@ -319,7 +319,8 @@ class ChatTests(Home):
         td.touch_own(td.state_dir(self.cache) / td.CLEANUP_STAMP, self.now - DAY)
         self.assertTrue(td.cleanup_due(self.cache, self.now))
         self.assertFalse(td.cleanup_due(self.cache, self.now + 60))
-        self.run_here()
+        with mock.patch.object(cleanup.stores, "later", lambda st: self.now):   # (Claude's link that went changed the file's own time)
+            self.run_here()
         self.assertEqual(sorted(os.listdir(str(store))), [B, B + ".jsonl"])   # (B: gone for a moment only, maybe)
         self.assertFalse(link.is_symlink())
         self.assertFalse((self.cache / cleanup.RUNS_FILE).exists())   # (the settings tell of no cleanup of ours)
@@ -1032,6 +1033,21 @@ class StopTests(Home):
         self.assertEqual((r["ok"], r.get("more"), all(p.exists() for p in paths)), (True, True, True))
         r = cleanup.place(self.home, self.cache, td.discover_profiles(self.home), "talpy", 30, (), (), self.now, part=True)
         self.assertEqual((r["chats"], "more" in r), (3, False))
+
+    def test_a_chat_goes_from_every_account_in_one_part(self):
+        paths = [(self.chat(c, 40), self.home / ".claude-personal/projects/-w" / (c + ".jsonl")) for c in (A, B)]
+        for work, personal in paths:
+            os.link(str(work), str(personal))
+        delete = cleanup.Guard.delete
+
+        def ending(guard, *args, **more):
+            why = delete(guard, *args, **more)
+            guard.end = guard.end if why else 1e-9
+            return why
+        with mock.patch.object(cleanup.Guard, "delete", ending):
+            r = cleanup.place(self.home, self.cache, td.discover_profiles(self.home), "talpy", 30, (), (), self.now, part=True)
+        self.assertEqual((r["chats"], r["more"]), (1, True))
+        self.assertEqual(sorted((a.exists(), b.exists()) for a, b in paths), [(False, False), (True, True)])
 
     def test_a_setting_that_cant_be_read_changes_nothing(self):
         old = self.chat(A, 40)
