@@ -456,6 +456,41 @@ class StatusTests(FakeSSH):
         self.assertEqual(group["sessions"], rows[3:])
         self.assertEqual((group["recent"], group["starred"]), (rows[3:], []))
 
+    def test_an_answer_of_another_shape_is_that_hosts_error_alone(self):
+        # (its accounts and chats are worked with together with this computer's: one odd answer took them all down, and
+        # it was kept for the next start)
+        good = remote.status("lab", tokens=False)
+        kept = remote.answer_file("lab").read_bytes()
+        chat = {"key": "k", "sessionId": "abc12345", "chatId": "abc12345", "name": "Fix it", "state": "working", "since": 5}
+        group = {"id": "g", "name": "work", "title": "work · Max", "profileKeys": [".claude"], "sessions": [chat],
+                 "limits": {"windows": [{"key": "five_hour", "pct": 5}]}}
+        told = lambda **changed: dict(good["result"], **changed)
+        account = lambda **changed: told(groups=[dict(group, **changed)])
+        a_chat = lambda **changed: account(sessions=[dict(chat, **changed)])
+        starting = a_chat(sessionId="", chatId=None)   # (a chat that has no id yet is fine)
+        for fine in (good["result"], told(groups=[]), account(), starting, account(limits=None, sessions=[])):
+            self.assertTrue(remote.readable(json.loads(json.dumps(fine))), fine)
+        odd = {"ok": True}, told(groups=None), told(groups={}), told(groups=[None]), told(generatedAt="now"), \
+            account(sessions=None), account(sessions=[None]), account(sessions=5), account(title=5), account(recent={}), \
+            account(plans=["x"]), account(profileKeys=5), account(profileKeys=[5]), account(limits=[]), \
+            account(limits={"windows": [None]}), account(limits={"windows": [{"pct": "x"}]}), a_chat(name=5), \
+            a_chat(state=[]), a_chat(since="x"), told(generatedAt=float("nan")), account(title=float("inf"))
+        for result in odd:
+            said = subprocess.CompletedProcess([], 0, "\n" + td.REMOTE_MARK + " " + json.dumps(result) + "\n", "")
+            with self.subTest(result=result), mock.patch.object(remote, "run_script", return_value=said):
+                out = remote.status("lab", tokens=False)
+                self.assertEqual((out["ok"], out.get("error")), (False, "lab sent an answer Talpy Den can't read."))
+                self.assertEqual(remote.answer_file("lab").read_bytes(), kept, "not kept")
+        # (nor one an earlier version kept)
+        for result in odd:
+            remote.answer_file("lab").write_text(json.dumps({"at": 5, "answer": {"ok": True, "host": "lab", "result": result}}))
+            self.assertEqual(remote.last_answers(["lab"]), {}, result)
+
+    def test_a_number_json_does_not_have(self):
+        # (NaN, Infinity or 1e999 from a host, written on, made everything beside it unreadable to the front ends)
+        for word in ("NaN", "Infinity", "-Infinity", "1e999"):
+            self.assertIsNone(remote.answer_after_mark("\n" + td.REMOTE_MARK + ' {"ok": true, "x": %s}' % word), word)
+
     def test_a_host_that_sends_too_much(self):
         # (it was all kept in memory, in hosts/lab.json and read again at every start)
         self.assertTrue(remote.status("lab", tokens=False)["ok"])

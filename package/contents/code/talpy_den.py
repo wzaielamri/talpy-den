@@ -108,11 +108,43 @@ OWN_JSON_MAX = 128 << 20  # bytes of a file of Talpy Den's own in the cache read
 
 def own_json(path, limit=OWN_JSON_MAX):
     """read_json of a file of Talpy Den's own in the cache, which other programs may be given: a plain file itself, no
-    link to one, of a size that can't fill the memory."""
-    return read_json(path, limit, link=False)
+    link to one, of a size that can't fill the memory, its numbers all JSON's (STRICT)."""
+    return read_json(path, limit, link=False, decode=STRICT.decode)
 
 
-def read_json(path, limit=None, link=True):
+def not_json(word):
+    raise ValueError(f"{word} isn't JSON")
+
+
+def finite_float(digits):
+    value = float(digits)
+    return value if math.isfinite(value) else not_json(digits)
+
+
+# (Python's reader takes NaN and Infinity, which JSON doesn't have, and makes one of a number too big, 1e999: written
+# on, they'd make all of what's sent to the front ends unreadable there. For what others may have written: a host's
+# answers, the cache's files.)
+STRICT = json.JSONDecoder(parse_constant=not_json, parse_float=finite_float)
+
+
+def finite(value):
+    """value (JSON) with null for each number JSON doesn't have."""
+    if isinstance(value, dict):
+        return {k: finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [finite(v) for v in value]
+    return None if isinstance(value, float) and not math.isfinite(value) else value
+
+
+def to_json(data, **how):
+    """json.dumps, whose text every reader can read (finite)."""
+    try:
+        return json.dumps(data, allow_nan=False, **how)
+    except ValueError:
+        return json.dumps(finite(data), **how)
+
+
+def read_json(path, limit=None, link=True, decode=json.loads):
     """path's JSON, or None: not there, not JSON (or nested deeper than json
     reads), or not a plain file of at most limit bytes (read_plain: a link
     to a device or a pipe is never read; link: a link to a plain file is)."""
@@ -120,7 +152,7 @@ def read_json(path, limit=None, link=True):
     if data is None:
         return None
     try:
-        return json.loads(data.decode("utf-8"))
+        return decode(data.decode("utf-8"))
     except (ValueError, RecursionError):  # (ValueError: not UTF-8 either)
         return None
 
@@ -238,7 +270,7 @@ def write_json_atomic(path, data, private=False):
     writes several caches of that size while a chat works."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.urandom(8).hex()}.tmp")  # (a name nobody can put a link at before)
-    text = json.dumps(data, separators=(",", ":"))
+    text = to_json(data, separators=(",", ":"))
     try:
         with os.fdopen(open_new(tmp, 0o600 if private else 0o666), "w", encoding="utf-8") as f:
             f.write(text)
@@ -6821,6 +6853,9 @@ def change_queue(cache_root, add=None, take=None, put_back=None, once=False, edi
         return taken
 
 
+QUEUE_LATEST_MS = 253_370_764_800_000  # (the year 9999: no date can say a later one, which a host's answer may name)
+
+
 def queue_entry(profile, folder, prompt, start_at, host="", account="", plan=None, plan_profile=None,
                 plan_title="", now_ms=None, chat=None, name="", scheduled=False, why="", model=None, effort=None,
                 mode=None):
@@ -6841,11 +6876,12 @@ def queue_entry(profile, folder, prompt, start_at, host="", account="", plan=Non
         raise ValueError("That task is too long")
     if plan is not None and not PLAN_SLUG.match(plan):
         raise ValueError(f"Not a plan name: {plan}")
-    if not isinstance(start_at, int) or start_at <= 0:
+    if not isinstance(start_at, int) or not 0 < start_at < QUEUE_LATEST_MS:
         raise ValueError("A queued task needs the time it starts at")
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
     return {
-        "id": os.urandom(4).hex(), "host": host or "", "profile": profile, "account": account or profile,
+        "id": os.urandom(4).hex(), "host": host or "", "profile": profile,
+        "account": account if account and isinstance(account, str) else profile,
         "folder": folder, "prompt": (prompt or "").strip(), "plan": plan, "planProfile": plan_profile,
         "planTitle": plan_title or "", "startAt": start_at, "createdAt": now_ms, "error": "",
         "chat": chat, "name": clean_text(name, 80) if chat else "", "scheduled": bool(scheduled) and chat is None,
@@ -7536,7 +7572,14 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
                             k["cappedUntil"] = w["resetsAt"]
         for k in list(data["chats"]):
             if k["host"]:  # (an SSH host's or a container's)
-                changed = look_after_host_kept(data, k, answers.get(k["host"]), queued, adds, now_ms, sooner, follow) or changed
+                before = dict(k)
+                try:
+                    changed = look_after_host_kept(data, k, answers.get(k["host"]), queued, adds, now_ms, sooner, follow) or changed
+                except Exception:   # (an odd answer of that host's: the other chats go on all the same)
+                    k.clear()
+                    k.update(before, note=f"{host_words(before['host'])} sent an answer Talpy Den can't read: "
+                                          "it can go on once it sends one it can")
+                    changed = changed or k != before
                 continue
             before = dict(k)
             chat = own_move(next((p for p in profiles if matches_profile(p, k["profile"])), None), k["chat"], moves)
@@ -17390,6 +17433,9 @@ def main(argv=None):
                         look_after_kept(home, cache_root, config_dirs, result["groups"], int(time.time() * 1000),
                                         usage_cap, result.get("moved"),
                                         keeper=("plasma:" + instance) if instance is not None else keeper)
+                except Exception as exc:
+                    result["errors"].append(f"chats that keep going: {exc}")
+                try:   # (listed whatever the look did: their rows say that they keep going)
                     result["keep"] = kept_chats(cache_root, result.get("moved"))
                 except Exception as exc:
                     result["errors"].append(f"chats that keep going: {exc}")
@@ -17443,7 +17489,7 @@ def main(argv=None):
     try:
         if result.get("ok") and "groups" in result:
             add_revs(result)
-        text = json.dumps(result, indent=2 if pretty and not remote else None)
+        text = to_json(result, indent=2 if pretty and not remote else None)
         if not pretty and result.get("ok") and "groups" in result:
             text = stamped(text)
     except (TypeError, ValueError) as exc:

@@ -2006,6 +2006,19 @@ class ContentFileTests(Fixture):
         self.assertIn("Deep one", [c["name"] for g in result["groups"] for c in g["recent"]])
 
 
+class JsonTests(unittest.TestCase):
+    """What Talpy Den writes and prints is JSON to every reader: Python's own NaN and Infinity aren't."""
+    def test_a_number_json_does_not_have(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.json"
+            td.write_json_atomic(path, {"a": [float("nan"), 1.5, {"b": float("inf")}], "c": (1, -float("inf"))})
+            self.assertEqual(path.read_text(), '{"a":[null,1.5,{"b":null}],"c":[1,null]}')
+            # (nor is a file of the cache's that says one taken: another program can have written it)
+            for word in ("NaN", "Infinity", "1e999"):
+                path.write_text('{"a": %s}' % word)
+                self.assertIsNone(td.own_json(path), word)
+
+
 class StateTests(Fixture):
     def test_what_talpy_den_acts_on_is_kept_out_of_the_cache(self):
         # (a container given ~/.cache could queue a task there, or change the settings every copy takes)

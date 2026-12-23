@@ -3175,6 +3175,27 @@ class KeepGoingOnHostsTests(TaskFixture):
         td.look_after_kept(self.home, self.cache_root(), [], list(groups), now_ms)
         return td.load_queue(self.cache_root())
 
+    def test_a_hosts_odd_answer_holds_up_no_other_chat(self):
+        other = "7c3b1a20-0000-4000-8000-000000000002"
+        self.keep()
+        self.queue("--keep-going", other, "--profile", ".claude", "--cwd", "/srv/app", "--name", "Tidy up", "--host", "box")
+        self.answer(self.limit(self.now_ms - 60_000), host="box", chat=other)
+        self.answer(self.limit(self.now_ms - 60_000))
+        path = td.host_answers(self.cache_root()) / "lab.json"
+        good = path.read_text()
+        for key, value in (("sessions", 5), ("profileKeys", 5), ("title", {"a": 1})):
+            saved = json.loads(good)
+            saved["answer"]["result"]["groups"][0][key] = value
+            write(path, saved)
+            with self.subTest(key):
+                tasks = {t["host"]: t for t in self.look(self.now_ms)}
+                self.assertIn("box", tasks)
+                self.assertTrue(all(isinstance(t["account"], str) for t in tasks.values()), tasks)
+                self.assertEqual({k["host"] for k in self.kept()}, {"lab", "box"})
+                if key != "title":
+                    (note,) = [k["note"] for k in self.kept() if k["host"] == "lab"]
+                    self.assertEqual(note, "lab sent an answer Talpy Den can't read: it can go on once it sends one it can")
+
     def kept(self):
         return td.kept_chats(self.cache_root())
 
