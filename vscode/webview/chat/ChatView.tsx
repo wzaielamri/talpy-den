@@ -26,6 +26,7 @@ import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SID
 import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { TaskList } from "../components/TaskList";
 import { AgentPanel } from "./AgentPanel";
+import { cameIn, type Incoming, putIn } from "./incoming";
 import { agentOf, CLOSED_CHAT, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
 import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, askEnter, boxAfterAnswer, boxAfterSend, boxWith, chatAgentOf, optionPickers, optionValueText, picksAnswered, picksSaid,
          type ChatConfigOption, type OptionPicks } from "../../../core/src/shared/pane";
@@ -1283,31 +1284,36 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // Pictures pasted into the reply: saved by the extension (an SSH host's chat
   // gets a copy there once you say so), then named in it as [Image: path]
   const [thumbs, setThumbs] = useState<Record<string, string>>({}); // path -> the picture, to show
-  const [offer, setOffer] = useState<{ id: string; mime: string; data: string; url: string; at: number } | null>(null);
+  // (an SSH host's: those pasted or dropped that wait for your Copy, each with the place it goes to)
+  const [offer, setOffer] = useState<{ url: string; mime: string; at: number }[]>([]);
   const [saving, setSaving] = useState(0);
-  const pending = useRef<Record<string, { at: number; url: string }>>({});
+  const pending = useRef(new Map<string, Incoming>());
+  // Enter while one is on its way: what's in the box goes once it's in (goes: text, the box as it was then with what
+  // came in since; changed by anything else, it doesn't go by itself)
+  const [goes, setGoes] = useState<{ text: string; how: SendHow; afterTurn: boolean; now: boolean } | null>(null);
+  // The one that came goes into the box, at its place (null: it couldn't be had, or you took none: nothing goes by itself)
+  const cameTo = (id: string, words: string | null) => {
+    const at = pending.current.get(id)?.at ?? Infinity;
+    setSaving((n) => Math.max(0, n - 1));
+    if (words === null) {
+      pending.current.delete(id);
+      setGoes(null);
+      return;
+    }
+    setText((t) => {
+      const put = putIn(t, at, words);
+      cameIn(pending.current, id, put);
+      return put.text;
+    });
+    setGoes((w) => w && { ...w, text: putIn(w.text, at, words).text });
+    reply.current?.focus();
+  };
   const pasted = (e: ClipboardEvent) => {
-    const items = [...(e.clipboardData?.items ?? [])];
-    const file = items.find((i) => i.kind === "file" && i.type.startsWith("image/"))?.getAsFile();
-    if (!file || e.clipboardData?.getData("text/plain")) return; // (text pastes as text)
+    const files = [...(e.clipboardData?.items ?? [])].filter((i) => i.kind === "file" && i.type.startsWith("image/"))
+      .map((i) => i.getAsFile()).filter((f): f is File => !!f);
+    if (!files.length || e.clipboardData?.getData("text/plain")) return; // (text pastes as text)
     e.preventDefault();
-    if (!can.pictures) {   // (another agent that takes none)
-      setInfo({ ok: false, message: `${who} doesn't take pictures` });
-      return;
-    }
-    if (!PICTURE_TYPES.includes(file.type)) {
-      setInfo({ ok: false, message: `${who} takes PNG, JPEG, WebP and GIF pictures` });
-      return;
-    }
-    const at = reply.current?.selectionStart ?? text.length;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = String(reader.result);
-      const picture = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, mime: file.type, data: url.slice(url.indexOf(",") + 1), url, at };
-      if (chat?.host) setOffer(picture);
-      else savePicture(picture);
-    };
-    reader.readAsDataURL(file);
+    void attachFiles(files);
   };
   // What the box offers as you type (/ commands and skills, @ files) and ↑ / ↓
   // through your prompts, this chat's first (promptHistory), then your past ones
@@ -1455,63 +1461,64 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // paths (a picture goes in as one, a file is named), pictures from
   // elsewhere as pasted ones; the screenshot button: a region you pick
   const [dragging, setDragging] = useState(false);
-  const pendingAt = (id: string) => {
-    pending.current[id] = { at: reply.current?.selectionStart ?? text.length, url: "" };
+  const pendingAt = (at = reply.current?.selectionStart ?? text.length, url = ""): string => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    pending.current.set(id, { at, url });
     setSaving((n) => n + 1);
+    return id;
   };
   // files by their paths (dropped from the Explorer, or picked with +)
   const attachPaths = (paths: string[]) => {
-    for (const path of paths) {
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      pendingAt(id);
-      post({ type: "attach", id, path });
-    }
+    for (const path of paths) post({ type: "attach", id: pendingAt(), path });
   };
+  const savePicture = (id: string, p: { url: string; mime: string }) => post({ type: "picture", id, mime: p.mime, data: p.url.slice(p.url.indexOf(",") + 1) });
+  // Files pasted or dropped, as the page has them (what's in them, not where they are): each picture in turn, on an SSH
+  // host once you say so; the others can't be named from here: the line says which were left out, and why
+  const attachFiles = async (files: File[]) => {
+    const at = reply.current?.selectionStart ?? text.length;
+    const takes = files.filter((f) => can.pictures && PICTURE_TYPES.includes(f.type));
+    const left = files.filter((f) => !takes.includes(f));
+    if (left.length) {
+      const why = !left.some((f) => f.type.startsWith("image/")) ? words(shell).dropFiles
+        : can.pictures ? `${who} takes PNG, JPEG, WebP and GIF pictures` : `${who} doesn't take pictures`;
+      setInfo({ ok: false, message: takes.length ? `Not added: ${left.map((f) => f.name).join(", ")}. ${why}` : why });
+    }
+    const asks = !!chat?.host;
+    const ids = asks ? [] : takes.map(() => pendingAt(at));   // (their places now, while they're read: Enter waits for them)
+    const read = await Promise.all(takes.map((f) => new Promise<string>((done) => {
+      const reader = new FileReader();
+      reader.onloadend = () => done(typeof reader.result === "string" ? reader.result : "");
+      reader.readAsDataURL(f);
+    })));
+    const pictures = read.map((url, i) => ({ url, mime: takes[i].type, at }));
+    if (pictures.some((p) => !p.url)) setInfo({ ok: false, message: "A picture couldn't be read" });
+    if (asks) setOffer((was) => [...was, ...pictures.filter((p) => p.url)]);
+    else pictures.forEach((p, i) => {
+      const its = pending.current.get(ids[i]);
+      if (its) its.url = p.url;
+      if (p.url) savePicture(ids[i], p);
+      else cameTo(ids[i], null);
+    });
+  };
+  // What's dragged over the box: files (from VS Code's Explorer, a file manager) are the box's to take; words, a link are
+  // the text box's own, dropped where the caret shows
+  const dragsFiles = (e: DragEvent) => !!e.dataTransfer?.types.some((t) => t === "Files" || t === "CodeFiles" || t === "application/vnd.code.uri-list");
   const dropped = (e: DragEvent) => {
-    e.preventDefault();
     setDragging(false);
     const dt = e.dataTransfer;
-    if (!dt) return;
-    const paths = droppedPaths(dt.getData("text/uri-list") || dt.getData("application/vnd.code.uri-list"));
-    if (paths.length) {
-      attachPaths(paths);
-      return;
-    }
-    const files = Array.from(dt.files ?? []);
-    const picture = files.find((f) => PICTURE_TYPES.includes(f.type));
-    if (picture && !can.pictures) {
-      setInfo({ ok: false, message: `${who} doesn't take pictures` });
-      return;
-    }
-    if (!picture) {
-      if (files.length) setInfo({ ok: false, message: words(shell).dropFiles });
-      return;
-    }
-    const at = reply.current?.selectionStart ?? text.length;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = String(reader.result);
-      const p = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, mime: picture.type, data: url.slice(url.indexOf(",") + 1), url, at };
-      if (chat?.host) setOffer(p);
-      else savePicture(p);
-    };
-    reader.readAsDataURL(picture);
+    const paths = dt ? droppedPaths(dt.getData("text/uri-list") || dt.getData("application/vnd.code.uri-list")) : [];
+    if (!dt || (!paths.length && !dragsFiles(e))) return;
+    e.preventDefault();
+    if (paths.length) attachPaths(paths);
+    else void attachFiles(Array.from(dt.files ?? []));
   };
   const screenshot = () => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    pendingAt(id);
-    post({ type: "screenshot", id });
+    post({ type: "screenshot", id: pendingAt() });
   };
   const micText = dictating === "recording" ? `Stop: write it down · ${Math.max(1, Math.round((Date.now() - recordedAt) / 1000))}s`
     : dictating === "starting" ? "Starting the microphone…"
     : dictating === "writing" ? "Writing it down…" : dictating === "model" ? "Downloading the speech model…"
     : dictating === "setup" ? "Setting up dictation (a few minutes)…" : "Dictate";
-  const savePicture = (p: { id: string; mime: string; data: string; url: string; at: number }) => {
-    pending.current[p.id] = { at: p.at, url: p.url };
-    setSaving((n) => n + 1);
-    post({ type: "picture", id: p.id, mime: p.mime, data: p.data });
-  };
-
   // Changes side by side or one after the other: talpyDen.diffSideBySide
   const [split, setSplit] = useState(config.split !== false);
   const sideBySide = (next: boolean) => {
@@ -1599,21 +1606,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       else if (m.type === "clock") setHour12(m.hour12);
       else if (m.type === "picked") attachPaths(m.paths);
       else if (m.type === "picture") {
-        const p = pending.current[m.id];
-        delete pending.current[m.id];
-        setSaving((n) => Math.max(0, n - 1));
+        const url = pending.current.get(m.id)?.url;
         if (!m.path) {
           if (m.error) setInfo({ ok: false, message: m.error });
         } else if (!canNow.current.pictures) {   // (a picture picked for an agent that takes none: not put in)
           setInfo({ ok: false, message: `${whoNow.current} doesn't take pictures` });
-        } else if (p) {
-          if (p.url) setThumbs((t) => ({ ...t, [m.path]: p.url }));
-          setText((t) => {
-            const at = Math.min(p.at, t.length);
-            return t.slice(0, at) + (at > 0 && t.charAt(at - 1).trim() ? " " : "") + `[Image: ${m.path}] ` + t.slice(at);
-          });
-          reply.current?.focus();
-        }
+        } else if (url) setThumbs((t) => ({ ...t, [m.path]: url }));
+        cameTo(m.id, m.path && canNow.current.pictures ? `[Image: ${m.path}]` : null);
       }
       else if (m.type === "offers") {
         setOffers(m.offers);
@@ -1667,15 +1666,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         if (m.message) setInfo({ ok: !!m.ok, message: m.message }); // (set up, downloaded: not an error)
       }
       else if (m.type === "file") {
-        const p = pending.current[m.id];
-        delete pending.current[m.id];
-        setSaving((n) => Math.max(0, n - 1));
-        const at = Math.min(p?.at ?? Infinity, Infinity);
-        setText((t) => {
-          const i = Math.min(at, t.length);
-          return t.slice(0, i) + (i > 0 && t.charAt(i - 1).trim() ? " " : "") + `${fileMention(m.path)} ` + t.slice(i);
-        });
-        reply.current?.focus();
+        cameTo(m.id, fileMention(m.path));
       }
       else if (m.type === "answering") {
         const said = answerText(m.ask, m.decision, m.note, m.answers);
@@ -2079,6 +2070,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const send = (how: SendHow, afterTurn: boolean, given?: string, now = false, yours = false) => {
     const typed = given ?? text;
     const said = typed.trim();
+    if (given === undefined && saving > 0) {   // (a picture or file of it is on its way: once it's in)
+      setGoes({ text, how, afterTurn, now });
+      return;
+    }
+    if (given === undefined && offer.length) {
+      setInfo({ ok: false, message: `Copy the picture${offer.length > 1 ? "s" : ""} to ${chat?.host}, or cancel ${offer.length > 1 ? "them" : "it"}, then send` });
+      return;
+    }
     if (!said) {
       if (how === "enter" && !afterTurn && given === undefined) releaseLast();   // (Enter again in the empty box: the message waiting goes now)
       return;
@@ -2200,6 +2199,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   };
   const sendNow = useRef(send);   // (the message handler's: this render's)
   sendNow.current = send;
+  useEffect(() => {
+    if (!goes || (saving > 0 && goes.text === text)) return;
+    setGoes(null);
+    if (goes.text === text) send(goes.how, goes.afterTurn, undefined, goes.now);   // (else the box changed since: Enter again)
+  }, [goes, saving, text]);
   useEffect(() => {
     if (startNext.current && text.trim() && chat) {
       startNext.current = false;
@@ -3468,7 +3472,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   ) : null;
   const replyBox = (
     <div class={"pane-replybox" + (dragging ? " dropping" : "")}
-      onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+      onDragOver={(e) => {
+        if (!dragsFiles(e)) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
       onDragLeave={() => setDragging(false)}
       onDrop={dropped}>
     <span class="pane-prompt" aria-hidden="true">›</span>
@@ -3649,15 +3657,30 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     </>
   );
   // (a picture pasted or dropped in an SSH host's chat: copied there once you say so; one on its way into the box)
-  const pictureOffer = offer ? (
+  const pictureOffer = offer.length ? (
     <div class="confirm pane-offer">
-      <img src={offer.url} alt="" />
-      <span>Copy this picture to {chat?.host}? {who} there can only open it there.</span>
-      <button type="button" class="btn secondary small" onClick={() => { savePicture(offer); setOffer(null); }}>Copy</button>
-      <button type="button" class="btn secondary small" onClick={() => setOffer(null)}>Cancel</button>
+      {offer.map((p) => <img src={p.url} alt="" />)}
+      <span>Copy {offer.length > 1 ? `these ${offer.length} pictures` : "this picture"} to {chat?.host}? {who} there can only open {offer.length > 1 ? "them" : "it"} there.</span>
+      <button type="button" class="btn secondary small" onClick={() => {
+        for (const p of offer) savePicture(pendingAt(p.at, p.url), p);
+        setOffer([]);
+        reply.current?.focus();
+      }}>Copy</button>
+      <button type="button" class="btn secondary small" onClick={() => {
+        setOffer([]);
+        reply.current?.focus();
+      }}>Cancel</button>
     </div>
   ) : null;
-  const pictureSaving = saving ? <div class="pane-hint">{chat?.host ? `Copying the picture to ${chat.host}…` : "Adding it to your reply…"}</div> : null;
+  const pictureSaving = saving ? (
+    <div class={"pane-hint" + (goes ? " ask-buttons" : "")}>
+      <span>
+        {chat?.host ? `Copying ${saving > 1 ? `${saving} pictures` : "the picture"} to ${chat.host}…` : "Adding it to your reply…"}
+        {goes ? ` Your message is sent once ${saving > 1 ? "they're" : "it's"} in.` : ""}
+      </span>
+      {goes ? <button type="button" class="btn secondary small" title="Don't send it yet" onClick={() => setGoes(null)}>Cancel</button> : null}
+    </div>
+  ) : null;
   // (a / command sent before the chat's commands were read: out of the box, on its way once they are)
   const readingLine = reading ? (
     <div class="pane-hint ask-buttons">

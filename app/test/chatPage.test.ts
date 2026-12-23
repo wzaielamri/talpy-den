@@ -245,6 +245,85 @@ describe("a key does what you'd mean by it", () => {
   });
 });
 
+describe("what you attach to your reply", () => {
+  type Posted = { type: string; id: string; text?: string; path?: string };
+  const reply = () => page.locator("textarea.pane-reply:not(:is(.pane-side, .pane-agent, .commit-box) *)");
+  const say = (m: object) => page.evaluate((x) => window.postMessage(x, "*"), m);
+  const listen = () => page.evaluate(() => {
+    const posts: unknown[] = ((window as unknown as { posts: unknown[] }).posts = []);
+    addEventListener("harness-post", (e) => posts.push((e as CustomEvent).detail));
+  });
+  const posted = (...types: string[]) => page.evaluate((t) => (window as unknown as { posts: Posted[] }).posts.filter((p) => t.includes(p.type)), types);
+  // (files made in the page, pasted or dropped on the box, the event's own clipboard or drag data put on it)
+  const give = (how: "paste" | "drop", names: string[]) => page.evaluate(([kind, all]) => {
+    const box = document.querySelector<HTMLTextAreaElement>("textarea.pane-reply")!, data = new DataTransfer();
+    for (const n of all) data.items.add(new File([n], n, { type: n.endsWith(".png") ? "image/png" : "text/plain" }));
+    box.focus();
+    const event = kind === "paste" ? new Event("paste", { bubbles: true, cancelable: true }) : new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data });
+    if (kind === "paste") Object.defineProperty(event, "clipboardData", { value: data });
+    box.dispatchEvent(event);
+  }, [how, names] as const);
+
+  test("Enter while a picture is being copied waits for it, and says so; another word typed, and it doesn't go by itself", skip, async () => {
+    await show("idle=1&where=background&picture=wait&host=lab");
+    await listen();
+    await reply().fill("What is wrong here?");
+    await give("paste", ["shot.png"]);
+    await page.locator(".pane-offer button", { hasText: "Copy" }).click();
+    assert.ok(await until(async () => (await posted("picture")).length === 1, 3000));
+    await reply().press("Enter");
+    await page.locator(".pane-hint", { hasText: "Your message is sent once it's in" }).waitFor({ timeout: 2000 });
+    assert.deepEqual(await posted("send"), []);
+    await say({ type: "picture", id: (await posted("picture"))[0].id, path: "/x/shot.png", error: "" });
+    assert.ok(await until(async () => (await posted("send")).length === 1, 3000));
+    assert.equal((await posted("send"))[0].text, "What is wrong here? [Image: /x/shot.png] ");
+    assert.equal(await reply().inputValue(), "");
+    // (typed on after Enter: it's in the box, to send with Enter)
+    await give("paste", ["two.png"]);
+    await page.locator(".pane-offer button", { hasText: "Copy" }).click();
+    assert.ok(await until(async () => (await posted("picture")).length === 2, 3000));
+    await reply().press("Enter");
+    await reply().pressSequentially("and ");
+    await say({ type: "picture", id: (await posted("picture"))[1].id, path: "/x/two.png", error: "" });
+    assert.ok(await until(async () => (await reply().inputValue()).includes("/x/two.png"), 3000));
+    await awhile(60);
+    assert.deepEqual((await posted("send")).slice(1).map((m) => m.text), []);
+  });
+
+  test("every picture of a drop goes in, in its order; the others are named as left out; on a host each paste is asked about", skip, async () => {
+    await show("idle=1&where=background&picture=wait");
+    await listen();
+    await give("drop", ["red.png", "notes.txt", "blue.png"]);
+    assert.ok(await until(async () => (await posted("picture")).length === 2, 3000));
+    assert.match(await page.locator(".pane-info").first().innerText(), /^Not added: notes\.txt\. /);
+    const [red, blue] = await posted("picture");
+    await say({ type: "picture", id: blue.id, path: "/x/blue.png", error: "" });
+    await say({ type: "picture", id: red.id, path: "/x/red.png", error: "" });
+    assert.ok(await until(async () => (await reply().inputValue()) === "[Image: /x/red.png] [Image: /x/blue.png] ", 3000), await reply().inputValue());
+    await show("idle=1&where=background&picture=wait&host=lab");
+    await listen();
+    await give("paste", ["one.png"]);
+    await give("paste", ["two.png"]);
+    await page.locator(".pane-offer", { hasText: "Copy these 2 pictures to lab?" }).waitFor({ timeout: 2000 });
+    await page.locator(".pane-offer button", { hasText: "Copy" }).click();
+    assert.ok(await until(async () => (await posted("picture")).length === 2, 3000));
+  });
+
+  test("words dragged onto the box are the text box's own: no drop frame, nothing taken from it", skip, async () => {
+    await show("idle=1&where=background&picture=wait");
+    assert.deepEqual(await page.evaluate(() => {
+      const box = document.querySelector<HTMLTextAreaElement>("textarea.pane-reply")!, data = new DataTransfer();
+      data.setData("text/plain", "week 53");
+      return ["dragover", "drop"].map((kind) => {
+        const e = new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data });
+        box.dispatchEvent(e);
+        return e.defaultPrevented;
+      });
+    }), [false, false]);
+    assert.equal(await page.locator(".pane-replybox.dropping").count(), 0);
+  });
+});
+
 describe("a picture's Open and Save as…", () => {
   // (what the page asked the core for: Open and Save as)
   const listen = () => page.evaluate(() => {

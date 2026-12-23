@@ -530,6 +530,8 @@ window.addEventListener("harness-post", (e: Event) => {
   } else if (m.type === "saveMade") {   // (the save dialog, then: saved, under the box)
     const name = (m as unknown as { path: string }).path.split("/").pop();
     setTimeout(() => send({ type: "result", kind: "saveMade", ok: true, message: `Saved as ~/Downloads/${name}` }), 300);
+  } else if (m.type === "picture" && params.get("picture") === "wait") {
+    // (?picture=wait: a pasted picture still on its way: whoever drives the page says when it's there)
   } else if (m.type === "picture") {
     const id = (m as unknown as { id: string }).id;
     setTimeout(() => send({ type: "picture", id, path: `/home/alice/.cache/talpy-den/images/20261026-1015${id.slice(-2)}.png`, error: "" }), 200);
