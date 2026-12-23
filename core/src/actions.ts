@@ -589,6 +589,8 @@ export class Actions {
     const chatProcess = canEndChat(chat);
     const busy = chat.state !== "idle";
     const inTab = chat.entrypoint === "claude-vscode";
+    // (a usage limit ended its turn while a command it started runs on: idle, but that ends with it)
+    const runsOn = !busy && chat.reason === "background shell";
     let terminal: TerminalHandle | undefined;
     if (chatProcess && hasTurn(chat) && !inTab && chat.pid) {
       const onWindowHost = !!chat.host && chat.host === this.dash.currentHost;
@@ -611,12 +613,16 @@ export class Actions {
             ? "It's working right now: the current step is interrupted, as with the stop button in its tab, and anything it was running stops. The tab keeps the chat and goes on with your next message."
             : chat.state === "waiting"
               ? "It's waiting for you: what it asks is refused, as with the stop button in its tab. The tab keeps the chat and goes on with your next message."
-              : "It's idle, so nothing is interrupted: its Claude process quits. The tab keeps the chat and goes on with your next message."
+              : runsOn
+                ? "Its turn is over, but a command it started still runs in the background, and stops with it: its Claude process quits. The tab keeps the chat and goes on with your next message."
+                : "It's idle, so nothing is interrupted: its Claude process quits. The tab keeps the chat and goes on with your next message."
           : chat.state === "working"
             ? "It's working right now: the current step is cut off and anything it was running stops. Claude quits and its terminal stays open; the chat is kept and shows under Recent chats."
             : chat.state === "waiting"
               ? "It's waiting for you: Claude quits without your answer and its terminal stays open. The chat is kept and shows under Recent chats."
-              : "It's idle, so nothing is interrupted: Claude quits and its terminal stays open. The chat is kept and shows under Recent chats.";
+              : runsOn
+                ? "Its turn is over, but a command it started still runs in the background, and stops with it: Claude quits and its terminal stays open. The chat is kept and shows under Recent chats."
+                : "It's idle, so nothing is interrupted: Claude quits and its terminal stays open. The chat is kept and shows under Recent chats.";
     // (one that keeps going: Stop leaves Keep going on, for the next limit, or turns it off too)
     const kept = keptChat(this.dash.state().status, chat.chatId || chat.sessionId, chat.host);
     const keepOff = "Stop and Turn Keep Going Off";

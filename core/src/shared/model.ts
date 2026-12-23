@@ -37,6 +37,7 @@ export function chatRefOf(s: Session, host?: string): ChatRef {
     cwd: s.cwd,
     kind: s.kind,
     state: s.state,
+    reason: s.reason,
     tmux: !!s.tmux,
     jobId: s.jobId,
     bgStop: !!s.bgStop,

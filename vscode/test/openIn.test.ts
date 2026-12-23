@@ -449,6 +449,26 @@ test("stopping a chat that keeps going asks whether Keep going goes off too", as
   }
 });
 
+test("stopping a chat whose turn a limit ended, a command it started running on, says that ends with it", async () => {
+  const window = vscode.window as unknown as { showWarningMessage: (...a: unknown[]) => Promise<unknown> };
+  const was = window.showWarningMessage;
+  try {
+    for (const entrypoint of ["cli", "claude-vscode"]) for (const [reason, says, not] of [
+      ["background shell", /^Its turn is over, but a command it started still runs in the background, and stops with it: /, /nothing is interrupted/],
+      ["", /^It's idle, so nothing is interrupted: /, /stops with it/],
+    ] as [string, RegExp, RegExp][]) {
+      const { actions } = actionsHere([]);
+      let detail = "";
+      window.showWarningMessage = async (_text: unknown, options: unknown) => void (detail = (options as { detail: string }).detail);
+      await actions.stop({ key: "k", sessionId: "s1", chatId: "c1", profileDir: "work", name: "Fix", state: "idle", reason, kind: "interactive", entrypoint, pid: 42 } as never);
+      assert.match(detail, says);
+      assert.doesNotMatch(detail, not);
+    }
+  } finally {
+    window.showWarningMessage = was;
+  }
+});
+
 test("a chat that isn't running reopens where Click opens says, from its tab or its row too", async () => {
   const { overrides } = await import("./vscode-stub");
   const finished = { key: "k", sessionId: "c1", chatId: "c1", profileDir: "work", name: "c1", cwd: "/proj", kind: "chat", pid: null, openCommand: "cd /proj 2>/dev/null; claude --resume c1" };

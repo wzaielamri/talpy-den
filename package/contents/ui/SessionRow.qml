@@ -35,6 +35,9 @@ RowLayout {
     readonly property var ctxLeft: typeof session.contextLeft === "number" ? session.contextLeft : null
     readonly property real ctxFill: ctxLeft !== null ? 100 - ctxLeft : session.context || 0
     readonly property bool inVscode: session.entrypoint === "claude-vscode"
+    // (Stop ends something: also a command that runs on after a usage limit ended the turn, idle)
+    readonly property bool endsWork: session.state === "working"
+                                     || (session.state === "idle" && session.reason === "background shell")
     // (not when only a background command runs: its turn is over, Ctrl+C would land at its prompt)
     // A background chat at work too: Esc through Claude's background service, as Talpy Chat's Stop
     // (bgStop: on the Claude Code versions that was checked on)
@@ -1294,13 +1297,13 @@ RowLayout {
                       ? i18n("Interrupt “%1”? Like Esc in its terminal: the current step and its subagents stop, and the background chat stays and takes your next message. Or stop it: its process ends, the conversation is kept and claude attach resumes it.", root.escapeHtml(row.session.name))
                       : row.canInterrupt
                       ? i18n("Interrupt “%1”? Like Ctrl+C in its tmux pane, or the stop button in VS Code: the current step and its subagents stop, and the chat stays open there. Or stop it: Claude quits and its terminal stays open.", root.escapeHtml(row.session.name))
-                      : row.canEnd && row.inVscode && row.session.state === "working"
+                      : row.canEnd && row.inVscode && row.endsWork
                       ? i18n("Stop “%1”? It's working right now: the current step is interrupted, as with VS Code's stop button, and anything it was running stops. Its tab keeps the chat and goes on with your next message.", root.escapeHtml(row.session.name))
                       : row.canEnd && row.inVscode && row.session.state === "waiting"
                       ? i18n("Stop “%1”? It's waiting for you: what it asks is refused, as with VS Code's stop button. Its tab keeps the chat and goes on with your next message.", root.escapeHtml(row.session.name))
                       : row.canEnd && row.inVscode
                       ? i18n("Stop “%1”? It's idle, so nothing is interrupted: its Claude process in VS Code quits. Its tab keeps the chat and goes on with your next message.", root.escapeHtml(row.session.name))
-                      : row.canEnd && row.session.state === "working"
+                      : row.canEnd && row.endsWork
                       ? i18n("Stop “%1”? It's working right now: the current step is cut off and anything it was running stops. Claude quits and its terminal stays open; the chat is kept (Recent chats reopens it).", root.escapeHtml(row.session.name))
                       : row.canEnd && row.session.state === "waiting"
                       ? i18n("Stop “%1”? It's waiting for you: Claude quits without your answer and its terminal stays open. The chat is kept (Recent chats reopens it).", root.escapeHtml(row.session.name))

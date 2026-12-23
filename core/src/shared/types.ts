@@ -1393,6 +1393,7 @@ export interface ChatRef {
   cwd?: string;
   kind?: string;
   state?: SessionState;
+  reason?: string; // its row's ("background shell": only a command it started still runs)
   tmux?: boolean;
   jobId?: string | null;
   bgStop?: boolean; // a background chat at work Stop's Esc can interrupt (its row's)

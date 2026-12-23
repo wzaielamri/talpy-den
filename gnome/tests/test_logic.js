@@ -408,6 +408,7 @@ test('stopping: background sessions, and chats with a process; interrupting in t
     eq(L.canInterrupt(session('a', 'working')), false, 'not in tmux');
     eq(L.stopQuestion(session('a', 'idle')).includes('Claude quits and its terminal stays open'), true);
     eq(L.stopQuestion(session('a', 'working')).includes('the current step is cut off'), true);
+    eq(L.stopQuestion(session('a', 'idle', {reason: 'background shell'})).includes('anything it was running stops'), true);
     eq(L.stopQuestion(session('a', 'working', {entrypoint: 'claude-vscode'})).includes("as with VS Code's stop button"), true);
     eq(L.stopQuestion(session('a', 'working', {tmux: true})).startsWith('Interrupt “chat a”?'), true);
     eq(L.stopTip(session('a', 'idle', {entrypoint: 'claude-vscode'}))[0], 'Stop this chat');

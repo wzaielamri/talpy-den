@@ -528,16 +528,18 @@ export function stopTip(session) {
 
 export function stopQuestion(session) {
     const n = session.name;
+    // (a usage limit ended its turn while a command it started runs on: idle, but that stops too)
+    const endsWork = session.state === 'working' || (session.state === 'idle' && session.reason === 'background shell');
     if (canInterrupt(session))
         return fmt("Interrupt “%1”? Like Ctrl+C in its tmux pane, or the stop button in VS Code: the current step and its subagents stop, and the chat stays open there. Or stop it: Claude quits and its terminal stays open.", n);
     if (canEnd(session) && session.entrypoint === 'claude-vscode') {
-        if (session.state === 'working')
+        if (endsWork)
             return fmt("Stop “%1”? It's working right now: the current step is interrupted, as with VS Code's stop button, and anything it was running stops. Its tab keeps the chat and goes on with your next message.", n);
         if (session.state === 'waiting')
             return fmt("Stop “%1”? It's waiting for you: what it asks is refused, as with VS Code's stop button. Its tab keeps the chat and goes on with your next message.", n);
         return fmt("Stop “%1”? It's idle, so nothing is interrupted: its Claude process in VS Code quits. Its tab keeps the chat and goes on with your next message.", n);
     }
-    if (canEnd(session) && session.state === 'working')
+    if (canEnd(session) && endsWork)
         return fmt("Stop “%1”? It's working right now: the current step is cut off and anything it was running stops. Claude quits and its terminal stays open; the chat is kept (Recent chats reopens it).", n);
     if (canEnd(session) && session.state === 'waiting')
         return fmt("Stop “%1”? It's waiting for you: Claude quits without your answer and its terminal stays open. The chat is kept (Recent chats reopens it).", n);
