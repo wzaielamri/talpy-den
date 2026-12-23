@@ -4,10 +4,10 @@
 
 ### New
 
-- Other coding agents (Gemini CLI, Codex, OpenCode, goose, GitHub Copilot, Qwen Code, Mistral Vibe, Kimi Code, pi ACP
-  and the rest of the ACP registry) show on the dashboard with their chats, on this computer, SSH hosts and
-  containers.
-- Talpy Chat works with other agents' chats: their replies, steps, diffs and plans, their permission prompts with
+- Every coding agent in the ACP registry (Codex, Gemini CLI, GitHub Copilot, goose, Kimi Code, Mistral Vibe, OpenCode,
+  pi ACP, Qwen Code and the rest) shows on the dashboard with its chats, as Claude Code does, on this computer, SSH
+  hosts and containers.
+- Talpy Chat works with every agent's chats: their replies, steps, diffs and plans, their permission prompts with
   their own choices and what else they ask, their context left, model and mode pickers, / commands and Review tab. It
   sends them your messages and pictures (one sent while the agent works waits for its turn, and Cancel puts it back in
   the box), Stop and your answers; a notification's Reply… sends there too.
@@ -61,7 +61,7 @@
 - Every agent has the same plain icon, Claude too, on the dashboard, in New Chat and in its chat's title bar.
 - The extension ships `THIRD-PARTY-NOTICES.txt`: each package it bundles (Preact, the ACP SDK, zod and jsdiff) with its
   license and its NOTICE file, and where and when the agent registry's snapshot was taken.
-- Docs: Other coding agents (docs/agents.md) gives each featured agent's command, sign-in and settings, how to give
+- Docs: Coding agents (docs/agents.md) gives each featured agent's command, sign-in and settings, how to give
   an agent a key through Talpy Den's environment, and how to have an SSH host end an agent whose connection was lost
   (`ClientAliveInterval`).
 

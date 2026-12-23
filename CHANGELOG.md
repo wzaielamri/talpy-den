@@ -2,8 +2,20 @@
 
 ## Unreleased
 
-- **Other coding agents** (Gemini CLI, Codex, OpenCode, goose, GitHub Copilot, Qwen Code, Mistral Vibe, Kimi Code, pi ACP and the rest of the ACP registry) show on the dashboard with their chats, on this computer, SSH hosts and containers.
-- **Talpy Chat works with other agents' chats:** their replies, steps, diffs and plans, their permission prompts with their own choices and what else they ask, their context left, model and mode pickers, `/` commands and Review tab. It sends them your messages and pictures (one sent while the agent works waits for its turn, and Cancel puts it back in the box), Stop and your answers; a notification's **Reply…** sends there too.
+### Highlights
+
+- **Every coding agent in one den:** Claude Code, Codex, Gemini CLI, GitHub Copilot, goose, Kimi Code, Mistral Vibe, OpenCode, pi ACP, Qwen Code and the rest of the ACP registry, their chats in one list for each machine: this computer, your SSH hosts and your containers.
+- **New Chat starts any of them the same way:** pick the agent, the machine and the folder, then the model, effort and permission mode. **Add Agent…** goes through installing it and signing in.
+- **Talpy Chat with every agent:** follow a chat, reply, answer its permission prompts and questions, stop it and see what it changed.
+- **Continue With…** goes on with a chat's work in a new chat with another agent, also after a usage limit, with a summary you can edit first.
+- **Your own model servers as agents,** through OpenCode, with their keys in your desktop keyring.
+- **The Recap, Projects, Permissions, Find a Chat and the *Same files* warning** cover every agent, and GitHub Copilot's plan usage shows beside Claude's.
+- **Claude Code's chats:** the videos they make play in Talpy Chat, and moving a chat to another account is safer.
+
+### Every change
+
+- **Every coding agent in the ACP registry** (Codex, Gemini CLI, GitHub Copilot, goose, Kimi Code, Mistral Vibe, OpenCode, pi ACP, Qwen Code and the rest) shows on the dashboard with its chats, as Claude Code does, on this computer, SSH hosts and containers.
+- **Talpy Chat works with every agent's chats:** their replies, steps, diffs and plans, their permission prompts with their own choices and what else they ask, their context left, model and mode pickers, `/` commands and Review tab. It sends them your messages and pictures (one sent while the agent works waits for its turn, and Cancel puts it back in the box), Stop and your answers; a notification's **Reply…** sends there too.
 - **New Chat starts a chat with any agent the same way,** here or on a host, in one window that's the same in the app and VS Code: pick the agent and the machine in its title (your Claude accounts, the agents you added and your model servers, each where it's ready), then the folder, and the model, effort and mode the chat starts with. No Claude Code account is needed.
 - **New Chat starts what it shows:** what you pick stays while machines are still answering, and an agent that can't start anymore says why. An agent that doesn't take the permission mode or the model you picked isn't sent your message: it waits in the reply box.
 - **Add Agent…** (in New Chat, Settings → Agents and VS Code's **⋯** menu) lists the agents, a model server and one more Claude account in one place, then goes through what's left to do on that machine: install it, sign in, ready.
