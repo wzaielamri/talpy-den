@@ -17,7 +17,7 @@
 # Its after-install script is electron-builder's, then, on an upgrade or a reinstall, marks the core's service for a
 # restart in the running user managers (build/rpm-after-install.tpl).
 # Nothing under /usr/share/plasma, /usr/share/gnome-shell or a home: the Plasma widget, install.sh and VS Code's
-# extension keep their own files. electron-builder fetches its fpm and Electron's zip as it builds, and needs rpmbuild
+# extension keep their own files. electron-builder fetches its fpm as it builds, and needs rpmbuild
 # (rpm-build) and, for that fpm's Ruby, libcrypt.so.1 (libxcrypt-compat): docs/development.md. test/rpm.test.ts checks
 # the units and, given TALPY_DEN_RPM, the built rpm.
 appId: org.wzaielamri.talpyden.app
@@ -35,6 +35,11 @@ extraResources:
     to: core
   - from: dist/licenses
     to: licenses
+# Electron itself: npm's, which its install.js checked against the checksums in the npm package (package-lock.json pins
+# that); npm run rpm and npm run deb run install.js first. electron-builder's own download would be checked only against
+# the list in the same GitHub release. It's copied: node_modules' keeps its fuses. test/rpm.test.ts and deb.test.ts
+# compare the built packages' files with it
+electronDist: node_modules/electron/dist
 # The packaged Electron's fuses (the tests' npm Electron keeps its own: Playwright needs its inspector). RunAsNode
 # stays on for the core's service. Off: --inspect and NODE_OPTIONS, which would open a debugger's TCP port (no port,
 # as docs/privacy.md says) or change how the core runs; file: URLs' extra privileges (the pages are talpy:'s). The app

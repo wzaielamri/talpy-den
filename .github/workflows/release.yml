@@ -108,10 +108,10 @@ jobs:
           # app's licences folder is: left out of the check)
           rm vsix/extension/THIRD-PARTY-NOTICES.txt
           python3 tools/check_public.py vsix
-      # The app's rpm and deb (app/: npm run rpm, npm run deb; electron-builder fetches its fpm and Electron's zip as it
-      # builds; the rpm needs rpmbuild, Ubuntu's rpm package, the deb ar, binutils', and the rpm's checks rpm2cpio and
-      # cpio). Electron's binary in node_modules only for the packages' checks, which compare the packaged Electron's
-      # fuses with it
+      # The app's rpm and deb (app/: npm run rpm, npm run deb; electron-builder fetches its fpm as it builds; the rpm needs
+      # rpmbuild, Ubuntu's rpm package, the deb ar, binutils', and the rpm's checks rpm2cpio and cpio). Electron is
+      # node_modules' (electron-builder.yml's electronDist), which install.js checks against the npm package's
+      # checksums; the packages' checks compare their files with it
       - name: The app's rpm and deb
         working-directory: app
         run: |
