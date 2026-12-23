@@ -116,6 +116,15 @@ test("Add a Model Server: empty as it opens, Enter in any of its fields adds it,
   assert.ok(await field("Address").evaluate((f) => f === document.activeElement), "the keyboard is back in it, to correct it");
   await field("Name").press("Enter");
   assert.deepEqual(await posts(), ["agentServers add"], "from Name");
+  // (the core lost as it saves: the next one's list isn't its answer)
+  await told("agentServers", { busy: true });
+  await page.evaluate(() => postMessage({ type: "readAgain" }, "*"));
+  await told("agentServers", {});
+  assert.match((await inBox(".add-agent-said.error").textContent())!, /^Talpy Den restarted .* Add it again if it isn't listed\.$/);
+  assert.equal(await field("Address").inputValue(), "https://lab.example.org/v1");
+  await posts();
+  await field("Name").press("Enter");
+  assert.deepEqual([await posts(), await inBox(".add-agent-said").textContent()], [["agentServers add"], ""]);
 });
 
 // VS Code's Agents page (Agents…, Add Agent…): the same page alone in its tab, no Settings around it; Add Agent… asked

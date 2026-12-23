@@ -29,6 +29,7 @@ VS Code panel runs no status line), it has Claude Code fetch it, the way
 """
 
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -416,6 +417,10 @@ def write_claude_settings(path, data, was=False):
     return write_atomic(path, settings_json(data), was=was)
 
 
+# A file system without hard links (exFAT, some network and container volumes) refuses one with one of these.
+NO_LINKS = (errno.EPERM, errno.EOPNOTSUPP, errno.ENOTSUP, errno.ENOSYS, errno.EMLINK)
+
+
 def write_atomic(path, data, mode=None, times=None, new=False, was=False):
     """Write data (bytes) as path in one go, safely in a folder whose content
     isn't yours alone (a project, a repository: it can ship links): through
@@ -448,8 +453,14 @@ def write_atomic(path, data, mode=None, times=None, new=False, was=False):
             os.unlink(tmp)
             return False
         if new:
-            os.link(tmp, path)
-            os.unlink(tmp)
+            try:
+                os.link(tmp, path)
+                os.unlink(tmp)
+            except OSError as exc:
+                if exc.errno not in NO_LINKS:
+                    raise
+                os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))  # (its name, taken for it)
+                os.replace(tmp, path)
         else:
             os.replace(tmp, path)
     except BaseException:
@@ -10191,7 +10202,8 @@ def git_root(folder):
 # folder with a HEAD, objects/ and refs/ for a repository: one among a clone's files brings such settings along. So
 # Talpy Den's git calls run in the folder that has the .git, never in a file's own, take only a .git for a repository
 # (git before 2.38 doesn't know that setting) and start no file watcher.
-GIT_SETTINGS = ("-c", "safe.bareRepository=explicit", "-c", "core.fsmonitor=false")
+GIT_COMMITTING = ("-c", "core.fsmonitor=false")
+GIT_SETTINGS = ("-c", "safe.bareRepository=explicit", *GIT_COMMITTING, "-c", "core.hooksPath=/dev/null")
 # (one that only reads runs no hook either and fetches nothing: what a partial clone lacks isn't there; the second for
 # git before 2.44)
 GIT_READING = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "GIT_OPTIONAL_LOCKS": "0"}
@@ -10200,10 +10212,11 @@ GIT_READING = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "GIT_OPTIONAL
 def git(top, *args, data=None, timeout=20, reading=True, literal=True):
     """(exit code, stdout, stderr) of git in top (git_root's or git_top's), the code None when it didn't run. Paths are
     names, not patterns (literal=False for a command that takes none and refuses the option: check-ignore). reading:
-    False for one that makes a commit, with the repository's hooks, as when you type it."""
+    False for one that makes a commit, with the repository's hooks, as when you type it (one may use a bare repository:
+    git hands its settings on to them)."""
     import shutil
     import subprocess
-    command = ["git", *GIT_SETTINGS, *(("-c", "core.hooksPath=/dev/null") if reading else ()),
+    command = ["git", *(GIT_SETTINGS if reading else GIT_COMMITTING),
                *(("--literal-pathspecs",) if literal else ()), "-C", str(top), *args]
     if not shutil.which("git"):
         return None, b"", b"git isn't installed"
@@ -13095,9 +13108,15 @@ def kept_on(cache_root, host=""):
     cleans up, as kept on this computer: starred, keeping going, a queued
     go-on or plan. OSError when one of KEPT_FILES is there but can't be read:
     what stays isn't known then, and nothing may go."""
+    state = state_dir(cache_root)
     for name in KEPT_FILES:
-        path = state_dir(cache_root) / name
-        if not isinstance(read_json(path), dict) and os.path.lexists(str(path)):
+        path = state / name
+        if not os.path.lexists(path) and not os.path.exists(state / (STATE_MOVED if name in STATE_FILES else STATE_MOVED_LISTS)):
+            path = cache_root / name  # (it couldn't be moved)
+            unread = name in STATE_FILES or not isinstance(read_json(path, link=False), dict)
+        else:
+            unread = not isinstance(read_json(path), dict)
+        if unread and os.path.lexists(path):
             raise OSError(f"what you starred, hid or keep going can't be read ({path}): nothing was deleted")
     # (and what an older version beside this one starred since: that can only keep more)
     chats, plans = (set().union(*(starred_of(load_stars(cache_root, older), host)[kind] for older in (False, True)))
@@ -14411,6 +14430,7 @@ def move_to_state(cache_root, state):
         fcntl.flock(fd, fcntl.LOCK_EX)
         if os.path.exists(state / STATE_MOVED_LISTS):
             return
+        failed = set()  # (one that couldn't be read or written: its mark waits, and the next check tries again)
         for name in there:
             if name in STATE_FILES and os.path.exists(state / STATE_MOVED):  # (moved while this one waited)
                 continue
@@ -14420,14 +14440,19 @@ def move_to_state(cache_root, state):
                     data = read_plain(old, OWN_JSON_MAX, link=False)  # (a plain file only, as one of ours is)
                     if data is not None:
                         write_atomic(new, data, 0o600, new=True)
+                    elif stat.S_ISREG(os.lstat(old).st_mode) and os.lstat(old).st_size <= OWN_JSON_MAX:
+                        raise OSError("it can't be read")
                 if name not in STATE_LISTS:
                     os.unlink(old)
-            except OSError:
+            except FileNotFoundError:  # (gone meanwhile)
                 pass
+            except OSError:
+                failed.add(name)
         note_root(cache_root, state)
         leave_behind(cache_root)
-        for mark in (STATE_MOVED, STATE_MOVED_LISTS):
-            os.close(os.open(str(state / mark), os.O_CREAT | os.O_WRONLY, 0o600))
+        for mark, moved in ((STATE_MOVED, STATE_FILES), (STATE_MOVED_LISTS, STATE_LISTS)):
+            if not failed.intersection(moved):
+                os.close(os.open(str(state / mark), os.O_CREAT | os.O_WRONLY, 0o600))
     except OSError:
         pass
     finally:
@@ -14455,13 +14480,25 @@ def leave_behind(cache_root):
         pass
 
 
+def state_refused(state, exc):
+    """What to say when the state folder can't be written: a program run with sudo made ~/.local/state first, so it's
+    root's, or it's read-only."""
+    why = f"Talpy Den can't write to its folder {short_path(state, Path.home())} ({exc.strerror or exc})"
+    if exc.errno not in (errno.EACCES, errno.EPERM):
+        return why
+    return f'{why}. If it isn\'t yours, take it back: sudo chown -R "$USER" {shlex.quote(str(state.parent))}'
+
+
 @contextlib.contextmanager
 def own_lock(cache_root, name, wait=True):
     """Held (with) while name's file is read, changed and written: every copy of Talpy Den does. In the state folder,
     never the cache. wait: for the one that holds it; else whether it's held now is what with gives."""
     state = state_dir(cache_root)
-    private_dir(state)
-    fd = os.open(str(state / (name + ".lock")), os.O_CREAT | os.O_RDWR | getattr(os, "O_CLOEXEC", 0), 0o600)
+    try:
+        private_dir(state)
+        fd = os.open(str(state / (name + ".lock")), os.O_CREAT | os.O_RDWR | getattr(os, "O_CLOEXEC", 0), 0o600)
+    except OSError as exc:
+        raise OSError(state_refused(state, exc)) from exc
     try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
@@ -14511,7 +14548,11 @@ def kept_list(cache_root, name, older=False):
     """One of STATE_LISTS: {} when there's none. older: the cache's, which a
     version before 2.0 still in use beside this one (a desktop widget's is
     updated on its own) shows, changes and cleans up old chats by."""
-    data = read_json(cache_root / name, OWN_JSON_MAX, link=False) if older else read_json(state_dir(cache_root) / name)
+    if not older:
+        state = state_dir(cache_root)
+        # (the cache's as long as it couldn't be moved: the state folder can't be written, the disk is full)
+        older = not os.path.lexists(state / name) and not os.path.exists(state / STATE_MOVED_LISTS)
+    data = read_json(cache_root / name, OWN_JSON_MAX, link=False) if older else read_json(state / name)
     return data if isinstance(data, dict) else {}
 
 
@@ -17335,7 +17376,9 @@ def stdin_texts(args, flags, stream=None):
         return None
     if not isinstance(given, dict) or not given or any(k not in flags or not isinstance(v, str) for k, v in given.items()):
         return None
-    return [a for a in args if a != "--stdin-texts"] + [part for k, v in given.items() for part in (k, v)]
+    # (half an emoji, where a text was cut, becomes a "?": no program could be given it)
+    return [a for a in args if a != "--stdin-texts"] + [
+        part for k, v in given.items() for part in (k, v.encode("utf-8", "replace").decode())]
 
 
 def main(argv=None):

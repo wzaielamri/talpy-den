@@ -42,12 +42,16 @@ export function ModelServers({ shown, names, told, post, fileBroken, openCode, o
     seen.observe(el);
     return () => seen.disconnect();
   }, [shown]);
-  useReadAgain(!!shown, () => asked.current === shown?.at && post({ type: "agentServers", act: "load" })); // (as the agents)
   const [local, setLocal] = useState<LocalAddresses | null>(null);
   const busy = !!told?.busy || fileBroken; // (an edit writes the setting: off while the file can't be read)
   const checking = !told || told.checking;
   // (what you typed goes once it's saved: its own Save, not another act on your servers that ends meanwhile)
   const saving = useRef<"asked" | "busy" | null>(null);
+  // (as the agents; a save under way then may not have been one: what you typed stays, to save again)
+  useReadAgain(!!shown, () => {
+    saving.current = null;
+    if (asked.current === shown?.at) post({ type: "agentServers", act: "load" });
+  });
   useEffect(() => {
     if (busy) return void (saving.current &&= "busy");
     if (saving.current !== "busy") return;
@@ -74,7 +78,7 @@ export function ModelServers({ shown, names, told, post, fileBroken, openCode, o
             {lines?.problem ? <div class="agent-card-line error" role="alert">{lines.problem}</div> : null}
             {lines?.note ? <div class="agent-card-line">{lines.note}</div> : null}
             {s?.options && s.starts && s.options.models.length ? (
-              <OptionChips id={`agent-${key}`} name={name} entry={{ options: s.options, starts: s.starts, starred: s.starred ?? [] }}
+              <OptionChips id={`agent-${key}`} name={name} entry={{ options: s.options, starts: s.starts, starred: s.starred ?? [], recent: s.recent }}
                 onPick={(kind, value) => choose({ act: "startsWith", key, kind, value })} onStar={(model, on) => choose({ act: "star", key, model, on })} />
             ) : null}
             <div class="setting-item-actions">

@@ -1610,13 +1610,13 @@ export type AgentAct = "add" | "remove" | "signIn" | "signOut" | "allow" | "revo
 // ("command": Install…), else its install page ("page": Install Page), else neither (null); signedIn: as it last said
 // there (null: not known); signOut: it can sign out there (its process there said so); ready: New Chat can start it there;
 // installShown: its maker's install command, as the terminal shows it; for one added: what its chats there can start
-// with, as it last said (options), what new ones start with (starts), its starred models
+// with, as it last said (options), what new ones start with (starts), its starred models, those its chats used last (recent)
 export interface AgentRow {
   id: string; name: string; version: string; license: string; description: string; featured: boolean;
   added: boolean; found: string; ask: boolean; askWhy?: string; command: string; own: string[];
   runner: { kind: "npx" | "uvx"; shown: string; allowed: boolean; found: boolean } | null;
   install: "command" | "page" | null; installShown?: string; signedIn: boolean | null; signOut?: true; ready: boolean;
-  options?: AgentOptions; starts?: StartsWith; starred?: string[];
+  options?: AgentOptions; starts?: StartsWith; starred?: string[]; recent?: string[];
   usage?: AgentUsage; // (its plan's, where the machine says it)
 }
 
@@ -1647,7 +1647,7 @@ export interface OpenCodeThere { own: string; copy: string; installing: boolean;
 export interface ServerRow {
   id: string; name: string; url: string; local?: "ollama" | "lmstudio" | "llamacpp"; key: string; models: string[] | null; problem: string;
   left?: number;
-  agent?: string; options?: AgentOptions; starts?: StartsWith; starred?: string[];
+  agent?: string; options?: AgentOptions; starts?: StartsWith; starred?: string[]; recent?: string[];
 }
 
 // The big Talpy's games (vendor/talpy/games.mjs): the scored ones keep a best
@@ -1693,7 +1693,7 @@ export type HostMessage =
   // the last act came to (said) and the agent it was on (saidOn: its row shows it), why the search failed (problem);
   // OpenCode there for your model servers (opencode: your own's path, else Talpy Den's copy's, as found; installing:
   // Install Talpy Den's Copy runs there; said: what it came to): core/src/agents/agentsPage.ts)
-  | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; newChatAgent: string; claude: { starts: StartsWith; starred: string[]; install: string };
+  | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; newChatAgent: string; claude: { starts: StartsWith; starred: string[]; recent?: string[]; install: string };
       servers: { key: string; name: string }[]; checking: boolean; busy: string | null; doing?: string;
       registry: { version: string; date: string }; said?: string; saidOn?: string; problem?: string; opencode: OpenCodeThere }
   // (its model servers: yours, then the local ones found; where those are looked for; keyring: the desktop keyring

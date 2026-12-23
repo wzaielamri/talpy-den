@@ -1998,7 +1998,7 @@ export class AcpHost implements Disposable {
     const step = (toolCallId ? chat.state.tools.get(toolCallId) : undefined) ?? stepAsked(call, chat.state.cwd, now);
     const diff = step ? askLines(step, chat.state.cwd) : [];
     // (what it asks with as the ask itself has it, whole, where it does: a step's is kept cut)
-    const asked = askedWith(step?.title ?? "", step?.kind ?? "", call?.rawInput ?? step?.input, diff.length > 0);
+    const asked = askedWith(step?.title ?? "", step?.kind ?? "", call?.rawInput ?? step?.input, diff.length > 0, chat.state.cwd);
     const ask: AcpAsk = {
       id: randomUUID(),
       chatKey: chat.key,

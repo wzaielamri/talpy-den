@@ -1356,6 +1356,16 @@ test("New Chat opens on the agent and account used last, with what that chat sta
   assert.deepEqual(opened(), ["Gemini CLI", "lab"]);
   const gemini = forms.at(-1)!.entries.find((e) => e.agent === "acp:gemini")!;
   assert.deepEqual([gemini.starts, gemini.recent], [{ model: "pro", effort: "", mode: "" }, ["pro"]], "its mode was that chat's alone");
+  // (a model only another machine's agent has isn't what the next one here starts with, and is kept)
+  kept.note("", "acp:gemini", [option("model", "model", "flash")], false);
+  kept.note("lab", "acp:gemini", [option("model", "model", "ultra")], false);
+  app.fake.values.set("agentStartsWith", { gemini: { model: "flash" } });
+  await start((f) => idOf(f, "acp:gemini", "lab"));
+  const onLab = () => forms.at(-1)!.entries.find((e) => e.id === "lab\tacp:gemini")!.starts.model;
+  assert.deepEqual([onLab(), app.fake.values.get("agentStartsWith")], ["", { gemini: { model: "flash" } }]);
+  app.fake.values.set("agentStartsWith", { gemini: { model: "of-your-own" } });
+  await app.actions.newChat();
+  assert.equal(onLab(), "of-your-own");
   await app.actions.newChat(undefined, "");
   assert.deepEqual(opened(), ["Claude (personal)", ""], "asked for here");
   // (lab answers once the dialog is open on the last one used here: it stays there, neither lab's nor the default account)
@@ -1570,7 +1580,7 @@ test("goose set to an Ollama model starts with that model alone: Ollama not answ
   assert.deepEqual(await started(["qwen2.5-coder"]), [[["", "ollama", "qwen2.5-coder"]], [], ""]);
   assert.deepEqual(await started(null), [[], ["goose wasn't started: Ollama isn't answering on this computer, and its model qwen2.5-coder runs there. Your message is kept for the next New Chat."], "Read the notes"]);
   assert.deepEqual(await started(["llama3"]), [[], ["goose wasn't started: Ollama on this computer has no model qwen2.5-coder anymore. Pick another model. Your message is kept for the next New Chat."], "Read the notes"]);
-  assert.deepEqual(await started(["qwen2.5-coder"], "lab"), [[], ["goose wasn't started: its model qwen2.5-coder runs in Ollama on this computer. Pick another model for goose on lab. Your message is kept for the next New Chat."], "Read the notes"]);
+  assert.deepEqual(await started(["qwen2.5-coder"], "lab"), [[["", undefined, undefined]], [], ""], "New Chat offers goose's own default there");
 });
 
 // The app and a VS Code window may share one core (one agents' host), each with its own talpyDen.modelServers: a model

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import type { AcpAgentId } from "../../agents";
 import { agentKeyOf } from "../../agents";
 import { readObjectFile, updateObjectFile } from "../../app/stateFile";
-import type { AgentOptions, Choice, OptionKind } from "../../shared/agentOptions";
+import { type AgentOptions, type Choice, listOf, OPTION_KINDS, type OptionKind, type StartsWith } from "../../shared/agentOptions";
 import { MODELS_MAX, type ChatConfigOption } from "./chat";
 import { providerOf, serverIdOf } from "./opencode";
 import { OPTIONS_FILE } from "./recordsPath";
@@ -66,6 +66,22 @@ export class KeptOptions {
   of(machine: string, agent: AcpAgentId, all = this.all()): AgentOptions {
     const list = (kind: OptionKind) => choicesOf(kind, all[entryKey(machineOf(machine, agent, kind), agent)]?.[kind]);
     return { models: list("model"), efforts: list("effort"), modes: list("mode") };
+  }
+
+  /** What an agent's next chat on a machine starts with, of what's kept for it (one for every machine): a choice that
+   * another machine's agent lists and the one here (own: its choices) doesn't, as a provider set up there or this
+   * computer's Ollama, is left to its own default here. One no list has stays: you wrote it in the settings */
+  startsOn(machine: string, agent: AcpAgentId, starts: Readonly<StartsWith>, own: AgentOptions, all = this.all()): StartsWith {
+    const others = Object.entries(all).filter(([key]) => key.startsWith(`${agentKeyOf(agent)}\t`) && key !== entryKey(machine, agent));
+    const has = (list: readonly Choice[], v: string) => list.some((c) => c.value === v);
+    const next = { ...starts };
+    for (const kind of OPTION_KINDS) {
+      const [v, list] = [starts[kind], listOf(own, kind)];
+      if (!v || has(list, v)) continue;
+      const elsewhere = others.some(([, kept]) => has(choicesOf(kind, kept?.[kind]), v));
+      if ((elsewhere && list.length) || (machine && kind === "model" && agent === "acp:goose" && v.startsWith(OLLAMA))) next[kind] = "";
+    }
+    return next;
   }
 
   all(): Record<string, Kept> {

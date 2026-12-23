@@ -1191,7 +1191,7 @@
                 "Claude's default"
               ],
               "default": "opus",
-              "markdownDescription": "The model new chats in a terminal or in the background start with (`claude --model`; the Agents page sets it too). Not for a Claude Code panel: that has its own model setting.",
+              "markdownDescription": "The model new chats in a terminal or in the background start with (`claude --model`; New Chat… and the Agents page set it too). Not for a Claude Code panel: that has its own model setting.",
               "order": 4
             },
             "talpyDen.newChatEffort": {
@@ -1216,7 +1216,7 @@
                 "Claude's default"
               ],
               "default": "xhigh",
-              "markdownDescription": "The reasoning effort new chats in a terminal or in the background start with (`claude --effort`; the Agents page sets it too). **Ultracode** is Extra high effort with ultracode on.",
+              "markdownDescription": "The reasoning effort new chats in a terminal or in the background start with (`claude --effort`; New Chat… and the Agents page set it too). **Ultracode** is Extra high effort with ultracode on.",
               "order": 5
             },
             "talpyDen.newChatMode": {
@@ -1241,7 +1241,7 @@
                 "Claude's default"
               ],
               "default": "",
-              "markdownDescription": "The permission mode new chats in a terminal or in the background start in (`claude --permission-mode`; the Agents page sets it too, Shift+Tab in the chat changes it). A background chat can start in auto mode or bypass permissions only once you turned that on in a terminal.",
+              "markdownDescription": "The permission mode new chats in a terminal or in the background start in (`claude --permission-mode`; the Agents page sets it too, and New Chat… any but one that goes ahead without asking; Shift+Tab in the chat changes it). A background chat can start in auto mode or bypass permissions only once you turned that on in a terminal.",
               "order": 6
             },
             "talpyDen.diffSideBySide": {

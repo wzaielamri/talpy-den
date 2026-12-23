@@ -612,7 +612,7 @@ def main(argv=None):
             result = remove_setup()
         else:
             sys.exit(__doc__)
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         result = {"ok": False, "message": str(exc)}
     print(json.dumps(result))
 

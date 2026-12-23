@@ -2704,11 +2704,12 @@ esac
         # (its words on jump.py's own command line are the widgets' way; the core gives them on stdin)
         self.reachable("aaa")
         env = {**os.environ, "HOME": self.tmp.name, "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}"}
-        for args, text in ((["--device", "aaa", "--stdin-texts"], json.dumps({"--phone": "fix-parser needs you"})), (["--phone", "in words"], "")):
+        for args, text in ((["--device", "aaa", "--stdin-texts"], json.dumps({"--phone": "fix-parser needs you"})), (["--phone", "in words"], ""),
+                           (["--stdin-texts"], json.dumps({"--phone": "cut in an emoji \ud83d"}))):
             r = subprocess.run([sys.executable, "-I", "-B", str(CODE / "jump.py"), *args], input=text, stdout=subprocess.PIPE,
                                universal_newlines=True, env=env, timeout=30)
             self.assertEqual(json.loads(r.stdout), {"ok": True, "message": "Sent to Phone"})
-        self.assertEqual(self.pings(), ["aaa|fix-parser needs you", "aaa|in words"])
+        self.assertEqual(self.pings(), ["aaa|fix-parser needs you", "aaa|in words", "aaa|cut in an emoji ?"])
         r = subprocess.run([sys.executable, "-I", "-B", str(CODE / "jump.py"), "--phone-targets"], stdout=subprocess.PIPE,
                            universal_newlines=True, env=env, timeout=30)
         self.assertEqual(json.loads(r.stdout)["devices"], [{"id": "aaa", "name": "Phone", "reachable": True}])

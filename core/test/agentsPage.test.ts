@@ -194,9 +194,11 @@ test("what new chats start with, for Claude and an agent added alike: the defaul
   fake.values.set("agents", { "codex-acp": true });
   const offers = new KeptOptions(stateDir);
   offers.noteModels("acp:codex-acp", ["model-a", "model-b"]);
+  await fake.state.update("talpyDen.modelsUsed", { "codex-acp": ["model-b"], "claude-code": ["opus"] });
   const act = async (m: object) => lastAgents(await hear({ type: "agentsPage", host: null, ...m }));
   let t = await act({ act: "load" });
   assert.deepEqual(row(t, "codex-acp").options?.models.map((c) => c.value), ["", "model-a", "model-b"]);
+  assert.deepEqual([row(t, "codex-acp").recent, t.claude.recent], [["model-b"], ["opus"]], "used last");
   t = await act({ act: "default", key: "codex-acp" });
   assert.deepEqual([fake.values.get("newChatAgent"), t.newChatAgent], ["codex-acp", "codex-acp"]);
   t = await act({ act: "startsWith", key: "codex-acp", kind: "model", value: "model-b" });
@@ -403,9 +405,9 @@ test("model servers: a key kept in the keyring alone, never told or written; its
   const s = lastServers(after);
   assert.deepEqual(lastAgents(after).servers, [{ key: `server-${serverId(url)}`, name: "Work models (OpenCode)" }], "the page's cards named again, with it");
   assert.deepEqual(fake.values.get("modelServers"), [{ name: "Work models", url }]);
-  const { options, starts, starred, ...server } = s.servers[0];
+  const { options, starts, starred, recent, ...server } = s.servers[0];
   assert.deepEqual([server, s.servers.length], [{ id: serverId(url), name: "Work models", url, key: "stored", models: ["m-large", "m-small"], problem: "", agent: `server-${serverId(url)}` }, 1]);
-  assert.deepEqual([options?.models.map((c) => c.value), starts, starred], [["", "m-large", "m-small"], { model: "", effort: "", mode: "" }, []], "an agent as any other: what its new chats can start with");
+  assert.deepEqual([options?.models.map((c) => c.value), starts, starred, recent], [["", "m-large", "m-small"], { model: "", effort: "", mode: "" }, [], []], "an agent as any other: what its new chats can start with");
   assert.equal(k.held.get(serverId(url)), KEY);
   assert.deepEqual(fetched.filter((f) => f.url === `${url}/models`).map((f) => f.auth), [true]);
   const everything = JSON.stringify([told, [...fake.values], fake.recorded]);

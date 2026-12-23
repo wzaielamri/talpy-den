@@ -9301,7 +9301,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   left: 0;
   z-index: 1;
   width: max-content;
-  min-width: max(100%, 180px);
+  min-width: max(100%, min(180px, calc(100cqw - 16px)));
   max-width: min(420px, calc(100cqw - 32px));
   max-height: min(300px, 50cqh);
   display: flex;
@@ -9510,7 +9510,7 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
     max-width: calc(100vw - 34px);
   }
 
-  .new-chat .nc-menu-label {
+  .nc-menu-label {
     overflow-wrap: anywhere;
     white-space: normal;
   }

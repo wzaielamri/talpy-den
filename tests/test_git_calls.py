@@ -153,6 +153,19 @@ class GitCallsTests(PaneFixture):
         self.assertTrue(self.cli("--commit", SID, "--message", "Notes")["ok"])
         self.assertEqual(self.ran.read_text().strip(), os.path.realpath(str(self.folder)))
 
+    def test_a_hook_of_yours_that_uses_a_bare_repository(self):
+        # (git hands the settings it was given on to its hooks: with bare ones refused, a mirror beside it stayed behind)
+        shutil.rmtree(str(self.folder))
+        self.repository(self.folder, notes_md="one\n")
+        mirror = self.home / "mirror.git"
+        self.git(self.home, "clone", "-q", "--bare", str(self.folder), str(mirror))
+        hook = self.folder / ".git/hooks/pre-commit"
+        write(hook, '#!/bin/sh\nunset GIT_DIR GIT_INDEX_FILE\ncd "%s" && git rev-parse HEAD > "%s"\n' % (mirror, self.ran))
+        hook.chmod(0o755)
+        self.chat_that_changed(self.folder / "notes.md")
+        self.assertTrue(self.cli("--commit", SID, "--message", "Two")["ok"])
+        self.assertEqual(self.ran.read_text().strip(), self.git(mirror, "rev-parse", "HEAD"))
+
     def test_the_files_of_a_folder_in_a_repository(self):
         shutil.rmtree(str(self.folder))
         self.repository(self.folder, readme_md="x\n", _gitignore="built/\n*.log\n", **{"src/a_py": "x\n", "src/deep/b_py": "x\n"})

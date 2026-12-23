@@ -1,5 +1,6 @@
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import contextlib
+import errno
 import importlib.util
 import io
 import json
@@ -2114,6 +2115,47 @@ class StateTests(Fixture):
         self.assertIn("a-plan", json.loads((self.cache / "hidden.json").read_text())["plans"])
         td.show_hidden(self.cache, "plans")
         self.assertEqual((td.load_hidden(self.cache)["plans"], td.load_hidden(self.cache, older=True)["plans"]), ({}, {}))
+
+    def test_they_move_on_a_disk_without_hard_links_too(self):
+        write(self.cache / "stars.json", {"chats": [{"id": "abcdef12", "host": ""}], "plans": []})
+        with mock.patch.object(os, "link", side_effect=OSError(errno.EPERM, "Operation not permitted")):
+            state = td.state_dir(self.cache)
+            with self.assertRaises(FileExistsError):
+                td.write_atomic(state / "stars.json", b"{}", new=True)
+        os.unlink(self.cache / "stars.json")
+        self.assertEqual([c["id"] for c in td.load_stars(self.cache)["chats"]], ["abcdef12"])
+        self.assertEqual([p.name for p in state.iterdir() if p.name.endswith(".tmp")], [])
+
+    def test_what_couldnt_be_moved_still_counts_and_moves_later(self):
+        write(self.cache / "stars.json", {"chats": [{"id": "abcdef12", "host": ""}], "plans": []})
+        with mock.patch.object(td, "write_atomic", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            state = td.state_dir(self.cache)
+        self.assertFalse((state / "stars.json").exists() or (state / ".moved-lists").exists())
+        self.assertEqual([c["id"] for c in td.load_stars(self.cache)["chats"]], ["abcdef12"])
+        self.assertEqual(td.kept_on(self.cache), ({"abcdef12"}, set()))
+        text = (self.cache / "stars.json").read_text()
+        write(self.cache / "stars.json", "{")
+        with self.assertRaisesRegex(OSError, "can't be read"):   # (what's starred isn't known: the cleanup deletes nothing)
+            td.kept_on(self.cache)
+        write(self.cache / "stars.json", text)
+        td._STATE.clear()  # (the next check)
+        td.state_dir(self.cache)
+        self.assertTrue((state / "stars.json").exists() and (state / ".moved-lists").exists())
+
+    @unittest.skipIf(os.geteuid() == 0, "as root a folder's mode doesn't stop a write")
+    def test_a_state_folder_that_isnt_yours_says_so(self):
+        write(self.cache / "stars.json", {"chats": [{"id": "abcdef12", "host": ""}], "plans": []})
+        above = Path(self.tmp.name) / "state"
+        above.mkdir()
+        above.chmod(0o555)
+        try:
+            self.assertEqual([c["id"] for c in td.load_stars(self.cache)["chats"]], ["abcdef12"])
+            with self.assertRaises(OSError) as refused:
+                td.change_stars(self.cache, "chats", "beef0123")
+        finally:
+            above.chmod(0o755)
+        self.assertRegex(str(refused.exception), r"^Talpy Den can't write to its folder .*state/cache \(Permission denied\)\. "
+                                                 r"If it isn't yours, take it back: sudo chown -R \"\$USER\" .*state$")
 
     def test_nothing_in_the_cache_names_a_program_or_a_hosts_command(self):
         planted = self.cache / "x"

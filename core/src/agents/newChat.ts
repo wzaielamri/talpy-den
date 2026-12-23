@@ -176,11 +176,12 @@ export class AgentChats {
     const all = kept.all();
     return search.offers().filter((o) => o.id === o.agent && (o.ready || (o.agent === asked?.agent && o.machine === asked.machine))).map((o) => {
       const key = agentKeyOf(o.agent);
+      const options = this.optionsOf(search, o, kept, all);
       return {
         id: entryId(o.machine, o.id), agent: o.agent, name: o.name, machine: o.machine, isDefault: settings.newChatAgent() === key,
         ...(o.command ? { command: commandShown(o.command) } : {}), ...(o.ready ? {} : o.looking ? { problem: o.why, pending: true as const } : { problem: search.whyNotOn(o.id, o.machine) }),
         account: this.accountOf(o.machine, first?.host === o.machine ? first.folder : undefined),
-        options: this.optionsOf(search, o, kept, all), starts: settings.startsWith(key), starred: settings.starredModels(key), recent: modelsUsed(this.p.host, key),
+        options, starts: kept.startsOn(o.machine, o.agent, settings.startsWith(key), options, all), starred: settings.starredModels(key), recent: modelsUsed(this.p.host, key),
       };
     });
   }

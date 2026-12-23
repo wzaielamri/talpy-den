@@ -55,7 +55,7 @@ import { vsCodeDataFolders } from "./acp/vscodeCopilot";
 import { FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
 import { stateDirOf } from "./acp/recordsPath";
 import { checkUrl, fetchJsonWith, findLocalServers, isLoopback, listModels, LOCAL_NAMES, serverId, serversOf, type FetchJson, type LocalKind, type ModelServer } from "./acp/servers";
-import { moveChoices, setAdded, setDefaultAgent, setStarred, setStartsWith } from "./choices";
+import { modelsUsed, moveChoices, setAdded, setDefaultAgent, setStarred, setStartsWith } from "./choices";
 import { helperEnv } from "./claudeCode/backend";
 import { nameServerAgents } from "./info";
 
@@ -255,7 +255,8 @@ export class AgentsPage {
     const settings = settingsOf(this.p.host);
     return {
       type: "agentsPage", host, on: this.on(host), agents: host === null || this.hostShown(host) ? this.rowsOn(machine, !!away) : [], newChatAgent: settings.newChatAgent(),
-      claude: { starts: settings.startsWith(CLAUDE_CODE.id), starred: settings.starredModels(CLAUDE_CODE.id), install: installCommandOf(CLAUDE_CODE.id)!.command },
+      claude: { starts: settings.startsWith(CLAUDE_CODE.id), starred: settings.starredModels(CLAUDE_CODE.id), recent: modelsUsed(this.p.host, CLAUDE_CODE.id),
+                install: installCommandOf(CLAUDE_CODE.id)!.command },
       servers: settings.modelServers().map((s) => ({ key: agentKeyOf(serverAgentId(s.id)), name: serverAgentName(s) })),
       checking: !away && this.searching.has(machine),
       busy: this.acting.get(machine) ?? null, registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED },
@@ -385,7 +386,7 @@ export class AgentsPage {
         signedIn: acp?.authState(m, acpId(a.id)).signedIn ?? null,
         ...(acp?.canSignOut?.(m, acpId(a.id)) ? { signOut: true as const } : {}),
         ready,
-        ...(added ? { options: this.offered(a.id, machine, kept), starts: settings.startsWith(a.id), starred: settings.starredModels(a.id) } : {}),
+        ...(added ? { options: this.offered(a.id, machine, kept), starts: settings.startsWith(a.id), starred: settings.starredModels(a.id), recent: modelsUsed(this.p.host, a.id) } : {}),
         ...(usage ? { usage } : {}),
       };
     });
@@ -639,7 +640,8 @@ export class AgentsPage {
     const settings = settingsOf(this.p.host);
     const kept = this.options().all();
     const servers = this.servers.map((s) => (s.agent
-      ? { ...s, options: this.options().of("", agentOf(s.agent) as AcpAgentId, kept), starts: settings.startsWith(s.agent), starred: settings.starredModels(s.agent) } : s));
+      ? { ...s, options: this.options().of("", agentOf(s.agent) as AcpAgentId, kept), starts: settings.startsWith(s.agent), starred: settings.starredModels(s.agent),
+          recent: modelsUsed(this.p.host, s.agent) } : s));
     return {
       type: "agentServers", servers, local: this.local, addresses: settingsOf(this.p.host).localModels(), keyring: this.keyringThere,
       checking: !!this.reading, busy: this.editing, ...(this.asking ? { asking: true } : {}), kept: this.kept, orphans: this.orphans, ...(said ? { said } : {}),

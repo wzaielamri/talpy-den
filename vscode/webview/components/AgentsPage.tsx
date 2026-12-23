@@ -238,7 +238,7 @@ function AgentCard(p: { agent: AgentRow; host: string | null; checking: boolean;
       <div class="agent-card-line" title={state.tip} aria-live="polite">{state.text}</div>
       {r.usage ? <div class="agent-card-line" title={agentUsageTitle(r.usage, Date.now())}>{usageLine(r.usage)}</div> : null}
       {r.options && r.starts && !state.problem && state.text !== CHECKING
-        ? <OptionChips id={id} name={r.name} entry={{ options: r.options, starts: r.starts, starred: r.starred ?? [] }} onPick={p.onPick} onStar={p.onStar} /> : null}
+        ? <OptionChips id={id} name={r.name} entry={{ options: r.options, starts: r.starts, starred: r.starred ?? [], recent: r.recent }} onPick={p.onPick} onStar={p.onStar} /> : null}
       <div class="setting-item-actions">
         {agentButtons(r, p.host, p.busy, p.checking).map((b) => (
           <button key={b.id} type="button" class="btn secondary setting-item-action" disabled={!b.enabled || (p.fileBroken && WRITES.includes(b.id))} title={b.tip}

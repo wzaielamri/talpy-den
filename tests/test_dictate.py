@@ -73,6 +73,15 @@ class DictateTests(unittest.TestCase):
         out = subprocess.run(line, stdout=subprocess.PIPE, env=env, timeout=30)
         return json.loads(out.stdout)
 
+    @unittest.skipIf(os.geteuid() == 0, "as root a folder's mode doesn't stop a write")
+    def test_a_folder_it_cant_write_to_is_said(self):
+        (self.home / "cache").mkdir()
+        (self.home / "cache").chmod(0o555)
+        self.addCleanup((self.home / "cache").chmod, 0o755)
+        answer = self.run_it("--status")
+        self.assertFalse(answer["ok"])
+        self.assertIn("Permission denied", answer["message"])
+
     def test_recorded_then_written_down_and_the_recording_goes(self):
         self.tool("pw-record", FAKE_RECORDER)
         self.tool("whisper-cli", FAKE_WHISPER)

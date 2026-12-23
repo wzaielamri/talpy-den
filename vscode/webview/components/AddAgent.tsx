@@ -21,6 +21,7 @@ import { CODICONS, WORDS } from "../util/dialogs";
 import { withEscapes } from "../util/escapes";
 import { AGENT_ICON, I, Icon } from "../util/icons";
 import { menuStep } from "../util/newChat";
+import { useReadAgain } from "../util/stores";
 import { tabRound } from "./DialogLayer";
 import { OpenCodeInstall } from "./ModelServers";
 
@@ -237,6 +238,12 @@ function AgentSteps({ row: r, machine, onTerminal, ...p }: AddProps & { row: Age
 
 // ---------------------------------------------------------------- a model server
 
+const RESTARTED = {
+  add: "Talpy Den restarted before it said the server was added. Add it again if it isn't listed.",
+  edit: "Talpy Den restarted before it said this was saved. Save it again.",
+  key: "Talpy Den restarted before it said the key was removed. Remove it again if it's still there.",
+};
+
 function ServerForm({ edit, machine, ...p }: AddProps & { edit: string | undefined; machine: ComponentChildren }) {
   const was = edit ? p.servers?.servers.find((s) => s.id === edit) : undefined;
   const [name, setName] = useState(was?.name ?? "");
@@ -245,7 +252,14 @@ function ServerForm({ edit, machine, ...p }: AddProps & { edit: string | undefin
   const [added, setAdded] = useState<string | null>(null); // (the server added: its name)
   const asked = useRef<"save" | "key" | null>(null);
   const [mine, setMine] = useState(false); // (this form asked for something: what the last answer said is about it)
+  const [lost, setLost] = useState(""); // (Talpy Den's core ended as it saved this: whether it did isn't known)
   const s = p.servers;
+  useReadAgain(true, () => {
+    if (!asked.current) return;
+    setLost(RESTARTED[asked.current === "key" ? "key" : edit ? "edit" : "add"]);
+    asked.current = null;
+    p.post({ type: "agentServers", act: "load" });
+  });
   useEffect(() => {
     if (!s) p.post({ type: "agentServers", act: "load" }); // (the local ones found, to offer them)
   }, []);
@@ -258,10 +272,11 @@ function ServerForm({ edit, machine, ...p }: AddProps & { edit: string | undefin
     setAdded(name.trim() || new URL(url.trim()).host);
   }, [s]);
   const busy = !!s?.busy || p.fileBroken;
-  const failed = mine && !s?.ok ? s?.said ?? "" : "";
+  const failed = lost ? lost : mine && !s?.ok ? s?.said ?? "" : "";
   const post = (what: "save" | "key", m: WebviewMessage) => {
     asked.current = what;
     setMine(true);
+    setLost("");
     p.post(m);
   };
   if (added !== null) {
