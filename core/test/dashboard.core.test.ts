@@ -1635,7 +1635,8 @@ test("an agent's chat by its route-safe id: its record's session, else the one i
   (dash as unknown as { status: Status }).status = statusOf(NOW, []);
   const agents = new StubAgents();
   agents.running.add("|acp:gemini");
-  agents.listSessions = async () => [{ sessionId: "listed/2", cwd: "/work/web", title: "Listed", updatedAt: NOW - HOUR }];
+  agents.listSessions = async () => [{ sessionId: "listed/2", cwd: "/work/web", title: "Listed", updatedAt: NOW - HOUR },
+                                     { sessionId: "kept 1", cwd: "/work/api", title: "Kept", updatedAt: NOW - 1000 }];
   const file = recordsPath(process.env);
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1646,6 +1647,7 @@ test("an agent's chat by its route-safe id: its record's session, else the one i
     assert.equal(dash.agentChatOf("", GEMINI, chatIdOf("listed/2")), null, "not listed yet");
     await dash.listAgentChats("", GEMINI, { launch: {} as Launch });
     assert.deepEqual(dash.agentChatOf("", GEMINI, chatIdOf("listed/2")), { sessionId: "listed/2", cwd: "/work/web", title: "Listed", lastAt: NOW - HOUR });
+    assert.equal(dash.agentChatOf("", GEMINI, chatIdOf("kept 1"))?.lastAt, NOW - 1000, "used in its agent's terminal since");
     assert.equal(dash.agentChatOf("lab", GEMINI, chatIdOf("kept 1")), null, "another machine's");
     assert.equal(dash.agentChatOf("", "acp:codex-acp", chatIdOf("kept 1")), null, "another agent's");
   } finally {

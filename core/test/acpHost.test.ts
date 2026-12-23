@@ -1122,6 +1122,32 @@ test("opening a chat: loaded (its history replayed), else resumed (a note), else
   assert.equal(h.chats().length, 2);
 });
 
+// A chat opened to be read is as last used as before, in its row, its record and the lists that sort by it: as its record
+// says, or the window (a chat only its agent lists); your next message uses it
+test("a chat opened to be read keeps when it was last used, till your next message", async () => {
+  const DAY = 86400000;
+  let now = Date.now() - 30 * DAY;
+  const w = scenario({ loadSession: true, history: [{ you: "earlier" }, { say: "answer" }, { title: "Its title" }], turns: [[{ say: "one" }]] });
+  const first = hostOf({ now: () => now });
+  const key = await started(first.h, w, { text: "go" });
+  await until(() => stateOf(first.h, key) === "idle" && replies(first.h, key).length === 1);
+  const { sessionId, lastAt } = chatOf(first.h, key).state;
+  first.h.dispose();
+  now += 30 * DAY;
+  const { h } = hostOf({ now: () => now, stateDir: first.stateDir });
+  const kept = () => new ChatRecords(join(first.stateDir, RECORDS_FILE)).bySessionId("", GEMINI, sessionId)?.lastAt;
+  assert.equal((await h.open(HERE, GEMINI, sessionId, root, launchOf(w))).ok, true);
+  const { state } = chatOf(h, key);
+  assert.deepEqual([state.lastAt, state.restAt, kept()], [lastAt, lastAt, lastAt]);
+  await h.send(key, "again");
+  await until(() => stateOf(h, key) === "idle" && replies(h, key).includes("one"));
+  assert.deepEqual([chatOf(h, key).state.lastAt, chatOf(h, key).state.restAt], [now, now]);
+  // (one with no record: as the window has it, its agent's list)
+  const listed = now - 3 * DAY;
+  const r = await h.open(HERE, GEMINI, "sess-listed", root, launchOf(w), { lastAt: listed });
+  assert.deepEqual([chatOf(h, r.key!).state.lastAt, chatOf(h, r.key!).state.restAt], [listed, listed]);
+});
+
 // A Copilot CLI chat VS Code started (its vscode.metadata.json in Copilot's store), opened while a VS Code agent host
 // runs (an entry whose pid runs): both would write to it, so you're asked first, before its agent starts; no (or no way
 // to ask) opens nothing. Only that: another chat of Copilot's, another agent's chat, or VS Code closed, isn't asked
@@ -1600,6 +1626,28 @@ test("pictures go to an agent that takes them; one that doesn't is told so", asy
   assert.deepEqual(await h.send(key2, "look", [{ mime: "image/png", data: "iVBORw0KGgo=" }]), { ok: false, queued: false, message: "Gemini CLI doesn't take pictures." });
 });
 
+// Pictures sent before the agent said whether it takes them (its chat opening, or its next version starting): they don't
+// go to one that takes none, nor what was sent after them; all of it is back in the box
+test("pictures sent while a chat opens don't go to an agent that takes none: handed back, saying so", async () => {
+  const picture = [{ mime: "image/png", data: "iVBORw0KGgo=" }];
+  const go = join(root, `go-${made + 1}`);
+  const w = scenario({ loadSession: true, loadUntil: go, turns: [[{ say: "one" }]] });
+  const { h } = hostOf();
+  const opening = h.open(HERE, GEMINI, "sess-picture", root, launchOf(w));
+  const { key } = h.chats()[0];
+  assert.equal((await h.send(key, "look", picture, "[Image: a.png] look")).queued, true);
+  assert.equal((await h.send(key, "and then this")).queued, true);
+  writeFileSync(go, "");
+  assert.equal((await opening).ok, true);
+  assert.deepEqual([notes(h, key), chatOf(h, key).queued, stateOf(h, key), h.busy()], [["Gemini CLI doesn't take pictures."], [], "idle", false]);
+  assert.deepEqual(h.takeBack(key), ["[Image: a.png] look", "and then this"]);
+  // (the message that opens it: its send says so, and its caller has it back)
+  const again = await endedChat({}, {}, { image: true });
+  assert.deepEqual(await again.h.send(again.key, "look", picture), { ok: false, queued: false, message: "Gemini CLI doesn't take pictures." });
+  assert.deepEqual([again.h.takeBack(again.key), notes(again.h, again.key), again.h.busy()], [[], [], false]);
+  assert.deepEqual([prompts(w), prompts(again.w)], [[], ["first"]]);
+});
+
 test("dispose ends every agent process and lets go of its chats", async () => {
   const w = scenario({ turns: [[{ waitCancel: true }]] });
   const { h } = hostOf();
@@ -1626,28 +1674,6 @@ test("Consent: a package runner's launch needs your yes for its agent, version a
   assert.equal(c.allowed("gemini", "1.0.1", "npx", []), false);
   assert.equal(c.allowed("gemini", "1.0.0", "uvx", []), false);
   assert.equal(c.allowed("gemini", "1.0.0", "npx", ["GEMINI_MODEL"]), true); // (not risky)
-// Pictures sent before the agent said whether it takes them (its chat opening, or its next version starting): they don't
-// go to one that takes none, nor what was sent after them; all of it is back in the box
-test("pictures sent while a chat opens don't go to an agent that takes none: handed back, saying so", async () => {
-  const picture = [{ mime: "image/png", data: "iVBORw0KGgo=" }];
-  const go = join(root, `go-${made + 1}`);
-  const w = scenario({ loadSession: true, loadUntil: go, turns: [[{ say: "one" }]] });
-  const { h } = hostOf();
-  const opening = h.open(HERE, GEMINI, "sess-picture", root, launchOf(w));
-  const { key } = h.chats()[0];
-  assert.equal((await h.send(key, "look", picture, "[Image: a.png] look")).queued, true);
-  assert.equal((await h.send(key, "and then this")).queued, true);
-  writeFileSync(go, "");
-  assert.equal((await opening).ok, true);
-  assert.deepEqual([notes(h, key), chatOf(h, key).queued, stateOf(h, key), h.busy()], [["Gemini CLI doesn't take pictures."], [], "idle", false]);
-  assert.deepEqual(h.takeBack(key), ["[Image: a.png] look", "and then this"]);
-  // (the message that opens it: its send says so, and its caller has it back)
-  const again = await endedChat({}, {}, { image: true });
-  assert.deepEqual(await again.h.send(again.key, "look", picture), { ok: false, queued: false, message: "Gemini CLI doesn't take pictures." });
-  assert.deepEqual([again.h.takeBack(again.key), notes(again.h, again.key), again.h.busy()], [[], [], false]);
-  assert.deepEqual([prompts(w), prompts(again.w)], [[], ["first"]]);
-});
-
   assert.equal(c.allowed("gemini", "1.0.0", "npx", ["NODE_OPTIONS"]), false);
   assert.equal(c.allowed("gemini", "1.0.0", "own", ["PATH"]), false);
   c.allow("gemini", "1.0.0", "npx", ["NODE_OPTIONS"]);

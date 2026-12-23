@@ -283,12 +283,12 @@ export class AgentRows {
 
   // An agent's chat on a machine by Talpy Den's id of it (ids.ts chatIdOf), as Talpy Den knows it: its record, else the
   // agent's own list there; its session id, folder, name (yours: the one you gave it, else its title) and when it was
-  // last used. None: not one Talpy Den knows
+  // last used (in the agent's own terminal since, say: the later of both). None: not one Talpy Den knows
   chatOf(machine: string, agent: AcpAgentId, chatId: string): KnownChat | null {
     const record = this.recordsIfThere()?.byChatId(machine, agent, chatId);
-    if (record) return { sessionId: record.sessionId, cwd: record.cwd, title: record.yours ?? record.title, lastAt: record.lastAt };
     const listed = this.listed.get(`${machine}|${agent}`)?.listed;
     const l = listed?.find((x) => chatIdOf(x.sessionId) === chatId);
+    if (record) return { sessionId: record.sessionId, cwd: record.cwd, title: record.yours ?? record.title, lastAt: Math.max(record.lastAt, l?.updatedAt ?? 0) };
     return l ? { sessionId: l.sessionId, cwd: l.cwd, title: l.title, lastAt: l.updatedAt ?? 0 } : null;
   }
 

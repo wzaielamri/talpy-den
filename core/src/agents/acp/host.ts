@@ -249,8 +249,8 @@ type OpenResult = { ok: boolean; key?: string; message: string; replayed: boolea
 export interface SharedQuestion { text: string; detail: string; go: string }
 /** How a chat opens (open, and a send that opens it again): ask, the window's way to ask you first; with none, what
  * needs your answer doesn't open; client, the window's, which a message why it didn't is worded for (opencode.ts
- * forClient) */
-export interface OpenHow { ask?: (q: SharedQuestion) => Promise<boolean>; client?: ClientKind }
+ * forClient); lastAt, when the chat was last used, as the window lists it (none: its record's) */
+export interface OpenHow { ask?: (q: SharedQuestion) => Promise<boolean>; client?: ClientKind; lastAt?: number }
 
 interface Proc {
   readonly key: string;
@@ -1445,9 +1445,9 @@ export class AcpHost implements Disposable {
       this.dropAsks(chat, "ended");
       this.logTurn(chat, "ended");
       if (chat.prompting || AT_WORK.has(chat.state.state)) {
+        addNote(chat.state, said, why !== "ended", this.now());
         chat.state.state = "stopped";
         chat.state.stoppedWhy = said;
-        addNote(chat.state, said, why !== "ended", this.now());
         chat.state.restAt = this.now();
       }
       chat.prompting = false;
@@ -1655,6 +1655,9 @@ export class AcpHost implements Disposable {
       chat.state.title = recorded.title;
       chat.state.yourName = recorded.yours ?? null;
     }
+    // (opened to be read, it's as last used as before: a turn, an ask or your message is what uses it)
+    const lastAt = Math.max(recorded?.lastAt ?? 0, how.lastAt ?? 0);
+    if (!was && lastAt) chat.state.lastAt = chat.state.restAt = lastAt;
     chat.state.state = "starting";
     if (!was) this.chatList.set(key, chat);
     this.changed(chat);
@@ -1700,15 +1703,15 @@ export class AcpHost implements Disposable {
     let final = false;
     let retry = false;
     const kept = chat.state;
-    try {
-      let p: AcpProcess;
-      try {
     // (what this open began given up: what the agent asked in it, and the history it began to replay. The chat as it was)
     const putBack = (why: "cancelled" | "ended") => {
       this.dropAsks(chat, why);
       kept.yourName = chat.state.yourName; // (Rename… meanwhile)
       chat.state = kept;
     };
+    try {
+      let p: AcpProcess;
+      try {
         p = await proc.ready;
       } catch (error) {
         message = startFailed(error, name);
@@ -1727,6 +1730,8 @@ export class AcpHost implements Disposable {
         chat.state.state = "starting";
         chat.state.title = kept.title;
         chat.state.yourName = kept.yourName;
+        chat.state.lastAt = kept.lastAt;
+        chat.state.restAt = kept.restAt;
         try {
           const answer = await this.within(p.agent.request(acp.methods.agent.session.load, params), chat.launch);
           if (answer === LATE) throw new Late();

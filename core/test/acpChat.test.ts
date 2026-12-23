@@ -74,9 +74,11 @@ test("chunks with one messageId merge into one reply, its thinking beside its te
   assert.equal(r.text, "All pass.");
   assert.equal(r.thinking, "Looking at the tests.");
   assert.equal(r.at, T0 + 1);
-  assert.equal(s.lastAt, T0 + 4);
+  assert.equal(s.lastAt, T0, "opening: its history replayed isn't a use of it");
   // (a new messageId is a new message)
+  s.state = "working";
   apply(s, chunk("agent_message_chunk", "Next.", "m2"));
+  assert.equal(s.lastAt, s.entries[1].at);
   assert.equal(s.entries.length, 2);
   assert.ok(s.entries[1].kind === "reply" && s.entries[1].text === "Next.");
   assert.notEqual(s.entries[0].id, s.entries[1].id);

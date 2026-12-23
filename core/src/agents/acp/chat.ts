@@ -93,7 +93,7 @@ export interface AcpChatState {
   config: ChatConfigOption[];
   usage: { used: number; size: number; cost?: { amount: number; currency: string } } | null;
   startedAt: number;
-  lastAt: number;
+  lastAt: number; // when it was last used: what its open replays or notes (starting) isn't a use
   restAt: number; // since when it's at rest while it is: its last turn's end, your message, an ask's answer; not what the agent says between turns
   apart: boolean; // a plan or an ask came since the last entry: the agent's next words start an entry of their own
 }
@@ -204,7 +204,7 @@ export function applyUpdate(s: AcpChatState, u: acp.SessionUpdate, now: number):
     default:
       return; // (unknown, or not shown in 2.0.0)
   }
-  s.lastAt = now;
+  if (s.state !== "starting") s.lastAt = now;
 }
 
 /** You sent a prompt: your message, and the agent at work */
@@ -250,7 +250,7 @@ export function askCame(s: AcpChatState): void {
 export function addNote(s: AcpChatState, text: string, error: boolean, now: number): void {
   const id = nextId();
   push(s, error ? { kind: "note", id, text: cut(text), error: true, at: now } : { kind: "note", id, text: cut(text), at: now });
-  s.lastAt = now;
+  if (s.state !== "starting") s.lastAt = now;
 }
 
 /** An agent's session config options (config_option_update's, and those of the answers to session/new, load, resume

@@ -2179,7 +2179,7 @@ const fakeAgentHost = (s: Omit<FakeScenario, "record">, home = acpRoot) => {
 };
 
 // A pane opened on an agent's chat over the fake agent's host (the dashboard: how it starts, the chats it knows), its page ready
-const reopenSetup = (s: Omit<FakeScenario, "record">, known: Record<string, { sessionId: string; cwd: string; title: string | null }> = {}, home = acpRoot) => {
+const reopenSetup = (s: Omit<FakeScenario, "record">, known: Record<string, { sessionId: string; cwd: string; title: string | null; lastAt?: number }> = {}, home = acpRoot) => {
   const agent = fakeAgentHost(s, home);
   const { surfaces, panes, dash, fake } = setup();
   const launches: string[] = [];
@@ -2254,14 +2254,16 @@ test("an agent's chat named by its route-safe id (a kept tile, the Recap): opene
   const sessionId = "kept/1";
   const id = chatIdOf(sessionId);
   assert.notEqual(id, sessionId);
-  const { got, surfaces, panes, conversation } = reopenSetup({ loadSession: true, history: HISTORY, turns: [[]] },
-                                                             { [id]: { sessionId, cwd: acpRoot, title: "Kept" } });
+  const lastAt = Date.now() - 86400000;
+  const { host, got, surfaces, panes, conversation } = reopenSetup({ loadSession: true, history: HISTORY, turns: [[]] },
+                                                                   { [id]: { sessionId, cwd: acpRoot, title: "Kept", lastAt } });
   try {
     panes.open({ key: id, sessionId: id, chatId: id, profileDir: GEMINI_ID, name: "Kept", kind: "chat" }, "chat", true);
     surfaces.opened[0].say({ type: "ready" });
     await until(() => conversation()?.items?.length === 2, 15000);
     assert.deepEqual(conversation().items.map((i: PaneItem) => i.text), ["Fix the tests", "Fixed them."]);
     assert.deepEqual(got().filter((m) => m.method === "session/load").map((m) => m.params.sessionId), [sessionId]);
+    assert.equal(host.chats()[0].state.lastAt, lastAt, "as last used as before");
     // one Talpy Den doesn't know: nothing opened
     panes.open({ key: "x0", sessionId: "x0", chatId: "x0", profileDir: GEMINI_ID, name: "Unknown", kind: "chat" }, "chat", true);
     await tick();
