@@ -53,7 +53,8 @@ TOKENS = [
     ("npm token", r"\bnpm_[A-Za-z0-9]{36}\b"),
     ("private key", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     ("JSON web token", r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
-    ("password in URL", r"[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@"),
+    # (none goes on past a quote: in a minified list, an address, a colon and an npm package's @ after it are no password)
+    ("password in URL", r"[a-z][a-z0-9+.-]*://[^/\s:@\"'`]+:[^/\s@\"'`]+@"),
 ]
 TOKEN_RES = [(name, re.compile(rx)) for name, rx in TOKENS]
 IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)")  # also at a sentence's end

@@ -5,6 +5,7 @@ purpose say "check-public: ok", so the check passes over this file."""
 
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import importlib.util
+import re
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -52,6 +53,19 @@ class PlanningLabelTests(unittest.TestCase):
     def test_only_where_notes_are_read(self):
         # (the history and a built package's files keep what they hold)
         self.assertEqual(labels("(R10, checklist area 9)", notes=False), [])  # check-public: ok
+
+
+class PasswordInUrlTests(unittest.TestCase):
+    def found(self, text):
+        return re.search(dict(check_public.TOKENS)["password in URL"], text) is not None
+
+    def test_a_password_in_an_address_is_found(self):
+        # (put together here: a whole one in this file is refused too)
+        for start, rest in (("git clone https:", "//me:s3cret@git.example.org/x"), ('url = "postgres:', '//app:pa%22ss@db/x"')):
+            self.assertTrue(self.found(start + rest), start)
+
+    def test_a_minified_lists_next_address_isnt_one(self):
+        self.assertFalse(self.found('{website:"https:' + '//a.example",icon:null,npx:{package:"@b/c@1.0"}}'))
 
 
 if __name__ == "__main__":
