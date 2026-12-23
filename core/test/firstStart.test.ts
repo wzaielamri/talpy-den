@@ -425,7 +425,7 @@ test("the coding agents found here are offered in one question, only those not a
   write(path.join(own.home, ".local", "bin", "pi"), "#!/bin/sh\n", 0o755);
   own.answer(setUpAnd({ [ADD_AGENTS]: "Yes" }));
   assert.equal((await firstStart(own.deps))?.agents, "done");
-  const both = "New Chat offers Codex and pi ACP once their adapters, the programs Talpy Den talks to them through, are installed: choose Set Up… there.";
+  const both = "New Chat offers Codex and pi ACP once their adapters, the programs Talpy Den talks to them through, are installed. To install them, choose Set Up… in Settings → Agents.";
   assert.equal(own.host.recorded.messages.find((m) => m.text === ADD_AGENTS)?.options?.detail,
     `Found: Codex, pi ACP (~/.local/bin/pi). New Chat offers the agents you add. You can add or remove them later in Settings → Agents. ${both}`);
   assert.equal(own.last()?.detail?.split("\n")[1], `• Added: Codex, pi ACP (~/.local/bin/pi). To change this, open Settings → Agents. ${both}`);
@@ -439,7 +439,7 @@ test("the coding agents found here are offered in one question, only those not a
     return [own.last()?.detail?.split("\n")[1].split("Agents. ")[1] ?? "", own.host.recorded.settingsOpened.splice(0)];
   };
   write(path.join(own.home, ".local", "bin", "pi-acp"), "#!/bin/sh\n", 0o755);
-  const codex = "New Chat offers Codex once its adapter, the program Talpy Den talks to it through, is installed: choose Set Up… there.";
+  const codex = "New Chat offers Codex once its adapter, the program Talpy Den talks to it through, is installed. To install it, choose Set Up… in Settings → Agents.";
   assert.deepEqual(await said(), [codex, ["agents:"]]);
   const { id, version } = registryAgent("codex-acp")!;
   new Consent(path.join(own.home, ".local", "state", "talpy-den", "agent-consent.json")).allow(id, version, "npx", []);

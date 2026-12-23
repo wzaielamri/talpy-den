@@ -377,13 +377,12 @@ async function agentsHere(d: SetupDeps): Promise<AgentFound[]> {
 
 const AGENTS_SETTING = "To change this, open Settings → Agents.";
 const names = (agents: readonly AgentFound[]) => agents.map((a) => a.name).join(", ");
-// (after a sentence that names Settings → Agents: "there")
 function adapterNote(agents: readonly AgentFound[]): string {
   const bare = agents.flatMap((a) => a.bare ?? []);
   if (!bare.length) return "";
   const one = bare.length === 1;
   return ` New Chat offers ${wordList(bare)} once ${one ? "its adapter, the program" : "their adapters, the programs"} Talpy Den talks to ` +
-    `${one ? "it" : "them"} through, ${one ? "is" : "are"} installed: choose Set Up… there.`;
+    `${one ? "it" : "them"} through, ${one ? "is installed. To install it" : "are installed. To install them"}, choose Set Up… in Settings → Agents.`;
 }
 
 async function agentsStep(d: SetupDeps, found: AgentFound[] | Error): Promise<Step> {
