@@ -2784,6 +2784,13 @@ class StatusCheckCostTests(unittest.TestCase):
             (bin_dir / "code").write_text("")
             td.cached_vscode_lookup(home, cache, 1052)
             self.assertEqual(len(calls), looked + 1)
+            # two copies of Talpy Den with a PATH each (VS Code's has your shell's): one lookup each, not one a check
+            for n in range(6):
+                os.environ["PATH"] = str(bin_dir) if n % 2 else os.pathsep.join([str(bin_dir), str(home)])
+                td.cached_vscode_lookup(home, cache, 1053 + n)
+            self.assertEqual(len(calls), looked + 2)
+            td.cached_vscode_lookup(home, cache, 1200)   # (one no copy asked for lately goes)
+            self.assertEqual(len(json.loads((cache / "vscode-lookups.json").read_text())), 1)
 
 
 class PrivateDirTests(unittest.TestCase):

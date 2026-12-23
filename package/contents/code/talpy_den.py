@@ -15937,18 +15937,24 @@ def vscode_stamp(home):
 def cached_vscode_lookup(home, cache_root, now):
     """vscode_lookup, redone at most every VSCODE_CHECK_INTERVAL seconds or when
     VS Code's settings or the folders on PATH change: it searches PATH and
-    maybe every process, too much to repeat in a status check every 2 s."""
-    path = cache_root / "vscode.json"
+    maybe every process, too much to repeat in a status check every 2 s. Kept
+    for each PATH: VS Code gives its helpers your shell's, the desktop its own
+    another, and with one answer each copy of Talpy Den would find it out of
+    date at every check. (Not in vscode.json: an older copy's one answer.)"""
+    path = cache_root / "vscode-lookups.json"
     stamp = vscode_stamp(home)
+    place = "\0".join(os.environ.get(name) or "" for name in ("PATH", "XDG_CONFIG_HOME"))
+    key = hashlib.sha256(os.fsencode(place)).hexdigest()[:12]
+    fresh = lambda e: isinstance(e, dict) and 0 <= now - (number(e.get("at")) or 0) < VSCODE_CHECK_INTERVAL
     saved = read_json(path)
-    if (isinstance(saved, dict) and saved.get("stamp") == stamp
-            and 0 <= now - (number(saved.get("at")) or 0) < VSCODE_CHECK_INTERVAL):
-        value = saved.get("value")
-        return saved.get("installed") is True, value if isinstance(value, str) else None
+    saved = {k: e for k, e in saved.items() if fresh(e)} if isinstance(saved, dict) else {}
+    if key in saved and saved[key].get("stamp") == stamp:
+        value = saved[key].get("value")
+        return saved[key].get("installed") is True, value if isinstance(value, str) else None
     installed, value = vscode_lookup(home)
     try:
         private_dir(cache_root)
-        write_json_atomic(path, {"at": now, "stamp": stamp, "installed": installed, "value": value})
+        write_json_atomic(path, dict(saved, **{key: {"at": now, "stamp": stamp, "installed": installed, "value": value}}))
     except OSError:
         pass
     return installed, value
