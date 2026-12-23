@@ -9534,22 +9534,38 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
   margin-top: 8px;
 }
 
-/* (an account's line: its name, Default, its plan and folder, Sign In… or Sign Out…, its menu; its login under it) */
+/* (an account's line: its name, Default, its plan and folder, Sign In… or Sign Out…, its menu; its login under it. Where
+   it's narrow the plan and folder go under the name, and the buttons stay at the line's end) */
 .agent-account {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   column-gap: 8px;
-  min-height: 24px;
   margin-top: 6px;
+}
+
+.agent-account-words {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+  min-height: 24px;
 }
 
 .agent-account-name {
   overflow-wrap: anywhere;
 }
 
-.agent-account .link {
-  white-space: nowrap;
+/* (the small ones: an account's, Delete Keys…) */
+.agents-page .btn.small {
+  flex: none;
+  box-sizing: border-box;
+  min-height: 24px;
+  padding: 1px 8px;
+  border-radius: var(--vscode-cornerRadius-small, 4px);
+  font-size: 12px;
 }
 
 .agent-account-detail {
@@ -9563,7 +9579,6 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
   opacity: 0.7;
 }
 
-.agents-page .link:disabled,
 .add-agent .link:disabled {
   opacity: 0.5;
   cursor: default;

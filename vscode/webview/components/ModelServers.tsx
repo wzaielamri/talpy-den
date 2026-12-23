@@ -85,7 +85,7 @@ export function ModelServers({ shown, names, told, post, fileBroken, openCode, o
       {kept ? <div class="agent-card-line outside">{kept}</div> : null}
       {!fileBroken && told?.orphans ? (
         <div class="agent-card-line outside">
-          {orphanNote(told.orphans)} <button type="button" class="link" disabled={checking || busy} title={DELETE_KEYS.tip} onClick={() => post({ type: "agentServers", act: "sweep" })}>{DELETE_KEYS.text}</button>
+          {orphanNote(told.orphans)} <button type="button" class="btn secondary small" disabled={checking || busy} title={DELETE_KEYS.tip} onClick={() => post({ type: "agentServers", act: "sweep" })}>{DELETE_KEYS.text}</button>
         </div>
       ) : null}
       {names.length ? <OpenCodeRow shown={openCode} post={post} /> : null}
