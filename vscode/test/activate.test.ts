@@ -96,7 +96,7 @@ function helpersIn(home: string, t: TestContext): { asked: string } {
     'case "$2" in',
     `  */accounts.py) echo '${JSON.stringify({ ok: true, accounts: [MAIN], linked: true })}'; exit ;;`,
     `  */talpy_den.py) [ "$3" = --fetch-usage ] && { echo '{"ok": true, "started": []}'; exit; } ;;`,
-    `  */jump.py) [ "$3" = --plan-feedback ] && { printf '%s\\0' "$@" > '${asked}'; echo '{"ok": true, "message": "Sent your feedback"}'; exit; } ;;`,
+    `  */jump.py) [ "$3" = --plan-feedback ] && { { printf '%s\\0' "$@"; cat; } > '${asked}'; echo '{"ok": true, "message": "Sent your feedback"}'; exit; } ;;`,
     "esac",
     'exec python3 "$@"',
   ];
@@ -210,7 +210,7 @@ test("Add Account… and Claude Accounts…, from their commands and from the ac
 });
 
 // Send Feedback as the extension wires it: a comment added on a plan's line (talpyDen.planComment.add, the plan
-// review's) goes with the feedback the actions send (jump.py --plan-feedback --comments), and once it's sent the
+// review's) goes with the feedback the actions send (jump.py --plan-feedback, the comments on its stdin), and once it's sent the
 // comment is gone
 test("a comment added on a plan's line goes with Send Feedback, and is gone once it's sent", linuxOnly, async (t) => {
   const home = madeUpHome();
@@ -227,9 +227,10 @@ test("a comment added on a plan's line goes with Send Feedback, and is gone once
   stub.recorded.commands.get("talpyDen.sendPlanFeedback")!(vscode.Uri.file(plan));
   for (let i = 0; i < 100 && !disposed; i++) await new Promise((r) => setTimeout(r, 100));
 
-  const args = fs.readFileSync(asked, "utf8").split("\0").slice(2, -1); // (after -I and jump.py)
-  assert.deepEqual(args.slice(0, 7), ["--plan-feedback", "calm-red-owl", "--profile", path.join(home, ".claude"), "--chat", "-", "--comments"]);
-  assert.deepEqual(JSON.parse(args[7]), [{ from: 3, to: 4, quote: "1. Parse the file\n2. Ship it", text: "Run the tests before shipping" }]);
+  const args = fs.readFileSync(asked, "utf8").split("\0").slice(2); // (after -I and jump.py; the comments on stdin)
+  const texts = JSON.parse(args.pop()!) as Record<string, string>;
+  assert.deepEqual([args.slice(0, 6), args.at(-1)], [["--plan-feedback", "calm-red-owl", "--profile", path.join(home, ".claude"), "--chat", "-"], "--stdin-texts"]);
+  assert.deepEqual(JSON.parse(texts["--comments"]), [{ from: 3, to: 4, quote: "1. Parse the file\n2. Ship it", text: "Run the tests before shipping" }]);
   assert.equal(disposed, 1, "sent: the comment is gone");
 });
 

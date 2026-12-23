@@ -1399,7 +1399,8 @@ class HostTaskTests(TwoAccountHost):
         self.assertEqual(shlex.split(unwrapped(command))[-1], "write tests")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            remote.main(["--task", "lab", ".claude", str(self.folder), "--prompt", "go", "--print-command"])
+            with mock.patch("sys.stdin", io.StringIO('{"--prompt": "go"}')):
+                remote.main(["--task", "lab", ".claude", str(self.folder), "--print-command", "--stdin-texts"])
         # (one word: with a space in front, so it isn't one of claude's commands)
         self.assertTrue(json.loads(out.getvalue())["command"].endswith(" ' go'"))
 

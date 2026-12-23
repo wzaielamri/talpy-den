@@ -20,8 +20,11 @@ import { repoPath } from "./support/repo";
 
 const STAND_IN = `import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
+args = sys.argv[1:]
+if args[-1:] == ["--stdin-texts"]:
+    args = args[:-1] + [x for pair in json.load(sys.stdin).items() for x in pair]
 with open(os.path.join(here, "ran.jsonl"), "a") as f:
-    f.write(json.dumps(sys.argv[1:]) + "\\n")
+    f.write(json.dumps(args) + "\\n")
 try:
     with open(os.path.join(here, "answer.json")) as f:
         answer = json.load(f)

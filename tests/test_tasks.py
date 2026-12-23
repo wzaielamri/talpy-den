@@ -1168,6 +1168,23 @@ class TaskTests(TaskFixture):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             jump.main(["--new-chat", ".claude-work", "--bg", "--vscode", "--prompt", "x"])
 
+    def test_a_task_on_stdin(self):
+        # (as the app and VS Code give it: a command line is any user's to read)
+        def ran(script, *args, given=None):
+            r = subprocess.run([sys.executable, "-I", "-B", str(CODE / script), *args, "--stdin-texts"], input=json.dumps(given).encode(),
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={**os.environ, "HOME": str(self.home)}, timeout=60)
+            return r.stdout and json.loads(r.stdout)
+        at = str(int(time.time() * 1000) + 3_600_000)
+        task = "--bg isn't a flag here\nwrite tests"
+        self.assertTrue(ran("jump.py", "--queue", ".claude-work", "--cwd", str(self.folder), "--at", at, given={"--prompt": task})["ok"])
+        self.assertEqual([t["prompt"] for t in td.load_queue(td.cache_dir(self.home))], [task])
+        self.assertTrue(shlex.split(ran("talpy_den.py", "--task-command", str(self.folder), "--profile", ".claude-work",
+                                        given={"--prompt": task})["command"])[-1].endswith(task))
+        # (only your words come so, never a flag; and never without them)
+        for given in ({"--prompt": task, "--cwd": "/"}, {"--prompt": 1}, {}, None):
+            self.assertEqual(ran("jump.py", "--queue", ".claude-work", "--cwd", str(self.folder), "--at", at, given=given), b"", given)
+        self.assertEqual(len(td.load_queue(td.cache_dir(self.home))), 1)
+
     def test_a_new_chat_with_the_model_and_effort_you_picked(self):
         opened = []
         out = io.StringIO()

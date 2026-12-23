@@ -2764,7 +2764,7 @@ def stop_on_term(signum, frame):
 
 
 def main(argv=None):
-    args = sys.argv[1:] if argv is None else list(argv)
+    args = td.stdin_texts(sys.argv[1:] if argv is None else list(argv), ("--prompt",))   # (--task's)
     if not args:
         sys.exit(USAGE)
     signal.signal(signal.SIGTERM, stop_on_term)

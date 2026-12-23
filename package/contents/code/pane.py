@@ -3601,34 +3601,16 @@ def forward(host, args, action=None):
     return answer
 
 
-# Your own words (a message, a note, a question's answers, a commit's message): with --stdin-texts they come on stdin, a
-# JSON object of these flags and their texts, never in the command line, which every user of the computer can read
-# (/proc/<pid>/cmdline); as remote.py sends them to a host (TEXT_ARGS). Read once, before the arguments are
+# Your own words (a message, a note, a question's answers, a commit's message): they come on stdin (td.stdin_texts),
+# read once, before the arguments are
 STDIN_TEXTS = ("--text", "--note", "--answers", "--message")
-STDIN_TEXTS_MAX = 8 * 1024 * 1024
-
-
-def stdin_texts(stream):
-    """The texts --stdin-texts gives, as arguments ([flag, text, …]), or None
-    when stdin isn't such an object."""
-    try:
-        data = stream.read(STDIN_TEXTS_MAX + 1)
-        given = json.loads(data) if len(data) <= STDIN_TEXTS_MAX else None
-    except (OSError, ValueError, RecursionError):
-        return None
-    if not isinstance(given, dict) or not given or any(k not in STDIN_TEXTS or not isinstance(v, str) for k, v in given.items()):
-        return None
-    return [part for k, v in given.items() for part in (k, v)]
 
 
 def main(argv=None):
     args = sys.argv[1:] if argv is None else list(argv)
-    unread = False
-    if "--stdin-texts" in args:
-        args.remove("--stdin-texts")
-        given = stdin_texts(sys.stdin)
-        unread = given is None
-        args += given or []
+    given = td.stdin_texts(args, STDIN_TEXTS)
+    unread = given is None
+    args = [a for a in args if a != "--stdin-texts"] if unread else given
     rest, host, i = [], "", 0  # rest: the arguments as a host gets them (no --host, --remote, --pretty)
     while i < len(args):
         if args[i] in STDIN_TEXTS and i + 1 < len(args):   # (your words, whatever they say: never a flag here)

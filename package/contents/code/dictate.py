@@ -66,8 +66,9 @@ AUTO = ("small", "base", "base.en", "medium", "large-v3-turbo", "tiny")   # (aut
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/%s/"
 FW_PACKAGE = "faster-whisper>=1.1,<2"
 # The exact versions faster-whisper's environment gets (pip -c), on each
-# Python they were checked on; on another one pip takes what fits, as before.
-FW_CONSTRAINTS = "".join('%s; python_version == "3.14"\n' % pin for pin in (
+# Python they were checked on (their wheels are for these; 3.15 has none of
+# onnxruntime yet); on another one pip takes what fits, as before.
+FW_CONSTRAINTS = "".join('%s; python_version >= "3.12" and python_version < "3.15"\n' % pin for pin in (
     "anyio==4.15.1", "av==19.0.2", "click==8.5.0", "ctranslate2==4.8.4", "faster-whisper==1.2.1", "filelock==4.2.4",
     "flatbuffers==25.12.19", "fsspec==2026.9.0", "h11==0.16.0", "hf-xet==1.7.0", "httpcore2==2.16.0", "httpx2==2.16.0",
     "huggingface_hub==2.3.0", "idna==3.20", "numpy==2.5.4", "onnxruntime==1.31.1", "packaging==26.3",

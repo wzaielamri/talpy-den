@@ -306,7 +306,7 @@ class FasterWhisperTests(DictateTests):
         self.assertEqual([c[1:3] for c in calls], [["-m", "venv"], ["-I", "-m"], ["-I", "-c"]])
         self.assertEqual(calls[1][0], str(self.whisper / "venv/bin/python"))
         self.assertEqual(calls[1][-3:], ["-c", str(self.whisper / "venv/constraints.txt"), dictate.FW_PACKAGE])
-        self.assertIn('faster-whisper==1.2.1; python_version == "3.14"', (self.whisper / "venv/constraints.txt").read_text())
+        self.assertIn('faster-whisper==1.2.1; python_version >= "3.12" and python_version < "3.15"', (self.whisper / "venv/constraints.txt").read_text())
         self.assertTrue((self.whisper / "venv/.ready").is_file())
 
     def test_a_pinned_model_is_kept_only_with_its_sha256(self):

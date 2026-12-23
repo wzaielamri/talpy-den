@@ -62,12 +62,13 @@ function realActions(state: ViewState, answers: Partial<Answer>[] = []) {
   const fake = new FakeHost();
   const terminals = new FakeTerminals();
   const helpers: [string, string[]][] = [];
-  const ran = (script: string, args: string[]) => {
-    helpers.push([script, args.filter((a, i) => a !== "--config-dir" && args[i - 1] !== "--config-dir")]);
+  // (the texts given on stdin after the rest)
+  const ran = (script: string, args: string[], texts: Record<string, string | undefined> = {}) => {
+    helpers.push([script, [...args.filter((a, i) => a !== "--config-dir" && args[i - 1] !== "--config-dir"), ...Object.entries(texts).flatMap(([flag, text]) => (text === undefined ? [] : [flag, text]))]]);
     return { ok: true, message: "", ...answers.shift() };
   };
   const backend = {
-    action: async (script: string, args: string[]) => ran(script, args),
+    action: async (script: string, args: string[], _ms?: number, texts?: Record<string, string>) => ran(script, args, texts),
     pane: async (args: string[]) => ran("pane.py", args),
   } as unknown as Backend;
   const { dash, errors } = dashOf(state);

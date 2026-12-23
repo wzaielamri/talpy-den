@@ -28,6 +28,7 @@ import { Notifier } from "../src/notify";
 import type { Notice, Notices } from "../src/platform/linux/notifications";
 import { AgentNotices } from "../src/service/agentNotices";
 import { demoState } from "../src/shared/demo";
+import { readable } from "../src/hostAnswer";
 import { allGroups, chatRefOf, checkAnswered, countStates, headlineText, hiddenCount, holdAsk, holdSaid, hostAnswered, petKeyOf } from "../src/shared/model";
 import type { Answers, Group, HostState, QueuedTask, Session, Status } from "../src/shared/types";
 import type { Changes } from "../src/transitions";
@@ -806,6 +807,8 @@ test("a host whose answer can't be read has the error on its own row, is asked a
     // (past the first look: what nothing here can be worked out with)
     ["an odd part", row({ workflows: { runs: [{ agents: 5 }] }, agents: { tree: 5 } })],
   ];
+  // (a chat just starting has no id yet: nothing odd)
+  assert.deepEqual([good(), row({ sessionId: "", chatId: "" })].map(readable), [true, true]);
   for (const [how, result] of odd) {
     for (const kept of [false, true]) {
       const { fake, editor, notifier } = setup();
@@ -938,7 +941,7 @@ test("a host's quiet chat's go-on starts without a notification", async () => {
 
 // Your phone (phone.ts), told as the poll's changes come (react): while you're away (in the app, the screen locked for
 // Away minutes), by the app's session that notifies, never in the demo; with no session bus, as here, through jump.py
-// --phone (noted here: no Python, no kdeconnect-cli), the text on its input. Its words, its rules and the bus: phone.test.ts
+// --phone (noted here: no Python, no kdeconnect-cli), the text on its stdin. Its words, its rules and the bus: phone.test.ts
 const phoneWorld = (opts: { client?: "app" | "vscode"; notifier?: (fake: FakeHost, backend: Backend) => Notifier } = {}) => {
   const fake = new FakeHost({ client: opts.client ?? "app" });
   fake.values.set("phoneWhileAway", true);
@@ -949,8 +952,8 @@ const phoneWorld = (opts: { client?: "app" | "vscode"; notifier?: (fake: FakeHos
   const statuses: Status[] = [];
   const backend = {
     status: async () => ({ status: statuses.shift() }),
-    action: async (script: string, args: string[], _ms: number, input: string) => {
-      if (script === "jump.py" && args[0] === "--phone" && args[1] === "-") pings.push([input, ...args.slice(2)]);
+    action: async (script: string, args: string[], _ms: number, texts?: Record<string, string>) => {
+      if (script === "jump.py" && texts?.["--phone"]) pings.push([texts["--phone"], ...args]);
       return { ok: true, message: "Sent to Pixel" };
     },
     sound: () => undefined,

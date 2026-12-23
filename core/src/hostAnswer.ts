@@ -33,5 +33,6 @@ function readableGroup(g: unknown): boolean {
 }
 
 function readableChat(s: unknown): boolean {
-  return isDict(s) && !!(s.chatId || s.sessionId) && CHAT_WORDS.every((k) => word(s[k])) && CHAT_FIGURES.every((k) => figure(s[k]));
+  // (an id is "" in a chat just starting)
+  return isDict(s) && (typeof s.chatId === "string" || typeof s.sessionId === "string") && CHAT_WORDS.every((k) => word(s[k])) && CHAT_FIGURES.every((k) => figure(s[k]));
 }

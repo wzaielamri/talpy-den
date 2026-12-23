@@ -27,6 +27,7 @@ import { NewChatDialogForms, type OpensOn } from "./newChatForms";
 import { CLAUDE_OPTIONS } from "./shared/agentOptions";
 import { allShown, foundLines, showAll, wordsToFind } from "./agents/claudeCode/found";
 import { DEMO_ONLY, demoOnly, wordsFor } from "./clientWords";
+import { readPlain } from "./cacheFile";
 import type { Dashboard } from "./dashboard";
 import type { Disposable } from "./events";
 import type { HostServices, PickButton, PickItem } from "./host";
@@ -99,6 +100,7 @@ const CHAT_LINK = "vscode://anthropic.claude-code/open?session=";
 export const FIND_PAUSE_MS = 150;
 // (where the New Chat dialog opened its last chat: it opens there again)
 const NEW_CHAT_PLACE = "talpyDen.newChat.place";
+const PLAN_MAX = 4 << 20; // bytes of a host's plan
 
 // Where a new chat starts, as the New Chat dialog's answer says it (Actions.dialogStart). start: how; folder: where
 // (none: VS Code's own Claude Code chat tab, which starts in the window's); check: whether Claude trusts it is asked first
@@ -983,8 +985,8 @@ export class Actions {
     const comments = await this.editor.planComments(plan.path);
     const answer = await this.backend.action("jump.py", [
       "--plan-feedback", plan.slug, "--profile", plan.profileDir, "--chat", plan.chatId || "-",
-      ...(comments.length ? ["--comments", JSON.stringify(comments)] : []), "--print-command", ...this.settings.configDirArgs(),
-    ]);
+      "--print-command", ...this.settings.configDirArgs(),
+    ], undefined, comments.length ? { "--comments": JSON.stringify(comments) } : undefined);
     if (!this.report(answer, "Couldn't send your feedback")) return;
     this.editor.clearPlanComments(plan.path);
     const text = typeof answer.text === "string" ? answer.text : "";
@@ -1829,12 +1831,13 @@ export class Actions {
       return this.panes.openNew(group, { path: folder.path, short: folder.short }, task ?? "", plan, "", options);
     }
     taken();
-    const taskArgs = [...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, "--plan-profile", plan.profileDir] : [])];
-    const hostTask = [...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, plan.profileDir] : []), ...opts];
+    const taskArgs = plan ? ["--plan", plan.slug, "--plan-profile", plan.profileDir] : [];
+    const hostTask = [...(plan ? ["--plan", plan.slug, plan.profileDir] : []), ...opts];
+    const texts = task ? { "--prompt": task } : undefined;
     if (start === "background") {
       const answer = host
-        ? await this.backend.action("remote.py", ["--task", host, group.chatProfile, folder.path || "~", ...hostTask, "--bg"], 120000)
-        : await this.backend.action("jump.py", ["--new-chat", group.chatProfile, "--cwd", folder.path, "--bg", ...taskArgs, ...opts, ...this.settings.configDirArgs()], 120000);
+        ? await this.backend.action("remote.py", ["--task", host, group.chatProfile, folder.path || "~", ...hostTask, "--bg"], 120000, texts)
+        : await this.backend.action("jump.py", ["--new-chat", group.chatProfile, "--cwd", folder.path, "--bg", ...taskArgs, ...opts, ...this.settings.configDirArgs()], 120000, texts);
       if (this.report(answer, "Couldn't start it in the background")) this.dash.setActionInfo(answer.message);
       return this.refresh(host);
     }
@@ -1843,14 +1846,14 @@ export class Actions {
     const system = this.settings.openIn() === "system";
     if (system && !host) {
       const args = ["--new-chat", group.chatProfile, "--cwd", folder.path, ...taskArgs, ...opts, ...this.settings.configDirArgs()];
-      this.report(await this.backend.action("jump.py", args, 600000), "Couldn't open a new chat");
+      this.report(await this.backend.action("jump.py", args, 600000, texts), "Couldn't open a new chat");
       return;
     }
     let command: string | undefined;
     if (hasTask) {
       const answer = host
-        ? await this.backend.action("remote.py", ["--task", host, group.chatProfile, folder.path || "~", ...hostTask, ...(system ? [] : ["--print-command"])])
-        : await this.backend.action("talpy_den.py", ["--task-command", folder.path, "--profile", group.chatProfile, ...taskArgs, ...opts, ...this.settings.configDirArgs()]);
+        ? await this.backend.action("remote.py", ["--task", host, group.chatProfile, folder.path || "~", ...hostTask, ...(system ? [] : ["--print-command"])], undefined, texts)
+        : await this.backend.action("talpy_den.py", ["--task-command", folder.path, "--profile", group.chatProfile, ...taskArgs, ...opts, ...this.settings.configDirArgs()], undefined, texts);
       if (!this.report(answer, "Couldn't start it") || system) return;
       command = answer.command;
     } else {
@@ -1888,9 +1891,9 @@ export class Actions {
     const { group, host } = o;
     const answer = await this.backend.action("jump.py", [
       "--queue", group.chatProfile, "--cwd", folder || "~", ...when,
-      ...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, "--plan-profile", plan.profileDir] : []),
+      ...(plan ? ["--plan", plan.slug, "--plan-profile", plan.profileDir] : []),
       ...(host ? ["--host", host] : []), "--account", group.title, ...opts, ...this.settings.configDirArgs(),
-    ]);
+    ], undefined, task ? { "--prompt": task } : undefined);
     if (this.report(answer, "Couldn't queue it")) this.dash.setActionInfo(answer.message);
     return this.refresh();
   }
@@ -2104,10 +2107,9 @@ export class Actions {
     if (this.demoOnly()) return NOT_DONE;
     const answer = await this.backend.action("jump.py", [
       "--mark", markIdOf(chat),
-      ...(hold ? ["--hold", hold.kind, ...(hold.until !== null ? ["--until", String(hold.until)] : []), "--said", hold.said,
-                  ...(hold.ask ? ["--ask", hold.ask] : [])] : ["--hold", "none"]),
+      ...(hold ? ["--hold", hold.kind, ...(hold.until !== null ? ["--until", String(hold.until)] : [])] : ["--hold", "none"]),
       ...(chat.host ? ["--host", chat.host] : []), ...this.settings.configDirArgs(),
-    ]);
+    ], undefined, hold ? { "--said": hold.said, ...(hold.ask ? { "--ask": hold.ask } : {}) } : undefined);
     const done = this.outcome(answer, "Couldn't change it");
     void this.dash.refresh(true);
     return done;
@@ -2131,15 +2133,17 @@ export class Actions {
       if (!answer.ok || !isAgentRunFile(answer.file, agentRunsRoot(cacheDir(this.host.environment.variables)))) return `${task || "Implement this plan."}\n\n(The plan is ${plan.path} ${hostWhere(host)}.)`;
       file = answer.file;
     }
-    let body = "";
+    let body: string | null = null;
     try {
-      body = fs.readFileSync(file, "utf8").slice(0, 100000);
+      // (a host's comes through the cache, where another program may have put a link to something else by its name)
+      body = host ? readPlain(file, PLAN_MAX) : fs.readFileSync(file, "utf8");
     } catch {
-      return `${task || "Implement this plan."}\n\n(The plan is ${plan.path}.)`;
+      // (gone meanwhile)
     }
+    if (body === null) return `${task || "Implement this plan."}\n\n(The plan is ${plan.path}.)`;
     const home = os.homedir();
     const where = !host && plan.path.startsWith(home + "/") ? "~" + plan.path.slice(home.length) : plan.path;
-    return `${task || "Implement this plan."}\n\nThe plan (saved as ${where}):\n\n${body.trim()}\n`;
+    return `${task || "Implement this plan."}\n\nThe plan (saved as ${where}):\n\n${body.slice(0, 100000).trim()}\n`;
   }
 
   // Claude's own login for an account that isn't logged in (its loginCommand:
@@ -2263,12 +2267,13 @@ export class Actions {
   // account when it's on another), the task typed in there for you to send
   private async newChatInVscode(group: Group, folder: string, task?: string, plan?: PlanItem): Promise<void> {
     const host = group.host;
-    const taskArgs = [...(task ? ["--prompt", task] : []), ...(plan ? ["--plan", plan.slug, "--plan-profile", plan.profileDir] : [])];
+    const taskArgs = plan ? ["--plan", plan.slug, "--plan-profile", plan.profileDir] : [];
+    const texts = task ? { "--prompt": task } : undefined;
     const answer = host
       ? await this.backend.action("jump.py", ["--remote-new-vscode", host, ...(folder ? ["--cwd", folder] : []),
-                                              ...(group.vscodeHere ? [] : ["--account", group.configDir || "-"]), ...taskArgs], 120000)
+                                              ...(group.vscodeHere ? [] : ["--account", group.configDir || "-"]), ...taskArgs], 120000, texts)
       : await this.backend.action("jump.py", ["--new-chat", group.chatProfile, "--cwd", folder || os.homedir(), "--vscode", ...taskArgs,
-                                              ...this.settings.configDirArgs()], 120000);
+                                              ...this.settings.configDirArgs()], 120000, texts);
     this.report(answer, "Couldn't open a new chat in VS Code");
     this.refresh(host);
   }

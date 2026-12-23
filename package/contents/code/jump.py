@@ -40,7 +40,7 @@ a new chat (used by the Talpy Den widget).
     python3 -I jump.py --who SESSION_ID                         (the accounts that have it: "on")
     python3 -I jump.py --changes CHAT_ID [--profile PROFILE] [--turn] [--list]
                                                  (compare the files a chat changed in VS Code)
-    python3 -I jump.py --phone MESSAGE|- [--device ID]  (to your phone, with KDE Connect; -: the message on stdin)
+    python3 -I jump.py --phone MESSAGE [--device ID]   (to your phone, with KDE Connect)
     python3 -I jump.py --phone-targets [--device ID]    (the phones it would go to now)
     python3 -I jump.py --phone-devices           (the phones paired with KDE Connect)
     python3 -I jump.py --paste-image             (save the clipboard's picture for a new chat's task)
@@ -2615,9 +2615,9 @@ def resume_remote_vscode(host, session_id, folder=""):
 #
 # While you're away, the widget can send chats that need you to your phone
 # with KDE Connect: `--phone MESSAGE [--device ID]` pings the phone named, or
-# every paired phone that's reachable now (on the same network): MESSAGE -
-# is read from stdin, though kdeconnect-cli takes it on its command line,
-# which every user of the computer can read. The app sends it itself,
+# every paired phone that's reachable now (on the same network).
+# kdeconnect-cli takes MESSAGE on its command line, which every user of the
+# computer can read: the app sends it itself,
 # over the session bus (core/src/platform/linux/kdeConnect.ts), to the
 # phones `--phone-targets` names; `--phone-devices` lists the paired ones for
 # the settings.
@@ -3454,7 +3454,7 @@ USAGE = ("usage: jump.py [--stop [--busy] | --interrupt] SESSION_ID [--profile P
          "       jump.py --resume SESSION_ID --profile PROFILE --vscode\n"
          "       jump.py --remote-resume-vscode HOST SESSION_ID [--cwd FOLDER_ON_HOST]\n"
          "       jump.py --changes CHAT_ID [--profile PROFILE] [--turn] [--list]\n"
-         "       jump.py --phone MESSAGE|- [--device ID]\n"
+         "       jump.py --phone MESSAGE [--device ID]\n"
          "       jump.py --phone-targets [--device ID]\n"
          "       jump.py --phone-devices\n"
          "       jump.py --paste-image\n"
@@ -3472,11 +3472,18 @@ def stop_on_term(signum, frame):
     sys.exit(128 + signum)
 
 
+# What may come on stdin (td.stdin_texts): your own words (a task, comments on a plan), a chat's (a text to your phone, what it
+# had said when you put it aside) and a line for a terminal, which may hold a task
+STDIN_TEXTS = ("--prompt", "--comments", "--phone", "--said", "--ask", "--run-in-terminal")
+
+
 def main(argv=None):
     if argv is None:
         signal.signal(signal.SIGTERM, stop_on_term)
     td.private_umask()   # (what it makes is yours alone; what it starts has your own umask)
-    args = sys.argv[1:] if argv is None else list(argv)
+    args = td.stdin_texts(sys.argv[1:] if argv is None else list(argv), STDIN_TEXTS)
+    if args is None:
+        sys.exit(USAGE)
     if args[:1] == ["--job"]:  # --job ID, and nothing else: no other option is reachable through it
         if len(args) != 2:
             sys.exit(USAGE)
@@ -3846,7 +3853,7 @@ def main(argv=None):
             if ok:   # (you took over: it goes on after its next limit only, td.note_user_stop)
                 td.note_user_stop(td.cache_dir(Path.home()), [session_id, kept_chat])
         elif action is send_to_phone:
-            ok, message = send_to_phone(sys.stdin.read() if session_id == "-" else session_id, device)
+            ok, message = send_to_phone(session_id, device)
         elif action is phone_targets:
             ok, message, devices = phone_targets(device)
         elif action is phone_devices:

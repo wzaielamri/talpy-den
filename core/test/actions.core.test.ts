@@ -70,8 +70,9 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
   const terminals = new FakeTerminals();
   const helpers: [string, string[]][] = [];
   const backend = {
-    action: async (script: string, args: string[]) => {
-      helpers.push([script, args.filter((a, i) => a !== "--config-dir" && args[i - 1] !== "--config-dir")]);
+    // (its texts, which go on its stdin, after its arguments, as it takes them)
+    action: async (script: string, args: string[], _ms?: number, texts: Record<string, string> = {}) => {
+      helpers.push([script, [...args.filter((a, i) => a !== "--config-dir" && args[i - 1] !== "--config-dir"), ...Object.entries(texts).flat()]]);
       return { ok: true, message: "", ...opts.answers?.shift() };
     },
     find: async () => opts.found,
@@ -864,7 +865,7 @@ test("the dialog's answer starts its chat, for each place, in the app and in VS 
   assert.deepEqual(await both({ place: "terminal" }), { helpers: [["jump.py", ["--new-chat", ".claude-work", "--cwd", "/w/app", "--model", "opus", "--effort", "xhigh"]]], opened: [] });
   // a task with no window
   assert.deepEqual(await both({ when: "background", task: "Fix the flaky test" }),
-    { helpers: [["jump.py", ["--new-chat", ".claude-work", "--cwd", "/w/app", "--bg", "--prompt", "Fix the flaky test", "--model", "opus", "--effort", "xhigh"]]], opened: [] });
+    { helpers: [["jump.py", ["--new-chat", ".claude-work", "--cwd", "/w/app", "--bg", "--model", "opus", "--effort", "xhigh", "--prompt", "Fix the flaky test"]]], opened: [] });
   // VS Code's own terminals: Claude in one here
   const here = setup({ groups: [withFolders()] });
   here.fake.answer.newChat = (form) => {
@@ -946,7 +947,7 @@ test("the dialog keeps a cancelled task, where it opened last and what the last 
   answers.push((form) => answer(form, { task: form.task, place: "terminal", model: "sonnet", effort: "", mode: "plan" }));
   await app.actions.newChat();
   assert.equal(forms[1].task, "Fix the flaky test");
-  assert.deepEqual(app.helpers.map(([s, a]) => [s, a.slice(-6)]), [["jump.py", ["--prompt", "Fix the flaky test", "--model", "sonnet", "--permission-mode", "plan"]]]);
+  assert.deepEqual(app.helpers.map(([s, a]) => [s, a.slice(-6)]), [["jump.py", ["--model", "sonnet", "--permission-mode", "plan", "--prompt", "Fix the flaky test"]]]);
   await until(() => app.fake.recorded.updates.length === 3);
   assert.deepEqual(["newChatModel", "newChatEffort", "newChatMode"].map((k) => app.fake.values.get(k)), ["sonnet", "", "plan"]);
   answers.push((form) => ({ ...answer(form), entry: "nobody" }));
@@ -1045,7 +1046,7 @@ test("Ultracode is an effort after Max, and a new chat starts with claude --effo
   assert.deepEqual(app.helpers.at(-1), ["jump.py", ["--new-chat", ".claude-work", "--cwd", "/w/app", "--model", "opus", "--effort", "ultracode"]]);
   answers.push(ultracode({ task: "Fix it", when: "background" }));
   await app.actions.newChat("w");
-  assert.deepEqual(app.helpers.at(-1), ["jump.py", ["--new-chat", ".claude-work", "--cwd", "/w/app", "--bg", "--prompt", "Fix it", "--model", "opus", "--effort", "ultracode"]]);
+  assert.deepEqual(app.helpers.at(-1), ["jump.py", ["--new-chat", ".claude-work", "--cwd", "/w/app", "--bg", "--model", "opus", "--effort", "ultracode", "--prompt", "Fix it"]]);
   // an SSH host's, in a terminal there: with no task, and with one (remote.py --task: the host starts it)
   answers.push(ultracode({ place: "terminal", folder: { kind: "home" } }));
   await app.actions.newChat("w", "lab");
@@ -1053,7 +1054,7 @@ test("Ultracode is an effort after Max, and a new chat starts with claude --effo
   answers.push(ultracode({ place: "terminal", folder: { kind: "home" }, task: "Fix it" }));
   await app.actions.newChat("w", "lab");
   const [script, args] = app.helpers.at(-1)!;
-  assert.deepEqual([script, args.slice(0, 2), args.slice(args.indexOf("--model"))], ["remote.py", ["--task", "lab"], ["--model", "opus", "--effort", "ultracode"]]);
+  assert.deepEqual([script, args.slice(0, 2), args.slice(args.indexOf("--model"))], ["remote.py", ["--task", "lab"], ["--model", "opus", "--effort", "ultracode", "--prompt", "Fix it"]]);
 
   // the setting: the chat started in the window's folder at once
   const vscode = setup({ groups: [{ ...withFolders(), projects: withFolders().projects.map((f) => ({ ...f, trusted: false })) } as unknown as Group] });

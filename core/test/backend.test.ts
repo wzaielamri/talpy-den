@@ -167,15 +167,20 @@ test("an action's answer keeps how plan feedback reaches the chat", async () => 
   assert.equal((await backend.action("jump.py", ["something else"])).how, undefined);
 });
 
-// Your words (a message, a note, a question's answers, a commit's message) go to pane.py
-// on its stdin, never in its command line, which every user of the computer can read (/proc/<pid>/cmdline)
-test("pane.py gets your words on its stdin, never in its command line", async () => {
+// Your words (a message, a note, a question's answers, a commit's message, a new chat's task) go to
+// the helpers on their stdin, never in their command lines, which every user of the computer can read (/proc/<pid>/cmdline)
+test("the helpers get your words on their stdin, never in their command lines", async () => {
   const code = tempDir("talpy-den-code-");
   fs.writeFileSync(path.join(code, "pane.py"), 'import json, sys\nprint(json.dumps({"ok": True, "argv": sys.argv[1:], "stdin": sys.stdin.read()}))\n');
   const backend = new Backend(code, () => "python3");
   const r = await backend.pane(["--answer", "1-a", "--decision", "deny"], 10000, undefined, { "--note": "use make", "--answers": "{}" });
   assert.deepEqual(r.argv, ["--answer", "1-a", "--decision", "deny", "--stdin-texts"]);
   assert.deepEqual(JSON.parse(r.stdin), { "--note": "use make", "--answers": "{}" });
+  // (jump.py's, remote.py's and talpy_den.py's too: a new chat's task)
+  fs.writeFileSync(path.join(code, "jump.py"), 'import json, sys\nprint(json.dumps({"ok": True, "text": json.dumps([sys.argv[1:], sys.stdin.read()])}))\n');
+  const given = async (texts?: Record<string, string>) => JSON.parse((await backend.action("jump.py", ["--queue", ".claude"], 10000, texts)).text!);
+  assert.deepEqual(await given({ "--prompt": "Write to Ann" }), [["--queue", ".claude", "--stdin-texts"], '{"--prompt":"Write to Ann"}']);
+  assert.deepEqual(await given(), [["--queue", ".claude"], ""]);
   const plain = await backend.pane(["--conversation", "c"], 10000);
   assert.deepEqual([plain.argv, plain.stdin], [["--conversation", "c"], ""]);
 });

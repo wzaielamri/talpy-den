@@ -377,7 +377,7 @@ export class Dashboard implements Disposable {
     const to = device ? ["--device", device] : [];
     const { pingPhones } = require("./platform/linux/kdeConnect") as typeof import("./platform/linux/kdeConnect");
     return await pingPhones(text, () => this.backend.action("jump.py", ["--phone-targets", ...to], PHONE_MS), this.host.environment.variables)
-      ?? this.backend.action("jump.py", ["--phone", "-", ...to], PHONE_MS, text);
+      ?? this.backend.action("jump.py", to, PHONE_MS, { "--phone": text });
   }
 
   // Each host's and container's last answer (remote.py --last, kept from its

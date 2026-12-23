@@ -138,15 +138,15 @@ test("plan feedback through the actions carries your comments on the plan's line
   let disposed = 0;
   const thread = { uri: vscode.Uri.file(plan), range: new vscode.Range(2, 0, 3, 0), comments: [] as vscode.Comment[], dispose: () => void disposed++ };
   review.add({ thread, text: "Run the tests before shipping" } as unknown as vscode.CommentReply);
-  const helpers: string[][] = [];
-  const backend = { action: async (_script: string, args: string[]) => (helpers.push(args), { ok: true, message: "Sent your feedback" }) };
+  const helpers: [string[], Record<string, string> | undefined][] = [];
+  const backend = { action: async (_script: string, args: string[], _ms?: number, texts?: Record<string, string>) => (helpers.push([args, texts]), { ok: true, message: "Sent your feedback" }) };
   const dash = { demo: false, setActionInfo() {}, refresh: async () => undefined };
   const actions = new Actions(host, {} as TerminalPort, new VsCodeEditor(host, review), backend as unknown as Backend, dash as unknown as Dashboard, {} as AccountSwitch);
   try {
     await actions.sendPlanFeedback({ slug: "calm-red-owl", path: plan, profileDir: ".claude", chatId: "c1", title: "Plan" });
-    const args = helpers[0];
-    assert.deepEqual(args.slice(0, 7), ["--plan-feedback", "calm-red-owl", "--profile", ".claude", "--chat", "c1", "--comments"]);
-    assert.deepEqual(JSON.parse(args[7]), [{ from: 3, to: 4, quote: "1. Parse the file\n2. Ship it", text: "Run the tests before shipping" }]);
+    const [args, texts] = helpers[0];
+    assert.deepEqual(args.slice(0, 6), ["--plan-feedback", "calm-red-owl", "--profile", ".claude", "--chat", "c1"]);
+    assert.deepEqual(JSON.parse(texts?.["--comments"] ?? ""), [{ from: 3, to: 4, quote: "1. Parse the file\n2. Ship it", text: "Run the tests before shipping" }]);
     assert.equal(disposed, 1, "sent: the comment is gone");
     assert.deepEqual(await review.comments(plan), []);
   } finally {

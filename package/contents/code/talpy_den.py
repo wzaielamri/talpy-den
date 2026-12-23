@@ -1490,15 +1490,18 @@ def live_row(entry, profile, holder, home, ctx):
     if is_usage_check(entry.get("cwd"), getattr(ctx, "usage_check", None)):
         return None
     job_id = entry.get("jobId") if valid_id(entry.get("jobId")) else None
+
+    def word(key):  # (anything but text is none: a chat's odd entry would make a host's whole answer unreadable)
+        return entry[key] if isinstance(entry.get(key), str) else ""
     # Background jobs keep their lifecycle (state, tempo, what they need, a
     # one-line detail) in jobs/<jobId>/state.json; some sessions write the same
     # fields into their own entry.
     job = live_job(list(dict.fromkeys([profile, holder])), entry)
     note_unknown(ctx, job, job=True)
     state = session_state(entry, job)
-    waiting_for = entry.get("waitingFor") if entry.get("status") == "waiting" else None
+    waiting_for = word("waitingFor") if entry.get("status") == "waiting" else ""
     if state == "waiting":
-        reason = WAITING_REASONS.get(waiting_for, waiting_for or "")
+        reason = WAITING_REASONS.get(waiting_for, waiting_for)
         detail = clean_text((job or {}).get("needs"))
     elif state == "done":
         outcome = (job or {}).get("state")
@@ -1510,9 +1513,9 @@ def live_row(entry, profile, holder, home, ctx):
     cwd = entry.get("cwd") if isinstance(entry.get("cwd"), str) else ""
     sid = entry.get("sessionId") if valid_id(entry.get("sessionId")) else ""
     row = make_session(
-        profile, home, sid=sid, pid=entry.get("pid"), name=entry.get("name"),
-        cwd=cwd, kind=entry.get("kind"), entrypoint=entry.get("entrypoint") or "", state=state,
-        reason=reason, waiting_for=waiting_for or "", detail=detail,
+        profile, home, sid=sid, pid=entry.get("pid"), name=word("name"),
+        cwd=cwd, kind=entry.get("kind"), entrypoint=word("entrypoint"), state=state,
+        reason=reason, waiting_for=waiting_for, detail=detail,
         since=number(entry.get("statusUpdatedAt")) or number(entry.get("startedAt")),
         started_at=number(entry.get("startedAt")))
     row["tmux"] = isinstance(entry.get("tmux"), str) and bool(entry["tmux"])
@@ -17291,10 +17294,34 @@ USAGE = """usage: talpy_den.py [--config-dir DIR]... [--done-hours H] [--recent 
                     are over a minute old, now, chat at work or not; prints {"ok", "started"}"""
 
 
+STDIN_TEXTS_MAX = 8 * 1024 * 1024
+
+
+def stdin_texts(args, flags, stream=None):
+    """A helper's arguments with the texts of its --stdin-texts at their end
+    ([flag, text, …]): your own words (a message, a new chat's task) come on
+    stdin so, a JSON object of these flags and their texts, never in the
+    command line, which every user of the computer can read
+    (/proc/<pid>/cmdline); as remote.py sends them to a host (TEXT_ARGS).
+    None when stdin isn't such an object."""
+    if "--stdin-texts" not in args:
+        return args
+    try:
+        data = (stream or sys.stdin).read(STDIN_TEXTS_MAX + 1)
+        given = json.loads(data) if len(data) <= STDIN_TEXTS_MAX else None
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(given, dict) or not given or any(k not in flags or not isinstance(v, str) for k, v in given.items()):
+        return None
+    return [a for a in args if a != "--stdin-texts"] + [part for k, v in given.items() for part in (k, v)]
+
+
 def main(argv=None):
     # Hand-rolled instead of argparse, which alone costs ~10 ms of startup on
     # every poll.
-    args = sys.argv[1:] if argv is None else list(argv)
+    args = stdin_texts(sys.argv[1:] if argv is None else list(argv), ("--prompt",))
+    if args is None:
+        sys.exit(USAGE)
     config_dirs, with_tokens, pretty, done_hours = [], True, False, KEEP_DONE_HOURS
     changed_files = False
     recent, remote, local, dismiss, undismiss = RECENT_CHATS, False, False, None, False

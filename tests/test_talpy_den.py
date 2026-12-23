@@ -304,6 +304,12 @@ class SessionTests(Fixture):
         self.assertIn(".claude-personal/busy/live", keys)
         self.assertIn(".claude-work/busy/live", keys)
 
+    def test_a_session_files_odd_words_are_none(self):
+        # (one chat's name that's a number made a host's whole answer unreadable)
+        write(self.home / ".claude-work/sessions/41.json", session("odd", status="waiting", name=5, entrypoint=["cli"], waitingFor={}))
+        row, = [s for g in self.collect(with_tokens=False)["groups"] for s in g["sessions"] if s["sessionId"] == "odd"]
+        self.assertEqual([row[k] for k in ("name", "entrypoint", "waitingFor", "reason", "state")], [os.path.basename(row["cwd"]) or "odd", "", "", "", "waiting"])
+
     def test_overall_without_waiting(self):
         os.remove(self.home / ".claude-work/sessions/10.json")
         os.remove(self.home / ".claude-work/sessions/19.json")

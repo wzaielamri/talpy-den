@@ -124,6 +124,7 @@ export interface PhoneDevice { id: string; name: string; reachable: boolean }
 
 // Your own words for pane.py, by the flag that takes each (pane.py STDIN_TEXTS): on its stdin (Backend.pane)
 export type PaneTexts = Partial<Record<"--text" | "--note" | "--answers" | "--message", string>>;
+export type ActionTexts = Partial<Record<"--prompt" | "--comments" | "--phone" | "--said" | "--ask" | "--run-in-terminal", string>>; // (jump.py's STDIN_TEXTS)
 
 // The phones of a helper's answer: each one that is one, with only what a phone has
 function phoneDevices(list: unknown[]): PhoneDevice[] {
@@ -487,9 +488,11 @@ export class Backend {
     return { data: r as PermsData };
   }
 
-  // jump.py / remote.py actions; they print {"ok": bool, "message": str} (input: on its stdin)
-  async action(scriptName: "jump.py" | "remote.py" | "talpy_den.py" | "week.py" | "cleanup.py", args: string[], timeoutMs = 90000, input?: string): Promise<Answer> {
-    const r = await this.json([scriptName, ...args], timeoutMs, input);
+  // jump.py / remote.py actions; they print {"ok": bool, "message": str}. texts: your own words (a new chat's task, comments
+  // on a plan) and a chat's, on its stdin (--stdin-texts), never in its command line, which every user of the computer
+  // can read
+  async action(scriptName: "jump.py" | "remote.py" | "talpy_den.py" | "week.py" | "cleanup.py", args: string[], timeoutMs = 90000, texts?: ActionTexts): Promise<Answer> {
+    const r = await this.withTexts([scriptName, ...args], timeoutMs, texts);
     if (!r) return { ok: false, message: "the helper gave no answer" };
     return {
       ok: !!r.ok,
@@ -528,9 +531,7 @@ export class Backend {
   // commit's message), on its stdin (--stdin-texts), never in its command
   // line, which every user of the computer can read
   async pane(args: string[], timeoutMs = 90000, signal?: AbortSignal, texts?: PaneTexts): Promise<Record<string, any>> {
-    const given = texts && Object.keys(texts).length ? JSON.stringify(texts) : undefined;
-    return (await this.json(["pane.py", ...args, ...(given ? ["--stdin-texts"] : [])], timeoutMs, given, signal))
-      ?? { ok: false, message: "the helper gave no answer" };
+    return (await this.withTexts(["pane.py", ...args], timeoutMs, texts, signal)) ?? { ok: false, message: "the helper gave no answer" };
   }
 
   // A picture pasted in a chat's tab (base64 of type mime), saved where the
@@ -597,6 +598,12 @@ export class Backend {
    * runs and what's installed there (MachineDeps.backendJson) */
   helperJson(argv: string[], timeoutMs: number): Promise<Record<string, any> | null> {
     return this.json(argv, timeoutMs);
+  }
+
+  // (talpy_den.py's stdin_texts)
+  private withTexts(argv: string[], timeoutMs: number, texts?: Readonly<Record<string, string>>, signal?: AbortSignal): Promise<Record<string, any> | null> {
+    const given = texts && Object.keys(texts).length ? JSON.stringify(texts) : undefined;
+    return this.json(given ? [...argv, "--stdin-texts"] : argv, timeoutMs, given, signal);
   }
 
   private async json(argv: string[], timeoutMs: number, input?: string, signal?: AbortSignal): Promise<Record<string, any> | null> {

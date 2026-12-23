@@ -79,7 +79,7 @@ export class DesktopTerminals implements TerminalPort, Disposable {
       if (now - just.at < JUST_STARTED_MS || unlisted) return just.terminal;
     }
     const line = terminalLine(place, command, settingsOf(this.host).python(), this.codeDir, this.host.environment.variables);
-    const terminal = this.backend.action("jump.py", ["--run-in-terminal", line]).then((answer) => {
+    const terminal = this.backend.action("jump.py", [], undefined, { "--run-in-terminal": line }).then((answer) => {
       if (!answer.ok) throw new Error(answer.message || "No terminal found to run it in");
       return new DesktopTerminal(this.host, name) as TerminalHandle;
     });
