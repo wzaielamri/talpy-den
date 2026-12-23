@@ -545,6 +545,38 @@ class RowTests(Fixture):
         write(path, lines(prompt("plan it", self.now - 90, slug="calm-red-owl"), prompt("x" * 300000, self.now - 80), call))
         self.assertEqual(slug(), "calm-red-owl")
 
+    def test_a_cache_of_another_shape_doesnt_fail_every_check(self):
+        # (any program that may write ~/.cache could leave one, and each check failed the same way until it was deleted)
+        write(self.home / ".claude-work/projects/-p/chat7.jsonl", lines(prompt("plan it", self.now - 60, slug="calm-red-owl")))
+        write(self.home / ".claude-work/plans/calm-red-owl.md", "# Calm")
+        stamp = td.state_dir(td.cache_dir(self.home)) / td.CACHES_FORGOTTEN
+
+        def check():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), mock.patch.object(td.Path, "home", return_value=self.home):
+                td.main(["--recent", "10", "--plans", "10"])
+            return json.loads(out.getvalue())
+        good = check()
+        self.assertEqual((good["ok"], good["errors"], stamp.exists()), (True, [], False))
+        tokens = next(td.cache_dir(self.home).glob("tokens-.claude-work-*.json"))
+        for path, key in ((td.cache_dir(self.home) / "plans.json", "slugs"), (td.cache_dir(self.home) / "chats.json", "peeks"),
+                          (tokens, "messages")):
+            data = json.loads(path.read_text())
+            entry = next(iter(data[key]), None)
+            for odd in (5, {entry: [1, 2, 3]} if entry else [1]):
+                write(path, dict(data, **{key: odd}))
+                result = check()
+                self.assertEqual((result["ok"], result["errors"]), (True, []), (path.name, odd))
+                if stamp.exists():
+                    stamp.unlink()
+        # once an hour at most: with a failure of another cause each check would read everything again
+        with mock.patch.object(td, "note_live", side_effect=TypeError("odd")):
+            self.assertEqual(check()["errors"], ["live mode: odd"])
+            self.assertTrue(stamp.exists())
+            kept = (td.cache_dir(self.home) / "chats.json").stat().st_ino
+            self.assertEqual(check()["errors"], ["live mode: odd"])
+            self.assertEqual((td.cache_dir(self.home) / "chats.json").stat().st_ino, kept)
+
     def test_recent_chats_carry_their_recap(self):
         w = self.home / ".claude-work"
         t = self.now - 3600

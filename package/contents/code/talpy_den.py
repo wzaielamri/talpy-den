@@ -15675,6 +15675,62 @@ def forget_deleted(cache_root, kind, item_id, host=""):
 # ---------------------------------------------------------------- main
 
 
+# What a check keeps in the cache of what it read (transcripts, plan folders): read again when it's gone. Another
+# program may write in ~/.cache, and a file there of the right version but another shape would have every check fail
+# the same way for good: one that fails so (SectionErrors.odd) runs again without them (sound_check), once an hour at
+# most (a failure of another cause mustn't have each check read everything again)
+READ_CACHES = re.compile(r"(agents|agent-details|chats|links|plans|plan-dirs|plan-writes|workflows|tests-\d+)\.json")
+CACHES_FORGOTTEN = "caches-forgotten"  # (state folder: touched as they went)
+FORGET_AGAIN_S = 3600
+ODD_SHAPE = (TypeError, AttributeError, LookupError, ValueError)
+
+
+class SectionErrors(list):
+    """A check's errors, in words. odd: one was over data of another shape than expected."""
+    odd = False
+
+    def append(self, text):
+        self.odd = self.odd or isinstance(sys.exc_info()[1], ODD_SHAPE)
+        super().append(text)
+
+
+def forget_caches(cache_root, tokens):
+    """READ_CACHES go (tokens: the token caches too), unless they did within FORGET_AGAIN_S: whether they did."""
+    stamp = state_dir(cache_root) / CACHES_FORGOTTEN
+    try:
+        if abs(time.time() - (mtime(stamp) or 0)) < FORGET_AGAIN_S:
+            return False
+        private_dir(stamp.parent)
+        touch_own(stamp)
+    except OSError:
+        return False
+    for name in names_in(cache_root):
+        if READ_CACHES.fullmatch(name) or (tokens and TOKEN_CACHE_NAME.match(name)):
+            try:
+                os.unlink(str(cache_root / name))
+            except OSError:
+                pass
+    return True
+
+
+def sound_check(cache_root, check):
+    """check() (a collect), and once more without READ_CACHES when what one of them holds may have failed it."""
+    failed = None
+    try:
+        result = check()
+        if not getattr(result["errors"], "odd", False):
+            return result
+        tokens = any(": tokens: " in e for e in result["errors"])
+    except ODD_SHAPE as exc:
+        failed, tokens = exc, True
+    if forget_caches(cache_root, tokens):
+        start_check()
+        return check()
+    if failed is not None:
+        raise failed
+    return result
+
+
 class Context:
     """What one poll knows, handed to the row builders."""
 
@@ -15702,7 +15758,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
     snapshot_root = cache_root / "statusline"
     profiles = discover_profiles(home, extra_dirs)
     counts = dict.fromkeys(STATE_ORDER, 0)
-    errors, groups = [], []
+    errors, groups = SectionErrors(), []
     try:
         private_dir(cache_root)
     except OSError as exc:
@@ -17457,13 +17513,14 @@ def main(argv=None):
     else:
         start_check()
         try:
-            result = collect(home, cache_root, config_dirs, with_tokens=with_tokens, keep_done_hours=done_hours,
-                             recent=recent, plans=plans, memories=memories, changed_files=changed_files,
-                             usage_cap=usage_cap if not remote or local else 0,
-                             # (on an SSH host: the host's stars, from the computer that asks)
-                             starred={"chats": starred_chats, "plans": starred_plans} if remote and not local else None,
-                             usage_refresh=usage_refresh, kept=kept_here if remote and not local else None,
-                             history=history if remote and not local else None, remote=remote and not local)
+            result = sound_check(cache_root, lambda: collect(
+                home, cache_root, config_dirs, with_tokens=with_tokens, keep_done_hours=done_hours,
+                recent=recent, plans=plans, memories=memories, changed_files=changed_files,
+                usage_cap=usage_cap if not remote or local else 0,
+                # (on an SSH host: the host's stars, from the computer that asks)
+                starred={"chats": starred_chats, "plans": starred_plans} if remote and not local else None,
+                usage_refresh=usage_refresh, kept=kept_here if remote and not local else None,
+                history=history if remote and not local else None, remote=remote and not local))
             try:
                 add_vscode(result, home, config_dirs, remote and not local, cache_root)
             except Exception as exc:

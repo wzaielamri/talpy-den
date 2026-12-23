@@ -331,15 +331,22 @@ def new_record(kind, st):
             "state": {"turn": None, "timed": False, "tools": {}, "msg": None,
                       "ctx": {"last": None, "ctx": 0, "carried": 0, "first": 0, "start": None, "pending": 0,
                               "large": 0}},
-            # (limitResets: {str(a limit hit's ms): when that limit reset, ms}, for the hits that say it,
-            # of the transcript up to limitResetsTo: backfill_limit_resets; recaps: Claude's recaps of
-            # the chat, [ms, text]; tests: its last edit and the tests after it (talpy_den.py
-            # new_tests); both and the hours' commits of the transcript up to workTo, the hours'
-            # usage by effort level up to effortTo: backfill_work; a subagent's also ownTests: its
-            # own edits and test runs count in its tests)
-            "data": {"turns": [], "prompts": [], "limits": [], "limitResets": {}, "limitResetsTo": 0, "hours": {},
-                     "names": {}, "folder": "", "prompt": "", "startTokens": None, "recaps": [],
-                     "tests": td.new_tests(), "workTo": 0, "effortTo": 0}}
+            "data": new_data()}
+
+
+def new_data():
+    # (limitResets: {str(a limit hit's ms): when that limit reset, ms}, for the hits that say it,
+    # of the transcript up to limitResetsTo: backfill_limit_resets; recaps: Claude's recaps of
+    # the chat, [ms, text]; tests: its last edit and the tests after it (talpy_den.py
+    # new_tests); both and the hours' commits of the transcript up to workTo, the hours'
+    # usage by effort level up to effortTo: backfill_work; a subagent's also ownTests: its
+    # own edits and test runs count in its tests)
+    return {"turns": [], "prompts": [], "limits": [], "limitResets": {}, "limitResetsTo": 0, "hours": {},
+            "names": {}, "folder": "", "prompt": "", "startTokens": None, "recaps": [],
+            "tests": td.new_tests(), "workTo": 0, "effortTo": 0}
+
+
+DATA_SHAPE = {k: type(v) for k, v in new_data().items() if isinstance(v, (list, dict, int))}
 
 
 def reply_id(mid):
@@ -359,6 +366,14 @@ def first_seen(counted, data, ts, kind, uid):
     counted.add(key)
     hour_agg(data, ts)[1]["m"].append(key)
     return True
+
+
+def record_ok(rec):
+    """Whether a file's record is of new_record's shape (another program may write in ~/.cache): one that isn't is
+    read again, and can't keep the Recap from showing."""
+    data = rec.get("data") if isinstance(rec, dict) else None
+    return isinstance(data, dict) and isinstance(rec.get("chat"), str) and isinstance(rec.get("offset"), int) \
+        and all(k not in data or isinstance(data[k], kind) for k, kind in DATA_SHAPE.items())
 
 
 def scan(profiles, cache, now_ms, keep=True):
@@ -1253,7 +1268,10 @@ def load_cache(cache_root):
         except OSError:
             pass
     data = td.own_json(cache_path(cache_root))
-    return data if isinstance(data, dict) and isinstance(data.get("files"), dict) else {"files": {}}
+    if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
+        return {"files": {}}
+    data["files"] = {key: rec for key, rec in data["files"].items() if record_ok(rec)}
+    return data
 
 
 class cache_lock:
