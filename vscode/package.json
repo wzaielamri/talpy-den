@@ -1269,7 +1269,7 @@
             "talpyDen.suggestReplies": {
               "type": "boolean",
               "default": true,
-              "markdownDescription": "Suggest replies in Talpy Chat: once Claude's turn is over, small chips above the box answer the question it ended with (its options, Yes or No…) or offer what you usually reply after a turn that ended the same way (a usage limit, a chat that stopped…), and what you type is completed in grey (Tab or → takes it). Nothing is sent without a click. Worked out on this computer, from your own chats on the chat's account; off, nothing is read for it. A chip's right-click menu hides one of your usual replies for good; **Talpy Den: Suggest Hidden Replies Again** brings them back.",
+              "markdownDescription": "Suggest replies in Talpy Chat: once Claude's turn is over, small chips above the box answer the question it ended with (its options, Yes or No…) or offer what you usually reply after a turn that ended the same way (a usage limit, a chat that stopped…), and what you type is completed in gray (Tab or → takes it). Nothing is sent without a click. Worked out on this computer, from your own chats on the chat's account; off, nothing is read for it. A chip's right-click menu hides one of your usual replies for good; **Talpy Den: Suggest Hidden Replies Again** brings them back.",
               "order": 9
             },
             "talpyDen.dictateLanguage": {
@@ -1301,6 +1301,12 @@
               "ignoreSync": true,
               "markdownDescription": "With **Old Chats** set to Talpy Den: the days a chat you haven't used stays. Fewer days are asked first, with what the next run deletes.",
               "order": 12
+            },
+            "talpyDen.recapRules": {
+              "type": "boolean",
+              "default": true,
+              "markdownDescription": "The Permissions tab suggests rules that would have let the permission prompts you answered go without asking, each with an **Allow** button. Off, it only counts the prompts, and there's nothing to allow by mistake. Either way it lists the permissions you gave, to revoke them.",
+              "order": 13
             }
         }
       },
@@ -1467,12 +1473,6 @@
               "ignoreSync": true,
               "markdownDescription": "Claude Code deletes chats after 30 days (its `cleanupPeriodDays` setting). The Recap tab's **Overall** keeps their numbers past that, in `~/.cache/talpy-den`: times, tokens, costs, folders and chat names; and your plan's windows that ended, for 90 days. It keeps the other agents' turns too. Off, it keeps only what Claude still has, and the other agents' last 30 days. One choice for Talpy Den here and on Plasma or GNOME. **Talpy Den: Delete the Recap's Saved History…** deletes it.",
               "order": 3
-            },
-            "talpyDen.recapRules": {
-              "type": "boolean",
-              "default": true,
-              "markdownDescription": "The Permissions tab suggests rules that would have let the permission prompts you answered go without asking, each with an **Allow** button. Off, it only counts the prompts, and there's nothing to allow by mistake. Either way it lists the permissions you gave, to revoke them.",
-              "order": 4
             }
         }
       },
@@ -1530,7 +1530,7 @@
             "talpyDen.showContainers": {
               "type": "boolean",
               "default": true,
-              "markdownDescription": "Show Docker, Podman and nerdctl containers (here and on the SSH hosts shown) in **Talpy Den: Show SSH Hosts and Containers…**. One you pick shows like a host: Talpy Den works in it with the engine's exec, and it needs `python3` there. Off, Talpy Den never runs `docker`, `podman` or `nerdctl`.",
+              "markdownDescription": "**Talpy Den: Show SSH Hosts and Containers…** lists Docker, Podman and nerdctl containers too (here and on the SSH hosts shown). One you pick shows like a host: Talpy Den works in it with the engine's exec, and it needs `python3` there. Off, Talpy Den never runs `docker`, `podman` or `nerdctl`.",
               "order": 6
             },
             "talpyDen.containerDays": {

@@ -816,7 +816,7 @@ export interface ViewSettings {
   recentChats: number;
   reopenIn: ReopenIn; // where a chat that isn't running opens as itself: Click opens' value (settings.ts reopenIn)
   recapCurrency?: string; // the Recap tab's amounts: "USD", "EUR", …
-  recapRules?: boolean; // the Recap tab suggests rules for the permission prompts you answered
+  recapRules?: boolean; // the Permissions tab suggests rules for the permission prompts you answered
   clickOpensPane?: boolean; // a click on a chat opens its tab (else the chat itself): Click opens is Talpy Chat
   clickOpens?: ReopenIn; // talpyDen.clickOpens, what a click on a chat opens (none: older cores', as clickOpensPane says)
   zoom?: number; // talpyDen.zoom (none: 1): VS Code's views' text; the app's windows' zoom is the app's (windows.ts setAppZoom)

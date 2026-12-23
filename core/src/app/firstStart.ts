@@ -483,7 +483,7 @@ async function loginStep(d: SetupDeps): Promise<Step> {
     : { result: "skipped", line: `Talpy Den won't start when you log in. ${LOGIN_SETTING}` };
 }
 
-const UPDATES_SETTING = "You can change this with the Look for new versions setting.";
+const UPDATES_SETTING = "You can change this with the Check for new versions setting.";
 
 async function updatesStep(d: SetupDeps): Promise<Step> {
   if (!installedApp(d.execPath)) {
@@ -499,7 +499,7 @@ async function updatesStep(d: SetupDeps): Promise<Step> {
   try {
     await d.host.settings.update("updateCheck", yes ? true : undefined);
   } catch (error) {
-    d.host.log.warn(`First start: the setting Look for new versions wasn't written: ${(error as Error).message}`);
+    d.host.log.warn(`First start: the setting Check for new versions wasn't written: ${(error as Error).message}`);
     return { result: "failed", line: `Checking for new versions couldn't be set: ${(error as Error).message}.` };
   }
   return yes
