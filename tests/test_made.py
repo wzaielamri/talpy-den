@@ -3,6 +3,7 @@ items and --made): pictures, plans and pages under the steps and replies that
 made or named them, folded; unfolded, one file the transcript names, capped."""
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import base64
+import io
 import json
 import os
 import sys
@@ -480,6 +481,39 @@ class ShowMadeTests(MadeFixture):
             self.assertNotIn("data", got)
         self.assertFalse(self.cli("--made", "not-a-chat", "--path", str(self.svg))["ok"])
 
+    def test_the_file_shown_is_the_one_that_was_checked(self):
+        # (another program can give its name to another file at any moment: here, right as it's looked at)
+        key, named = self.folder / "secret.key", os.path.realpath
+        write(key, "SECRET")
+
+        def swapped(path, *a, **kw):
+            real = named(path, *a, **kw)
+            if os.path.lexists(path) and not os.path.islink(path):
+                os.unlink(path)
+                os.symlink(key, path)
+            return real
+        paper = self.folder / "paper.pdf"
+        paper.write_bytes(b"%PDF-1.7")
+        for path in (self.png, self.svg, self.plan, self.page, paper):
+            with mock.patch("os.path.realpath", side_effect=swapped):
+                got = made.show(None, str(path))
+            self.assertTrue(path.is_symlink())
+            self.assertEqual(got, {"ok": False, "message": got["message"]}, path)
+
+        def plain_meanwhile(path, *a, **kw):   # (a link as it's opened and once it's looked at, the plain file in between)
+            if not os.path.islink(path):
+                return named(path, *a, **kw)
+            os.unlink(path)
+            write(Path(path), "x")
+            real = named(path, *a, **kw)
+            os.unlink(path)
+            os.symlink(key, path)
+            return real
+        for path in (self.png, self.svg, self.plan, self.page, paper):
+            with mock.patch("os.path.realpath", side_effect=plain_meanwhile):
+                got = made.show(None, str(path))
+            self.assertEqual(got, {"ok": False, "message": got["message"]}, path)
+
     def test_gone_too_big_or_not_a_plain_file(self):
         self.png.unlink()
         self.assertEqual({k: v for k, v in self.show(self.png).items() if k != "message"}, {"ok": False, "gone": True})
@@ -688,7 +722,7 @@ class ShowVideoTests(MadeFixture):
     """pane.py --made … --as-file of a video: a name of its own for it in Talpy Den's folder, the only one a chat's
     page plays from."""
 
-    BYTES = bytes(range(256)) * 40
+    BYTES = b"\0\0\0\x08free" + bytes(range(256)) * 40
 
     def setUp(self):
         super().setUp()
@@ -760,10 +794,10 @@ class ShowVideoTests(MadeFixture):
         self.assertTrue(old.exists())
         later = time.time() + td.VIDEOS_KEEP_S + 5
         self.video.unlink()
-        self.video.write_bytes(b"new")
+        self.video.write_bytes(self.BYTES[:50])
         with mock.patch("time.time", return_value=later):
             new = Path(made.to_play(self.home, str(self.video))["file"])
-        self.assertEqual((old.exists(), new.read_bytes()), (False, b"new"))
+        self.assertEqual((old.exists(), new.read_bytes()), (False, self.BYTES[:50]))
 
     def test_the_names_are_where_no_other_program_is_let_in(self):
         # (a name there is your own file: ~/.cache is given to containers now and then, and a chat may read images/)
@@ -789,6 +823,34 @@ class ShowVideoTests(MadeFixture):
         self.assertFalse(self.kept.exists() and list(self.kept.iterdir()))
         with self.host():   # (nor does a host send it)
             self.assertEqual(self.show(self.video, "--host", "devbox", "--as-file"), no)
+
+    def test_a_list_of_addresses_named_as_a_video_is_never_played(self):
+        # (a player goes by what's in it, and loads each address: HLS)
+        for text in (b"#EXTM3U\n#EXTINF:1,\nhttps://example.com/a.ts\n", b"\n#EXTM3U\n", b"text"):
+            self.video.write_bytes(text)
+            no = {"ok": False, "message": "It isn't a video"}
+            self.assertEqual(self.show(self.video, "--as-file"), no)
+            with self.host():
+                self.assertEqual(self.show(self.video, "--host", "devbox", "--as-file"), no)
+            part = {"ok": True, "size": len(text), "stamp": "1", "data": base64.b64encode(text).decode()}
+            with self.host(said=lambda a: dict(part)):   # (nor one a host sends all the same)
+                self.assertEqual(self.show(self.video, "--host", "devbox", "--as-file"), no)
+        self.assertFalse(self.kept.exists() and list(self.kept.iterdir()))
+        for begins in (b"\0\0\0\x20ftypisom", b"\0\0\0\x08wide\0\0", b"\x1aE\xdf\xa3\x01\0\0\0"):
+            self.video.write_bytes(begins)
+            self.assertEqual(self.show(self.video, "--as-file")["ok"], True, begins)
+
+    def test_a_video_made_of_nothing_but_tiny_boxes(self):
+        self.video.write_bytes(b"\0\0\0\x08free" * 200_000)
+        looks = []
+
+        class Counted(io.FileIO):
+            def read(self, size=-1):
+                looks.append(size)
+                return super().read(size)
+        with mock.patch.object(made, "open", lambda path, mode: Counted(path), create=True):
+            self.assertFalse(made.has_sound(str(self.video)))
+        self.assertLessEqual(len(looks), 1000)
 
     def test_whether_a_video_has_sound(self):
         """VS Code's own player has no sound for most: its page says so for one that has some."""
@@ -831,9 +893,9 @@ class ShowVideoTests(MadeFixture):
             big = self.show(self.video, "--host", "devbox", "--as-file")
             self.assertEqual((big["ok"], big.get("big"), self.asked), (False, True, ["0"]))
             self.assertIn("MB", big["message"])
-        part = {"ok": True, "type": "video", "mime": "video/mp4", "size": 6, "stamp": "1", "data": base64.b64encode(b"abc").decode()}
+        part = {"ok": True, "type": "video", "mime": "video/mp4", "size": 16, "stamp": "1", "data": base64.b64encode(self.BYTES[:8]).decode()}
         for answers in (lambda a: {**part, "stamp": a[a.index("--offset") + 1]},   # (written anew between its parts)
-                        lambda a: {**part, "data": ""}, lambda a: {**part, "data": "?"}, lambda a: {**part, "size": "6"},
+                        lambda a: {**part, "data": ""}, lambda a: {**part, "data": "?"}, lambda a: {**part, "size": "16"},
                         lambda a: {**part, "size": 4}, lambda a: {**part, "size": -1},
                         lambda a: part if a[-1] == "0" else {"ok": False, "message": "devbox didn't answer"}):
             with self.host(said=answers):

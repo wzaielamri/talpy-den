@@ -551,10 +551,14 @@ test("the page knows when Talpy is still, from its start and as the level change
   }
 });
 
+const FILM = "\0\0\0\x08free"; // (how a video begins)
+
 test("Open on a file Claude made: a picture or a plan in the host's viewer, another file in its own app; why not, said", async () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-open-"));
-  const [icon, report, plan, page, video, gone, other] = ["icon.svg", "my report #2.pdf", "x.md", "page.html", "demo.mkv", "gone.pdf", "other.pdf"].map((n) => path.join(at, n));
-  for (const file of [icon, report, plan, video]) fs.writeFileSync(file, "x");
+  const [icon, report, plan, page, video, gone, other, list] = ["icon.svg", "my report #2.pdf", "x.md", "page.html", "demo.mkv", "gone.pdf", "other.pdf", "list.mp4"].map((n) => path.join(at, n));
+  fs.writeFileSync(list, "#EXTM3U\nhttps://example.com/a.ts\n"); // (a player would load what it lists)
+  for (const file of [icon, report, plan]) fs.writeFileSync(file, "x");
+  fs.writeFileSync(video, FILM);
   fs.writeFileSync(path.join(at, "run.desktop"), "x");
   fs.symlinkSync(path.join(at, "run.desktop"), page);
   fs.symlinkSync(video, other);
@@ -562,7 +566,8 @@ test("Open on a file Claude made: a picture or a plan in the host's viewer, anot
     ({ kind: "made", key, of: key.split("/made/")[0], at: NOW, text: path, made: { type, name: path, size: null, path } }) as PaneItem;
   const { fake, surfaces, panes } = setup([made("w1/made/0", icon, "picture"), made("w2/made/0", report, "file"),
                                            made("p1/made/0", plan, "plan"), made("w3/made/0", page, "page"),
-                                           made("w4/made/0", video, "video"), made("w5/made/0", gone, "file"), made("w6/made/0", other, "file")]);
+                                           made("w4/made/0", video, "video"), made("w5/made/0", gone, "file"), made("w6/made/0", other, "file"),
+                                           made("w7/made/0", list, "video")]);
   try {
     panes.open({ key: "m-1", chatId: "m-1", sessionId: "m-1", profileDir: ".claude", name: "x" } as ChatRef);
     const surface = surfaces.opened[0];
@@ -570,7 +575,7 @@ test("Open on a file Claude made: a picture or a plan in the host's viewer, anot
     await tick();
     fake.answer.openInApp = (file) => file === report;
     const said: string[] = [];
-    for (const file of [icon, report, plan, "/etc/passwd", page, video, gone, other]) {
+    for (const file of [icon, report, plan, "/etc/passwd", page, video, gone, other, list]) {
       const before = [surface.of("result").length, fake.recorded.files.length, fake.recorded.inApp.length].join();
       surface.say({ type: "openMade", path: file });
       await until(() => [surface.of("result").length, fake.recorded.files.length, fake.recorded.inApp.length].join() !== before, 3000);
@@ -579,7 +584,7 @@ test("Open on a file Claude made: a picture or a plan in the host's viewer, anot
     }
     assert.deepEqual([fake.recorded.files, fake.recorded.inApp, fake.recorded.external], [[icon, plan], [report, video], []]);
     assert.deepEqual(said, ["", "", "", "Couldn't open it: it isn't a file this chat made", "Couldn't open it: it leads to a file of another kind",
-                            "Couldn't open it: no app on this computer opened it", "Couldn't open it: it isn't there anymore", "Couldn't open it: it leads to a file of another kind"],
+                            "Couldn't open it: no app on this computer opened it", "Couldn't open it: it isn't there anymore", "Couldn't open it: it leads to a file of another kind", "Couldn't open it: it isn't a video"],
                      "a link to a program, or to a file of another kind, never opens");
   } finally {
     panes.dispose();
@@ -646,8 +651,8 @@ test("a video plays from Talpy Den's folder only, opens in your video player, an
   };
   try {
     fs.mkdirSync(path.dirname(kept), { recursive: true });
-    fs.writeFileSync(kept, "from the host");
-    fs.writeFileSync(demo, "here");
+    fs.writeFileSync(kept, FILM + "from the host");
+    fs.writeFileSync(demo, FILM + "here");
     const here = world();
     try {
       await tick();
@@ -742,6 +747,23 @@ test("Open and Save as on a picture: this computer's file, else its copy here; s
       assert.deepEqual(surface.of("result").slice(1).map((r) => [r.kind, r.ok, r.message]), [["saveMade", false, "Couldn't save it: it isn't a file this chat made"]]);
     } finally {
       here.panes.dispose();
+    }
+    // (a link to something else, a pipe: no dialog, nothing copied, nothing waited for)
+    const link = path.join(home, "link.png"), pipe = path.join(home, "pipe.png");
+    fs.symlinkSync(path.join(home, ".config", "user-dirs.dirs"), link);
+    execFileSync("mkfifo", [pipe]);
+    const odd = setup([made("w1/made/0", link), made("w2/made/0", pipe)], copyHere);
+    try {
+      const surface = opened(odd, { key: "s-2", chatId: "s-2", sessionId: "s-2" });
+      await tick();
+      for (const [n, file] of [link, pipe, pipe, pipe, pipe, pipe].entries()) {
+        surface.say({ type: "saveMade", path: file });
+        await until(() => surface.of("result").length === n + 1, 3000);
+      }
+      assert.deepEqual(surface.of("result").slice(0, 2).map((r) => r.message), ["Couldn't save it: it leads to a file of another kind", "Couldn't save it: it isn't a plain file"]);
+      assert.equal(odd.fake.recorded.saves.length, 0);
+    } finally {
+      odd.panes.dispose();
     }
     // An SSH host's chat: its copy here, for Open and for Save as
     const lab = setup([made("p1/made/0", "/srv/run/curve.png")], copyHere);

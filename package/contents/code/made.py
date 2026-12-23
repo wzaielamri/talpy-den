@@ -53,6 +53,8 @@ STEP_ID = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 PAGES = (".html", ".htm")
 PLANS = (".md", ".markdown")
 FILES = {".pdf": "application/pdf"}   # (a Read result's document: opened only, never read here)
+KINDS = {"picture": (PICTURES, "a picture"), "video": (VIDEOS, "a video"), "page": (PAGES, "a document"),
+         "plan": (PLANS, "a document"), "file": (FILES, "a PDF")}   # (kind_of's, for opened_as)
 STEP_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 TOOLS = frozenset(STEP_TOOLS + ("Read", "Bash", "SendUserFile"))   # (the steps that can make or show one: Collector.step)
 KNOWN = frozenset(tuple(PICTURES) + PAGES + PLANS)   # (the extensions of what a step can make)
@@ -466,16 +468,6 @@ def not_made():
     return {"ok": False, "message": "Not a file this chat made"}
 
 
-def plain_size(path):
-    """The size of a plain file (or a link to one), opened without waiting, nothing read; else
-    td.NOT_PLAIN, or "" when it isn't there."""
-    fd, st = opened(path)
-    if fd is None:
-        return "" if st.get("gone") else td.NOT_PLAIN
-    os.close(fd)
-    return st.st_size
-
-
 def too_big(size, where="show here"):
     return {"ok": False, "big": True, "message": f"It's too big to {where} (a file of {max(1, round(size / (1 << 20)))} MB)"}
 
@@ -494,32 +486,46 @@ def opened(path):
     return None, {"ok": False, "message": "It isn't a plain file"}
 
 
-def opened_video(path):
-    """opened() of a video: a link's own name says nothing of the file it leads to (a project's demo.mp4 can lead to
-    your keys), so that one's has to be a video's too."""
+def opened_as(path, kinds, what):
+    """opened() of a file of these kinds (PICTURES, VIDEOS...): a link's own name says nothing of the file it leads to
+    (a project's demo.mp4 can lead to your keys), so that one's has to be one of them too. What's shown, copied or sent
+    is read from what this opened, never from the name again: another file can have it by then."""
     fd, st = opened(path)
     if fd is None:
         return None, st
     real = os.path.realpath(path)
-    try:
-        ours = os.path.splitext(real)[1].lower() in VIDEOS and os.path.samestat(os.stat(real), st)
+    try:   # (lstat: a link put there since would lead to the file opened, whatever its own name)
+        ours = os.path.splitext(real)[1].lower() in kinds and os.path.samestat(os.lstat(real), st)
     except OSError:
         ours = False
     if ours:
         return fd, st
     os.close(fd)
-    return None, {"ok": False, "message": "It leads to a file that isn't a video"}
+    return None, {"ok": False, "message": f"It leads to a file that isn't {what}"}
+
+
+# How a video begins: an MP4 or a MOV with one of its boxes (its name after its size), a WebM or an MKV with EBML's mark.
+# A player goes by what's in a file, whatever its name, and one that begins with #EXTM3U is a list of addresses to load
+# (HLS): that's no video of the chat's
+VIDEO_BOXES = (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip", b"pnot", b"uuid", b"styp")
+NO_VIDEO = {"ok": False, "message": "It isn't a video"}
+
+
+def begins_as_video(head):
+    return head[4:8] in VIDEO_BOXES or head[:4] == b"\x1aE\xdf\xa3"
 
 
 def part_of(path, offset):
     """An SSH host's video, a part at a time (bring): {"ok", "type", "mime", "size", "stamp"
     (when it was written), "data" (base64: at most VIDEO_PART bytes from offset)}."""
-    fd, st = opened_video(path)
+    fd, st = opened_as(path, VIDEOS, "a video")
     if fd is None:
         return st
     with os.fdopen(fd, "rb") as f:
         if st.st_size > VIDEO_BRING_MAX:
             return too_big(st.st_size, "bring here")
+        if not begins_as_video(f.read(8)):
+            return dict(NO_VIDEO)
         f.seek(offset)
         data = f.read(VIDEO_PART)
     return {"ok": True, "type": "video", "mime": VIDEOS[os.path.splitext(path)[1].lower()], "size": st.st_size,
@@ -562,6 +568,7 @@ def there_whole(target, size):
 
 SOUND_TRACK = re.compile(rb"hdlr.{8}soun", re.S)
 MOOV_MAX = 32 << 20
+BOXES_MAX = 500   # looked at for the index: a video has a handful, and one made of nothing but tiny ones takes minutes
 
 
 def has_sound(video):
@@ -570,7 +577,9 @@ def has_sound(video):
     try:
         with open(video, "rb") as f:
             size, at = os.fstat(f.fileno()).st_size, 0
-            while at + 8 <= size:
+            for _ in range(BOXES_MAX):
+                if at + 8 > size:
+                    return False
                 f.seek(at)
                 head = f.read(16)
                 long = int.from_bytes(head[:4], "big")
@@ -597,12 +606,15 @@ def to_play(home, path):
     "size", "sound" (it has some)}, file a second name of it in Talpy Den's folder (td.videos_dir), which takes
     no space; a copy, of at most VIDEO_COPY_MAX, where it can't have one (another disk)."""
     import shutil
-    fd, st = opened_video(path)
+    fd, st = opened_as(path, VIDEOS, "a video")
     if fd is None:
         return st
     part = None
     try:
         with os.fdopen(fd, "rb") as f:
+            if not begins_as_video(f.read(8)):
+                return dict(NO_VIDEO)
+            f.seek(0)
             folder = videos_folder(home)
             target = video_name(folder, os.path.splitext(path)[1].lower(), path, st.st_size, st.st_mtime_ns)
             if there_whole(target, st.st_size):
@@ -658,6 +670,8 @@ def bring(home, host, path, ask):
                     data = base64.b64decode(answer.get("data"), validate=True)
                 except (TypeError, ValueError):
                     return unsaid
+                if not had and not begins_as_video(data):
+                    return dict(NO_VIDEO)
                 had += len(data)
                 if had > size or not data and had < size:
                     return unsaid
@@ -709,26 +723,26 @@ def show(transcript, path, step=None, as_file=False, offset=None):
         if offset is not None:
             return part_of(path, offset)
         return {"ok": True, "type": what} if as_file else {"ok": False, "message": "It plays in your video player"}
-    # (a link's own name says nothing of the file it leads to: a project's notes.md can lead to your keys, so that
-    # one has to be of the kind too, and it's the one read)
-    ext, real = os.path.splitext(path)[1].lower(), os.path.realpath(path)
-    if kind_of(real) != what:
-        return {"ok": False, "message": "It leads to a file that isn't " + {"picture": "a picture", "file": "a PDF"}.get(what, "a document")}
+    kinds, named = KINDS[what]
+    fd, st = opened_as(path, kinds, named)
+    if fd is None:
+        return st
+    ext, size = os.path.splitext(path)[1].lower(), st.st_size
     whole = {**PICTURES, **FILES}.get(ext)   # (its MIME type: all of it is shown, or none; a text: its first lines)
     most = PDF_SHOW_MAX if what == "file" else SVG_SHOW_MAX if ext == ".svg" else PICTURE_SHOW_MAX
-    if what == "picture" and as_file:
-        found = plain_size(real)
-        if isinstance(found, int):
-            return too_big(found) if found > most else {"ok": True, "type": what, "mime": whole, "file": path, "size": found}
-        data, other = None, found
-    else:
-        data, other = td.bytes_to_compare(real, most) if whole else td.bytes_to_compare(real, TEXT_SHOW_BYTES, head=True)
-    if data is None:   # (none of it read: why)
-        if other == td.NOT_PLAIN:
-            return {"ok": False, "message": "It isn't a plain file"}
-        if other:
-            return {"ok": False, "big": True, "message": f"It's too big to show here ({other})"}
-        return {"ok": False, "gone": True, "message": "It isn't there anymore"}
+    with os.fdopen(fd, "rb") as f:
+        if whole and size > most:
+            return too_big(size)
+        if what == "picture" and as_file:
+            return {"ok": True, "type": what, "mime": whole, "file": path, "size": size}
+        try:
+            data = f.read(size + 1 if whole else TEXT_SHOW_BYTES)   # (not a buffer of most: sized as the file)
+            if whole and len(data) > size:   # (it grew meanwhile)
+                data += f.read(most + 1 - len(data)) if len(data) <= most else b""
+        except OSError as exc:
+            return {"ok": False, "message": f"It couldn't be read: {exc.strerror or exc}"}
+    if whole and len(data) > most:
+        return too_big(len(data))
     if what == "file" and not data.startswith(b"%PDF-"):
         return {"ok": False, "message": "It isn't a PDF"}
     if whole:
@@ -738,10 +752,6 @@ def show(transcript, path, step=None, as_file=False, offset=None):
         text = text.rsplit("\n", 1)[0]   # (no line cut in the middle)
     lines = text.split("\n")
     keep = PLAN_LINES if what == "plan" else SOURCE_LINES
-    try:
-        size = os.stat(path).st_size
-    except OSError:
-        size = len(data)
     return {"ok": True, "type": what, "text": "\n".join(lines[:keep]), "cut": len(lines) > keep or len(data) >= TEXT_SHOW_BYTES,
             "size": size}
 

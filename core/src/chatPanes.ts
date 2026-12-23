@@ -34,6 +34,7 @@ import type { Dashboard } from "./dashboard";
 import type { SessionEnd } from "./session";
 import { Emitter, type Disposable } from "./events";
 import type { HostServices } from "./host";
+import { openMadeFile } from "./madeFile";
 import { noLinks } from "./notify";
 import type { ChatPage, ChatPanesPort, ChatWhere, EditorPort, PaneSurface, PaneSurfaces, TerminalHandle, TerminalPort } from "./ports";
 import { isComparison } from "./comparisons";
@@ -1159,16 +1160,17 @@ const MADE_VIDEO = /\.(mp4|m4v|webm|mov|mkv)$/i;
 // system's app for it; never a program or a .desktop file)
 const VIEWED = [MADE_PICTURE, /\.(md|markdown)$/i];
 const OPENED = [...VIEWED, /\.html?$/i, /\.pdf$/i, MADE_VIDEO];
-// A made file here opened to look at, a link only to a file of its kind (made.py show). Why not, "" once it's open
+// A made file here opened to look at, once it's checked (madeFile.ts). Why not, "" once it's open. (The app that shows it
+// gets the name of the file itself, no link's, and opens that anew: all that can change in between is that file)
 async function openedHere(host: HostServices, file: string): Promise<string> {
-  const real = await fs.promises.realpath(file).catch(() => "");
-  const st = real ? await fs.promises.stat(real).catch(() => null) : null;
-  if (!st) return "it isn't there anymore";
-  if (!st.isFile()) return "it isn't a plain file"; // (a viewer would wait on a pipe)
-  const kind = OPENED.find((k) => k.test(file));
-  if (!kind) return "it isn't a picture, a plan, a page, a PDF or a video";
-  if (!kind.test(real)) return "it leads to a file of another kind";
-  return (await (VIEWED.includes(kind) ? host.openFile(file) : host.openInApp(file))) ? "" : "no app on this computer opened it";
+  const made = await openMadeFile(file, OPENED);
+  if (typeof made === "string") return made;
+  try {
+    if (MADE_VIDEO.test(file) && !(await made.isVideo())) return "it isn't a video";
+    return (await (VIEWED.some((k) => k.test(file)) ? host.openFile(made.real) : host.openInApp(made.real))) ? "" : "no app on this computer opened it";
+  } finally {
+    await made.close();
+  }
 }
 // (a host's video comes here in parts, up to 100 MB: pane.py --made)
 const VIDEO_BRING_MS = 300000;
@@ -1830,7 +1832,11 @@ class Pane implements Disposable, ReadPlace {
     const shown = this.read.made;
     if (!shown.paths.has(file)) return { message: "it isn't a file this chat made" };
     const step = typeof asked === "string" && shown.steps.has(asked) ? asked : undefined;
-    if (!this.host && (!step || (await fs.promises.stat(file).catch(() => null))?.isFile())) return { file };
+    if (!this.host) {
+      const there = step ? await openMadeFile(file, OPENED) : "";
+      if (typeof there !== "string") await there.close();
+      if (!step || typeof there !== "string") return { file };
+    }
     if (!MADE_PICTURE.test(file) && !MADE_VIDEO.test(file)) return { message: `it's ${hostWhere(this.host)}` };
     const r = await this.owner.ext.backend.pane(this.madeArgs(file, ...(step ? ["--step", step] : []), "--as-file"), !this.host ? 20000 : MADE_VIDEO.test(file) ? VIDEO_BRING_MS : 60000);
     // (a copy pane.py made here, in one of its two folders: never a path an SSH host or a container may have put in)
@@ -2400,21 +2406,23 @@ class Pane implements Disposable, ReadPlace {
         const video = MADE_VIDEO.test(named);
         if (!video && !MADE_PICTURE.test(named)) break;
         const here = await this.madeHere(m.path, m.step);
-        if ("message" in here) {
-          this.result("saveMade", { ok: false, message: `Couldn't save it: ${here.message}` });
+        const from = "message" in here ? here.message : await openMadeFile(here.file, OPENED);
+        if (typeof from === "string") {
+          this.result("saveMade", { ok: false, message: `Couldn't save it: ${from}` });
           break;
         }
         const name = path.basename(named), ext = path.extname(name).slice(1).toLowerCase();
-        const to = await services.saveTo({ defaultPath: path.join(await downloadsDir(this.env), name), title: video ? "Save Video As" : "Save Picture As",
-                                           filters: { [`${ext.toUpperCase()} ${video ? "video" : "picture"}`]: ext === "jpg" || ext === "jpeg" ? ["jpg", "jpeg"] : [ext] } });
-        if (!to) break;
         try {
-          if (path.resolve(to) !== path.resolve(here.file)) await fs.promises.copyFile(here.file, to);
+          const to = await services.saveTo({ defaultPath: path.join(await downloadsDir(this.env), name), title: video ? "Save Video As" : "Save Picture As",
+                                             filters: { [`${ext.toUpperCase()} ${video ? "video" : "picture"}`]: ext === "jpg" || ext === "jpeg" ? ["jpg", "jpeg"] : [ext] } });
+          if (!to) break;
+          await from.copyTo(to);
           this.result("saveMade", { ok: true, message: `Saved as ${tildePath(to, this.env)}` });
         } catch (e) {
           const code = (e as NodeJS.ErrnoException).code;
-          this.result("saveMade", { ok: false, message: `Couldn't save it: ${code === "ENOENT" && !this.host ? "it isn't there anymore"
-            : code === "EACCES" || code === "EPERM" ? "that folder can't be written to" : (e as Error).message}` });
+          this.result("saveMade", { ok: false, message: `Couldn't save it: ${code === "EACCES" || code === "EPERM" ? "that folder can't be written to" : (e as Error).message}` });
+        } finally {
+          await from.close();
         }
         break;
       }
