@@ -134,12 +134,12 @@ body.vscode-high-contrast-light :is(.pane-chip.asked, .td-hero-headline) {
 }
 
 /* (High Contrast's own colours where they don't read: High Contrast Light's on a row's shade under the pointer, High
-   Contrast Dark's red on a row's tag under the pointer) */
+   Contrast Dark's red and blue on what a click works on in a row, under the pointer) */
 body.vscode-high-contrast-light .session:hover {
   --td-cap: 0.127;
 }
 
-body.vscode-high-contrast:not(.vscode-high-contrast-light) .session .tag.clickable:hover {
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .session :is(.tag.clickable:hover, button.wf-phase-line:hover, .agent-headrow:hover > .agent-head) {
   --td-floor: 0.395;
 }
 
@@ -10703,8 +10703,9 @@ body.vscode-high-contrast-light [data-chat-color="white"] {
   --chat-color-edge: var(--vscode-foreground);
 }
 
-/* (High Contrast Dark's Blue, #0000ee, is 2.2:1 on its black: its bright one, 4.4:1, for a dot and a stripe) */
-body.vscode-high-contrast:not(.vscode-high-contrast-light) :is([data-chat-color="blue"], [data-chat-stripe="blue"]) {
+/* (High Contrast Dark's Blue, #0000ee, is 2.2:1 on its black: its bright one, 4.4:1, for a dot and a row's stripe, below;
+   the row's tint is Blue itself) */
+body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-color="blue"] {
   --vscode-terminal-ansiBlue: var(--vscode-terminal-ansiBrightBlue, #5c5cff);
 }
 
@@ -10774,6 +10775,10 @@ body.vscode-high-contrast-light [data-chat-stripe] {
 body.vscode-light [data-chat-stripe="black"],
 body.vscode-high-contrast-light [data-chat-stripe="black"] {
   --row-tint: 4%;
+}
+
+body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-stripe="blue"] {
+  box-shadow: inset 3px 0 0 var(--vscode-terminal-ansiBrightBlue, #5c5cff);
 }
 
 body.vscode-dark [data-chat-stripe="black"],

@@ -298,7 +298,8 @@ test("the theme follows the system", skip, async () => {
   // VS Code's Dark 2026, from theme.css: the side bar's background behind the page, its foreground on it
   assert.deepEqual(await page.evaluate(() => [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).color]),
     ["rgb(25, 26, 27)", "rgb(191, 191, 191)"]);
-  // and VS Code's default webview stylesheet with Dark 2026's colours: the scrollbars, a link, inline code
+  // and VS Code's default webview stylesheet with Dark 2026's colours: the scrollbars, a link; inline code in the colour
+  // of the words around it (styles.css), here the page's
   assert.deepEqual(await page.evaluate(() => {
     const link = document.createElement("a");
     link.href = "#";
@@ -308,7 +309,7 @@ test("the theme follows the system", skip, async () => {
     link.remove();
     code.remove();
     return shown;
-  }), ["rgba(168, 169, 170, 0.52) rgb(18, 19, 20)", "rgb(72, 160, 199)", "rgb(140, 140, 140)"]);
+  }), ["rgba(168, 169, 170, 0.52) rgb(18, 19, 20)", "rgb(72, 160, 199)", "rgb(191, 191, 191)"]);
 });
 
 // A link on the page (a plan's text, webview/util/markdown.tsx) goes to the browser, as VS Code's webview hands a
