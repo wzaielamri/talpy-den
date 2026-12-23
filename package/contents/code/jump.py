@@ -2940,16 +2940,12 @@ def list_changes(home, extra_dirs, session_id, profile_dir=None, turn=False):
 # saved as a Markdown file (talpy_den.agent_run) and opened in the app you
 # use for those. The VS Code extension opens the file itself (--no-open).
 
-RUNS_KEEP_S = 86400  # saved runs are removed after a day
-# (save_run's, a page of a Markdown file: markdown_page, a host's plan: remote.open_plan; and any not whole yet)
-RUNS_NAMES = re.compile(r".{1,60} \([A-Za-z0-9]{0,8}\)\.md|plan-[A-Za-z0-9_.-]+\.md|[A-Za-z0-9_.-]{1,80}\.html|\..+\.tmp")
-
 
 def runs_folder(home):
-    """The folder for saved runs; files older than a day are removed."""
+    """The folder for saved runs; files older than a day are removed (once a day too: td.tidy_pictures)."""
     root = td.cache_dir(home)
     with td.own_folder(root, "agent-runs") as folder:
-        td.let_go(folder, RUNS_NAMES, RUNS_KEEP_S)
+        td.let_go(folder, td.RUNS_NAMES, td.RUNS_KEEP_S)
     return root / "agent-runs"
 
 

@@ -1926,6 +1926,15 @@ def remember_answer(host, out):
         pass
 
 
+def forget_answer(host):
+    """host was taken off the list: its last answer goes. (Taken off where
+    nothing says so, it goes a month after it last came: td.tidy_pictures.)"""
+    try:
+        os.unlink(str(answer_file(host)))
+    except (OSError, ValueError):
+        pass
+
+
 def last_answers(hosts):
     """The last answer kept for each of hosts that has one:
     {host: {"at": when, "offset": its clock's distance from this one's (ms), "answer": as --status gave it}}."""

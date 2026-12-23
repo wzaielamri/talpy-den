@@ -10411,9 +10411,25 @@ SHELLS_KEEP_DAYS = 30
 SHELLS_NAMES = re.compile(r"[0-9A-Za-z_-]+(\.ends)?\.json|\..+\.tmp")
 
 
+# A host's or container's last answer (remote.remember_answer: written at each check it answers) and what it was told
+# of the chats kept for it (remote.cleanup_noted: again each month) go once nothing wrote them this long: it's off the
+# list (its answer goes at once where the front end says so: remote.forget_answer), or it hasn't answered since
+ANSWERS_KEEP_S = 30 * 86400
+NOTED_KEEP_S = 60 * 86400
+ANSWERS_NAMES = re.compile(r"[^.].*\.json|\..+\.tmp")
+
+
+def tidied(home):
+    """[(folder's parent, its name, the names Talpy Den gives there, how long they're kept)] tidy_pictures looks at."""
+    cache, state = cache_dir(home), state_dir(cache_dir(home))
+    return [(cache, "images", IMAGES_NAMES, IMAGES_KEEP_DAYS * 86400), (cache, "shells", SHELLS_NAMES, SHELLS_KEEP_DAYS * 86400),
+            (cache, "changes", CHANGES_NAMES, CHANGES_KEEP_S), (cache, "agent-runs", RUNS_NAMES, RUNS_KEEP_S),
+            (state, "hosts", ANSWERS_NAMES, ANSWERS_KEEP_S), (state, "cleanup-noted", ANSWERS_NAMES, NOTED_KEEP_S)]
+
+
 def tidy_due(home, now):
-    """Is a day's look at the old pictures, videos and shells' files (tidy_pictures) due? A check that runs by itself
-    asks: one stat, but once a day. Without one, they'd go only as another is pasted or unfolded, and Talpy Chat keeps
+    """Is a day's look at what's kept for a time (tidy_pictures) due? A check that runs by itself asks: one stat, but
+    once a day. Without one, a picture or a comparison's copy would go only as another is made, and Talpy Chat keeps
     some there by itself (those of a chat you open, a host's)."""
     stamp = cache_dir(home) / TIDY_STAMP
     try:
@@ -10426,20 +10442,21 @@ def tidy_due(home, now):
         touch_own(stamp, now)
     except OSError:
         return False  # (it would be asked every check)
-    return any(os.path.lexists(str(p)) for p in (images_dir(home), videos_dir(home), cache_dir(home) / "shells"))
+    return any(os.path.lexists(str(p)) for p in (videos_dir(home), *(root / name for root, name, _, _ in tidied(home))))
 
 
 def tidy_pictures(home):
-    """Pictures older than IMAGES_KEEP_DAYS go, the videos' names (tidy_videos), and what was read of chats' shells
-    longer than SHELLS_KEEP_DAYS ago."""
-    if os.path.lexists(str(images_dir(home))):
-        with own_folder(cache_dir(home), "images") as folder:
-            let_go(folder, IMAGES_NAMES, IMAGES_KEEP_DAYS * 86400)
+    """Old pictures go, the videos' names (tidy_videos), what was read of chats' shells, the copies of a comparison,
+    the runs and plans you opened, and the answers of hosts that are off the list (tidied: each by its own time)."""
     if os.path.lexists(str(videos_dir(home))) or os.path.lexists(str(images_dir(home) / "videos")):
         tidy_videos(home)
-    if os.path.lexists(str(cache_dir(home) / "shells")):
-        with own_folder(cache_dir(home), "shells") as folder:
-            let_go(folder, SHELLS_NAMES, SHELLS_KEEP_DAYS * 86400)
+    for root, name, names, keep_s in tidied(home):
+        if os.path.lexists(str(root / name)):
+            try:
+                with own_folder(root, name) as folder:
+                    let_go(folder, names, keep_s)
+            except OSError:
+                pass  # (one that can't be read holds up no other)
 
 
 # A comparison of a chat's changes (VS Code's changes view): the copies of its
@@ -10449,6 +10466,10 @@ def tidy_pictures(home):
 CHANGES_KEEP_S = 86400
 CHANGES_NAMES = re.compile(r"\d{8}-\d{6}-[a-z0-9_]{8}")
 CHANGES_FILE_MAX = 50 << 20  # a file compared, at most (VS Code's diff view stops at 50 MB too)
+# Subagents' runs you open (jump.runs_folder): save_run's, a page of a Markdown file (markdown_page), a host's plan
+# (remote.open_plan), and any not whole yet
+RUNS_KEEP_S = 86400
+RUNS_NAMES = re.compile(r".{1,60} \([A-Za-z0-9]{0,8}\)\.md|plan-[A-Za-z0-9_.-]+\.md|[A-Za-z0-9_.-]{1,80}\.html|\..+\.tmp")
 
 
 def changes_folder(home):

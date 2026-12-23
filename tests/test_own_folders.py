@@ -320,6 +320,23 @@ class OwnFolderTests(unittest.TestCase):
         td.tidy_pictures(self.home)
         self.assertEqual({p.name for p in shells.iterdir()}, {"c-2.json", "notes.txt"})
 
+    def test_copies_of_your_files_go_without_another_being_opened(self):
+        # (on a host you compared a chat's files on once, they stayed until the next comparison there)
+        state = td.state_dir(self.cache)
+        put = {self.cache / "changes/20260101-101010-abcdef12/0-old.env": 2, self.cache / "changes/20260102-101010-abcdef12/0-new.env": 0,
+               self.cache / "agent-runs/Look (abcdef12).md": 2, self.cache / "agent-runs/plan-calm.md": 0,
+               state / "hosts/lab.json": 40, state / "hosts/docker:web.json": 2,
+               state / "cleanup-noted/lab.json": 70, state / "cleanup-noted/gpu.json": 40}
+        for path, days in put.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}")
+            for p in (path, *([path.parent] if "changes" in path.parts else ())):
+                os.utime(p, (time.time() - days * 86400,) * 2)
+        self.assertTrue(td.tidy_due(self.home, time.time()))
+        td.tidy_pictures(self.home)
+        self.assertEqual({p.name for p in put if p.exists()}, {"0-new.env", "plan-calm.md", "docker:web.json", "gpu.json"})
+        self.assertEqual(len(list((self.cache / "changes").iterdir())), 1)
+
 
 class PrivateCopiesTests(unittest.TestCase):
     """A file only you can read, changed: the new one that takes its place is yours alone from the moment it's made."""

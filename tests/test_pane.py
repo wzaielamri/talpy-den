@@ -5502,6 +5502,14 @@ class RelayTests(PaneFixture):
         (request,) = td.permission_requests(cache / "talpy-den").values()
         self.assertEqual((request["pid"], request["hookPid"]), (os.getpid(), hook.pid))   # (exec: the shell is the hook)
 
+    def test_a_host_taken_off_leaves_no_answer_here(self):
+        import remote
+        for host in ("gpu", "lab"):
+            remote.remember_answer(host, {"ok": True, "result": {"groups": []}})
+        with mock.patch("remote.host_answer", return_value={"ok": False, "message": "It can't be reached"}):
+            self.cli("--relay", "forget", "--host", "gpu")
+        self.assertEqual([p.name for p in td.host_answers(self.cache).iterdir()], ["lab.json"])
+
     def test_on_a_host_it_gets_the_hook(self):
         with mock.patch("remote.host_answer", return_value={"ok": True, "message": "ok"}) as asked:
             self.cli("--relay", "on", "--host", "gpu")

@@ -3877,6 +3877,9 @@ def main(argv=None):
                 if made.type_of(made_path or "") == "video":   # (its file here, brought in parts, for the chat's page to play)
                     return emit(made.bring(home, host, made_path,
                                            lambda at: forward(host, [*rest, "--offset", str(at)], action)))
+            if action == "--relay" and target == "forget":   # (it's off the list: what's kept of it here goes too)
+                import remote
+                remote.forget_answer(host)
             answer = forward(host, rest, action)
             if action == "--interrupt" and answer.get("ok"):   # (a chat of it that keeps going, kept here: you took over)
                 td.note_user_stop(cache_root, [target, session], host)
