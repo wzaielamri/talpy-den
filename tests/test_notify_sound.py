@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 CODE = Path(__file__).resolve().parent.parent / "package/contents/code"
@@ -112,6 +113,26 @@ class PlayerTests(unittest.TestCase):
             self.assertFalse(ns.do_not_disturb())  # no notification server: play anyway
         with Patch(shutil=which(set())):
             self.assertFalse(ns.do_not_disturb())
+
+    def test_do_not_disturb_on_gnome_is_its_own_setting(self):
+        # (GNOME Shell's notification server has no Inhibited: its Do Not Disturb turns the banners off)
+        def run(answers):
+            def ran(command, **kw):
+                self.assertLessEqual(kw["timeout"], 2)
+                out = answers.get(os.path.basename(command[0]))
+                return type("R", (), {"returncode": 1 if out is None else 0, "stdout": out or ""})()
+            return type("S", (), {"run": staticmethod(ran), "TimeoutExpired": TimeoutError})
+        both, inhibited = which({"gdbus", "gsettings"}), "(<true>,)\n"
+        for desktop, tools, answers, on in (
+                ("ubuntu:GNOME", both, {"gsettings": "false\n"}, True),
+                ("GNOME", both, {"gsettings": "true\n"}, False),
+                ("GNOME", both, {"gdbus": inhibited}, True),   # (not readable: as elsewhere)
+                ("GNOME", which({"gdbus"}), {"gdbus": inhibited}, True),
+                ("KDE", both, {"gsettings": "false\n", "gdbus": "(<false>,)\n"}, False),
+                ("", both, {"gsettings": "false\n"}, False)):
+            with self.subTest(desktop=desktop, answers=answers), Patch(shutil=tools, subprocess=run(answers)), \
+                    mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": desktop}):
+                self.assertIs(ns.do_not_disturb(), on)
 
     def test_play_respects_do_not_disturb_unless_forced(self):
         started = []
