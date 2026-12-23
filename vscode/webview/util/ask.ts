@@ -29,7 +29,9 @@ export function useAsk(askFor: string, open: boolean, ready: boolean, close: () 
     return () => {
       document.removeEventListener("keydown", key, true);
       document.removeEventListener("pointerdown", press, true);
-      if (document.activeElement === document.body) from.current?.focus({ preventScroll: true });
+      // (on nothing: its box is gone; or in the box still, about to go with its component)
+      const at = document.activeElement;
+      if (at === document.body || at?.closest(`[data-ask-for="${CSS.escape(askFor)}"]`)) from.current?.focus({ preventScroll: true });
     };
   }, [open]);
   return no;

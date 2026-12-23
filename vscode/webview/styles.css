@@ -3818,8 +3818,9 @@ body.vscode-high-contrast .top.scrolled {
 
 .week-rule {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 8px;
+  gap: 0 8px;
   margin: 0 -4px;
   padding: 2px 4px;
   border-radius: 4px;
@@ -3832,7 +3833,7 @@ body.vscode-high-contrast .top.scrolled {
 
 .week-rule-text {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   flex-direction: column;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -3854,10 +3855,19 @@ body.vscode-high-contrast .top.scrolled {
   color: var(--td-waiting-text);
 }
 
-/* Revoke? / Allow?: as every question (.confirm), the question in orange,
-   its buttons beside it */
+/* Revoke? / Allow?: as every question (.confirm), the question in orange, across the row under its rule's words, its
+   buttons together at the right */
 .confirm.week-rule-ask {
-  margin: 4px 0 0;
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  margin: 2px 0;
+  padding-left: 24px;
+}
+
+.confirm-buttons {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
 }
 
 /* Show N more under the permissions you gave: under the lines' text, past

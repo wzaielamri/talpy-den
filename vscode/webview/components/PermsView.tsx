@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ChatFilter, Choice } from "../../../core/src/shared/machine";
 import { hostLabel, thisWindowFirst } from "../../../core/src/shared/model";
@@ -5,6 +6,7 @@ import type { Group, PermsData, ViewState, WeekGrant, WeekRule } from "../../../
 import { claudeShown, GRANTED_FEW, grantedIntro, grantMeaning, grantMeta, grantOwners, grantShown, grantTag, ownLists, promptsText, promptsTitle, ruleMeaning, ruleMeta, waitText } from "../../../core/src/shared/week";
 import { I, Icon, T } from "../util/icons";
 import { post } from "../env";
+import { useAsk } from "../util/ask";
 import { useViewVisible } from "../util/petStage";
 import { useStore } from "../util/store";
 import { permsAnswer, ruleWaits, useReadAgain, weekRevokeAnswer, weekRuleAnswer } from "../util/stores";
@@ -128,6 +130,21 @@ export function PermsView({ state }: { state: ViewState }) {
   );
 }
 
+// Allow…'s and Revoke's question, under its rule (children: the button that goes on), as every question: Cancel has the
+// keyboard, Escape or a press elsewhere lets it be (util/ask.ts)
+function RuleAsk({ askFor, change, busy, onYes, onClose, children }: { askFor: string; change: string; busy: boolean; onYes: () => void; onClose: () => void; children: ComponentChildren }) {
+  const no = useAsk(askFor, true, true, onClose);
+  return (
+    <div class="confirm week-rule-ask" data-ask-for={askFor}>
+      <span role="alert">This {change}.</span>
+      <div class="confirm-buttons">
+        <button type="button" class="btn secondary small" disabled={busy} onClick={onYes}>{children}</button>
+        <button type="button" class="btn secondary small" ref={no} onClick={onClose}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
 // The permission prompts you answered, and the rules that would have let
 // the most of them through (written only when you allow one; the settings
 // can leave them out)
@@ -175,22 +192,21 @@ function Prompts({ prompts: p, host, many, rules: suggest, reload, change: busyK
             <span class="week-rule-text">
               <span>{r.title}</span>
               <span class="small muted">{ruleMeta(r)}</span>
-              {asking === r.id ? (
-                <span class="confirm week-rule-ask">
-                  <span>This {r.change}.</span>
-                  <button type="button" class="btn secondary small" disabled={busy} onClick={() => change(r, true)}><Icon name={I.allow} tone={T.allow} />Allow</button>
-                  <button type="button" class="btn secondary small" onClick={() => setAsking("")}>Cancel</button>
-                </span>
-              ) : null}
             </span>
             {busyKey === `${host}|${r.id}` ? <Spinner label="Writing it…" />
               : r.state === "allowed" ? <span class="small muted">Allowed now</span>
               : r.state === "added" ? (
                 <button type="button" class="btn secondary small" disabled={busy} onClick={() => change(r, false)}
                   title={"Take this rule back\nYou allowed it here: Undo removes it from the file it went into, as it was before."}><Icon name={I.undo} />Undo</button>
-              ) : asking !== r.id ? (
-                <button type="button" class="btn secondary small" disabled={busy} onClick={() => setAsking(r.id)}>Allow</button>
-              ) : null}
+              ) : (
+                <button type="button" class="btn secondary small" disabled={busy} data-ask-for={`rule ${r.id}`} aria-expanded={asking === r.id}
+                  onClick={() => setAsking(asking === r.id ? "" : r.id)}>Allow</button>
+              )}
+            {asking === r.id && r.state !== "allowed" && r.state !== "added" ? (
+              <RuleAsk askFor={`rule ${r.id}`} change={r.change} busy={busy} onClose={() => setAsking("")} onYes={() => change(r, true)}>
+                <Icon name={I.allow} tone={T.allow} />Allow
+              </RuleAsk>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -248,13 +264,6 @@ function Granted({ title, intro, granted, host, notes, own, filter, owners, many
                 <span>{g.title}</span>
                 <span class="small muted">{tag ? <Tag text={tag} /> : null}{tag ? " " : ""}{grantMeta(g)}</span>
                 {wait ? <span class="small week-rule-wait" role="status">{waitText(wait.chats)}</span> : null}
-                {asking === g.id && !wait ? (
-                  <span class="confirm week-rule-ask">
-                    <span>This {g.change}.</span>
-                    <button type="button" class="btn secondary small" disabled={busy} onClick={() => revoke(g)}><Icon name={I.cancel} tone={T.cancel} />Revoke</button>
-                    <button type="button" class="btn secondary small" onClick={() => setAsking("")}>Cancel</button>
-                  </span>
-                ) : null}
               </span>
               {busyKey === `${host}|${g.id}` ? <Spinner label="Writing it…" />
                 : g.shared ? (
@@ -262,9 +271,15 @@ function Granted({ title, intro, granted, host, notes, own, filter, owners, many
                   : <span class="small muted" title={"Shared through git\nThis folder's .claude/settings.json is shared with whoever uses its repository: change it there."}>In git</span>
                 ) : wait ? (
                   <button type="button" class="btn secondary small" disabled={busy} title={"Cancel\nThe rule stays in GitHub Copilot's list."} onClick={() => revoke(g, true)}>Cancel</button>
-                ) : asking !== g.id ? (
-                  <button type="button" class="btn secondary small" disabled={busy} onClick={() => setAsking(g.id)}>Revoke</button>
-                ) : null}
+                ) : (
+                  <button type="button" class="btn secondary small" disabled={busy} data-ask-for={`grant ${g.id}`} aria-expanded={asking === g.id}
+                    onClick={() => setAsking(asking === g.id ? "" : g.id)}>Revoke</button>
+                )}
+              {asking === g.id && !wait && !g.shared ? (
+                <RuleAsk askFor={`grant ${g.id}`} change={g.change} busy={busy} onClose={() => setAsking("")} onYes={() => revoke(g)}>
+                  <Icon name={I.undo} />Revoke
+                </RuleAsk>
+              ) : null}
             </li>
           );
         })}

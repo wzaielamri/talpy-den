@@ -287,3 +287,19 @@ test("nothing yet: the two buttons apart, and the places named as the app has th
   const line = (await page.locator(".host-stopped .link").boundingBox())!;
   assert.ok(line.height < 24, `Start is ${line.height} px high`);
 });
+
+test("Revoke's question: across the row under its rule, its two buttons together; Cancel has the keyboard, and Escape gives it back to Revoke", skip, async () => {
+  for (const width of [440, 335]) {
+    await dashboard("perms=1", ".week-rule", width, 760);
+    const row = page.locator(".week-rule", { hasText: "Run “npm test" }).first(), ask = row.locator(".week-rule-ask");
+    await row.getByRole("button", { name: "Revoke", exact: true }).click();
+    const [box, line, revoke, cancel] = await Promise.all([ask, row, ask.getByRole("button", { name: "Revoke" }), ask.getByRole("button", { name: "Cancel" })].map((l) => l.boundingBox()));
+    assert.ok(line!.width - box!.width <= 10, `${box!.width} of ${line!.width} px`);
+    assert.equal(revoke!.y, cancel!.y, "on one line");
+    const focused = () => page.evaluate(() => `${document.activeElement!.textContent!.slice(0, 20)} ${!!document.activeElement!.closest(".week-rule-ask")}`);
+    assert.equal(await focused(), "Cancel true");
+    await page.keyboard.press("Escape");
+    await ask.waitFor({ state: "detached" });
+    assert.equal(await focused(), "Revoke false");
+  }
+});
