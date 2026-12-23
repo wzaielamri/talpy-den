@@ -300,6 +300,24 @@ test("Open in ▸ has where a chat runs, or where it can reopen, and marks what 
   assert.deepEqual([isChatAct({ act: "terminal" }), isChatAct({ act: "claudeCode" })], [true, true]);
 });
 
+// Another agent's chat and a background one no terminal shows open in Talpy Chat whatever Click opens says: its place is
+// marked Default, and another agent's chat, one no list shows too, has nowhere else
+test("Open in ▸ marks Talpy Chat's place on a chat that opens there whatever Click opens says", () => {
+  const v = view();
+  const terminal = { ...v, settings: { ...v.settings, clickOpens: "terminal" as const, clickOpensPane: false, chatOpensIn: "area" as const } };
+  const inTab = { ...v, settings: { ...v.settings, clickOpens: "terminal" as const, clickOpensPane: false, chatPlace: "sideBar" as const } };
+  const codex = account("Codex", "acp:codex-acp", null, { agent: "acp:codex-acp", agentName: "Codex" });
+  const theirs = row({ profileDir: "acp:codex-acp", agent: "acp:codex-acp", agentName: "Codex", pid: null, entrypoint: "acp", kind: "chat" });
+  const opens = (f: ReturnType<typeof chatMenuFacts>, client: "app" | "vscode") => item(chatMenu(f, "row", client, NOW), "openIn")!.items!.map((i) => i.id + (i.key ? "*" : ""));
+  const both = (of: (view: ChatMenuView) => ReturnType<typeof chatMenuFacts>) => [opens(of(terminal), "app"), opens(of(inTab), "vscode")];
+  assert.deepEqual(both((at) => chatMenuFacts({ session: row({ kind: "bg", attached: null }) }, personal, undefined, at)),
+                   [["full", "tile*", "window", "terminal", "defaultSetting"], ["sideBar*", "tab", "terminal", "defaultSetting"]]);
+  const alone = [["full", "tile*", "window", "defaultSetting"], ["sideBar*", "tab", "defaultSetting"]];
+  assert.deepEqual(both((at) => chatMenuFacts({ session: theirs }, codex, undefined, at)), alone);
+  assert.deepEqual(both((at) => chatMenuFacts({ recent: recent({ profileDir: "acp:codex-acp", openCommand: null }) }, codex, undefined, at)), alone);
+  assert.deepEqual(both((at) => bareMenuFacts({ key: "k", sessionId: "s1", chatId: "s1", profileDir: "acp:codex-acp", name: "x", kind: "chat" } as ChatRef, at)), alone);
+});
+
 test("the header's menu has no Its own window; only the row's and the card's have Delete this chat…", () => {
   const facts = chatMenuFacts({ session: row({ pid: null, kind: "chat", state: "done" }) }, personal, undefined, view());
   const has = (where: "row" | "card" | "tile" | "header", id: ChatMenuItem["id"]) => !!item(chatMenu(facts, where, "app", NOW), id);

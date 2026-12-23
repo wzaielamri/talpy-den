@@ -110,6 +110,14 @@ function clicksOf(view: ChatMenuView): ReopenIn {
   return view.settings.clickOpens ?? (view.settings.clickOpensPane === false ? view.settings.reopenIn : "talpyChat");
 }
 
+// What a click on a chat opens, and where Talpy Chat shows it: always in Talpy Chat for a chat that opens nowhere else
+// (talpy: another agent's, a background one no terminal shows), whatever Click opens says; else as it says. opensIn, the
+// app's alone: where a chat opens by default, as Open chats in says; none with Click opens on another place
+function clickFacts(view: ChatMenuView, talpy: boolean): Pick<ChatMenuFacts, "clicks" | "opensIn"> {
+  const where = view.settings.chatOpensIn;
+  return { clicks: talpy ? "talpyChat" : clicksOf(view), ...(where ? { opensIn: talpy || view.settings.clickOpensPane !== false ? where : null } : {}) };
+}
+
 export type ChatMenuView = Pick<ViewState, "status" | "hosts" | "settings" | "claudeCode" | "now">;
 
 // Stop's words on a chat it can stop (canStop), as its row's button said them
@@ -126,18 +134,12 @@ function movable(s: Pick<Session, "chatId" | "sessionId" | "pid" | "entrypoint" 
   return s.pid == null || (s.entrypoint !== "claude-vscode" && atRest(s) && s.sessionId === s.chatId);
 }
 
-// (the app's: where a chat opens by default, as Open chats in says; none with Click opens pane off; VS Code's: not there)
-function opensInFact(view: ChatMenuView): Pick<ChatMenuFacts, "opensIn"> {
-  const where = view.settings.chatOpensIn;
-  return where ? { opensIn: view.settings.clickOpensPane !== false ? where : null } : {};
-}
-
 // A chat's menu, from its row (a running or finished chat's, or one of its account's recent or starred chats) on group,
 // of host (an SSH host or a container; none: this computer), as the view has it now
 export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }, group: Group, host: string | undefined, view: ChatMenuView): ChatMenuFacts {
   const facts = claudeMenuFacts(row, group, host, view);
   const s = "session" in row ? row.session : null;
-  return isAcp(group.agent) || isAcp((s ?? (row as { recent: RecentChat }).recent).profileDir as AgentId) ? agentMenuFacts(facts, s, group) : facts;
+  return isAcp(group.agent) || isAcp((s ?? (row as { recent: RecentChat }).recent).profileDir as AgentId) ? agentMenuFacts(facts, s, group, view) : facts;
 }
 
 // Another coding agent's chat: none of Claude Code's own items (Keep going after limits, Go on at …, another
@@ -147,11 +149,11 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
 const agentRenameTitle = (name: string) => `Rename…\nTalpy Den keeps the name and shows it in every list. ${name}'s own list doesn't change.`;
 const CONTINUE_CLOSED = "Open the chat first: Talpy Den reads its messages from its agent.";
 const CONTINUE_REOPEN = "Reopen the chat first: Talpy Den reads its messages from its agent."; // (its Talpy Chat's button)
-function agentMenuFacts(f: ChatMenuFacts, s: Session | null, group: Group): ChatMenuFacts {
+function agentMenuFacts(f: ChatMenuFacts, s: Session | null, group: Group, view: ChatMenuView): ChatMenuFacts {
   const turn = s?.state === "working" || s?.state === "waiting";
   return {
     ...f, keep: "none", kept: null, goOnAt: null, place: "", rename: true, renameTitle: agentRenameTitle(agentNameOf(s ?? group)), share: false, moveAccount: false,
-    moveWhy: null, keepOnly: null, moveToClaudeCode: false, remote: null, remoteCan: false, go: [], remove: false,
+    moveWhy: null, keepOnly: null, moveToClaudeCode: false, remote: null, remoteCan: false, go: [], ...clickFacts(view, true), remove: false,
     stop: turn ? "Interrupt this chat" : null, continueWith: !s ? CONTINUE_CLOSED : s.closed ? CONTINUE_REOPEN : "",
     ...(turn ? { stopTitle: agentStopTitle(agentNameOf(s ?? group), s?.state === "waiting") } : {}),
   };
@@ -170,6 +172,7 @@ function claudeMenuFacts(row: { session: Session } | { recent: RecentChat }, gro
     const goOn = goOnAt(s);
     // (at a limit with nothing queued: it can go on once, or keep going from then; one at work can keep going)
     const atLimit = goOn > 0 && !queuedChat(view.status, id, host);
+    const inTalpyChat = opensInTalpyChat(s, view.settings.reopenIn, place, host, codeHere);
     const reopenInCode = s.kind === "chat" && reopensInClaudeCode(view.settings.reopenIn, cliInstalled(status), codeHere);
     return {
       ref: chatRefOf(s, host), fresh: false,
@@ -178,7 +181,7 @@ function claudeMenuFacts(row: { session: Session } | { recent: RecentChat }, gro
       kept,
       goOnAt: atLimit ? goOn : null,
       // (where it opens in Talpy Chat, its window item does that: nothing else to name)
-      place: opensInTalpyChat(s, view.settings.reopenIn, place, host, codeHere) ? "" : openHint(s, host, reopenInCode),
+      place: inTalpyChat ? "" : openHint(s, host, reopenInCode),
       // (not a background job that has no chat of its own: its id is the job's, talpy_den.py parked_row)
       rename: !!s.chatId && !(isBackground(s) && !!s.jobId && !s.jobSessionId),
       share: canShare(s, status),
@@ -195,10 +198,9 @@ function claudeMenuFacts(row: { session: Session } | { recent: RecentChat }, gro
       remove: canRemove(s) || !!s.notRunning,   // (Delete this chat…, as its Recent line has it)
       hold: s.held ? s.held.kind : s.state === "waiting" ? "needs" : null,
       chatPlace: view.settings.chatPlace ?? null,
-      ...opensInFact(view),
       ...(s.notRunning ? { notRunning: true } : {}),
       go: goOf(s, host, cliInstalled(status), codeHere),
-      clicks: clicksOf(view),
+      ...clickFacts(view, inTalpyChat),
     };
   }
   // A chat no Claude has open (Recent chats, ★ Starred chats): it reopens where Click opens says, when it can
@@ -226,29 +228,28 @@ function claudeMenuFacts(row: { session: Session } | { recent: RecentChat }, gro
     stop: null,
     working: false, hide: false, remove: true,
     chatPlace: view.settings.chatPlace ?? null,
-    ...opensInFact(view),
     go: goOf({ kind: "chat", pid: null, openCommand: c.openCommand }, host, cliInstalled(status), codeHere),
-    clicks: clicksOf(view),
+    ...clickFacts(view, where === "talpyChat"),
   };
 }
 
 // A chat no list shows (Talpy Chat's header, for a chat that isn't listed any more): its colour, its star, Notify me,
 // and where it opens, as its row would (what a click opens marked Default; its machine's claude command, and Claude Code
-// where its account's is)
+// where its account's is; another agent's: in Talpy Chat alone)
 export function bareMenuFacts(ref: ChatRef, view: ChatMenuView): ChatMenuFacts {
   const mark = chatMark(view.status, markIdOf(ref), ref.host);
   const status = machineStatus(view, ref.host);
   const group = ref.profileDir ? groupOfProfile(status, ref.profileDir) : undefined;
   const codeHere = !!group && claudeCodeHere({ ...group, host: ref.host }, view.claudeCode);
+  const agents = isAcp(ref.profileDir as AgentId);
   return {
     ref, fresh: false, color: mark.color, notify: mark.notify, starred: false, keep: "none", kept: null, goOnAt: null,
-    place: openHint({ kind: ref.kind ?? "chat", entrypoint: ref.entrypoint ?? "", pid: ref.pid ?? null, openCommand: ref.openCommand }, ref.host),
+    place: agents ? "" : openHint({ kind: ref.kind ?? "chat", entrypoint: ref.entrypoint ?? "", pid: ref.pid ?? null, openCommand: ref.openCommand }, ref.host),
     rename: false, share: false, moveAccount: false, moveToClaudeCode: false, remote: null, remoteCan: false, stop: null,
     working: false, hide: false, remove: false,
     chatPlace: view.settings.chatPlace ?? null,
-    ...opensInFact(view),
-    go: goOf(ref, ref.host, cliInstalled(status), codeHere),
-    clicks: clicksOf(view),
+    go: agents ? [] : goOf(ref, ref.host, cliInstalled(status), codeHere),
+    ...clickFacts(view, agents || opensInTalpyChat(ref, view.settings.reopenIn, talpyPlace(view, ref.host), ref.host, codeHere)),
   };
 }
 
