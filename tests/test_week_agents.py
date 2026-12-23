@@ -7,6 +7,7 @@ import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import io
 import json
 import os
+import shutil
 import time
 import unittest
 from contextlib import redirect_stdout
@@ -219,12 +220,24 @@ class KeptTests(Agents):
     def lines(self):
         return self.log.read_text().count("\n")
 
+    def test_history_off_and_delete_without_claude(self):
+        for name in ("work", "personal"):
+            shutil.rmtree(str(self.home / (".claude-" + name)))
+        self.turn(self.now - 40 * DAY, 1)
+        self.turn(self.now - 5 * DAY, 1)
+        self.assertFalse(self.main("--history-status")["claude"])
+        self.assertEqual(self.main("--history", "off")["message"],
+                         "The Recap no longer keeps history. It counts the last 30 days of your agents' turns (deleted: 1 turn)")
+        self.assertEqual(self.main("--forget")["message"],
+                         "The saved history is deleted, and so are your agents' turns. The Recap starts again with your agents' next turn")
+
     def test_history_off_and_delete(self):
+        self.claude(self.now - 5 * DAY, 1)
         self.turn(self.now - 60 * DAY, 1)
         self.turn(self.now - 40 * DAY, 1)
         self.turn(self.now - 5 * DAY, 1)
         status = self.main("--history-status")
-        self.assertEqual((status["agentTurns"], status["oldAgentTurns"]), (3, 2))
+        self.assertEqual((status["agentTurns"], status["oldAgentTurns"], status["claude"]), (3, 2, True))
         self.assertEqual(self.main("--history", "off")["message"],
                          "The Recap no longer keeps history. It counts Claude Code's chats still on this computer, and the last 30 days of "
                          "other agents (deleted: 2 turns of agents other than Claude)")

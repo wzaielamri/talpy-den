@@ -180,7 +180,7 @@ test("the Recap of the machines the filter keeps: this computer, or a host whose
 // The other agents' turns are nowhere else: what goes with them is said before it does
 test("the Recap's history off, or deleted: the other agents' turns are named where there are some", async () => {
   const { fake, editor, notifier } = setup();
-  const kept = { keep: true, deletedChats: 2, planWindows: 5, agentTurns: 0, oldAgentTurns: 0 };
+  const kept = { keep: true, deletedChats: 2, planWindows: 5, agentTurns: 0, oldAgentTurns: 0, claude: true };
   const acted: string[][] = [];
   const backend = { historyStatus: async () => kept, action: async (_script: string, args: string[]) => (acted.push(args), { ok: true, message: "Done" }) } as unknown as Backend;
   const dash = new Dashboard(fake, editor, backend, notifier);
@@ -205,6 +205,16 @@ test("the Recap's history off, or deleted: the other agents' turns are named whe
     await dash.setRecapHistory(false);
     assert.equal(fake.recorded.messages.at(-2)!.options?.detail, "This deletes turns older than 30 days of agents other than Claude. It can't be undone.");
     assert.deepEqual(acted, [["--history", "off"]]);
+    // no Claude here: nothing said of it
+    kept.claude = false;
+    fake.answer.message = () => undefined;
+    await dash.setRecapHistory(false);
+    assert.equal(said()[1], "This deletes your agents' turns older than 30 days. It can't be undone.");
+    await dash.forgetRecapHistory();
+    assert.equal(said()[1], "This permanently deletes your agents' turns. The Recap starts again with your agents' next turn.");
+    kept.agentTurns = 0;
+    await dash.forgetRecapHistory();
+    assert.equal(said()[1], "The Recap starts again with your agents' next turn.");
   } finally {
     dash.dispose();
   }

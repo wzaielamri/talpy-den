@@ -35,7 +35,7 @@ import { Phone, phoneTexts } from "./phone";
 import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort } from "./agents/claudeCode/remoteHost";
 import { withInstructions } from "./agents/instructions";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "./shared/demo";
-import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, NOT_ON_WINDOWS, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
+import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, NOT_ON_WINDOWS, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, wordList, type ChatSpot, type RecentMore } from "./shared/model";
 import { foldersOf, withAgentChats, type ProjectChat } from "./shared/projects";
 import { chatRef, noLinks } from "./notify";
 import { oldestAsk, type OldestAsk } from "./oldest";
@@ -1586,7 +1586,7 @@ export class Dashboard implements Disposable {
       const parts = [
         ...(n > 0 ? [`the numbers of ${n} deleted ${n === 1 ? "chat" : "chats"}`] : []),
         ...(now.planWindows > 0 ? ["your past plan usage"] : []),
-        ...(now.oldAgentTurns > 0 ? ["turns older than 30 days of agents other than Claude"] : []),
+        ...(now.oldAgentTurns > 0 ? [now.claude ? "turns older than 30 days of agents other than Claude" : "your agents' turns older than 30 days"] : []),
       ];
       const last = parts.pop();
       const pick = await this.host.message("warning", "Stop keeping the history?", {
@@ -1617,12 +1617,16 @@ export class Dashboard implements Disposable {
   }
 
   async forgetRecapHistory(): Promise<void> {
-    // (the other agents' turns go with it: no transcript has them, so they're named when there are some)
-    const others = this.demoPhase === null && ((await this.backend.historyStatus().catch(() => null))?.agentTurns ?? 0) > 0;
+    // (what's nowhere else is named, where there's some: your plan's past usage, and the turns of agents other than Claude,
+    // which no transcript has; without Claude nothing is said of it)
+    const now = this.demoPhase === null ? await this.backend.historyStatus().catch(() => null) : null;
+    const others = (now?.agentTurns ?? 0) > 0, claude = now?.claude !== false;
+    const gone = [...(!now || now.planWindows > 0 ? ["your past plan usage"] : []), ...(others ? [claude ? "the turns of agents other than Claude" : "your agents' turns"] : [])];
     const pick = await this.host.message("warning", "Delete the Recap's saved history?", {
       modal: true,
-      detail: `This also deletes your past plan usage${others ? " and the turns of agents other than Claude" : ""}. The Recap starts again from Claude Code's chats still on this computer` +
-        `${others ? ", and counts other agents from their next turn" : ""}.`,
+      detail: (gone.length ? `This ${claude ? "also" : "permanently"} deletes ${wordList(gone)}. ` : "") + (claude
+        ? `The Recap starts again from Claude Code's chats still on this computer${others ? ", and counts other agents from their next turn" : ""}.`
+        : "The Recap starts again with your agents' next turn."),
     }, "Delete");
     if (pick !== "Delete" || this.demoPhase !== null) return;
     const { ok, message } = await this.backend.action("week.py", ["--forget"]);

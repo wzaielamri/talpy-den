@@ -1396,6 +1396,12 @@ def first_activity(cache):
     return first
 
 
+def claude_here(home, cache_root, config_dirs=()):
+    """Whether this computer has Claude Code's chats or may have: an account's folder, or a chat the cache read. With
+    none, what's said of the history is the other agents' alone."""
+    return bool(td.discover_profiles(home, config_dirs) or load_cache(cache_root)["files"])
+
+
 def history_status(cache_root):
     cache = load_cache(cache_root)
     first = first_activity(cache)
@@ -1412,8 +1418,8 @@ def history_status(cache_root):
             **turns_status(turns_file(cache_root))}
 
 
-def set_history(cache_root, keep):
-    """(ok, message): keep the history or not; off, what only it had goes now."""
+def set_history(cache_root, keep, claude=True):
+    """(ok, message): keep the history or not; off, what only it had goes now. claude: claude_here's word."""
     with cache_lock(cache_root) as lock:
         if not lock.held:
             return False, "The Recap is reading your chats: try again in a moment"
@@ -1443,15 +1449,16 @@ def set_history(cache_root, keep):
             td.write_json_atomic(cache_path(cache_root), cache)
         forgot = (["%d deleted %s" % (chats, "chat" if chats == 1 else "chats")] if chats else []) + (
             ["your past plan usage"] if windows else []) + (
-            ["%d %s of agents other than Claude" % (forgotten, "turn" if forgotten == 1 else "turns")] if forgotten else [])
-        return True, "The Recap no longer keeps history. It counts Claude Code's chats still on this computer" + (
-            ", and the last %d days of other agents" % TURNS_KEPT_DAYS if others else "") + (
-            " (deleted: %s)" % ", ".join(forgot) if forgot else "")
+            ["%d %s%s" % (forgotten, "turn" if forgotten == 1 else "turns", " of agents other than Claude" if claude else "")]
+            if forgotten else [])
+        counts = "the last %d days of your agents' turns" % TURNS_KEPT_DAYS if not claude else (
+            "Claude Code's chats still on this computer" + (", and the last %d days of other agents" % TURNS_KEPT_DAYS if others else ""))
+        return True, "The Recap no longer keeps history. It counts " + counts + (" (deleted: %s)" % ", ".join(forgot) if forgot else "")
 
 
-def forget_history(cache_root):
+def forget_history(cache_root, claude=True):
     """(ok, message): the cache deleted; it starts again from the transcripts
-    Claude still has."""
+    Claude still has. claude: claude_here's word."""
     with cache_lock(cache_root) as lock:
         if not lock.held:
             return False, "The Recap is reading your chats: try again in a moment"
@@ -1466,10 +1473,12 @@ def forget_history(cache_root):
             turns_file(cache_root).unlink()
         except OSError:
             pass
-        too = (["your past plan usage"] if windows else []) + (["the turns of agents other than Claude"] if others else [])
+        too = (["your past plan usage"] if windows else []) + (
+            ["the turns of agents other than Claude" if claude else "your agents' turns"] if others else [])
         told = "The saved history is deleted" + (", and so %s %s" % ("is" if too == ["your past plan usage"] else "are", " and ".join(too)) if too else "")
         td.write_json_atomic(td.history_file(cache_root), {"keep": keep_history(cache_root), "since": int(time.time() * 1000)})
-        return True, told + ". The Recap starts again from Claude Code's chats still on this computer"
+        return True, told + (". The Recap starts again from Claude Code's chats still on this computer" if claude
+                             else ". The Recap starts again with your agents' next turn")
 
 
 # ---------------------------------------------------------------- the other agents' turns
@@ -5503,9 +5512,10 @@ def main(argv=None):
     if status or forget or history is not None or allow or undo or revoke:  # (a setting, or a button of the permissions)
         try:
             if status:
-                result = history_status(cache_root)
+                result = dict(history_status(cache_root), claude=claude_here(home, cache_root, config_dirs))
             elif forget or history is not None:
-                ok, message = forget_history(cache_root) if forget else set_history(cache_root, history)
+                claude = claude_here(home, cache_root, config_dirs)
+                ok, message = forget_history(cache_root, claude) if forget else set_history(cache_root, history, claude)
                 result = {"ok": ok, "message": message}
             elif allow:
                 ok, message, rid = allow_rule(home, cache_root, *allow)
