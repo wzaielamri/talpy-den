@@ -17,6 +17,13 @@ export interface DialogItem {
   indent?: number;
 }
 
+// Words that aren't Talpy Den's own (a chat's name, what was said in it, an agent's choice), for a pick list's row or
+// the status line: "make -j$(nproc)" is a codicon's markup there (VS Code's, which has no way to turn it off, and the
+// page's, drawn as VS Code's), so what looks like one gets a character of no width after its $, and shows as it is.
+// asWritten: the words again (a page draws and searches those)
+export const asWords = (text: string): string => text.replace(/\$(?=\([A-Za-z0-9-]+(?:~[A-Za-z]+)?\))/g, "$\u200b");
+export const asWritten = (text: string): string => text.replace(/\$\u200b(?=\()/g, "$");
+
 // A button in a pick list's title bar: icon, a codicon id; index, the number Dialogs gave the caller's button the first
 // time it was set (the same each time it's set again), which dialogButton names
 export interface DialogButton { icon: string; tooltip: string; index: number }

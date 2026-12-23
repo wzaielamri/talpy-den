@@ -324,6 +324,12 @@ test("an agent's form: a button per choice, your own words where it takes them, 
   await notify(asking([branch, name]));
   assert.deepEqual(fake.recorded.picks.at(-1)!.items.map((i) => i.label), ["main", "dev"], "a choice: no Other…");
   assert.deepEqual(answered[2], ["ask-9", "accept", { "Which branch?": ["main"], "Your name?": ["Grace"] }]);
+  // (a choice that reads as an icon's markup: its words in the picker, and as they are in the answer)
+  const nproc = { ...branch, options: [{ label: "make -j$(nproc)", description: "" }] };
+  fake.answer.pick = (items) => items[0];
+  await notify(asking([nproc, name]));
+  assert.equal(fake.recorded.picks.at(-1)!.items[0].label, "make -j$\u200b(nproc)");
+  assert.deepEqual((answered.pop() as unknown[])[2], { "Which branch?": ["make -j$(nproc)"], "Your name?": ["Grace"] });
   // (a choice's words on a button: one line, short; the agent's own label its answer)
   const long = "release/2027-q1\nthe one with the parser fix and the new tests";
   const pick = { ...branch, options: [{ label: long, description: "" }, { label: "\u202e", description: "" }] };

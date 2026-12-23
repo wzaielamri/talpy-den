@@ -87,6 +87,7 @@ import {
   type NewChatPlace, type NewChatPlaceOffer,
 } from "./shared/newChat";
 import { continueBrief, editedFiles, type ContinuedChat } from "./shared/continueWith";
+import { asWords } from "./shared/dialogs";
 import { remoteControlPage, type ChatFind, type PaneItem } from "./shared/pane";
 import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, Memory, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
 import { attachClients, localAncestors, type Place, terminalLine, typeInto } from "./terminal";
@@ -1196,6 +1197,8 @@ export class Actions {
     // answers come in (another host's after this computer's)
     const render = (keep?: string, held?: string) => {
       const now = Date.now();
+      const chatLine = (c: FoundChat) => ({ label: (c.shared ? "$(link) " : "") + asWords(c.name),
+                                            description: asWords(`${c.account} · ${c.cwdShort || "~"} · ${ago(now - c.lastActive)}`) });
       const items = foundLines(answers, answerHosts, folds, replies).flatMap((line, at): Item | Item[] => {
         const indent = line.depth || undefined;
         if ("searching" in line) return { label: line.searching, alwaysShow: true, indent }; // (the box's busy bar moving meanwhile)
@@ -1215,14 +1218,13 @@ export class Actions {
         if (line.kind === "replies") {
           // (found in one of Claude's replies: its words there)
           const c = replies[line.source]!.results[line.index];
-          return { label: (c.shared ? "$(link) " : "") + c.name, description: `${c.account} · ${c.cwdShort || "~"} · ${ago(now - c.lastActive)}`,
-                   detail: `Claude: ${c.match}`, alwaysShow: true, found: c, host, indent };
+          return { ...chatLine(c), detail: asWords(`Claude: ${c.match}`), alwaysShow: true, found: c, host, indent };
         }
         const answer = answers[line.source]!;
         if (line.kind === "projects") {
           const p = answer.projects[line.index];
           return {
-            label: `$(folder) ${p.folderShort || p.folder}`,
+            label: `$(folder) ${asWords(p.folderShort || p.folder)}`,
             description: `${p.account} · ${p.chats === 1 ? "1 chat" : `${p.chats} chats`} · ${ago(now - p.lastActive)}`,
             detail: "New chat in this folder",
             alwaysShow: true,
@@ -1233,22 +1235,21 @@ export class Actions {
         }
         if (line.kind === "plans") {
           const p = answer.plans[line.index];
-          return { label: `$(checklist) ${p.title}`, description: `${p.account} · ${ago(now - p.updatedAt)}`, alwaysShow: true, plan: p, host, indent };
+          return { label: `$(checklist) ${asWords(p.title)}`, description: `${p.account} · ${ago(now - p.updatedAt)}`, alwaysShow: true, plan: p, host, indent };
         }
         if (line.kind === "memories") {
           const m = answer.memories[line.index];
           // (another machine's opens only from a VS Code window connected to it, as the view says: picking it does
           // nothing; the app's opens in VS Code connected to it, openMemory)
           const elsewhere = !!host && host !== this.dash.currentHost && !this.app;
-          return { label: `$(note) ${m.description || m.name}`, description: `${m.account} · ${m.folderShort || "every folder"}`,
+          return { label: `$(note) ${asWords(m.description || m.name)}`, description: asWords(`${m.account} · ${m.folderShort || "every folder"}`),
                    detail: elsewhere ? `Open it from a ${wordsFor(this.host).name} window connected to ${hostLabel(host)}.` : undefined, alwaysShow: true, memory: m, host,
                    indent };
         }
         const c = answer.results[line.index];
         return {
-          label: (c.shared ? "$(link) " : "") + c.name,
-          description: `${c.account} · ${c.cwdShort || "~"} · ${ago(now - c.lastActive)}`,
-          detail: c.match || undefined,
+          ...chatLine(c),
+          detail: c.match ? asWords(c.match) : undefined,
           alwaysShow: true,
           found: c,
           host,

@@ -9,10 +9,10 @@ import { createRequire } from "node:module";
 import * as path from "node:path";
 import { test } from "node:test";
 import { KEEP_RUNNING, STOP_AND_QUIT } from "../../core/src/app/trayHost";
-import type { Dialog, DialogItem, DialogPageMessage } from "../../core/src/shared/dialogs";
+import { asWords, type Dialog, type DialogItem, type DialogPageMessage } from "../../core/src/shared/dialogs";
 import {
-  CODICONS, fuzzyMatch, groupStep, iconText, inputMessage, modalButtons, nextActive, TOAST_MS, toastExpires, TOASTS_SHOWN, ToastClock,
-  titleBarPlace, visibleRows, wheelScrolls,
+  CODICONS, fuzzyMatch, groupStep, iconText, inputMessage, modalButtons, nextActive, shownLabel, shownText, TOAST_MS, toastExpires, TOASTS_SHOWN,
+  ToastClock, titleBarPlace, visibleRows, wheelScrolls,
 } from "../webview/util/dialogs";
 import { type InputOpen, Shown } from "../webview/util/dialogState";
 
@@ -108,6 +108,21 @@ const DROPPED = new Set(["cloud-download", "home", "link", "sign-in", "sparkle"]
 // Files of core/src whose $(…) is a shell's, never a text shown, by path: statusline.ts writes status-line scripts
 // (input=$(cat))
 const SHELL_TEXT = new Set([path.join(repo, "core", "src", "statusline.ts")]);
+
+// VS Code's codicon markup (its base/common/iconLabels.ts and themables.ts)
+const MARKUP = /\$\([A-Za-z0-9-]+(?:~[A-Za-z]+)?\)/;
+
+// (a chat's name, words said in one, an agent's choice: core's asWords)
+test("words that aren't Talpy Den's show and are found as they're written: $(…) in them is no icon", () => {
+  const words = ["make -j$(nproc) fails on arm", "$(warning) Talpy Den needs an update", "$(sync~spin) and $(date)", "echo $HOME ($5)"];
+  for (const w of words) {
+    assert.deepEqual([shownText(asWords(w)), shownLabel(asWords(w))], [{ text: w }, { icons: [], text: w }]);
+    assert.deepEqual(visibleRows([{ label: asWords(w) }], w, {}), [0]);
+    assert.doesNotMatch(asWords(w), MARKUP, "none for VS Code's quick pick either");
+  }
+  assert.deepEqual(shownLabel(`$(folder) ${asWords("~/$(warning)")}`), { icons: [{ icon: "folder", turned: false }], text: "~/$(warning)" }, "core's own is one");
+  assert.equal(asWords(words[3]), words[3], "nothing that looks like one: as it was");
+});
 
 test("every $(…) in core/src is in CODICONS or listed as dropped", () => {
   const files: string[] = [];

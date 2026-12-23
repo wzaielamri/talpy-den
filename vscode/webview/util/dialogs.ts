@@ -4,7 +4,7 @@
 // sources: base/common/filters.ts matchesFuzzy, quickInputList.ts filter and compareEntries, comparers.ts
 // compareAnything, dialog.ts rearrangeButtons, mainThreadMessageService.ts, quickInput.ts InputBox).
 
-import { type Dialog, type DialogItem, toastSticky } from "../../../core/src/shared/dialogs";
+import { asWritten, type Dialog, type DialogItem, toastSticky } from "../../../core/src/shared/dialogs";
 import type { IconName } from "./icons";
 
 // How long a toast shows before it goes, by its level (core's, which the app's desktop notifications go by too),
@@ -89,10 +89,10 @@ export function inputMessage(prompt: string | undefined): string {
 const MARKUP = /\$\(([A-Za-z0-9-]+)(?:~[A-Za-z]+)?\)\s*/g;
 
 // A text's leading codicon (known: the page draws it; else it's dropped) and the text without the markup (one further
-// on is dropped too: core puts them first)
+// on is dropped too: core puts them first); one in words that aren't core's (asWords) is no markup: shown as written
 export function iconText(text: string, known: (name: string) => boolean): { icon?: string; text: string } {
   const lead = /^\$\(([A-Za-z0-9-]+)(?:~[A-Za-z]+)?\)\s*/.exec(text);
-  const rest = (lead ? text.slice(lead[0].length) : text).replace(MARKUP, "");
+  const rest = asWritten((lead ? text.slice(lead[0].length) : text).replace(MARKUP, ""));
   return lead && known(lead[1]) ? { icon: lead[1], text: rest } : { text: rest };
 }
 
@@ -113,7 +113,7 @@ export function shownLabel(text: string): { icons: { icon: IconName; turned: boo
     icons.push({ icon: CODICONS[lead[1]], turned: lead[1] === "chevron-down" });
     rest = rest.slice(lead[0].length);
   }
-  return { icons, text: rest.replace(MARKUP, "") };
+  return { icons, text: asWritten(rest.replace(MARKUP, "")) };
 }
 const LEAD = /^\$\(([A-Za-z0-9-]+)(?:~[A-Za-z]+)?\)\s*/;
 

@@ -32,6 +32,7 @@ import type { EditorPort, PaneSurfaces, TerminalPort, ViewSurfaces, WindowPort }
 import { answerPermissionsHere, liveModeHere } from "./relay";
 import { SettingRows } from "./settingRows";
 import { settingsOf } from "./settings";
+import { asWords } from "./shared/dialogs";
 import { chatRefOf, findChatRef, findPaneRow, hereChecked, type HiddenKind, placeKeyOf, recentRef } from "./shared/model";
 import { type MondayRecap, mondayText } from "./shared/week";
 import { type ChatMark, type ChatRef, type GameName, TALPY_LEVELS, type TalpyLevel, type ViewState } from "./shared/types";
@@ -201,7 +202,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     const { ok, message } = await answerOldestOf(dash.oldestAsk(), decision, {
       pane: (args) => backend.pane([...args, ...settings.configDirArgs()], 20000), agents: options.agentsIfMade?.(), open: (chat) => void actions.open(chat),
     });
-    if (ok) host.statusMessage(`$(check) ${message}`, 5000);
+    if (ok) host.statusMessage(`$(check) ${asWords(message)}`, 5000);
     else void host.message("info", noLinks(`Talpy Den: ${message || "Couldn't answer"}`));
     dash.refreshAll();
   };

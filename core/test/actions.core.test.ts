@@ -473,6 +473,25 @@ test("Find a Chat: Enter on words not searched yet searches now and stays open; 
 // Claude's replies are searched too, a second pass whose
 // chats come after the ones found directly: 3 of them, the rest behind a line; a chat picked opens in Talpy Chat with its
 // find bar on the words, at the reply they're in (its key); where Click opens a terminal, as before
+test("Find a Chat: $(…) in a chat's name, its words or a plan's title is no icon's markup", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const chat = { key: ".claude-work/c1/chat", sessionId: "c1", name: "$(warning) Talpy Den needs an update", cwd: "/w/app", cwdShort: "~/app", lastActive: Date.now(),
+                 profile: "work", profileDir: ".claude-work", groupId: "w", account: "work", shared: false, match: "make -j$(nproc) fails on arm" };
+  const answer = (...results: FoundChat[]): FindAnswer => ({ ok: true, more: false, message: "", plans: [], memories: [], projects: [], results });
+  const { fake, actions } = setup({ found: answer(chat), replies: answer({ ...chat, key: ".claude-work/c2/chat", sessionId: "c2", inReplies: true, replyKey: "m1" }) });
+  const listed = actions.findChat();
+  const qp = fake.recorded.quickPicks[0];
+  qp.type("fails on arm");
+  t.mock.timers.tick(300);
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  const shown = (text: string | undefined) => text?.replaceAll("\u200b", "");
+  const [, found, reply] = qp.items;
+  for (const it of [found, reply]) assert.doesNotMatch(`${it.label} ${it.detail}`, /\$\([\w-]+\)/);
+  assert.deepEqual([shown(found.label), shown(found.detail), shown(reply.detail)], [chat.name, chat.match, `Claude: ${chat.match}`]);
+  qp.hide();
+  await listed;
+});
+
 test("Find a Chat lists chats found in Claude's replies after the others, and opens one at the reply", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const now = Date.now();
