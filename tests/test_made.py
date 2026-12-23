@@ -232,6 +232,86 @@ class MadeItemsTests(MadeFixture):
         got = self.cli("--made", SID, "--path", str(notes), "--profile", ".claude-work")
         self.assertEqual((got["ok"], got["type"], got["text"]), (True, "plan", "# The API\n\nWords."))
 
+    def lines(self, *entries, limit=500):
+        """What a chat shows of what was made, as (the item it's under, its name)."""
+        for e in entries:
+            e.setdefault("cwd", self.cwd)
+        self.chat(prompt("write the design", self.t, cwd=self.cwd), *entries)
+        return [(i["of"], i["text"]) for i in pane.conversation(self.transcript, limit=limit)[0] if i["kind"] == "made"]
+
+    def step(self, n, k):
+        return tool_use(k, "Bash", {"command": "true"}, self.at(n), f"m-{k}"), tool_result(k, self.at(n) + 0.1)
+
+    def test_a_reply_after_a_step_has_its_own_line(self):
+        """The one that says it's written, whatever announced it, also with the first one further back than what's shown;
+        none twice in a row, and the first one's stays: it may be unfolded, being read."""
+        design, shot = self.home / "notes/design.md", self.home / "shot.png"
+        for named, name in ((design, "design.md"), (shot, "shot.png")):
+            write(named, "x")
+            first, more, last, again = (text_reply(text, self.at(n), k) for k, n, text in (
+                ("r1", 1, f"I'll write it to `{named}`"), ("r2", 2, f"To `{named}`: first the data."), ("r3", 100, f"It's done: `{named}`"),
+                ("r4", 101, f"As said: {named}")))
+            self.assertEqual(self.lines(first, more, *self.step(40, "b1"), last, again), [("r1", name), ("r3", name)])
+            steps = [e for n in range(130) for e in self.step(3 + n * 0.5, f"b{n}")]
+            self.assertEqual(self.lines(first, *steps, last, limit=120), [("r3", name)])
+            self.assertEqual(self.lines(first, *steps, last), [("r1", name), ("r3", name)])
+            # (nor does the last one's go as more is shown)
+            self.assertEqual(self.lines(first, more, limit=1), [("r2", name)])
+
+    def test_a_picture_a_step_made_keeps_its_line_there(self):
+        """One line a turn, unless it's further up than what's shown, or than a page of the chat."""
+        svg = self.folder / "icon.svg"
+        write(svg, SVG)
+        made_it = (tool_use("w1", "Write", {"file_path": str(svg), "content": SVG}, self.at(1), "m1"), tool_result("w1", self.at(2)))
+        said = text_reply("The icon is in icon.svg", self.at(90), "r1", stop="end_turn")
+        few, many = ([e for n in range(count) for e in self.step(3 + n * 0.5, f"b{n}")] for count in (20, 130))
+        self.assertEqual(self.lines(*made_it, *few, said), [("w1", "icon.svg")])
+        self.assertEqual(self.lines(*made_it, *few, said, limit=10), [("r1", "icon.svg")])
+        for limit in (120, 500):   # (Show Earlier doesn't take the reply's away)
+            self.assertEqual(self.lines(*made_it, *many, said, limit=limit)[-1], ("r1", "icon.svg"))
+        # (a picture Claude read after it said so: the reply's line shows what it saw, and it's enough for the turn)
+        write(self.folder / "shot.png", "x")
+        self.assertEqual(self.lines(text_reply("Let me look at shot.png", self.at(1), "r1"), tool_use("r", "Read", {"file_path": str(self.folder / "shot.png")}, self.at(2), "m1"),
+                                    result("r", self.at(3), [image_block()]), text_reply("In shot.png the header is cut", self.at(4), "r2")), [("r1", "shot.png")])
+
+    def test_a_thinking_line_takes_no_line_from_the_reply(self):
+        design = self.home / "notes/design.md"
+        write(design, "# D")
+        thought = {"type": "assistant", "timestamp": iso(self.at(1)), "thinkingDisplay": "updates", "message": {
+            "id": "t1", "role": "assistant", "content": [{"type": "thinking", "thinking": f"I should read {design} first"}]}}
+        said = text_reply(f"Read the design first: `{design}`", self.at(5), "r1", stop="end_turn")
+        self.assertEqual(self.lines(thought, *self.step(2, "b1"), said), [("r1", "design.md")])
+        self.assertEqual(self.lines(thought, said), [("r1", "design.md")])
+
+    def test_an_answer_to_a_new_message_has_its_own_line(self):
+        design = self.home / "notes/design.md"
+        write(design, "# D")
+        self.assertEqual(self.lines(text_reply(f"It's in `{design}`", self.at(1), "r1", stop="end_turn"), prompt("Where is it?", self.at(20), cwd=self.cwd),
+                                    text_reply(f"In `{design}`", self.at(21), "r2", stop="end_turn")), [("r1", "design.md"), ("r2", "design.md")])
+
+    def test_a_path_with_spaces_in_code(self):
+        names = "My Notes/plan.md", "My Notes/Screenshot at 10.00.png", "the paper.pdf", "My Notes/two.md"
+        for n in names:
+            write(self.home / n, "%PDF-")
+        write(self.folder / "out put/a.png", "x")
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            self.assertEqual([n for _, n in self.lines(text_reply(
+                f"`{self.home}/My Notes/plan.md:12`, `~/My Notes/Screenshot at 10.00.png`, `~/the paper.pdf` and `out put/a.png`; not ~/My Notes/two.md, "
+                f"`cat ~/My Notes/two.md` or `~/My Notes/two.md and more`", self.at(1), "r1"))], ["Screenshot at 10.00.png", "the paper.pdf", "a.png", "plan.md"])
+
+    def test_each_line_says_how_a_text_writes_its_file(self):
+        """From the chat's folder and from the home folder, for a click on it in a reply."""
+        project = self.home / "webapp"
+        for f in ("webapp/notes.md", "notes.md", "webapp/docs/a.svg"):
+            write(self.home / f, "x")
+        write(self.folder / "b.png", "x")
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            self.lines(*(dict(e, cwd=str(project)) for e in (
+                tool_use("w1", "Write", {"file_path": str(project / "docs/a.svg"), "content": "x"}, self.at(1), "m1"), tool_result("w1", self.at(2)),
+                text_reply(f"The project's: `{project}/notes.md`, yours: `~/notes.md`, and {self.folder}/b.png", self.at(3), "r1"))))
+            got = [i["made"].get("short") for i in pane.conversation(self.transcript)[0] if i["kind"] == "made"]
+        self.assertEqual(got, [["docs/a.svg", "~/webapp/docs/a.svg"], ["~/repos/app/b.png"], ["notes.md", "~/webapp/notes.md"], ["~/notes.md"]])
+
     def test_a_document_that_is_a_link(self):
         """Read when it leads to a document of its kind, never when it leads to another file: a project's notes.md can
         lead to a key."""
@@ -518,6 +598,23 @@ class AgentLinesTests(MadeFixture):
         said = {"kind": "claude", "key": "r", "at": None, "text": "old.pdf"}
         self.assertEqual([[i["made"]["path"] for i in self.named(said, began=b)] for b in (None, self.ms(0))], [[str(old)], []])
 
+    def test_a_reply_after_a_step_has_its_own_line(self):
+        """As in Claude's chats; the steps that name no file are said by how many they are."""
+        notes, shot = self.folder / "notes.md", self.folder / "shot.png"
+        for f in (notes, shot):
+            write(f, "x")
+        reply = lambda key: {"kind": "claude", "key": key, "at": None, "text": f"`{notes}` and shot.png"}   # noqa: E731
+        of = lambda *items: [i["of"] for i in self.named({"kind": "you", "at": None}, *items, began=None)]   # noqa: E731
+        self.assertEqual(of(reply("r1"), reply("r2")), ["r1", "r1"])
+        self.assertEqual(of(reply("r1"), {"kind": "steps", "n": 1}, reply("r2")), ["r1", "r1", "r2", "r2"])
+        self.assertEqual(of(reply("r1"), {"kind": "you", "at": None}, reply("r2")), ["r1", "r1", "r2", "r2"])
+        shoot = {"kind": "tool", "key": "tool/b", "at": None, "output": "shot.png"}
+        self.assertEqual(of(shoot, {"kind": "steps", "n": 3}, {**reply("r1"), "text": "shot.png"}), ["tool/b"])
+        self.assertEqual(of(shoot, {"kind": "steps", "n": 10 ** 9}, {**reply("r1"), "text": "shot.png"}), ["tool/b", "r1"])
+        for n in (None, -1, True, 1.5, "9"):
+            self.assertEqual(of(shoot, {"kind": "steps", "n": n}, {**reply("r1"), "text": "shot.png"}), ["tool/b"], n)
+        self.assertEqual([i["made"]["short"][0] for i in self.named(reply("r1"))], ["shot.png", "notes.md"])
+
     def test_files_it_hands_over(self):
         """A resource_link's: any Markdown and a PDF from before the chat too, a file gone said so; once, though the reply names it."""
         old, notes = self.folder / "the paper.pdf", self.folder / "notes.md"
@@ -753,6 +850,9 @@ class PathsTests(unittest.TestCase):
         start = time.process_time()
         self.assertEqual(made.named_paths(text, "/w"), ["/w/shot.png"])
         self.assertLess(time.process_time() - start, 5)   # (some 10 ms; it took minutes)
+
+    def test_a_page_of_the_chat_is_pane_pys(self):
+        self.assertEqual(made.APART, pane.PANE_ITEMS)
 
     def test_types(self):
         self.assertEqual([made.type_of(p) for p in ("/a/x.PNG", "/a/x.htm", "/h/.claude/plans/p.md", "/a/README.md", "/a/x.py", "/a/x.MP4", "/a/x.webm")],

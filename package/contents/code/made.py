@@ -37,6 +37,7 @@ as a script, is compiled at every call. Python 3.7+ and the standard library
 only (the SSH host backend too).
 """
 import base64
+import itertools
 import json
 import os
 import re
@@ -69,7 +70,12 @@ REPLY_PATH = re.compile(r"(?<![^\s`'\"()\[\]<>{}|,;:=*?])[^\s`'\"()\[\]<>{}|,;:=
 # (a document a reply names by its full path)
 DOC_IN = re.compile(r"\.(?:md|markdown|html?)(?![\w-])", re.I)
 DOC_PATH = re.compile(r"(?<![^\s`'\"()\[\]<>{}|,;:=*?])~?/[^\s`'\"()\[\]<>{}|,;:=*?]+\.(?:md|markdown|html?)(?![\w-])", re.I)
+# (a path with spaces in it, which only a code span tells from the words around it: `~/My Notes/plan.md`, a line's
+# number after it or not)
+REPLY_SPAN = re.compile(r"`([^`\n]+\.(?:png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv|pdf))(?::\d+(?:[:-]\d+)*)?`", re.I)
+DOC_SPAN = re.compile(r"`(~?/[^`\n]+\.(?:md|markdown|html?))(?::\d+(?:[:-]\d+)*)?`", re.I)
 NAMED_MAX = 12
+APART = 120   # items: a line that far up is off the page, the newest ones (pane.py PANE_ITEMS)
 LINES_MAX = 200   # of one answer about another agent's chat (lines_of), the newest: an agent can name any number
 NEW_SLACK_MS = 2000   # (a file a little older than the turn's start: the clocks of the write and the transcript)
 
@@ -128,18 +134,20 @@ def heading(text):
 
 def named_docs(text):
     """The documents a text names by their full path (absolute, normalized), each once, at most NAMED_MAX."""
-    return named_paths(text, None, DOC_IN, DOC_PATH)
+    return named_paths(text, None, DOC_IN, DOC_PATH, DOC_SPAN)
 
 
-def named_paths(text, cwd, quick=SHOWN_IN, each=SHOWN_PATH):
+def named_paths(text, cwd, quick=SHOWN_IN, each=SHOWN_PATH, spans=None):
     """The pictures and videos (REPLY_IN and REPLY_PATH: PDFs too) a text names (absolute, normalized), each once, at most
-    NAMED_MAX; relative ones from cwd (none without it)."""
+    NAMED_MAX; relative ones from cwd (none without it); then, with spans, those with spaces in a code span."""
     out = []
     if not text or not quick.search(text):
         return out
     home = os.path.expanduser("~")
-    for m in each.finditer(text):
-        word = m.group(0)
+    words = (m.group(0) for m in each.finditer(text))
+    if spans is not None and "`" in text:
+        words = itertools.chain(words, (w for w in (m.group(1) for m in spans.finditer(text)) if " " in w))
+    for word in words:
         if word.startswith("//") and not word.startswith("///"):   # (a link's host: https://host/…)
             continue
         if word.startswith("~/"):
@@ -176,7 +184,7 @@ class Collector:
         self.steps = {}    # a step's key -> [(path, type, size from the transcript, how: "made"|"new")]
         self.sent = {}     # a reply's key -> the same, of the files it hands over (another agent's: lines_of)
         self.titles = {}   # a plan's path -> its title (from a Write of it)
-        self.folders = {}  # a reply's key -> the chat's folder then
+        self.folders = {}  # a step's or a reply's key -> the chat's folder then
         self.stats = {}    # path -> os.stat_result or None (one stat a file at each read)
 
     def step(self, item, inp, block, result, output, cwd):
@@ -210,6 +218,7 @@ class Collector:
             made = handed_over(inp["files"], cwd)
         if made:
             self.steps[item["key"]] = made
+            self.reply(item, cwd)
 
     def edited(self, path, content=None):
         """The file an edit wrote, if it's one to show: [(path, type, size, "made")] (content: all of it, where known)"""
@@ -225,7 +234,7 @@ class Collector:
         return [(path, kind, len(content.encode("utf-8", "replace")) if content is not None else None, "made")]
 
     def reply(self, item, cwd):
-        """A reply (its folder, for the files it names: place)."""
+        """A reply (its folder, for the files it names: place), or a step that made one."""
         if isinstance(cwd, str):
             self.folders[item["key"]] = cwd
 
@@ -244,22 +253,35 @@ class Collector:
                 self.stats[path] = None
         return self.stats[path]
 
+    def short_of(self, path, folder):
+        """{"short": how a text writes the file but by its whole path: from the chat's folder (docs/a.md), from the
+        home folder (~/notes/a.md)}, so a click on it in a reply shows this file, not another whose path ends so."""
+        home = os.path.normpath(os.path.expanduser("~"))
+        short = [lead + path[len(at) + 1:] for at, lead in ((folder, ""), (home, "~/")) if at and path.startswith(at + "/")]
+        return {"short": short} if short else {}
+
     def place(self, items, first=0):
         """items[first:] with what was made after each step and reply that made or named it:
         {"kind": "made", "key": "<its key>/made/<n>", "of": its key, "at", "text" (its name, or
         "Plan: " and its title), "made": {"path", "type" (a video's: "file", with "video": True,
         so a front end that doesn't play it has it as another file), "name", "size" (bytes, or None),
-        "gone" (made by a step, not there now), "step" (a Read's: what Claude saw is in the
-        transcript, show(step=…))}}. A file shows once a turn, under the first that made or
-        named it (a picture Claude read: each other picture it saw there; the first it saw of
-        a file shown already goes on that line, which shows what Claude saw: a screenshot a
-        command made and named, then read, is one line); one a command or a reply names only
-        when it's there (a command's, when it's newer than the turn); a document, under the
-        first reply that names it too, unless its line is right above; a PDF a reply names, when
-        it was made or changed since the chat began (when that isn't known: there). Those before first
-        aren't listed (the conversation's newest only): only those of the turn first is in
-        are gone through, for what that turn showed already."""
-        out, start, shown, unseen, read, above = [], None, set(), {}, set(), ()   # (unseen: path -> the line of a file shown with nothing Claude saw on it)
+        "short" (how a text writes it too: short_of), "gone" (made by a step, not there now), "step"
+        (a Read's: what Claude saw is in the transcript, show(step=…))}}.
+        - Under a step, a file shows once a turn, the first that made or named it (a picture Claude
+          read: each other picture it saw there; the first it saw of a file shown already goes on
+          that line, which shows what Claude saw: a screenshot a command made and named, then read,
+          is one line).
+        - Under a reply, each file it names, unless it has a line since the last step, that one's
+          own included: so the one that says it's done has its line, whatever announced it (whose
+          own stays: it may be unfolded, being read), and none has it twice in a row. A picture, a
+          video or a PDF: one under an earlier step of the turn is enough too, while it's on the
+          page (listed, and less than APART items up). A thinking line has none.
+        One a command or a reply names only when it's there (a command's, when it's newer than the
+        turn; a PDF a reply names, when it was made or changed since the chat began, where that's
+        known). Those before first aren't listed (the conversation's newest only): only those of the
+        turn first is in are gone through, for what that turn showed already."""
+        out, start, shown, unseen = [], None, set(), {}   # (unseen: path -> the line of a file shown with nothing Claude saw on it)
+        there, last = {}, -1   # (path -> where the newest line of it listed is, and whether it's a step's; the last step)
         begin = first
         while begin > 0 and not (items[begin].get("kind") == "you" and not items[begin].get("answered") and not items[begin].get("queued")):
             begin -= 1
@@ -271,27 +293,30 @@ class Collector:
             kind = it.get("kind")
             if kind == "you":
                 if not it.get("answered") and not it.get("queued"):
-                    start, shown, unseen, read = it.get("at"), set(), {}, set()   # (a turn of its own; read: the documents its replies showed)
+                    start, shown, unseen, there = it.get("at"), set(), {}, {}   # (a turn of its own)
                 continue
-            above, before = [], above   # (the files on the lines right above it)
-            if kind == "tool":
-                found = self.steps.get(it.get("key"))
-            elif kind == "claude":
+            by_step = kind == "tool"
+            if by_step:
+                found, last = self.steps.get(it.get("key")), i
+            elif kind == "claude" and not it.get("thinking"):
                 text = it.get("text") or ""
                 found = [*self.sent.get(it.get("key"), ())]
                 found += [(p, kind_of(p), None, "named" if type_of(p) else "since")
-                          for p in named_paths(text, self.folders.get(it.get("key")), REPLY_IN, REPLY_PATH)]
+                          for p in named_paths(text, self.folders.get(it.get("key")), REPLY_IN, REPLY_PATH, REPLY_SPAN)]
                 found += [(p, document_of(p), None, "read") for p in named_docs(text)]
             else:
                 continue
             for n, (path, what, size, how) in enumerate(found or ()):
                 seen = isinstance(how, tuple)
-                if how == "read":
-                    if path in read or path in before or path in above:
+                if not by_step:
+                    at, steps = there.get(path, (None, False))
+                    if at is not None and (at >= last or steps and how != "read" and i - at < APART):
                         continue
                 elif (path, how[1]) in shown if seen else path in shown:
                     continue
                 if seen and path in unseen:   # (on the line of it shown already: what Claude saw)
+                    if path in there:
+                        there[path] = there[path][0], True
                     shown.add((path, how[1]))
                     line = unseen.pop(path)
                     line.pop("gone", None)
@@ -304,15 +329,15 @@ class Collector:
                     since = (start if start is not None else it.get("at")) if how == "new" else self.since() if how == "since" else None
                     if since and st.st_mtime_ns // 1000000 < since - NEW_SLACK_MS:
                         continue
-                shown.add(path)   # (a reply that names a picture Claude read or made here: shown already)
-                above.append(path)
-                if how == "read":
-                    read.add(path)
+                shown.add(path)
+                if listed:
+                    there[path] = i, by_step
                 if seen:
                     shown.add((path, how[1]))
                 name = os.path.basename(path)
                 made = {"path": path, "type": "file" if what == "video" else what, "name": name,
-                        "size": st.st_size if st is not None else size, **({"video": True} if what == "video" else {})}
+                        "size": st.st_size if st is not None else size, **({"video": True} if what == "video" else {}),
+                        **self.short_of(path, self.folders.get(it.get("key")))}
                 if seen:
                     made["step"] = it["key"]
                 else:
@@ -350,8 +375,8 @@ def lines_of(said):
     folder, "began": when it did (ms, or null), "items": its turns, each from the message that began it:
     {"kind": "you", "at"}, {"kind": "claude", "key", "at", "text", "files" (whole paths it hands over)} a reply,
     {"kind": "tool", "key", "at", "edited" ([{"path" (whole), "text" (all of it, or its start)}]), "output" (a
-    command's), "files"} a step}. {"ok", "lines": place()'s, LINES_MAX at most, the newest}. What isn't as said
-    is left out: the agent wrote it."""
+    command's), "files"} a step, {"kind": "steps", "n"} so many steps in between that name no file}. {"ok", "lines":
+    place()'s, LINES_MAX at most, the newest}. What isn't as said is left out: the agent wrote it."""
     try:
         given = json.loads(said)
         given = given if isinstance(given, dict) and isinstance(given.get("items"), list) else None
@@ -381,6 +406,11 @@ def lines_of(said):
             if isinstance(it.get("files"), list):
                 made += handed_over(it["files"], None)
             found.steps[key] = made
+            found.reply(item, cwd)
+        elif kind == "steps":
+            n = it.get("n")
+            items += [{"kind": "tool"}] * (min(n, APART) if type(n) is int else 0)
+            continue
         elif kind != "you":
             continue
         items.append(item)

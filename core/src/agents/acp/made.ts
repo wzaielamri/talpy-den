@@ -3,6 +3,7 @@
 // what of the chat in memory (chat.ts) could name one, and when that's asked.
 // - A reply once it has ended (never as it streams) and a step that went through, each by a quick look at its words
 //   first (NAMES, NAMES_DOC: what made.py's own first look finds, or more), so a chat that names no such file starts no process.
+//   Between two that could name one, only how many steps there were: a reply after a step has its own line.
 // - A turn at a time (made.py shows a file once a turn), again when it has something new: one ask at a time, the next
 //   after PACE_MS at least and four times as long as the last one took. Nobody looking: none (read.ts asks look only then).
 //   Shown again after AGAIN_MS: every turn's files looked at anew (one may be gone).
@@ -31,14 +32,16 @@ const WORD = "[^\\s`'\"()\\[\\]<>{}|,;:=*?]"; // (of a path in a text: made.py's
 export const NAMES = new RegExp(`\\.(?:${SHOWN}|pdf)(?![\\w-])`, "i"); // (made.py REPLY_IN)
 export const NAMES_SHOWN = new RegExp(`\\.(?:${SHOWN})(?![\\w-])`, "i"); // (a command's output: SHOWN_IN)
 export const NAMES_DOC = new RegExp(`(?<!${WORD})~?/${WORD}+\\.(?:md|markdown|html?)(?![\\w-])`, "i"); // (DOC_PATH)
+// (a path with spaces in it, in a code span: DOC_SPAN)
+export const NAMES_DOC_SPAN = new RegExp("`(~?/[^`\\n]+\\.(?:md|markdown|html?))(?::\\d+(?:[:-]\\d+)*)?`", "i");
 const KINDS: readonly [Made["type"], RegExp][] = [["picture", /\.(?:png|jpe?g|gif|webp|svg)$/i], ["page", /\.html?$/i], ["plan", /\.(?:md|markdown)$/i], ["file", /\.(?:pdf|mp4|m4v|webm|mov|mkv)$/i]];
 const VIDEO = /\.(?:mp4|m4v|webm|mov|mkv)$/i;
 const EDITED = /\.(?:png|jpe?g|gif|webp|svg|html?)$|\/plans\/.*\.(?:md|markdown)$/i; // (what an edit makes that's shown: made.py type_of)
 const LOOKS: ReadonlySet<string> = new Set(["read", "search", "fetch"]); // (ACP's kinds of a step whose links are what it looked at, not files it hands over)
 
-// What's asked of one entry: made.py lines_of's item
-type Said = { kind: "you"; at: number | null }
-  | { kind: "claude"; key: string; at: number | null; text: string; files?: string[] }
+// What's asked of one entry, or of the steps between two that name nothing: made.py lines_of's item
+type Said = { kind: "you"; at: number | null } | { kind: "steps"; n: number } | Naming;
+type Naming = { kind: "claude"; key: string; at: number | null; text: string; files?: string[] }
   | { kind: "tool"; key: string; at: number | null; edited?: { path: string; text?: string }[]; output?: string; files?: string[] };
 
 // A turn's entries that could name a file, from your message (or the chat's start) on: first, its first entry's id; mark,
@@ -50,7 +53,7 @@ export class AcpMade {
   readonly lines = new Map<string, readonly PaneItem[]>();
   private state: AcpChatState | null = null; // (the state they're of: one replayed anew is another)
   private readonly looked = new Map<string, { mark: string; keys: string[] }>(); // (each turn as last asked about, by its first entry)
-  private quick = new WeakMap<AcpEntry | AcpToolCall, { mark: string; said: Said | null }>();
+  private quick = new WeakMap<AcpEntry | AcpToolCall, { mark: string; said: Naming | null }>();
   private asking = false;
   private notBefore = 0;
   private askedAt = 0;
@@ -105,7 +108,7 @@ export class AcpMade {
       const fits = size <= left ? turn.items : turn.items.filter((_, i) => turn.items.slice(i).reduce((n, it) => n + sizeOf(it), 0) <= left);
       left -= Math.min(size, left);
       items.unshift({ kind: "you", at: turn.at }, ...fits);
-      asked.push({ turn, keys: fits.flatMap((it) => (it.kind === "you" ? [] : [it.key])) });
+      asked.push({ turn, keys: fits.flatMap((it) => ("key" in it ? [it.key] : [])) });
     }
     const from = Date.now();
     this.asking = true;
@@ -151,9 +154,10 @@ export class AcpMade {
     const turns: Turn[] = [];
     const last = s.entries.at(-1);
     let left = LOOK_CHARS, more = false;
-    let items: Said[] = [], marks: string[] = [];
+    let items: Said[] = [], marks: string[] = [], steps = 0;
     for (let i = s.entries.length - 1; i >= 0; i--) {
       const e = s.entries[i];
+      let named = false;
       const replayed = e.at <= s.historyTill;
       const ended = e.kind !== "reply" || e !== last || s.apart || s.state !== "working";
       const of = e.kind === "tool" ? s.tools.get(e.id) : e.kind === "reply" && ended ? e : undefined;
@@ -165,28 +169,33 @@ export class AcpMade {
           this.quick.set(of, (q = { mark, said: "text" in of ? replySaid(e.id, of) : stepSaid(of, s.cwd) }));
         }
         if (q.said) {
+          if (steps && items.length) items.unshift({ kind: "steps", n: steps });
+          steps = 0;
           const said = q.said.kind === "tool" && replayed && began === null ? { ...q.said, output: undefined } : q.said;
           items.unshift({ ...said, at: replayed ? began : e.at });
           marks.unshift(`${e.id}:${mark}`);
+          named = true;
         }
       } else if (of) more = true;
+      if (!named && (e.kind === "tool" || e.kind === "form")) steps++;
       if (e.kind !== "you" && i > 0) continue;
       if (items.length) turns.unshift({ first: e.id, at: replayed ? began : e.at, mark: marks.join(" "), items });
       items = [];
       marks = [];
+      steps = 0;
     }
     return { turns, more };
   }
 }
 
-function replySaid(key: string, r: { text: string; files?: string[] }): Said | null {
-  const names = NAMES.test(r.text) || NAMES_DOC.test(r.text);
+function replySaid(key: string, r: { text: string; files?: string[] }): Naming | null {
+  const names = NAMES.test(r.text) || NAMES_DOC.test(r.text) || NAMES_DOC_SPAN.test(r.text);
   const files = shownFiles(r.files);
   return names || files.length ? { kind: "claude", key, at: null, text: names ? r.text : "", ...(files.length ? { files } : {}) } : null;
 }
 
 // A step that went through: the files its edits left there, those a command says it made, those it hands over
-function stepSaid(t: AcpToolCall, cwd: string): Said | null {
+function stepSaid(t: AcpToolCall, cwd: string): Naming | null {
   if (t.status !== "completed") return null;
   const whole = new Map(t.diffs.filter((d) => d.from === undefined && !d.cut).map((d) => [posix.resolve(cwd || "/", d.path), d]));
   const edited = (t.diffs.length || t.kind === "edit" ? [...new Set(filesOf(t, cwd))] : []).filter((f) => EDITED.test(f))
@@ -203,7 +212,7 @@ function shownFiles(files: readonly string[] | undefined): string[] {
 }
 
 function sizeOf(it: Said): number {
-  if (it.kind === "you") return 0;
+  if (!("key" in it)) return 0;
   const files = (it.files ?? []).reduce((n, f) => n + f.length, 0);
   return files + (it.kind === "claude" ? it.text.length : (it.output?.length ?? 0) + (it.edited ?? []).reduce((n, e) => n + e.path.length + (e.text?.length ?? 0), 0));
 }
@@ -222,10 +231,12 @@ export function linesOf(lines: unknown[], keys: ReadonlySet<string>, at: Readonl
     if (!type || had.some((it) => it.key === key)) continue;
     const name = posix.basename(path);
     const title = type === "plan" && typeof text === "string" && text.startsWith("Plan: ") && text.length <= 200 ? text : name;
+    // (how a text writes it: an end of its path, from the home folder or the chat's)
+    const short = (Array.isArray(made.short) ? made.short : []).filter((s: unknown) => typeof s === "string" && path.endsWith(`/${s.replace(/^~\//, "")}`)).slice(0, 2);
     had.push({
       kind: "made", key, of, at: at.get(of) ?? null, text: showControls(title),
       made: { path, type, name, size: Number.isSafeInteger(made.size) && made.size >= 0 ? made.size : null,
-              ...(VIDEO.test(path) ? { video: true } : {}), ...(made.gone === true ? { gone: true } : {}) },
+              ...(short.length ? { short } : {}), ...(VIDEO.test(path) ? { video: true } : {}), ...(made.gone === true ? { gone: true } : {}) },
     });
     out.set(of, had);
   }

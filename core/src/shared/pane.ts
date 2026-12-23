@@ -87,6 +87,7 @@ export interface Made {
   type: "picture" | "plan" | "page" | "file";
   video?: boolean; // a file it can play (pane.py's type for it is "file": the desktop widget's Talpy Chat only opens it)
   name: string;
+  short?: string[]; // how a text writes it but by its whole path: from the chat's folder, from the home folder (~/…)
   size: number | null; // bytes, when known
   gone?: boolean; // made by a step, not there now
   step?: string; // a Read's tool call: what Claude saw is in the transcript (pane.py --made --step); a sent picture's id (ChatReader.picture)

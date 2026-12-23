@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
 import { applyUpdate, newChatState, PICTURE_MAX, PICTURES_EACH, SVG_MAX, turnEnded, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
-import { AcpMade, AGAIN_MS, LINES_MAX, linesOf, NAMES, NAMES_DOC, NAMES_SHOWN, PACE_MS, SAID_CHARS } from "../src/agents/acp/made";
+import { AcpMade, AGAIN_MS, LINES_MAX, linesOf, NAMES, NAMES_DOC, NAMES_DOC_SPAN, NAMES_SHOWN, PACE_MS, SAID_CHARS } from "../src/agents/acp/made";
 
 const T0 = 1_765_000_000_000;
 const said = (text: string, messageId?: string): acp.SessionUpdate => ({ sessionUpdate: "agent_message_chunk", content: { type: "text", text }, ...(messageId ? { messageId } : {}) });
@@ -42,6 +42,7 @@ test("the quick looks and the limits are made.py's", () => {
   assert.equal(same(NAMES), of("REPLY_IN"));
   assert.equal(same(NAMES_SHOWN), of("SHOWN_IN"));
   assert.equal(same(NAMES_DOC), of("DOC_PATH"));
+  assert.equal(same(NAMES_DOC_SPAN), of("DOC_SPAN"));
   const number = (name: string) => Number(new Function(`return ${new RegExp(`^${name} = ([\\d <]+)`, "m").exec(py)![1]}`)());
   assert.deepEqual([number("NAMED_MAX"), number("LINES_MAX"), number("PICTURE_SHOW_MAX"), number("SVG_SHOW_MAX")], [PICTURES_EACH, LINES_MAX, PICTURE_MAX, SVG_MAX]);
 });
@@ -116,6 +117,31 @@ test("a turn is asked about again only when it has something new, whole; the oth
   f.dispose();
 });
 
+test("between two that could name a file, how many steps there were is said; none before the first, after the last, or across your message", async () => {
+  const { f, asked } = finder();
+  const s = chat();
+  let n = 0;
+  const step = () => applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: `t${n++}`, title: "Run", kind: "execute", status: "completed" }, T0 + n);
+  const reply = (text: string) => applyUpdate(s, said(text, `m${n++}`), T0 + n);
+  turnStarted(s, "Write it", T0);
+  step();
+  reply("I'll write it to `/w/My Notes/design.md`");
+  step();
+  reply("The data first.");
+  step();
+  step();
+  reply("Done: `/w/My Notes/design.md`");
+  reply("Also in /w/a.md");
+  step();
+  turnStarted(s, "Where?", T0 + 50);
+  reply("In /w/a.md");
+  turnEnded(s, "end_turn", null, T0 + 60);
+  f.look(s, T0);
+  await settle();
+  assert.deepEqual(asked[0].items.map((i) => i.n ?? i.text ?? i.kind), ["you", "I'll write it to `/w/My Notes/design.md`", 3, "Done: `/w/My Notes/design.md`", "Also in /w/a.md", "you", "In /w/a.md"]);
+  f.dispose();
+});
+
 test("an ask that fails is made again only after a minute", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
   let up = false;
@@ -186,6 +212,11 @@ test("an answer isn't trusted: only lines of what was asked about, a whole path 
   // (its kind is by its name, its words the core's own; unseen characters written out)
   const [it] = linesOf([{ ...line("r", "/w/a\u202egnp.pdf", 0, { type: "page", video: true, step: "acp-9", name: "evil", size: -4 }), text: "<b>hi" }], new Set(["r"]), at).get("r")!;
   assert.deepEqual(it, { kind: "made", key: "r/made/0", of: "r", at: 5, text: "a\\u202egnp.pdf", made: { path: "/w/a\u202egnp.pdf", type: "file", name: "a\u202egnp.pdf", size: null } });
+  // (how a text writes it: only an end of its own path)
+  const short = (v: unknown) => linesOf([line("r", "/home/u/app/docs/a.md", 0, { short: v })], new Set(["r"]), at).get("r")![0].made!.short;
+  assert.deepEqual(short(["docs/a.md", "~/app/docs/a.md"]), ["docs/a.md", "~/app/docs/a.md"]);
+  assert.deepEqual(short(["~/notes.md", "", 7, "/etc/passwd", "a.md", "u/app/docs/a.md", "docs/a.md"]), ["a.md", "u/app/docs/a.md"]);
+  for (const bad of [undefined, null, "docs/a.md", {}, ["b.md"]]) assert.equal(short(bad), undefined);
   const plan = linesOf([{ ...line("r", "/w/plans/x.md"), text: "Plan: Ship it" }, line("r", "/w/v.mp4", 1), line("r", "/w/v.mp4", 1), line("r", "/w/gone.html", 2, { gone: true })], new Set(["r"]), at).get("r")!;
   assert.deepEqual(plan.map((i) => [i.text, i.made!.type, i.made!.video, i.made!.gone]),
                    [["Plan: Ship it", "plan", undefined, undefined], ["v.mp4", "file", true, undefined], ["gone.html", "page", undefined, true]]);
