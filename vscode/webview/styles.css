@@ -123,7 +123,7 @@ body,
    colour keeps the list's level, so one that reads there stays as it is (a change's added lines too) */
 .session .tag.clickable:hover,
 .session button.wf-phase-line:hover,
-.agent-head:hover,
+.agent-headrow:hover > .agent-head,
 body.vscode-dark :is(.pane-replybox:focus-within, .td-hero-headline),
 body.vscode-light :is(.pane-chip.asked, .cv-row.del, .cv-half.del),
 body.vscode-high-contrast-light :is(.pane-chip.asked, .td-hero-headline) {
@@ -4011,14 +4011,15 @@ button.pane-ctx:focus-visible {
 }
 
 /* Code and changes (CodeView.tsx): numbered lines, + and −, tinted rows,
-   changed words marked, syntax colors as GitHub's (light, dark) */
+   changed words marked, syntax colors as GitHub's (light, its violet and grey a little darker to read on a block's
+   ground; dark) */
 .cv {
   --cv-add: var(--vscode-diffEditor-insertedLineBackground, rgba(46, 160, 67, 0.18));
   --cv-add-word: var(--vscode-diffEditor-insertedTextBackground, rgba(46, 160, 67, 0.4));
   --cv-del: var(--vscode-diffEditor-removedLineBackground, rgba(248, 81, 73, 0.18));
   --cv-del-word: var(--vscode-diffEditor-removedTextBackground, rgba(248, 81, 73, 0.4));
   --cv-no: var(--vscode-editorLineNumber-foreground, #858585);
-  --cv-kw: #cf222e; --cv-lit: #0550ae; --cv-str: #0a3069; --cv-com: #6e7781; --cv-num: #0550ae; --cv-fn: #8250df; --cv-key: #116329;
+  --cv-kw: #cf222e; --cv-lit: #0550ae; --cv-str: #0a3069; --cv-com: #5f6873; --cv-num: #0550ae; --cv-fn: #7a47d6; --cv-key: #116329;
   position: relative;
   margin: 4px 0 0;
   padding: 4px 0;
@@ -4034,6 +4035,19 @@ button.pane-ctx:focus-visible {
 body.vscode-dark .cv,
 body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   --cv-kw: #ff7b72; --cv-lit: #79c0ff; --cv-str: #a5d6ff; --cv-com: #8b949e; --cv-num: #79c0ff; --cv-fn: #d2a8ff; --cv-key: #7ee787;
+}
+
+body.vscode-light .cv,
+body.vscode-high-contrast-light .cv {
+  --cv-no: color-mix(in srgb, var(--vscode-editorLineNumber-foreground, #858585), #000 15%);
+}
+
+/* (a light theme's added and removed lines are tinted far from white, their changed words more: the same colors, darker) */
+body.vscode-light .cv :is(.cv-row, .cv-half):is(.add, .del),
+body.vscode-high-contrast-light .cv :is(.cv-row, .cv-half):is(.add, .del) {
+  --cv-no: color-mix(in srgb, var(--vscode-editorLineNumber-foreground, #858585), #000 40%);
+  --cv-kw: #8a0e1a; --cv-lit: #0a3f8c; --cv-str: #0a3069; --cv-com: #3f464e; --cv-num: #0a3f8c; --cv-fn: #55269f; --cv-key: #0d4d20;
+  color: var(--vscode-editor-foreground, inherit);
 }
 
 .cv-row,
