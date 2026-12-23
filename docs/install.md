@@ -144,6 +144,8 @@ Then remove the package: `sudo dnf remove talpy-den` (Fedora), or `sudo apt remo
 rm -rf ~/.config/talpy-den ~/.local/state/talpy-den ~/.cache/talpy-den ~/.local/share/talpy-den
 ```
 
+**The VS Code extension.** Before you uninstall it in the Extensions view: if you set *Old chats* (**Talpy Den: Old Chats**), **Not set** gives Claude Code and Gemini CLI their own cleanup of old chats back; otherwise both keep every chat from then on. With Claude Code, also undo what you turned on, with its commands in the Command Palette: **Remove Claude's Plan Usage Status-Line Snippet…**, **Answer Claude's Permission Prompts from Talpy Den…** and **Live Mode for Claude's Chats…** (turn both off). Left there, the two hooks keep running after the extension is gone. Leave all of it as it is while the app or the Plasma widget still uses Talpy Den.
+
 **Talpy Den's core for VS Code.** `./install.sh --uninstall --core` in the repository folder stops the service and removes its units and `~/.local/share/talpy-den/core`. The VS Code windows that used it run the core themselves from then on, at once.
 
 **Your agents:** the ones you installed, with their own logins and chats, stay as they are. Your model servers' keys stay in your desktop keyring: remove the servers in Settings → Agents first, or delete all of Talpy Den's keys with `secret-tool clear service talpy-den` (with the keyring unlocked). On an SSH host or in a container, Talpy Den's copy of OpenCode is in `~/.local/share/talpy-den/agents` there; after a crash or a lost connection, `~/.local/state/talpy-den/agents` there may hold an OpenCode settings file or an agent's record too.

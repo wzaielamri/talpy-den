@@ -249,22 +249,24 @@ How often Talpy Den checks, extra Claude folders, where plans open.
 
 ## Old chats
 
-How long chats you haven't used are kept is one setting, *Old chats*, for every agent, on this computer and on the SSH hosts and containers shown. In the app it's in Settings → Chats; in VS Code, the command **Talpy Den: Old Chats** opens it. Nothing is deleted unless you choose it.
+How long chats you haven't used are kept is one setting, *Old chats*, for Claude Code and every agent in the table below, on this computer and on the SSH hosts and containers shown. In the app it's in Settings → Chats; in VS Code, the command **Talpy Den: Old Chats** opens it. Nothing is deleted unless you choose it. Chats of an agent Talpy Den doesn't know the chats of (any besides these) are neither counted nor deleted.
 
 | Choice | What happens |
 |---|---|
 | Not set | Talpy Den deletes nothing, and each agent goes by its own rule. Claude Code and Gemini CLI delete chats after 30 days, starred or not, unless their own settings say otherwise (`cleanupPeriodDays`, `general.sessionRetention`); none of the other agents below deletes chats by age |
 | Keep all | No chat is deleted unless you delete it. Claude Code's and Gemini CLI's own cleanups are turned off in their settings |
-| Delete after 1 year, 90 days, 30 days or a custom period | Once a day, the chats you haven't used for that long are deleted, whichever agent they're with. Claude Code's and Gemini CLI's own cleanups are turned off meanwhile |
+| Delete after 1 year, 90 days, 30 days or a custom period | Once a day, the chats you haven't used for that long are deleted, whichever of these agents they're with. Claude Code's and Gemini CLI's own cleanups are turned off meanwhile |
 
 - **Deleted chats can't be restored:** they're deleted at the agent too, not moved to the Trash. With a chat of Claude's go its undo history and files, and finished background chats of that age; old plans go to the Trash.
-- **What always stays:** chats you starred, and those that are open, at work, queued or keep going; Claude's chats that you moved to another account within that time, and the plans of chats that stay; a Kimi Code or Mistral Vibe chat with scheduled tasks, and one you pinned in Vibe. On an SSH host or in a container, what any of your computers keeps there stays. The chats of a Claude account you've hidden stay too. Where Talpy Den can't tell whether a chat is open, or can't read what it has to keep, the chats stay and it says why.
+- **What always stays:** chats you starred, and those that are open (in an agent, or in any window of the app or VS Code), at work, queued or keep going, or that you opened in Talpy Den within that time; Claude's chats that you moved to another account within that time, and the plans of chats that stay; a Kimi Code or Mistral Vibe chat with scheduled tasks, and one you pinned in Vibe. On an SSH host or in a container, what any of your computers keeps there stays. The chats of a Claude account you've hidden stay too. Where Talpy Den can't tell whether a chat is open, or can't read what it has to keep, the chats stay and it says why.
+- **A longer limit, Keep all or Not set** stops a cleanup that's going on, on an SSH host or in a container after a few seconds.
+- **A wrong clock:** after more than three days without a cleanup, the next one waits a day, in case this computer's clock is ahead. On an SSH host or in a container whose clock is more than a day off this computer's, no chats are deleted.
 - **You're asked first:** choosing a limit, or a shorter one, first shows how many chats of each agent it deletes on this computer. **Not set** asks when Claude Code or Gemini CLI would then delete chats that are kept now, and puts their settings back as they were.
 - **One choice for every copy of Talpy Den** on this computer. A choice made in an earlier version, or in the Plasma widget, is for Claude's chats only: the page says so, and **Apply to Every Agent…** extends it once you confirm.
 
 **Stored chats**, under the setting, shows how many chats each agent has on a machine and how much space they take, what a limit would delete there, and what the last cleanup did. **Delete Old Chats…** deletes them right away, for every agent, whatever the setting is; it asks first.
 
-**Delete This Chat…** in a chat's ⋯ menu deletes one chat, starred or not, and asks first. One of Claude's goes to the Trash; any other agent's is deleted for good. A chat that's at work in Talpy Den is stopped first; one that's open in the agent's own terminal has to be closed there.
+**Delete This Chat…** in a chat's ⋯ menu deletes one chat, starred or not, and asks first. One of Claude's goes to the Trash; any other agent's is deleted for good. An ACP agent's chat that's at work in Talpy Den is stopped first; one of Claude's has the item once it's finished or no longer runs. One that's open in the agent's own terminal has to be closed there.
 
 How a chat is deleted depends on the agent:
 
