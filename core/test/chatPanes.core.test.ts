@@ -582,6 +582,36 @@ test("Open on a file Claude made: a picture or a plan in the host's viewer, anot
   }
 });
 
+// The pictures of your messages are in ~/.cache, which another program may share: one that isn't a picture by its name,
+// or is a link to something else, is never handed to the desktop
+test("Open on a picture of your message: only a picture, by its name and by the file a link leads to, never a program put in the pictures' folder", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-pasted-"));
+  const images = path.join(home, ".cache", "talpy-den", "images");
+  fs.mkdirSync(images, { recursive: true });
+  const [shot, link, desktop, page, gone] = ["shot.png", "link.png", "x.desktop", "x.html", "gone.png"].map((n) => path.join(images, n));
+  for (const file of [shot, desktop, page]) fs.writeFileSync(file, "x");
+  fs.symlinkSync(desktop, link);
+  const { fake, surfaces, panes } = setup([{ kind: "you", key: "u1", at: NOW, text: "Look", pictures: [shot, link, desktop, page, gone, "/etc/passwd"] } as never]);
+  fake.environment.variables.HOME = home;
+  delete fake.environment.variables.XDG_CACHE_HOME;
+  try {
+    panes.open({ key: "m-1", chatId: "m-1", sessionId: "m-1", profileDir: ".claude", name: "x" } as ChatRef);
+    const surface = surfaces.opened[0];
+    surface.say({ type: "ready" });
+    await until(() => surface.of("conversation").length > 0, 3000);
+    const shown = (surface.of("conversation").at(-1) as unknown as { answer: { items: { thumbs: { path: string }[] }[] } }).answer.items[0].thumbs;
+    assert.deepEqual(shown.map((t) => t.path), [shot, link, gone], "only names of pictures are shown small");
+    for (const file of [desktop, page, "/etc/passwd", link, gone, shot]) surface.say({ type: "openPicture", path: file });
+    await until(() => fake.recorded.files.length > 0 && surface.of("result").length > 1, 3000);
+    assert.deepEqual([fake.recorded.files, fake.recorded.inApp], [[shot], []]);
+    assert.deepEqual(surface.of("result").map((r) => (r as { message?: string }).message).sort(),
+      ["Couldn't open it: it isn't a picture, a plan, a page, a PDF or a video", "Couldn't open it: it isn't there anymore"]);
+  } finally {
+    panes.dispose();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 // A video a chat made, sent you or named plays from a file in Talpy Den's folder (pane.py --made --as-file), at the
 // address the page's window gives it: never a file elsewhere, whatever pane.py says. Its Open is your video player's,
 // a host's from its copy here; Save as as a picture's

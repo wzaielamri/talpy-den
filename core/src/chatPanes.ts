@@ -1089,8 +1089,9 @@ function inSomeTerminal(session: Session | undefined, host: string): boolean {
 export function picturesDir(env: Readonly<NodeJS.ProcessEnv>): string {
   return path.join(cacheDir(env), "images");
 }
+// (a picture there by its name: the cache can hold another program's file, which a message can name too)
 function inPictures(file: string, env: Readonly<NodeJS.ProcessEnv>): boolean {
-  return path.resolve(file).startsWith(picturesDir(env) + path.sep);
+  return MADE_PICTURE.test(file) && path.resolve(file).startsWith(picturesDir(env) + path.sep);
 }
 // The folder a chat's page plays a video you unfold from (talpy_den.py videos_dir, made.py to_play), the only other one
 // it may load from: in the state folder, not the cache, as a name there can be your own file's
@@ -2240,8 +2241,11 @@ class Pane implements Disposable, ReadPlace {
         break;
       }
       case "openPicture":
-        if (typeof m.path === "string" && !this.host && inPictures(m.path, this.env))
-          await services.openFile(m.path);
+        // (a link there to something else opens nothing: openedHere)
+        if (typeof m.path === "string" && !this.host && inPictures(m.path, this.env)) {
+          const why = await openedHere(services, m.path);
+          if (why) this.result("openMade", { ok: false, message: `Couldn't open it: ${why}` });
+        }
         break;
       case "made": {
         // a made file unfolded: only one the conversation shows (madeOf), read by pane.py --made (which
