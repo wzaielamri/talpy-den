@@ -182,6 +182,35 @@ describe("a key does what you'd mean by it", () => {
     assert.equal(await reply().inputValue(), "delete the old branch and");
   });
 
+  test("a /command sent before the chat's commands are read is sent as it was typed, whatever's typed since; put back if they can't be read", skip, async () => {
+    await show("idle=1&where=background&offers=wait");
+    await hostKeys();
+    const offers = (commands: unknown) => page.evaluate((c) => window.postMessage({ type: "offers", offers: c && { commands: c, files: [], history: [] } }, "*"), commands);
+    const line = () => page.locator(".pane-hint", { hasText: "Reading the chat's commands" });
+    await reply().fill("/compact");
+    await reply().press("Enter");
+    await line().waitFor({ timeout: 2000 });
+    assert.equal(await reply().inputValue(), "");
+    await reply().pressSequentially("keep the notes ab");
+    await reply().press("Enter");   // (another before they're read: it doesn't go ahead of the first, and stays in the box)
+    await offers([{ name: "/compact", about: "", kind: "Claude", run: "here" }]);
+    assert.ok(await until(async () => (await posted("send", "hold")).length === 1, 3000));
+    assert.equal((await posted("send", "hold"))[0].text, "/compact");
+    assert.equal(await reply().inputValue(), "keep the notes ab");
+    assert.equal(await line().count(), 0);
+    // (not read: back before what's typed since, with why; Enter again sends it)
+    await show("idle=1&where=background&offers=wait");
+    await hostKeys();
+    await reply().fill("/compact");
+    await reply().press("Enter");
+    await line().waitFor({ timeout: 2000 });
+    await reply().pressSequentially("later");
+    await offers(null);
+    assert.ok(await until(async () => (await reply().inputValue()) === "/compact\nlater", 2000));
+    assert.match(await page.locator(".pane-info").first().innerText(), /^Couldn't read the chat's commands, so \/compact wasn't sent/);
+    assert.deepEqual(await posted("send", "hold"), []);
+  });
+
   test("with something over the chat, no key answers what it asks under it: the keys list, the find bar", skip, async () => {
     await show("agent=acp:gemini&ask=keys");
     await hostKeys();

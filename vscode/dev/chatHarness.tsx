@@ -577,6 +577,8 @@ window.addEventListener("harness-post", (e: Event) => {
       setTimeout(() => send({ type: "chat", chat: { ...chat, state: "working", busy: true, atWork: true, permission: null } }), 350);
       setTimeout(() => send({ type: "chat", chat: { ...chat, state: "waiting", permission: next } }), 900);
     }
+  } else if (m.type === "complete" && params.get("offers") === "wait") {
+    // (?offers=wait: a host's commands, not read yet: whoever drives the page sends them, or none)
   } else if (m.type === "complete") {
     send({ type: "offers", offers: {
       commands: [{ name: "/compact", about: "Free up context by summarizing the conversation so far", kind: "Claude", run: "here" },

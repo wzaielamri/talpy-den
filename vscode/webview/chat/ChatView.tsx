@@ -361,6 +361,9 @@ const AGENT_ASK_KEYS: [string, string][] = [
   ["Enter", "Its first Allow Once choice, if it offers one (outside the reply box)"],
   ["Esc", "Its first Deny choice, if it offers one (outside the reply box)"],
 ];
+// A command's name, of what was typed: "/compact" of "/compact keep the notes"
+const commandName = (typed: string) => typed.trim().split(/\s/)[0];
+
 // What lies over the whole view (the list of keys, a picture shown big) has the keyboard while it's open, on its Close:
 // Enter and Esc close it, and no key acts on what's under it; closed, the keyboard is back where it was
 function useOver(): { current: HTMLButtonElement | null } {
@@ -1324,11 +1327,18 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   };
   // (what the chat uses now: the conversation's, then each pick of /model or /effort's list as it's set)
   const [chatOptions, setChatOptions] = useState<ChatOptions | null>(null);
-  const picking = useRef<{ kind: "model" | "effort"; value: string } | null>(null);
+  const picking = useRef<{ kind: "model" | "effort"; value: string; said: string } | null>(null);
   const offered = suggestFor(text.slice(0, cursor), offers, dismissed, chat, chatOptions);
-  // A / command sent before the offers (each command's kind) were read: sent once they're in
-  // (else /model would go as a message, and save your default model); null: as a message
-  const waitingOffers = useRef<{ how: SendHow; afterTurn: boolean; given?: string } | null>(null);
+  // A / command sent before the offers (each command's kind) were read (else /model would go as a message, and save your
+  // default model): the words Enter was pressed on, sent once they're in, a line saying so meanwhile. yours: they were in
+  // the box, and are out of it till then (back in it if they can't go: Cancel, the offers couldn't be read, or the command
+  // can't run here). Not read: Enter again sends them as they are
+  const [reading, setReadingNow] = useState<{ typed: string; how: SendHow; afterTurn: boolean; yours: boolean } | null>(null);
+  const readingNow = useRef<typeof reading>(null);   // (as the message handler sees it)
+  const setReading = (w: typeof reading) => {
+    readingNow.current = w;
+    setReadingNow(w);
+  };
   const offersFailed = useRef(false);
   const typedIn = useRef("");   // (a command on its way to its terminal: out of the box once it's there)
   useEffect(() => {
@@ -1608,12 +1618,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       else if (m.type === "offers") {
         setOffers(m.offers);
         offersNow.current = m.offers;
-        const waiting = waitingOffers.current;
-        waitingOffers.current = null;
-        if (waiting) {
-          offersFailed.current = !m.offers;
-          sendNow.current(waiting.how, waiting.afterTurn, waiting.given);
-          offersFailed.current = false;
+        offersFailed.current = !m.offers;
+        const waited = readingNow.current;
+        setReading(null);
+        if (waited && m.offers) sendNow.current(waited.how, waited.afterTurn, waited.typed, false, waited.yours);
+        else if (waited) {
+          if (waited.yours) setText((t) => boxWith(waited.typed, t));
+          setInfo({ ok: false, message: `Couldn't read the chat's commands, so ${commandName(waited.typed)} wasn't sent. Press Enter again to send it as it is` });
         }
       }
       else if (m.type === "replies") setUsual(m.replies);
@@ -1831,11 +1842,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         }
         if (m.kind === "typein" && m.ok) {   // (in its terminal now: out of the box)
           const was = typedIn.current;
-          setText((t) => (t.trim() === was ? "" : t));
+          setText((t) => (t.trim() === was ? "" : boxAfterSend(t, was)));
         }
         if (m.kind === "options" && m.ok) {
-          setText((t) => (pickerOf(t) ? "" : t));   // (set: the /model you picked goes)
           const p = picking.current;
+          setText((t) => (pickerOf(t) ? "" : boxAfterSend(t, p?.said ?? "")));   // (set: the /model you picked goes)
           if (p) setChatOptions((was) => withPick(was, p.kind, p.value, m.how ?? ""));   // (marked at once: what it uses now)
         }
         if (m.kind === "options") picking.current = null;
@@ -2063,8 +2074,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // the background): in the conversation as being sent, the box empty for the
   // next one (the extension sends each in turn). A copy, one for VS Code's
   // input, Enter for a terminal that takes no text: the box keeps it till then.
-  // (given: a chip's words, sent as if you typed them)
-  const send = (how: SendHow, afterTurn: boolean, given?: string, now = false) => {
+  // (given: a chip's words, sent as if you typed them; yours: words of the box's own, out of it since Enter was pressed:
+  // back in it, before what you typed since, if they can't go)
+  const send = (how: SendHow, afterTurn: boolean, given?: string, now = false, yours = false) => {
     const typed = given ?? text;
     const said = typed.trim();
     if (!said) {
@@ -2092,37 +2104,56 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     }
     // A command: as its kind says on this chat (commandRun, Plasma's the same)
     const known = offersNow.current;
+    if (readingNow.current) {   // (a command waits for them already: it goes first, this stays where it is)
+      setInfo({ ok: false, message: `${commandName(readingNow.current.typed)} goes first, once the chat's commands are read` });
+      return;
+    }
     if (/^\/\S/.test(said) && !known && !offersFailed.current) {
-      waitingOffers.current = { how, afterTurn, given };
+      setReading({ typed, how, afterTurn, yours: given === undefined });
+      if (given === undefined) {
+        setText("");
+        setCursor(0);
+        historyAt.current = -1;
+      }
       offersAt.current = 0;
       askOffers();
       return;
     }
+    // (words from elsewhere that the box keeps till they went: in it, before what's there)
+    const inBox = () => {
+      if (given !== undefined) setText((t) => (t === given ? t : boxWith(given, t)));
+    };
     const ran = commandRun(said, known, chat);
     if (ran?.run === "off") {
+      if (yours) inBox();
       setInfo({ ok: false, message: ran.why });
       return;
     }
     if (ran?.run === "page") {
-      setText("");
+      if (given === undefined) setText("");
       post({ type: "openPermissions" });
       return;
     }
     if (ran?.run === "picker") {   // (/model, /effort: for this chat alone; with no name, its list)
       const p = pickerOf(said);
       if (!p) return;
+      if (!p.value && given !== undefined && text.trim()) {   // (its list opens on what's in the box: something else, typed since)
+        setInfo({ ok: false, message: `Type /${p.kind} in an empty box to choose from its list` });
+        return;
+      }
       if (!p.value) {
         setDismissed("");
         putText(`/${p.kind} `);
         return;
       }
       setInfo({ ok: true, message: `${pickLabel(p.kind, p.value)} for this chat…` });
-      picking.current = { kind: p.kind, value: p.value };
+      if (yours) inBox();
+      picking.current = { kind: p.kind, value: p.value, said };
       post({ type: "setOptions", [p.kind]: p.value === "default" ? "" : p.value });
       return;
     }
     if (ran?.run === "terminal") {
-      if (given !== undefined) setText(given);   // (the box keeps it till it's in its terminal)
+      inBox();   // (the box keeps it till it's in its terminal)
       typedIn.current = said;
       post({ type: "typeIn", text: said });
       return;
@@ -2133,7 +2164,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       if (sendingNow.current) return;
       sendingNow.current = true;
       setSending(true);
-      if (given !== undefined) setText(given);   // (kept in the box till it went, as typed words are)
+      inBox();   // (kept in the box till it went, as typed words are)
       keptTillSent.current = typed;
       post({ type: "send", text: typed, how, afterTurn });
       return;
@@ -2155,9 +2186,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     setOutgoing((was) => [...was, { id, text: said, at: Date.now(), state: holds ? "held" : "sending", sentAt: 0,
                                     known: items.filter((it) => it.kind === "you").map((it) => String(it.key)),
                                     ...(holds ? { until: Date.now() + HOLD_MS, how } : {}) }]);
-    setText("");
-    setCursor(0);
-    historyAt.current = -1;
+    if (given === undefined) {   // (a chip's words, or ones out of the box already: what's in it since stays)
+      setText("");
+      setCursor(0);
+      historyAt.current = -1;
+    }
     setAskHow(false);
     follow.current = true;
     if (holds) {
@@ -3625,6 +3658,18 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     </div>
   ) : null;
   const pictureSaving = saving ? <div class="pane-hint">{chat?.host ? `Copying the picture to ${chat.host}…` : "Adding it to your reply…"}</div> : null;
+  // (a / command sent before the chat's commands were read: out of the box, on its way once they are)
+  const readingLine = reading ? (
+    <div class="pane-hint ask-buttons">
+      <span>Reading the chat's commands… {commandName(reading.typed)} is sent once they're in</span>
+      <button type="button" class="btn secondary small" title={reading.yours ? "Don't send it: back into the box" : "Don't send it"}
+        onClick={() => {
+          setReading(null);
+          if (reading.yours) setText((t) => boxWith(reading.typed, t));
+          reply.current?.focus();
+        }}>Cancel</button>
+    </div>
+  ) : null;
   // (a tile's chat that's gone: its conversation missing and nothing runs it, deleted; not a running chat whose
   // transcript isn't written yet. Its note in either form, with the tile's Close)
   const gone = place === "tile" && loadMissing && (chat?.where ?? "closed") === "closed";
@@ -3762,6 +3807,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           {offersList}
           {editPopup}
           {replyBox}
+          {readingLine}
           {pictures}
           {pictureOffer}
           {pictureSaving}
@@ -4139,6 +4185,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             </Popup>
           ) : null}
           {replyBox}
+          {readingLine}
           {pictures}
           {pictureOffer}
           {pictureSaving}
