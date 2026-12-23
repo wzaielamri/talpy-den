@@ -1873,25 +1873,82 @@ def not_typed_now(entry, base, target, sending=True):
     return AGENT_VIEW if sending and td.agent_view_on_screen(screen) else None
 
 
-def tmux_type(entry, text, enter=True):
+# What Talpy Den typed into a chat's prompt in tmux and didn't send (a command for your Enter there: type_in; a
+# message whose Enter didn't come: tmux_type), kept in its state folder until it's sent, an hour at most: LEFT_DIR's
+# <pid of its Claude>.json {"text", "at"}
+LEFT_DIR = "typed"
+LEFT_MS = 3600_000
+LEFT_KEEP = 2000   # (characters of it)
+LEFT_COMPARED = 60   # (of them, looked for at the start of its prompt)
+LEFT_THERE = "Its prompt still has “%s”, unsent: press Enter there or clear it first"
+PASTED_SHOWN = "[Pastedtext#"   # (how Claude's prompt shows a long paste, its spaces left out)
+
+
+def left_file(home, entry):
+    pid = entry.get("pid")
+    return td.state_dir(td.cache_dir(Path(home or Path.home()))) / LEFT_DIR / f"{pid}.json" if isinstance(pid, int) and pid > 1 else None
+
+
+def note_left(file, text):
+    """Keep what's typed into a chat's prompt now (left_file; text None: it's sent)."""
+    if file is None:
+        return
+    try:
+        if text is None:
+            file.unlink()
+            return
+        td.private_dir(file.parent)
+        for old in file.parent.iterdir():
+            if time.time() - old.stat().st_mtime > LEFT_MS / 1000:
+                old.unlink()
+        td.write_json_atomic(file, {"text": text[:LEFT_KEEP], "at": int(time.time() * 1000)}, private=True)
+    except OSError:
+        pass
+
+
+def left_in_prompt(file, base, target):
+    """What Talpy Den typed into a chat's prompt before (note_left), while the prompt still starts with it, else None.
+    Only the prompt's box is read (td.screen_foot), its line breaks and spaces left out (Claude wraps its lines); a long
+    or many-line paste is one placeholder there. What you typed yourself is never told apart from anything."""
+    left = td.read_json(file) if file is not None and file.exists() else None
+    text = left.get("text") if isinstance(left, dict) else None
+    at = left.get("at") if isinstance(left, dict) else None
+    if not isinstance(text, str) or not text.strip() or not isinstance(at, int) or time.time() * 1000 - at > LEFT_MS:
+        return None
+    ok, screen = tmux_run(base, ["capture-pane", "-p", "-t", target])
+    box = "".join("".join(td.screen_foot(screen)[0]).split()) if ok else ""
+    box = box[1:] if box[:1] in ("❯", ">") else box
+    there = box.startswith("".join(text.split())[:LEFT_COMPARED]) \
+        or (box.startswith(PASTED_SHOWN) and ("\n" in text.strip() or len(text) > 500))
+    return text if there else None
+
+
+def tmux_type(entry, text, enter=True, home=None):
     """Paste text into a chat's tmux pane and send it (Enter; not with enter
     False: it waits in Claude's prompt for yours): (ok, message). Not into a
     chat that asks something (not_typed_now: a "1" would pick its Yes), nor
     one whose terminal shows one of its agents (that agent would get it);
     nor an Enter once it asks something after the paste (its dialog came up
     meanwhile: the Enter would pick its Yes) or its terminal went to an
-    agent: the text waits in Claude's prompt (ASKS_FIRST, AGENT_VIEW_FIRST)."""
+    agent: the text waits in Claude's prompt (ASKS_FIRST, AGENT_VIEW_FIRST).
+    Nor behind what Talpy Den left in that prompt before (left_in_prompt):
+    the two would go as one line."""
     base, target = tmux_base(entry)
     if base is None:
         return False, "It doesn't run in tmux (or tmux isn't installed)"
     why = not_typed_now(entry, base, target, enter)
     if why:
         return False, why
+    file, typed = left_file(home, entry), as_typed(text)
+    left = left_in_prompt(file, base, target)
+    if left is not None:
+        there = not enter and left == typed[:LEFT_KEEP]   # (the same command again: it's there)
+        return there, "" if there else LEFT_THERE % td.short_text(left, 40)
     # a buffer of its own: a reply typed meanwhile (each runs in its own
     # process) would else paste this text into its chat, or take it away
     _pastes[0] += 1
     buffer = f"talpy-den-{os.getpid()}-{_pastes[0]}"
-    for args, data in ((["load-buffer", "-b", buffer, "-"], as_typed(text).encode()),
+    for args, data in ((["load-buffer", "-b", buffer, "-"], typed.encode()),
                        (["paste-buffer", "-p", "-d", "-b", buffer, "-t", target], None),
                        (["send-keys", "-t", target, "Enter"], None))[:3 if enter else 2]:
         if args[0] == "send-keys":
@@ -1907,6 +1964,10 @@ def tmux_type(entry, text, enter=True):
             if args[0] == "paste-buffer":
                 tmux_run(base, ["delete-buffer", "-b", buffer])
             return False, out
+        if args[0] == "paste-buffer":
+            note_left(file, typed)   # (from here on it's in the prompt, whatever comes of its Enter)
+    if enter:
+        note_left(file, None)
     return True, ""
 
 
@@ -2243,7 +2304,7 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
     if route == "tmux":
         if state == "waiting":
             return {"ok": False, "message": "It's asking you something: answer that first"}
-        ok, message = tmux_type(entry, text)
+        ok, message = tmux_type(entry, text, home=home)
         return {"ok": ok, "how": "typed", "message": "Sent (typed into its tmux pane)" if ok else message}
     # (open in VS Code's Claude panel, which takes no message from outside: pasted there; with how background
     # Claude goes on with a copy of it here, the panel keeps the original, and it's never stopped for it; with how
@@ -2390,7 +2451,7 @@ def type_in(home, extra_dirs, profile_key, chat_id, text, session_id=None, copy=
                 break
     asks = entry is not None and td.session_state(entry) == "waiting"
     if entry is not None and entry.get("kind") == "interactive" and entry.get("tmux") and not asks:
-        ok, message = tmux_type(entry, text, enter=False)
+        ok, message = tmux_type(entry, text, enter=False, home=home)
         if ok:
             return {"ok": True, "how": "typed", "message": "It's typed into its terminal: press Enter there"}
     if entry is not None and entry.get("entrypoint") == "claude-vscode":

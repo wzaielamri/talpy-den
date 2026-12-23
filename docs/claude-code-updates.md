@@ -2589,12 +2589,14 @@ main="$ext/$(jq -r .main "$ext/package.json")"
   - Test: PeekTests.test_recap_while_nothing_was_said_after_it, RowTests.test_recent_chats_carry_their_recap
     (test_tasks.py).
 - [ ] **Input placeholders.** `[Pasted text #N …]` and `[Image #N]` in a prompt mark it as not one of your
-  usual replies.
-  - Used in: replies.py usual_reply.
+  usual replies. In the prompt's box in tmux (between two rules, after `❯`), a pasted command or message shows
+  as it is, a long one as `[Pasted text #N …]`: that's how Talpy Den sees that what it left there, unsent, is
+  still there.
+  - Used in: replies.py usual_reply; pane.py left_in_prompt (talpy_den.py screen_foot).
   - Check: `has 'Pasted text #' '[Image #'`.
   - Breaks: pasted text could count as a usual reply (low impact: usual replies must also be one line of 40
-    characters or fewer).
-  - Test: SuggestedRepliesTests.test_your_usual_replies (test_pane.py).
+    characters or fewer); a message goes glued behind a command Talpy Den typed in for you to send.
+  - Test: SuggestedRepliesTests.test_your_usual_replies, LeftInPromptTests (test_pane.py).
 - [ ] **Permission dialog wording for keys.** For tmux chats without the hook, Talpy Den answers by keys. The
   screen contains "Do you want to", with numbered options like `❯ 1. Yes`, "2. Yes, and don't ask again for …"
   or "Yes, allow all edits during this session", and "3. No" / "No, and tell Claude…". A digit answers at

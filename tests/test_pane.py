@@ -1049,6 +1049,87 @@ class AgentViewTests(unittest.TestCase):
         self.assertEqual(self.typed([AGENT_SCREEN], enter=False)[0], (True, ""))
 
 
+class LeftInPromptTests(unittest.TestCase):
+    """What Talpy Den typed into a chat's prompt in tmux and didn't send (a command for your Enter, a message whose
+    chat asked something first) stays there: the next message isn't glued behind it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.prompt, self.buffer, self.sent, self.asks = "", "", [], False
+        self.entry = {"pid": 4242, "tmux": "%3", "sessionId": SID, "kind": "interactive", "status": "idle"}
+        for name, value in (("tmux_base", lambda e: (["tmux"], e["tmux"])), ("tmux_run", self.run_tmux)):
+            p = mock.patch.object(pane, name, side_effect=value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(pane.time, "sleep", side_effect=self.meanwhile)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def meanwhile(self, seconds):
+        self.asked, self.asks = self.asks, False
+
+    asked = False
+
+    def run_tmux(self, base, args, data=None):
+        """tmux with Claude's prompt in its pane: a paste adds to what's in it, Enter sends the line."""
+        if args[0] == "load-buffer":
+            self.buffer = data.decode()
+        elif args[0] == "paste-buffer":
+            self.prompt += self.buffer
+        elif args[0] == "send-keys":
+            self.sent.append(self.prompt)
+            self.prompt = ""
+        elif args[0] == "capture-pane":
+            if self.asked:
+                return True, SCREEN
+            shown = "[Pasted text #1 +%d lines]" % self.prompt.count("\n") if self.prompt.count("\n") > 2 else self.prompt
+            rows = [shown[i:i + 40] for i in range(0, len(shown), 40)] or [""]
+            return True, "❯ /config\n" + "─" * 44 + "\n❯\xa0" + "\n  ".join(rows) + "\n" + "─" * 44 + "\n  ? for shortcuts\n"
+        return True, ""
+
+    def type(self, text, enter=True):
+        return pane.tmux_type(self.entry, text, enter, home=self.home)
+
+    def test_a_command_for_your_enter_there(self):
+        self.assertEqual(self.type("/config", enter=False), (True, ""))
+        ok, message = self.type("please run the tests")
+        self.assertEqual((ok, message), (False, pane.LEFT_THERE % "/config"))
+        self.assertEqual((self.prompt, self.sent), ("/config", []))
+        # (the same again: it's there already; another: not behind it)
+        self.assertEqual(self.type("/config", enter=False), (True, ""))
+        self.assertEqual((self.type("/model", enter=False)[0], self.prompt), (False, "/config"))
+        # sent there (its line stands above the prompt then), or cleared: nothing in the way
+        self.prompt = ""
+        self.assertEqual(self.type("please run the tests"), (True, ""))
+        self.assertEqual(self.sent, ["please run the tests"])
+        # what you typed yourself stays as it is, also where Talpy Den had something before
+        self.prompt = "/config"
+        self.assertEqual(self.type(" theme"), (True, ""))
+
+    def test_a_message_that_waits_as_the_chat_asked_first(self):
+        for text in ("and update the changelog, with a line for each of the changes of this week",
+                     "do these:\n1. the tests\n2. the docs\n3. the changelog\n4. a tag"):
+            with self.subTest(text=text):
+                self.prompt, self.sent, self.asks, self.asked = "", [], True, False
+                self.assertEqual(self.type(text), (False, pane.ASKS_FIRST))
+                self.asked = False   # (you answered)
+                ok, message = self.type("and the docs")
+                self.assertEqual((ok, message), (False, pane.LEFT_THERE % td.short_text(text, 40)))
+                self.assertEqual((self.prompt, self.sent), (text, []))
+        # an hour on it's no longer looked for
+        with mock.patch.object(pane.time, "time", return_value=time.time() + 3700):
+            self.assertTrue(self.type("; and the docs")[0])
+
+    def test_a_sent_message_leaves_nothing_behind(self):
+        self.assertEqual(self.type("run the tests"), (True, ""))
+        self.assertEqual([p for p in self.home.rglob("*") if p.is_file() and "typed" in str(p)], [])
+        self.type("/config", enter=False)
+        kept = [p for p in self.home.rglob("*.json") if "typed" in str(p)]
+        self.assertEqual([(p.stat().st_mode & 0o777, p.parent.stat().st_mode & 0o777) for p in kept], [(0o600, 0o700)])
+
+
 # A stand-in for Claude's terminal (its own, raw, as Claude's UI reads it): what's typed goes into its prompt; a file
 # named "dialog" in its folder brings up a permission dialog as Claude draws it (SCREEN, its first choice under the
 # cursor: an Enter picks it), "status" writes its session file's status "waiting" as Claude does, "both" does both;
