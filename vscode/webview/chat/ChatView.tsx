@@ -4178,7 +4178,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               <>
                 <div class="review-head">
                   <strong>
-                    {plural(review.files.length, "file")} changed since the chat started +{sums[0]} −{sums[1]}
+                    {plural(review.files.length, "file")} changed since the chat started <span class="add mono">+{sums[0]}</span> <span class="del mono">−{sums[1]}</span>
                   </strong>
                   {tests ? <TestsTag tests={tests} /> : null}
                   {/* (every file side by side in VS Code's changes view, as the dashboard's ±N did; a host's or a

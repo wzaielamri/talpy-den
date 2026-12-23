@@ -7139,8 +7139,13 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   white-space: nowrap;
 }
 
+.review-file {
+  margin-top: 4px;
+}
+
 .review-line .pane-tool-line {
   flex: 1 1 12em;
+  align-items: center;
   width: auto;
   min-width: 0;
 }
