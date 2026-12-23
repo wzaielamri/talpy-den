@@ -199,6 +199,7 @@ code {
   padding: 0 3px;
   border-radius: 3px;
   background: var(--vscode-textCodeBlock-background, var(--td-hover));
+  color: inherit; /* (VS Code gives code the colour that goes with another ground, white in High Contrast Light) */
 }
 
 .app {
@@ -253,6 +254,13 @@ code {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
 }
 
 /* A tab's first read: a spinner beside what it reads (Reading.tsx) */
@@ -566,7 +574,8 @@ code {
 }
 
 /* A button with its words beside its icon (Allow once, Deny…, Reviewed) */
-.btn .icon {
+.btn .icon,
+.link > .icon {
   display: inline-block;
   margin: 0 4px 0 -2px;
   vertical-align: -3px;

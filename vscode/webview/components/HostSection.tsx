@@ -97,7 +97,7 @@ export function HostSection({ host: h, groups, agents, filter }: { host: HostSta
             title={`Start ${name}\nStarts the container (${container?.engine ?? "docker"} start), then shows its chats.`}
             onClick={() => post({ type: "startContainer", host: h.name })}
           >
-            <Icon name={I.startNow} /> Start
+            <Icon name={I.startNow} />Start
           </button>
         </div>
       ) : h.error ? (

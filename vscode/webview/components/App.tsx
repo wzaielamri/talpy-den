@@ -28,6 +28,7 @@ import { chatRefOf, contextFullText } from "../util/chat";
 import { onPageScroll, pageScrollTop } from "../util/pageScroll";
 import { useStore } from "../util/store";
 import { petColorsVersion, viewState } from "../util/stores";
+import { shell } from "../util/shell";
 import { TAB_ORDER, uiState } from "../util/ui";
 import { ViewContext } from "./context";
 import { FilterBar, useFilter } from "./FilterMenu";
@@ -262,8 +263,9 @@ function NoChats() {
         <button type="button" class="btn secondary" onClick={() => post({ type: "addAgent" })}>Add Agent…</button>
       </p>
       <p class="muted">
-        Claude's chats are read from ~/.claude and ~/.claude-*; other folders go in Settings (Extra Config Dirs).
-        {editorTab ? " Chats on other machines: the SSH hosts button above." : " Chats on other machines: SSH hosts, in the view's title bar."}
+        Claude's chats are read from ~/.claude and ~/.claude-*; other folders go in {shell === "app" ? "Settings > Extra config dirs" : "Settings (Extra Config Dirs)"}.
+        {shell === "app" ? " Chats on other machines: SSH Hosts, in the toolbar."
+          : editorTab ? " Chats on other machines: the SSH hosts button above." : " Chats on other machines: SSH hosts, in the view's title bar."}
       </p>
     </div>
   );

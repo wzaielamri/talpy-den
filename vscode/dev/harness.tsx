@@ -294,6 +294,13 @@ function sendState(): void {
   if (params.get("quiet") === "1")
     for (const g of [...groups, ...state.hosts.flatMap((h) => h.result?.groups ?? [])]) g.sessions = [];
   if (params.get("unavailable") === "1") Object.assign(state, { status: null, hosts: [], errorText: "Couldn't read this computer's chats." });
+  // ?empty=1: nothing yet, no chats, agents, accounts nor other machines
+  if (params.get("empty") === "1") Object.assign(state, { hosts: [], usageRest: [], status: { ...state.status, groups: [] } });
+  // ?container=stopped: the last machine a stopped container
+  if (params.get("container") === "stopped" && state.hosts.length) {
+    const h = state.hosts[state.hosts.length - 1];
+    Object.assign(h, { name: "docker:api-db", ok: false, error: "", login: false, stopped: true, updatedAt: Date.now() - 7_200_000 });
+  }
   send({ type: "state", state });
 }
 
