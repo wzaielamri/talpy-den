@@ -7,7 +7,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test, type TestContext } from "node:test";
 import { acpId, type AcpAgentId } from "../src/agents";
-import { CHAT_ID, chatIdOf, chatKeyOf, profileDirOf } from "../src/agents/acp/ids";
+import { CHAT_ID, chatIdOf, chatKeyOf, profileDirOf, toolKey } from "../src/agents/acp/ids";
 import { HERE, machineOf } from "../src/agents/acp/machine";
 import { ChatRecords, RECORDS_FILE, RECORDS_FILE_MAX, RECORDS_MAX, RECORDS_PER_AGENT, recordsPath, TITLE_MAX, type ChatRecord } from "../src/agents/acp/records";
 import { HOST_NAME } from "../src/agents/claudeCode/remoteHost";
@@ -534,4 +534,11 @@ test("a write that keeps meeting another core's writes gives up, logging once, a
   const kept = new ChatRecords(file).all().map((r) => r.sessionId);
   assert.deepEqual(kept.slice(0, 2), ["ses_2", "ses_1"]);
   assert.equal(kept.length, 2 + written(), "and the other core's records");
+});
+
+test("a step's key is no other line's, whatever id its agent gives it", () => {
+  assert.equal(toolKey("call-1"), "tool/call-1");
+  // (its first file's line, what it printed, your answer to it: "<its key>/made/0", "<its key>/out", "<its key>/answer")
+  for (const mark of ["/made/0", "/picture/0", "/out", "/answer"]) assert.notEqual(toolKey(`t1${mark}`), toolKey("t1") + mark);
+  assert.notEqual(toolKey("t1/x"), toolKey("t1%2Fx"));
 });

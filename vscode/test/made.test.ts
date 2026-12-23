@@ -14,6 +14,7 @@ import { ChatSurfaces } from "../src/chatPane";
 import { VsCodeEditor } from "../src/vscodeEditor";
 import { demoState } from "../../core/src/shared/demo";
 import { findParts, madeAsk, madeLine, madeOf, madeSize, newBelow, showsOn, type PaneItem } from "../../core/src/shared/pane";
+import { foldKey, rowView, type RowPage } from "../webview/chat/ItemRow";
 import { madeNamed } from "../webview/chat/namedFiles";
 import { madeTip, madeWhere, opensAtOnce, pictureCant } from "../webview/components/MadeLine";
 import { recorded } from "./vscode-stub";
@@ -45,6 +46,17 @@ test("unfolding asks for the file as it is now, or what Claude saw; nothing for 
   const of = madeOf(items);
   assert.deepEqual([[...of.paths], [...of.steps]], [["/tmp/shot.png", "/a/b.png"], ["r1"]]);
   assert.deepEqual([...madeOf(undefined).paths], []);
+});
+
+test("what's unfolded is that file's line: one sent again under the same key with another file is folded", () => {
+  const page = { allOpen: false, whole: () => true, answering: new Set<string>(), now: 0, host: "" } as unknown as RowPage;
+  const shows = (it: PaneItem, open: Record<string, boolean>) => rowView(it, undefined, true, { ...page, open }).open;
+  const plain = made("tool/t1/made/0", { path: "/w/plain.pdf" });
+  const open = { [foldKey(plain)]: true };
+  assert.equal(shows(plain, open), true);
+  assert.equal(shows(made("tool/t1/made/0", { path: "/w/plain.pdf", step: "t1", size: 9 }), open), true, "the same file, read since");
+  assert.equal(shows(made("tool/t1/made/0", { path: "/home/me/passport.pdf" }), open), false);
+  assert.equal(shows(made("tool/t1/made/0", { path: "/w/plain.pdf" }), { "tool/t1/made/0": true }), false, "nor a step unfolded whose id says a line's key");
 });
 
 test("a path in a reply shows its file: the reply's own line first, else the nearest above, else below; never another whose path ends so", () => {

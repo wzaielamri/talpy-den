@@ -30,7 +30,7 @@ export function chatKeyOf(machine: Machine, agent: AcpAgentId, sessionId: string
 }
 
 /** A step's item key (items.ts) and its asks' PermissionAsk.toolUse: its toolCallId, apart from the keys of the chat's
- * other items */
+ * other items (its "/" written as %2F: an agent picks its ids, and "t1/made/0" was the key of step t1's first file) */
 export function toolKey(toolCallId: string): string {
-  return `tool/${toolCallId}`;
+  return `tool/${toolCallId.replace(/[%/]/g, encodeURIComponent)}`;
 }

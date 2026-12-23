@@ -223,7 +223,7 @@ test("a step's key stays apart from the others', whatever id the agent gives it"
   applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: reply, title: "ls" }, T0 + 3);
   applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: `${reply}/thinking`, title: "cat" }, T0 + 4);
   const keys = toPaneItems(s, NAME).map((it) => it.key);
-  assert.deepEqual(keys, [`${reply}/thinking`, reply, `tool/${reply}`, `tool/${reply}/thinking`]);
+  assert.deepEqual(keys, [`${reply}/thinking`, reply, `tool/${reply}`, `tool/${reply}%2Fthinking`]);
   assert.equal(new Set(keys).size, keys.length);
   assert.equal(s.tools.get(reply)!.title, "ls"); // (an ask finds its step by its toolCallId)
 });

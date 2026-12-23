@@ -68,7 +68,7 @@ import { lowCase } from "../../vendor/find.mjs";
 import { bindingMatches, escTarget, KEY_GROUPS, KEYS, keyText } from "../../vendor/keys.mjs";
 import { elsewhere as keyElsewhere, asideOf, ownEnter, keyWhat } from "./keys";
 import { type ChatChannel, clearFindMarks, popupOpen, POPUPS, setFindMarks, useViewScope, type ViewPlace } from "./scope";
-import { ItemRow, keyed, MAC, rowActsOf, rowShown, rowView, type RowActs, type RowPage } from "./ItemRow";
+import { foldKey, ItemRow, keyed, MAC, rowActsOf, rowShown, rowView, type RowActs, type RowPage } from "./ItemRow";
 import { NamedFiles } from "./namedFiles";
 import { reuseItems } from "./sameItems";
 
@@ -2385,7 +2385,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // yet, and kept there as what it shows comes, as replies do and as the list gets shorter (toMade), till you scroll the
   // list (touched: a wheel, a key or a press in it since; it's somewhere else with none of these where the browser moved
   // it, keeping in place what's under a line that grew), fold the line or go elsewhere; a PDF opened
-  const madeAt = useRef<{ key: string; top: number; touched: boolean; seen: ReadonlySet<string> } | null>(null);
+  const madeAt = useRef<{ key: string; fold: string; top: number; touched: boolean; seen: ReadonlySet<string> } | null>(null);
   const toMade = (): boolean => {
     const el = list.current, m = madeAt.current;
     const row = el && m && !(m.touched && Math.abs(el.scrollTop - m.top) > 2) ? el.querySelector<HTMLElement>(`[data-key="${CSS.escape(m.key)}"]`) : null;
@@ -2400,10 +2400,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   };
   const showMade = (it: PaneItem) => {
     if (opensAtOnce(it.made!, chat?.host ?? "")) return openMade(post, it.made!);
-    const key = String(it.key);
-    setOpen((was) => (was[key] ? was : { ...was, [key]: true }));
+    const key = String(it.key), fold = foldKey(it);
+    setOpen((was) => (was[fold] ? was : { ...was, [fold]: true }));
     goToMark(key);
-    madeAt.current = { key, top: list.current?.scrollTop ?? 0, touched: false, seen: keysNow() };
+    madeAt.current = { key, fold, top: list.current?.scrollTop ?? 0, touched: false, seen: keysNow() };
   };
   // A chat Find a Chat found (findWords): the words for the find bar, and the message to go to (key; reached: read back
   // to it, or that failed; mores: Show Earlier read for a prompt of yours further back), till it's gone to, or the bar
@@ -2700,7 +2700,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     keepFold.current = null;
     const b = k && el ? el.querySelector<HTMLElement>(`[data-fold="${CSS.escape(k.key)}"]`) : null;
     if (k && el && b) el.scrollTop += b.getBoundingClientRect().top - k.top;
-    if (madeAt.current && !open[madeAt.current.key]) madeAt.current = null;
+    if (madeAt.current && !open[madeAt.current.fold]) madeAt.current = null;
     toMade();
     if (el) measure(el);
   }, [open]);

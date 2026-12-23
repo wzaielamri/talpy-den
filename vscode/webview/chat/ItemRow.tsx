@@ -88,6 +88,10 @@ export function rowShown(it: PaneItem, steps: boolean, answering: ReadonlySet<st
   return it.kind !== "tool" || steps || it.asked?.state === "denied" || askedShows(it, answering.has(it.key));
 }
 
+// What of an item you unfolded is remembered by (RowPage.open): its key; a file's line, its file's path too, so that no
+// file is read by itself as an agent sends a step again with another one under the same key
+export const foldKey = (it: PaneItem): string => (it.kind === "made" && it.made ? `${it.key}\0${it.made.path}` : String(it.key));
+
 // A row's view (prev: the item before it in the list; last: it's the list's last)
 export function rowView(it: PaneItem, prev: PaneItem | undefined, last: boolean, page: RowPage): RowView {
   const v: RowView = { gap: gapOf(it.kind, prev?.kind, !!it.answered), open: false, whole: true, outWhole: true, asking: false, going: false,
@@ -101,7 +105,7 @@ export function rowView(it: PaneItem, prev: PaneItem | undefined, last: boolean,
     v.who = page.who ?? "Claude";
     if (textFold(it)) v.whole = page.whole(it.key, it.at);
   } else if (it.kind === "made" && it.made) {
-    v.open = !!page.open[it.key];
+    v.open = !!page.open[foldKey(it)];
     v.host = page.host;
   } else if (it.kind === "tool") {
     v.answering = page.answering.has(it.key);
@@ -217,7 +221,7 @@ export class ItemRow extends Component<ItemRowProps> {
       );
     }
     if (it.kind === "made" && it.made)
-      return <MadeLine item={it} gap={v.gap} open={v.open} host={v.host} post={act.post} onToggle={() => act.toggle(it.key)} onGrew={(kept) => act.grew(kept, it.key)} />;
+      return <MadeLine key={foldKey(it)} item={it} gap={v.gap} open={v.open} host={v.host} post={act.post} onToggle={() => act.toggle(foldKey(it))} onGrew={(kept) => act.grew(kept, it.key)} />;
     if (it.kind === "tool" && askedShows(it, v.answering))
       return <AskedCard item={it} gap={v.gap} open={v.open} onToggle={() => act.toggleAsked(it.key)} copyCode={act.copyCode} />;
     if (it.kind === "tool")
