@@ -43,6 +43,11 @@ test("a made file is opened once and checked: its copy is of that file, whatever
   fs.writeFileSync(path.join(at, "old.png"), "x".repeat(100));
   await again.copyTo(path.join(at, "old.png"));
   assert.equal(fs.readFileSync(path.join(at, "old.png"), "utf8"), "a picture");
+  // (over a pipe somebody reads, which can't be emptied: it isn't written, and stays)
+  const reads = fs.openSync(pipe, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  await assert.rejects(again.copyTo(pipe));
+  fs.closeSync(reads);
+  assert.ok(fs.lstatSync(pipe).isFIFO());
   await Promise.all([made.close(), again.close()]);
 });
 

@@ -11,6 +11,7 @@ const { O_RDONLY, O_WRONLY, O_CREAT, O_NONBLOCK = 0, O_NOCTTY = 0 } = fs.constan
 export const ANSWER_MS = 5000;
 const AT_ONCE = 2;
 const PART = 1 << 20; // bytes of a copy at a time
+const GONE = "it isn't there anymore";
 
 export interface MadeFile {
   readonly real: string; // (its own path, where the name was a link)
@@ -55,7 +56,7 @@ export async function openMadeFile(file: string, kinds: readonly RegExp[]): Prom
 
 async function openAs(file: string, kind: RegExp): Promise<MadeFile | string> {
   const handle = await fs.promises.open(file, O_RDONLY | O_NONBLOCK | O_NOCTTY).catch(() => null);
-  if (!handle) return "it isn't there anymore";
+  if (!handle) return GONE;
   const refused = async (why: string) => (await handle.close(), why);
   try {
     const st = await handle.stat({ bigint: true });
@@ -68,18 +69,18 @@ async function openAs(file: string, kind: RegExp): Promise<MadeFile | string> {
       real,
       isVideo: async () => {
         const { buffer, bytesRead } = await handle.read(Buffer.alloc(8), 0, 8, 0);
-        return bytesRead === 8 && (VIDEO_BOXES.has(buffer.toString("latin1", 4)) || buffer.readUInt32BE(0) === EBML);
+        return bytesRead === 8 && (VIDEO_BOX.test(buffer.toString("latin1", 4)) || buffer.readUInt32BE(0) === EBML);
       },
       copyTo: async (to) => copy(handle, st, to),
       close: () => handle.close(),
     };
   } catch {
-    return await refused("it isn't there anymore");
+    return await refused(GONE);
   }
 }
 
 // How a video begins: an MP4 or a MOV with one of its boxes (its name after its size), a WebM or an MKV with EBML's mark
-const VIDEO_BOXES: ReadonlySet<string> = new Set(["ftyp", "moov", "mdat", "wide", "free", "skip", "pnot", "uuid", "styp"]);
+const VIDEO_BOX = /^(ftyp|moov|mdat|wide|free|skip|pnot|uuid|styp)$/;
 const EBML = 0x1a45dfa3;
 
 // (as big as it was when opened, whatever is added meanwhile; one only you could read stays so. Emptied once it's known
@@ -90,8 +91,8 @@ async function copy(from: fs.promises.FileHandle, st: fs.BigIntStats, to: string
   try {
     const there = await out.stat({ bigint: true });
     if (there.dev === st.dev && there.ino === st.ino) return;
-    whole = false;
     await out.truncate(0);
+    whole = false;
     const size = Number(st.size), part = Buffer.allocUnsafe(Math.min(PART, Math.max(1, size)));
     for (let at = 0; at < size; ) {
       const { bytesRead } = await from.read(part, 0, Math.min(part.length, size - at), at);
