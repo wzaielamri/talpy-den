@@ -24,7 +24,7 @@ export type FoundLine = (
   | { fold: string; title: string; about?: string; open: boolean; level: "source" | "kind" | "more" }
   | { kind: FoundKind; source: number; index: number } // one thing found: answers[source], its kind, index
   | { kind: "replies"; source: number; index: number } // a chat found in Claude's replies: replies[source].results[index]
-  | { note: string; warning: boolean }
+  | { note: string; warning: boolean; detail?: string } // (detail: the line under it)
   | { searching: string } // a source not answered yet
 ) & { depth: number };
 
@@ -38,12 +38,14 @@ export type RepliesAnswers = readonly (FindAnswer | null | undefined)[];
 // (the chats found in Claude's replies shown under the ones found directly; the rest behind a line)
 export const REPLIES_SHOWN = 3;
 const REPLIES_SEARCHING = "Searching Claude's replies…";
-const NOTHING = "Nothing with all of these words: no chat (its name, folder, your prompts or the replies), project folder, plan or memory";
+// Nothing found, and under it what was searched (short: the list cuts a long line off)
+const NOTHING = "Nothing with all of these words";
+const SEARCHED = "Searched: names, folders, prompts, replies, plans, memories";
 // (where Claude's replies weren't all searched: their line says why)
-const NOTHING_DIRECT = "Nothing with all of these words: no chat (its name, folder or your prompts), project folder, plan or memory";
+const SEARCHED_DIRECT = "Searched: names, folders, prompts, plans, memories";
 // (with no Claude: what's known of another agent's chats, agents/acp/rows.ts find)
-const NOTHING_NAMED = "Nothing with all of these words: no chat (its name, its folder, or what was said in the ones open now)";
-const OPEN_ONES = "Of chats with agents other than Claude, only the ones open now are searched for what was said";
+const SEARCHED_NAMES = "Searched: names, folders, messages in open chats";
+const OPEN_ONES = "Agents other than Claude: messages in open chats only";
 const REPLIES_PARTIAL = "Not all of Claude's replies were searched yet: search again to continue";
 
 // (what a source's search of Claude's replies has to say: it failed, or it ran out of time)
@@ -146,8 +148,8 @@ export function foundLines(answers: readonly (FindAnswer | null)[], hosts: reado
   const none = (answer: FindAnswer | null, source: number) =>
     !!answer && KINDS.every(([kind]) => !found(answer, kind).length) && replies[source] !== null && !replyChats(answer, replies[source]).length;
   if (answers.every(none)) {
-    const note = !who.claude ? NOTHING_NAMED : replies.every((r) => !r || (r.ok && !r.partial)) ? NOTHING : NOTHING_DIRECT;
-    lines.push({ note, warning: false, depth: 0 });
+    const detail = !who.claude ? SEARCHED_NAMES : replies.every((r) => !r || (r.ok && !r.partial)) ? SEARCHED : SEARCHED_DIRECT;
+    lines.push({ note: NOTHING, detail, warning: false, depth: 0 });
     if (who.claude && who.others) lines.push({ note: OPEN_ONES, warning: false, depth: 0 });
   }
   return lines;

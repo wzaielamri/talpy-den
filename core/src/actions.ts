@@ -1218,7 +1218,7 @@ export class Actions {
           // out from the rows)
           return [...(at ? [{ label: "", separator: true }] : []), { ...row, heading: line.level === "source" ? 1 : 2 }];
         }
-        if ("note" in line) return { label: line.warning ? `$(warning) ${line.note}` : line.note, alwaysShow: true, indent };
+        if ("note" in line) return { label: line.warning ? `$(warning) ${line.note}` : line.note, detail: line.detail, alwaysShow: true, indent };
         const host = line.source ? answerHosts[line.source - 1] : undefined;
         if (line.kind === "replies") {
           // (found in one of Claude's replies: its words there)

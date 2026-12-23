@@ -21,7 +21,7 @@ function answer(chats: number, rest: { projects?: number; plans?: number; memori
 // a line as text: "▾ Chats (2)", "chats 0", "note: …"
 function text(line: FoundLine): string {
   if ("fold" in line) return `${line.open ? "▾" : "▸"} ${line.title}${line.about ? ` · ${line.about}` : ""}`;
-  if ("note" in line) return `${line.warning ? "warning" : "note"}: ${line.note}`;
+  if ("note" in line) return `${line.warning ? "warning" : "note"}: ${line.note}${line.detail ? ` · ${line.detail}` : ""}`;
   if ("searching" in line) return `… ${line.searching}`;
   return `${line.kind} ${line.source ? `@${line.source} ` : ""}${line.index}`;
 }
@@ -87,12 +87,12 @@ test("a host that hasn't answered yet has a line saying it's searching", () => {
 
 test("nothing found anywhere says so; no answers yet, no lines", () => {
   const lines = foundLines([answer(0)], [], new Map()).map(text);
-  assert.deepEqual(lines, ["note: Nothing with all of these words: no chat (its name, folder, your prompts or the replies), project folder, plan or memory"]);
+  assert.deepEqual(lines, ["note: Nothing with all of these words · Searched: names, folders, prompts, replies, plans, memories"]);
   assert.deepEqual(foundLines([], [], new Map()), []);
   // what was searched of another agent's chats: with no Claude, and beside Claude's
   const note = (who: { claude: boolean; others: boolean }) => foundLines([answer(0)], [], new Map(), [], who).map(text);
-  assert.deepEqual(note({ claude: false, others: true }), ["note: Nothing with all of these words: no chat (its name, its folder, or what was said in the ones open now)"]);
-  assert.deepEqual(note({ claude: true, others: true }), [...lines, "note: Of chats with agents other than Claude, only the ones open now are searched for what was said"]);
+  assert.deepEqual(note({ claude: false, others: true }), ["note: Nothing with all of these words · Searched: names, folders, messages in open chats"]);
+  assert.deepEqual(note({ claude: true, others: true }), [...lines, "note: Agents other than Claude: messages in open chats only"]);
 });
 
 // Claude's replies (the second search: findReplies), each source's: under Chats, after the chats found directly
@@ -121,7 +121,7 @@ test("Claude's replies being searched: a line at the end of the chats says so; n
   assert.deepEqual(foundLines([answer(1)], [], new Map(), [null]).map(text), ["▾ Chats (1)", "chats 0", "… Searching Claude's replies…"]);
   assert.deepEqual(foundLines([answer(0, { plans: 1 })], [], new Map(), [null]).map(text), ["▾ Plans (1)", "plans 0", "… Searching Claude's replies…"]);
   assert.deepEqual(foundLines([answer(0)], [], new Map(), [null]).map(text), ["… Searching Claude's replies…"]);
-  assert.deepEqual(foundLines([answer(0)], [], new Map(), [inReplies(0)]).map(text), ["note: Nothing with all of these words: no chat (its name, folder, your prompts or the replies), project folder, plan or memory"]);
+  assert.deepEqual(foundLines([answer(0)], [], new Map(), [inReplies(0)]).map(text), ["note: Nothing with all of these words · Searched: names, folders, prompts, replies, plans, memories"]);
 });
 
 test("Claude's replies: more than listed, a chat found both ways once, a search that failed", () => {
@@ -142,7 +142,7 @@ test("Claude's replies not all searched yet: a note to search again; nothing fou
   const partial = { ...inReplies(1), partial: true } as FindAnswer;
   assert.deepEqual(foundLines([answer(1)], [], new Map(), [partial]).map(text), [
     "▾ Chats (2)", "chats 0", "replies 0", "note: Not all of Claude's replies were searched yet: search again to continue"]);
-  const direct = "note: Nothing with all of these words: no chat (its name, folder or your prompts), project folder, plan or memory";
+  const direct = "note: Nothing with all of these words · Searched: names, folders, prompts, plans, memories";
   assert.deepEqual(foundLines([answer(0)], [], new Map(), [{ ...inReplies(0), partial: true } as FindAnswer]).map(text), [
     "note: Not all of Claude's replies were searched yet: search again to continue", direct]);
   const failed = { ...inReplies(0), ok: false, message: "No space left on device" } as FindAnswer;

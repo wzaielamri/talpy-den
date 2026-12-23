@@ -554,8 +554,8 @@ test("Find a Chat with no Claude account: Claude's chats and replies aren't sear
   qp.type("release");
   t.mock.timers.tick(300);
   for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
-  assert.deepEqual([qp.items.map((i) => i.label), qp.busy, /Claude/.test(JSON.stringify(qp.items))],
-    [["Nothing with all of these words: no chat (its name, its folder, or what was said in the ones open now)"], false, false]);
+  assert.deepEqual([qp.items.map((i) => [i.label, i.detail]), qp.busy, /Claude/.test(JSON.stringify(qp.items))],
+    [[["Nothing with all of these words", "Searched: names, folders, messages in open chats"]], false, false]);
   qp.hide();
   await finding;
 });
