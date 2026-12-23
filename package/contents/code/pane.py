@@ -2933,7 +2933,9 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=()):
             folder = os.path.dirname(folder)
         root = git_root(folder, roots) if folder else None
         if root:
-            by_repo.setdefault(root, []).append(os.path.relpath(f["path"], root))
+            # (by its real folder, as git names the repository: ~/work may be a link)
+            real = os.path.join(os.path.realpath(os.path.dirname(f["path"])), os.path.basename(f["path"]))
+            by_repo.setdefault(root, []).append(os.path.relpath(real, os.path.realpath(root)))
     if not by_repo:
         return False, "None of its files is in a git repository"
     done, ignored = [], 0
@@ -2943,21 +2945,36 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=()):
         left_out = set(out.split("\0")) - {""}
         ignored += len(left_out)
         paths[:] = [p for p in paths if p not in left_out]
+        # (one git took out already, by git mv or a commit of Claude's: git add refuses it, and
+        # the commit takes it only while the last one still has it)
+        gone = [p for p in paths if not os.path.lexists(os.path.join(root, p))]
+        taken_out = set(gone) - (listed(root, "ls-files", gone) if gone else set())
+        committed = taken_out - listed(root, "ls-tree", gone, "-r", "--name-only", "HEAD") if taken_out else set()
+        paths[:] = [p for p in paths if p not in committed]
         if not paths:
             continue
-        ok, _, err = git(root, "add", "-A", "--", *paths)
-        if not ok:
-            return False, f"git add in {td.short_path(root, home)}: {last_line(err)}"
-        ok, out, err = git(root, "commit", "-q", "-F", "-", "--only", "--", *paths, data=message.encode(), timeout=120)
+        to_add = [p for p in paths if p not in taken_out]
+        with td.your_umask():   # (a hook of the repository's may write files)
+            ok, _, err = git(root, "add", "-A", "--", *to_add) if to_add else (True, "", "")
+            if not ok:
+                return False, f"git add in {td.short_path(root, home)}: {last_line(err)}"
+            ok, out, err = git(root, "commit", "-q", "-F", "-", "--only", "--", *paths, data=message.encode(), timeout=120)
         if not ok:
             return False, f"git commit in {td.short_path(root, home)}: {last_line(err or out)}"
         ok, head, _ = git(root, "rev-parse", "--short", "HEAD")
         done.append(f"{td.short_path(root, home)} ({head.strip()})" if ok else td.short_path(root, home))
+    if not done and not ignored:
+        return False, "Nothing to commit: its files are gone, and git's last commit has them gone too"
     if not done:
         return False, "Nothing to commit: git ignores " + ("its file" if ignored == 1 else f"all {ignored} of its files")
     n = sum(len(p) for p in by_repo.values())
     left = f" (left out {ignored} file{'s' if ignored != 1 else ''} git ignores)" if ignored else ""
     return True, f"Committed {n} file{'s' if n != 1 else ''} in " + ", ".join(done) + left
+
+
+def listed(root, command, paths, *options):
+    """Those of paths a git command that lists files (ls-files: its index's, ls-tree) knows."""
+    return set(git(root, command, *options, "-z", "--", *paths)[1].split("\0"))
 
 
 def last_line(text):

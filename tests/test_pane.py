@@ -3745,6 +3745,34 @@ class ReviewTests(PaneFixture):
         self.assertEqual(answer, {"ok": False, "message": "None of its files is in a git repository"})
 
     @unittest.skipUnless(HAVE_GIT, "needs git")
+    def test_commit_after_git_took_a_file_out(self):
+        # (git add refuses a file neither on disk nor in its index: nothing at all was committed)
+        self.git("mv", "-f", "a.py", "moved.py")
+        answer = self.cli("--commit", SID, "--message", "Move a.py")
+        self.assertTrue(answer["ok"], answer)
+        self.assertRegex(answer["message"], r"^Committed 2 files in ")
+        self.assertEqual(self.git("show", "--name-status", "--format=", "HEAD").split(), ["D", "a.py", "A", "new.py"])
+        self.assertIn("AM moved.py", self.git("status", "--porcelain"))   # (not the chat's: as it was)
+        # … nor once a commit has it gone
+        write(self.folder / "new.py", "z = 1\n")
+        answer = self.cli("--commit", SID, "--message", "Set z to 1")
+        self.assertRegex(answer["message"], r"^Committed 1 file in ")
+        self.assertEqual(self.git("show", "--name-status", "--format=", "HEAD").split(), ["M", "new.py"])
+        self.assertEqual(self.cli("--commit", SID, "--message", "Gone", "--file", str(self.folder / "a.py")),
+                         {"ok": False, "message": "Nothing to commit: its files are gone, and git's last commit has them gone too"})
+
+    @unittest.skipUnless(HAVE_GIT, "needs git")
+    def test_commit_through_a_linked_folder(self):
+        # (~/work a link to another disk: git names its repository by the real folder)
+        link = self.home / "linked"
+        link.symlink_to(self.folder)
+        files = [{"path": str(link / name)} for name in ("a.py", "new.py")]
+        with mock.patch.object(pane, "chat_review", return_value={"ok": True, "files": files}):
+            ok, message = pane.commit(self.home, [], SID, "Set x to 3")
+        self.assertTrue(ok, message)
+        self.assertEqual(self.git("show", "--name-only", "--format=", "HEAD").split(), ["a.py", "new.py"])
+
+    @unittest.skipUnless(HAVE_GIT, "needs git")
     def test_commit_only_its_files(self):
         answer = self.cli("--commit", SID, "--message", "Set x to 3\n\nAnd new.py.")
         self.assertTrue(answer["ok"], answer)
