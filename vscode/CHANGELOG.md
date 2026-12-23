@@ -104,6 +104,8 @@
 
 ### Fixed
 
+- *While you were away* no longer names a chat you've already opened, in any VS Code window or the app, since it began to
+  need you or finished. As you open or answer the ones it names, they leave its card at the top of the view
 - A shared chat Claude copied on one account (its terminal was closed there) stays the chat it is on the others: the
   original left the lists, lost its star and Keep Going, and went to the Trash with the copy. It also left the lists
   when you kept it only on its first account again.

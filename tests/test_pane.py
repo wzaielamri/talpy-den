@@ -5168,8 +5168,11 @@ class AwayTests(PaneFixture):
         new = "7e3f9c80-2f6b-4cad-9c73-3b4f5e6d7e8c"
         td.seen_moved(self.cache, {SID: new})
         self.assertEqual((td.seen_mark(self.cache, SID), td.seen_mark(self.cache, new)), (0, 1000))
-        # deleted: gone (a host's of that id stays)
+        # deleted: gone (a host's of that id stays), and so is when you last opened it (the app and VS Code write that)
+        opened = Path(self.cache) / td.OPENED
+        opened.write_text(json.dumps({"chats": {new: 5, td.review_key(new, "gpu"): 6}}))
         td.forget_seen(self.cache, [new, "not an id"])
+        self.assertEqual(json.loads(opened.read_text()), {"chats": {td.review_key(new, "gpu"): 6}})
         self.assertEqual(td.load_seen(self.cache), {other: 2000, td.review_key(SID, "gpu"): 3000})
         # the newest SEEN_MAX kept
         with mock.patch.object(td, "SEEN_MAX", 2):

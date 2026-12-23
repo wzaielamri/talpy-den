@@ -15411,6 +15411,8 @@ def forget_sides(cache_root, chat, host=""):
 # newest SEEN_MAX; a chat deleted, its mark goes; moved, it goes along.
 SEEN = "seen.json"
 SEEN_MAX = 500
+# When you last had each chat in front of you, by the same keys: core/src/openedChats.ts writes it (the app and VS Code)
+OPENED = "opened.json"
 
 
 def load_seen(cache_root):
@@ -15461,12 +15463,26 @@ def mark_seen(cache_root, chat, host, at):
 
 
 def forget_seen(cache_root, chats, host=""):
-    """Deleted chats' marks go."""
+    """Deleted chats' marks go, here and in OPENED."""
     keys = {review_key(c, host) for c in chats if isinstance(c, str) and valid_id(c)}
-    if not keys or not any(k in keys for k in load_seen(cache_root)):
+    if not keys:
+        return
+    forget_opened(cache_root, keys)
+    if not any(k in keys for k in load_seen(cache_root)):
         return
     try:
         change_seen(cache_root, lambda marks: [marks.pop(k) for k in keys if k in marks] != [])
+    except OSError:
+        pass
+
+
+def forget_opened(cache_root, keys):
+    data = own_json(Path(cache_root) / OPENED)
+    chats = data.get("chats") if isinstance(data, dict) else None
+    if not isinstance(chats, dict) or not any(k in chats for k in keys):
+        return
+    try:
+        write_json_atomic(Path(cache_root) / OPENED, {"chats": {k: v for k, v in chats.items() if k not in keys}}, private=True)
     except OSError:
         pass
 

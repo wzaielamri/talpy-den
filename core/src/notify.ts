@@ -721,7 +721,7 @@ export class Notifier implements Disposable {
   }
 
   // What happened while you were away, in one notification (the app's after APP_DIGEST_WAIT_MS, if it leads then)
-  digest(d: Digest, showView: () => void): void {
+  digest(d: Omit<Digest, "without">, showView: () => void): void {
     if (this.isApp) {
       clearTimeout(this.digestTimer);
       this.digestTimer = setTimeout(() => {
@@ -734,7 +734,15 @@ export class Notifier implements Disposable {
     this.showDigest(d, showView);
   }
 
-  private showDigest(d: Digest, showView: () => void): void {
+  // The digest names no chat you haven't been at by now: its notification is taken back, shown or still waiting to be
+  // (VS Code can't take back its own: it hides by itself)
+  digestGone(): void {
+    clearTimeout(this.digestTimer);
+    this.digestTimer = undefined;
+    this.host.withdraw?.(DIGEST_KEY);
+  }
+
+  private showDigest(d: Omit<Digest, "without">, showView: () => void): void {
     if (!this.isLeader()) return;
     const action = d.first ? `Open ${d.first.session.name}` : "Show Chats";
     const show = this.noticeShower({ key: DIGEST_KEY, kind: "digest", session: d.first?.session ?? null }, null, "info");

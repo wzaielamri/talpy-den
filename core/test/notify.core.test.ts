@@ -1074,6 +1074,34 @@ test("the pose follows the kind, and showPet off gives the app's icon", async ()
   }
 });
 
+// Every chat the away digest names opened by now (Dashboard.trimDigest): its notification is taken back, and one still
+// waiting to be shown never is; VS Code can't take its toast back (nothing is asked of it)
+test("the away digest's notification goes once it names no chat you haven't opened", () => {
+  const digest = { away: 3720000, title: "While you were away (1h 2m)", lines: [], message: "While you were away (1h 2m): Finished: fix-tests", first: null };
+  const { fake, notifier } = appNotifier();
+  const code = setup();
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    notifier.digest(digest, () => undefined);
+    notifier.digestGone();
+    mock.timers.tick(2000);
+    assert.equal(fake.notices.length, 0, "opened before it showed: it never does");
+    notifier.digest(digest, () => undefined);
+    mock.timers.tick(1000);
+    assert.equal(fake.notices.length, 1);
+    fake.withdrawn.length = 0;
+    notifier.digestGone();
+    assert.deepEqual(fake.withdrawn, ["away-digest"]);
+    code.notifier.digest(digest, () => undefined);
+    code.notifier.digestGone();
+    assert.equal(code.fake.recorded.messages.length, 1);
+  } finally {
+    mock.timers.reset();
+    notifier.dispose();
+    code.notifier.dispose();
+  }
+});
+
 // A guard (green before the desktop's touches came): VS Code's host has no notice, so its toasts are as they were, a
 // chat's and the digest's, and settle asks nothing of it
 test("VS Code's host: toasts as before", () => {

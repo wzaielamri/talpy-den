@@ -11,7 +11,7 @@ import { readNote, writeOver } from "./cacheFile";
 import type { Disposable } from "./events";
 import type { HostServices } from "./host";
 import { cacheDir } from "./settings";
-import { duration, hostLabel, markIdOf, needsYou } from "./shared/model";
+import { duration, hostLabel, markIdOf, needsYou, trackKey } from "./shared/model";
 import type { Group, Session, Stop } from "./shared/types";
 import type { Changes, PetEvent } from "./transitions";
 
@@ -24,11 +24,24 @@ export interface Digest {
   lines: string[];
   message: string; // all of it on one line, for a notification
   first: { session: Session; host?: string } | null; // the chat waiting longest, to open
+  without(gone: (chat: Told) => boolean): Digest | null; // the same, those chats left out; null: nothing is left
+}
+
+// A chat a digest names: its row as tracked (id), itself as Talpy Den's marks have it (chat: markIdOf), and since when it
+// needs you (waits), or when it ended
+export interface Told {
+  id: string;
+  chat: string;
+  host?: string;
+  at: number;
+  waits: boolean;
 }
 
 interface Happened {
   at: number;
   id: string;
+  chat: string;
+  host?: string;
   kind: "finished" | "failed" | "stopped" | Stop["kind"];
   name: string;
 }
@@ -38,14 +51,20 @@ function names(list: string[]): string {
   return list.slice(0, LISTED).join(", ") + (more > 0 ? ` +${more}` : "");
 }
 
-// The digest of an absence, or null when nothing happened that you'd want to hear about. quiet: Notify me is off for
-// that chat (of host, an SSH host's): it isn't said to wait for you (what it finished isn't noted: AwayTracker.note)
+// The digest of an absence, or null when nothing happened that you'd want to hear about. leftOut: a chat (of host, an SSH
+// host's) it says nothing of: Notify me is off for it, or you've opened it since at (when it began to need you, or ended)
 export function digestOf(away: number, happened: Happened[], resets: string[], groups: Group[], now: number,
-                         quiet?: (chatId: string, host?: string) => boolean): Digest | null {
-  const waiting: { session: Session; host?: string }[] = [];
+                         leftOut?: (chatId: string, host: string | undefined, at: number) => boolean): Digest | null {
+  const waiting: Waiting[] = [];
   for (const g of groups)
-    for (const s of g.sessions) if (needsYou(s) && !quiet?.(markIdOf(s), g.host)) waiting.push({ session: s, host: g.host });
+    for (const s of g.sessions) if (needsYou(s) && !leftOut?.(markIdOf(s), g.host, s.since ?? now)) waiting.push({ session: s, host: g.host });
   waiting.sort((a, b) => (a.session.since ?? now) - (b.session.since ?? now));
+  return summedUp(away, waiting, leftOut ? happened.filter((h) => !leftOut(h.chat, h.host, h.at)) : happened, resets, now);
+}
+
+interface Waiting { session: Session; host?: string }
+
+function summedUp(away: number, waiting: Waiting[], happened: Happened[], resets: string[], now: number): Digest | null {
   // each chat once, as it last ended (a usage limit that showed a poll after
   // its turn ended comes after the "finished")
   const last = new Map<string, Happened>();
@@ -78,7 +97,11 @@ export function digestOf(away: number, happened: Happened[], resets: string[], g
   if (old.length) parts.push(`Needs a Claude update: ${names(old)}`);
   for (const r of [...new Set(resets)]) parts.push(r);
   const title = `While you were away (${duration(away)})`;
-  return { away, title, lines: parts, message: `${title}: ${parts.join(" · ")}`, first: waiting[0] ?? null };
+  return { away, title, lines: parts, message: `${title}: ${parts.join(" · ")}`, first: waiting[0] ?? null,
+    without: (gone) => summedUp(
+      away,
+      waiting.filter((w) => !gone({ id: trackKey(w.session, w.host), chat: markIdOf(w.session), host: w.host, at: w.session.since ?? now, waits: true })),
+      happened.filter((h) => !gone({ id: h.id, chat: h.chat, host: h.host, at: h.at, waits: false })), resets, now) };
 }
 
 // What happened while this window wasn't in use
@@ -107,15 +130,15 @@ export class AwayTracker {
       if (f.session.entrypoint === "acp" && !agents) continue;
       const kind =
         f.stop || (f.session.reason === "failed" ? "failed" : f.session.reason === "stopped" ? "stopped" : "finished");
-      this.happened.push({ at: f.at, id: f.id, kind, name: f.session.name });
+      this.happened.push({ at: f.at, id: f.id, chat: markIdOf(f.session), host: f.host, kind, name: f.session.name });
     }
     for (const r of resets) if (r.kind === "reset") this.resets.push({ at: now, text: r.text.replace(/!+$/, "") });
   }
 
   // Back: the digest of the absence, counted from when any VS Code window was
   // last in use (lastUse), if it lasted at least minMs and something happened
-  // (quiet: a chat with Notify me off, digestOf)
-  back(now: number, lastUse: number, groups: Group[], minMs: number, quiet?: (chatId: string, host?: string) => boolean): Digest | null {
+  // (leftOut: a chat it says nothing of, digestOf)
+  back(now: number, lastUse: number, groups: Group[], minMs: number, leftOut?: (chatId: string, host: string | undefined, at: number) => boolean): Digest | null {
     const since = Math.max(this.sinceMs ?? now, lastUse);
     const happened = this.happened.filter((h) => h.at >= since);
     const resets = this.resets.filter((r) => r.at >= since).map((r) => r.text);
@@ -123,7 +146,7 @@ export class AwayTracker {
     this.happened = [];
     this.resets = [];
     if (now - since < minMs) return null;
-    return digestOf(now - since, happened, resets, groups, now, quiet);
+    return digestOf(now - since, happened, resets, groups, now, leftOut);
   }
 }
 

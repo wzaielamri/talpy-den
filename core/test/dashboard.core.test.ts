@@ -25,6 +25,7 @@ import { OTHER_BUILD } from "../src/actions";
 import { Dashboard, demoStepMs, keeperName } from "../src/dashboard";
 import { Emitter } from "../src/events";
 import { Notifier } from "../src/notify";
+import { OpenedChats } from "../src/openedChats";
 import type { Notice, Notices } from "../src/platform/linux/notifications";
 import { AgentNotices } from "../src/service/agentNotices";
 import { demoState } from "../src/shared/demo";
@@ -898,7 +899,7 @@ test("coming back, the away digest leaves out a quiet chat that waits for you", 
   fake.values.set("sshHosts", ["lab"]); // (a host picked: the view lists it)
   const dash = new Dashboard(fake, editor, {} as Backend, notifier);
   const priv = dash as unknown as {
-    status: Status; hosts: Map<string, HostState>; digest: { lines: string[] } | null;
+    status: Status; hosts: Map<string, HostState>; digest: { card: { lines: string[] } } | null;
     away: { tracker: { leave(now: number): void } }; cameBack(now: number, lastUse: number): void;
   };
   priv.status = statusOf(NOW, [rowOf("quiet", "waiting", NOW), rowOf("loud", "waiting", NOW + MIN), rowOf("twin", "waiting", NOW + 2 * MIN)],
@@ -909,9 +910,122 @@ test("coming back, the away digest leaves out a quiet chat that waits for you", 
     priv.cameBack(NOW + 2 * HOUR, 0);
     const lines = ["Needs you: loud (waiting 1h 59m)", "Needs you: twin · lab (waiting 1h 56m)"];
     assert.deepEqual(digests.map((d) => d.lines), [lines], "its notification");
-    assert.deepEqual(priv.digest?.lines, lines, "its card");
+    assert.deepEqual(priv.digest?.card.lines, lines, "its card");
   } finally {
     dash.dispose();
+  }
+});
+
+// The chats you opened since they began to need you, or finished, in this window or another (VS Code's and the app's share
+// opened.json): the digest says nothing of them; opened as its card shows, or no longer waiting, they leave it, and with
+// none left the card goes and its notification is taken back
+const digestWorld = () => {
+  const cache = fs.mkdtempSync(path.join(home, "digest-"));
+  const digests: string[][] = [];
+  let gone = 0;
+  const notifier = { handle() {}, isLeader: () => true, digest: (d: { lines: string[] }) => void digests.push(d.lines), digestGone: () => void gone++ } as unknown as Notifier;
+  const make = (): { dash: Dashboard; fake: FakeHost } => {
+    const { fake, editor } = setup();
+    fake.environment.variables.XDG_CACHE_HOME = cache;
+    fake.values.set("sshHosts", ["lab"]);
+    return { dash: new Dashboard(fake, editor, {} as Backend, notifier), fake };
+  };
+  const priv = (dash: Dashboard) => dash as unknown as {
+    status: Status; hosts: Map<string, HostState>; away: { tracker: { leave(now: number): void } };
+    cameBack(now: number, lastUse: number): void; react(c: Partial<Changes>, resets: never[]): void;
+  };
+  return { digests, gone: () => gone, make, priv };
+};
+const finishedOf = (s: Session, at: number, host?: string) => ({ id: petKeyOf(s, host), session: s, ...(host ? { host } : {}), took: 5 * MIN, at, stop: "" as const });
+const changesOf = (c: Partial<Changes>): Changes => ({ notices: [], petEvents: [], sound: "", finished: [], ...c });
+
+test("coming back, the away digest leaves out the chats you opened since, here or in another window", () => {
+  mock.timers.enable({ apis: ["Date"], now: NOW });
+  const w = digestWorld();
+  const here = w.make().dash;
+  const other = w.make().dash; // (another window's: the app's, say)
+  try {
+    const rows = [rowOf("seen", "waiting", NOW + MIN), rowOf("again", "waiting", NOW + 30 * MIN), rowOf("ask", "waiting", NOW + 2 * MIN), rowOf("done", "idle", NOW + 3 * MIN), rowOf("built", "idle", NOW + 4 * MIN)];
+    const there = rowOf("seen", "waiting", NOW + 5 * MIN); // (the same id on a host: another chat)
+    w.priv(here).status = statusOf(NOW, rows);
+    w.priv(here).hosts.set("lab", lab(statusOf(NOW, [there])));
+    w.priv(here).away.tracker.leave(NOW);
+    w.priv(here).react(changesOf({ finished: [finishedOf(rows[3], NOW + 3 * MIN), finishedOf(rows[4], NOW + 4 * MIN)] }), []);
+    mock.timers.setTime(NOW + 10 * MIN);
+    for (const s of [rows[0], rows[1], rows[3]]) other.opened(chatRefOf(s));
+    mock.timers.setTime(NOW + HOUR);
+    w.priv(here).cameBack(NOW + HOUR, 0);
+    const lines = ["Needs you: ask (waiting 58m)", "Needs you: seen · lab (waiting 55m)", "Needs you: again (waiting 30m)", "Finished: built"];
+    assert.deepEqual(w.digests, [lines], "opened since it began to need you, or finished: not named; asking anew since: named");
+    assert.deepEqual(here.state().digest?.lines, lines, "its card");
+    assert.equal(here.state().digest?.first?.name, "ask");
+
+    // each one opened, here or there, leaves the card; what no longer waits too
+    here.opened(chatRefOf(rows[2]));
+    assert.deepEqual(here.state().digest?.lines, lines.slice(1), "opened here");
+    assert.equal(here.state().digest?.first?.host, "lab", "the button opens the next that waits");
+    other.opened(chatRefOf(there, "lab"));
+    w.priv(here).react(changesOf({}), []);
+    assert.deepEqual(here.state().digest?.lines, lines.slice(2), "opened in the other window: at the next check");
+    w.priv(here).status = statusOf(NOW, rows.map((s) => (s === rows[1] ? rowOf("again", "working", NOW + HOUR) : s)));
+    w.priv(here).react(changesOf({}), []);
+    assert.deepEqual(here.state().digest?.lines, ["Finished: built"], "answered");
+    assert.equal(w.gone(), 0, "its notification stays while it has one left");
+    here.opened(chatRefOf(rows[4]));
+    assert.equal(here.state().digest, null, "none left: the card goes");
+    assert.equal(w.gone(), 1, "and its notification");
+  } finally {
+    here.dispose();
+    other.dispose();
+    mock.timers.reset();
+  }
+});
+
+test("a chat shown in the window you use as it begins to need you counts as opened; one only shown doesn't", () => {
+  mock.timers.enable({ apis: ["Date"], now: NOW });
+  const w = digestWorld();
+  const { dash: app, fake: window } = w.make(); // (its window has the chat shown)
+  const code = w.make().dash;
+  const open = (s: Session) => app.setOpenChats([{ host: "", chatId: s.chatId!, key: s.key, name: s.name, cwd: s.cwd, cwdShort: s.cwdShort, profileDir: s.profileDir! }]);
+  try {
+    const row = rowOf("front", "waiting", NOW + 10 * MIN);
+    const away = rowOf("left", "waiting", NOW + 20 * MIN);
+    app.lookingAt = () => true;
+    open(row);
+    window.setFocused(true);
+    mock.timers.setTime(NOW + 10 * MIN + 2000);
+    w.priv(app).react(changesOf({ waited: [petKeyOf(row)] }), []);
+    window.setFocused(false); // (you leave, another chat shown)
+    open(away);
+    mock.timers.setTime(NOW + 20 * MIN + 2000);
+    w.priv(app).react(changesOf({ waited: [petKeyOf(away)] }), []);
+    w.priv(code).status = statusOf(NOW, [row, away]);
+    w.priv(code).away.tracker.leave(NOW);
+    w.priv(code).cameBack(NOW + HOUR, 0);
+    assert.deepEqual(w.digests, [["Needs you: left (waiting 40m)"]]);
+  } finally {
+    app.dispose();
+    code.dispose();
+    mock.timers.reset();
+  }
+});
+
+test("opened.json: the newest 500, only yours to read; one that isn't as written counts for nothing", () => {
+  const dir = fs.mkdtempSync(path.join(home, "opened-"));
+  const file = path.join(dir, "talpy-den", "opened.json");
+  const mine = new OpenedChats({ XDG_CACHE_HOME: dir });
+  for (let i = 0; i < 510; i += 10) mine.note(Array.from({ length: 10 }, (_, k) => `c${i + k}`), NOW + i);
+  const kept = JSON.parse(fs.readFileSync(file, "utf8")).chats as Record<string, number>;
+  assert.equal(Object.keys(kept).length, 500);
+  assert.equal(kept.c9, undefined, "the oldest go");
+  assert.equal(kept.c509, NOW + 500);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  // (another window's come in; a mark never goes back)
+  new OpenedChats({ XDG_CACHE_HOME: dir }).note(["c509", "new"], NOW);
+  assert.deepEqual([mine.all().get("c509"), mine.all().get("new")], [NOW + 500, undefined], "older than the 500 kept: not kept");
+  for (const text of ["[]", "{", '{"chats":[1]}', '{"chats":{"a":"x","b":-1,"c":null}}', "null"]) {
+    fs.writeFileSync(file, text);
+    assert.equal(new OpenedChats({ XDG_CACHE_HOME: dir }).all().size, 0, text);
   }
 });
 

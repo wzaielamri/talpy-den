@@ -13,7 +13,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { CLAUDE_CODE, isAcp, registryIdOf, type AcpAgentId, type AgentId } from "./agents";
-import { AwayWatch } from "./away";
+import { AwayWatch, type Digest } from "./away";
 import type { AcpHost, HostEvent } from "./agents/acp/host";
 import { CONSENT_FILE, OPTIONS_FILE, recordsPath, stateDirOf } from "./agents/acp/recordsPath";
 import type { AgentRules } from "./agents/acp/rules";
@@ -39,6 +39,7 @@ import { foldersOf, withAgentChats, type ProjectChat } from "./shared/projects";
 import { chatRef, noLinks } from "./notify";
 import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
 import { oldestAsk, type OldestAsk } from "./oldest";
+import { OpenedChats, openedKey, openedSince } from "./openedChats";
 import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermissionAsk, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, RuleNote, RuleWait, Status, ViewState, WeekRecap, WeekSpan, FoundChat } from "./shared/types";
 import type { WeekRuleAsk } from "./shared/week";
 import { mergeChanges, TransitionTracker, type Changes, type PetEvent } from "./transitions";
@@ -50,6 +51,7 @@ const HIDDEN_POLL_MS = 10000;
 const UNSEEN_QUIET_MS = 5 * 60_000;
 const LIVE_WORKING_MS = 6000; // watched, a chat works, live mode (or the window isn't focused)
 const DIGEST_SHOWN_MS = 60 * 60000; // the away card stays this long, unless closed
+const cardOf = (d: Digest, at: number): DigestCard => ({ title: d.title, lines: d.lines, at, first: d.first && chatRef(d.first.session, d.first.host) });
 const DEMO_STEP_MS = 8000; // (TALPY_DEN_DEMO_STEP_MS in the window's environment: a test's own pace, demoStepMs)
 const MESSAGE_MS = { error: 10000, info: 12000 };
 const PHONE_MS = 60000; // a text to the phone (jump.py: kdeconnect-cli takes up to 10 s for each list, 15 s a ping)
@@ -167,7 +169,9 @@ export class Dashboard implements Disposable {
   chatPlace: () => "sideBar" | "tab" | null = () => null;
   private away: AwayWatch;
   private phone: Phone; // (while you're away: phone.ts, the app's session only)
-  private digest: DigestCard | null = null;
+  private digest: { card: DigestCard; told: Digest } | null = null;
+  private readonly openedChats: OpenedChats; // (which chats you've been at, in any window)
+  private inFrontAt = ""; // (the chats in front of you, as last noted there)
   private readonly onStateEmitter = new Emitter<ViewState>();
   private readonly onUnseenEmitter = new Emitter<void>();
   // (what finished unseen changed: the Activity Bar badge's count; or what began to need you unseen: the tray's blink)
@@ -224,6 +228,7 @@ export class Dashboard implements Disposable {
     this.watchAs = watchName(host.environment.sessionId);
     this.windowHost = this.windowHostNow();
     this.polledWith = this.pollSettings();
+    this.openedChats = new OpenedChats(host.environment.variables);
     this.away = new AwayWatch(host, (now, lastUse) => this.cameBack(now, lastUse));
     this.phone = new Phone((text, device) => this.sendToPhone(text, device), (message) => this.host.log.warn(message));
     this.live = new LiveWatch(
@@ -248,6 +253,7 @@ export class Dashboard implements Disposable {
         const focused = this.host.focus.focused;
         if (this.looking) this.clearUnseen();
         else this.seenInFront();
+        this.noteInFront();
         // (the old-chats settings follow a choice made on Plasma or GNOME meanwhile: once a minute at most)
         if (focused && Date.now() - this.oldChatsSyncedAt > 60000) {
           this.oldChatsSyncedAt = Date.now();
@@ -1175,6 +1181,9 @@ export class Dashboard implements Disposable {
       const agents = !this.demo && changes.finished.some((f) => f.session.entrypoint === "acp") && this.notifier.isLeader();
       this.away.tracker.note(changes, resets, now, agents);
       this.noteUnseen(changes);
+      // (one in front of you began to need you, or finished: you're at it)
+      if (changes.finished.length || changes.waited?.length) this.noteInFront(true);
+      if (this.digest && now - this.digest.card.at < DIGEST_SHOWN_MS) this.trimDigest();
       if (!this.demo) {
         this.notifier.handle(changes, { holdDone: this.holdingBack(now) });
         // (a waiting notification whose chat no longer waits, closed: a host's with withdraw only, the app's)
@@ -1301,7 +1310,24 @@ export class Dashboard implements Disposable {
   opened(chat: ChatRef): void {
     const id = trackKey(chat, chat.host);
     this.seen(id);
+    if (this.demoPhase === null) this.openedChats.note([openedKey(chat, chat.host)], Date.now());
     if (this.finishedUnopened.delete(id)) this.emit();
+    this.trimDigest();
+  }
+
+  // The chats in front of you (Talpy Chats shown, in the window you use) are noted as opened (openedChats.ts): as they
+  // come there, and again (anew) as one begins to need you or finishes there
+  private noteInFront(anew = false): void {
+    const focus = this.host.focus;
+    if (this.demoPhase !== null || !focus.focused || !focus.inUse) return void (this.inFrontAt = "");
+    const keys = this.openChats.filter((o) => this.lookingAt(trackKey({ ...o, sessionId: o.chatId }, o.host || undefined)))
+      .map((o) => openedKey({ ...o, sessionId: o.chatId }, o.host));
+    const now = keys.join("\n");
+    if (now === this.inFrontAt && !anew) return;
+    this.inFrontAt = now;
+    if (!keys.length) return;
+    this.openedChats.note(keys, Date.now());
+    this.trimDigest();
   }
 
   // The finished chats you haven't opened (newest first); one that works
@@ -1403,13 +1429,30 @@ export class Dashboard implements Disposable {
   // Back at VS Code after a while: what happened, in one notification
   private cameBack(now: number, lastUse: number): void {
     const st = this.state();
+    this.noteInFront(); // (the chat you come back to is in front of you)
+    const opened = this.openedChats.all();
+    // (it says nothing of a chat with Notify me off, nor of one you've opened since, here or in another window)
     const digest = this.away.tracker.back(now, lastUse, allGroups(st.status, st.hosts), this.settings.awayMinutes() * 60000,
-                                          (chat, host) => !chatMark(st.status, chat, host).notify);
+                                          (chat, host, at) => !chatMark(st.status, chat, host).notify || openedSince(opened, chat, host, at));
     if (!digest || this.demo || !this.settings.awayDigest()) return;
     // a card in the view; a notification too, unless notifications are off
-    this.digest = { title: digest.title, lines: digest.lines, at: now, first: digest.first ? chatRef(digest.first.session, digest.first.host) : null };
+    this.digest = { card: cardOf(digest, now), told: digest };
     if (this.settings.notifyWaiting() || this.settings.notifyDone())
       this.notifier.digest(digest, () => void this.host.showView());
+    this.emit();
+  }
+
+  // The digest leaves out the chats you've opened since, here or in another window, and those that need you no more; with
+  // none left its card goes, and its notification
+  private trimDigest(): void {
+    if (!this.digest) return;
+    const { card, told } = this.digest;
+    const opened = this.openedChats.all();
+    const waiting = this.waitingNow();
+    const left = told.without((c) => openedSince(opened, c.chat, c.host, c.at) || (c.waits && !waiting.has(c.id)));
+    if (left?.message === told.message) return;
+    this.digest = left && { card: cardOf(left, card.at), told: left };
+    if (!left) this.notifier.digestGone();
     this.emit();
   }
 
@@ -1771,6 +1814,7 @@ export class Dashboard implements Disposable {
     const word = (o: OpenChat) => `${o.host}|${o.chatId}|${o.key}|${o.name}|${o.cwd}|${o.profileDir}|${o.openCommand ?? ""}|${!!o.closed}`;
     if (open.length === this.openChats.length && open.every((o, i) => word(o) === word(this.openChats[i]))) return;
     this.openChats = open;
+    this.noteInFront();
     this.emit();
   }
 
@@ -1908,7 +1952,7 @@ export class Dashboard implements Disposable {
       claudeCode: this.claudeCodeInfo(),
       actionError: this.actionError,
       actionInfo: this.actionInfo,
-      digest: this.digest && now - this.digest.at < DIGEST_SHOWN_MS ? this.digest : null,
+      digest: this.digest && now - this.digest.card.at < DIGEST_SHOWN_MS ? this.digest.card : null,
       now,
       live: this.liveViews,
       finished: this.finishedNow(shown.status, shown.hosts),
