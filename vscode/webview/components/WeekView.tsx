@@ -314,7 +314,7 @@ function ShareCard({ recap, onClose }: { recap: WeekRecap; onClose: () => void }
   return (
     <div class="week-share" role="dialog" aria-label="Share as a picture">
       <canvas ref={canvas} class="week-share-card" />
-      <label class="small"><input type="checkbox" checked={names} onChange={(e) => setNames((e.target as HTMLInputElement).checked)} /> Name the projects on it</label>
+      <label class="check-line small"><input type="checkbox" checked={names} onChange={(e) => setNames((e.target as HTMLInputElement).checked)} />Name the projects on it</label>
       <div class="ask-buttons">
         <button type="button" class="btn" onClick={() => send("save")}>Save</button>
         <button type="button" class="btn secondary" onClick={() => send("copy")}>Copy</button>

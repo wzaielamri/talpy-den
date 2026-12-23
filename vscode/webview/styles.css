@@ -202,6 +202,58 @@ code {
   color: inherit; /* (VS Code gives code the colour that goes with another ground, white in High Contrast Light) */
 }
 
+/* A checkbox and a radio button, in the theme's colours (as a list's to pick from, .quick-input-check; Settings' own are
+   VS Code's, .setting-value-checkbox); a place's own rules, its margin, win over these */
+:where(input[type="checkbox"]:not(.setting-value-checkbox), input[type="radio"]) {
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid var(--vscode-checkbox-border, var(--vscode-input-border, #6b6b6b));
+  border-radius: 3px;
+  background: var(--vscode-checkbox-background, var(--vscode-input-background, #3c3c3c));
+  color: var(--vscode-checkbox-foreground, var(--td-fg));
+  font: inherit;
+  vertical-align: -3px;
+  cursor: pointer;
+  appearance: none;
+}
+
+:where(input[type="radio"]) {
+  border-radius: 50%;
+}
+
+input[type="checkbox"]:not(.setting-value-checkbox):checked::before {
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  rotate: 45deg;
+}
+
+input[type="radio"]:checked::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+input:is([type="checkbox"], [type="radio"]):focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+  outline-offset: 1px;
+}
+
+input:is([type="checkbox"], [type="radio"]):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .app {
   padding-bottom: 12px;
   container: cs / inline-size;
@@ -4370,8 +4422,9 @@ span.cv-unmarked {
   cursor: pointer;
 }
 
+/* (in the middle of its first line) */
 .ask-option > input {
-  margin: 2px 0 0;
+  margin-top: max(0px, (1lh - 16px) / 2);
 }
 
 .ask-option-desc {
@@ -7766,7 +7819,8 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   border: 1px solid var(--vscode-dropdown-border, transparent);
 }
 
-.move-keep {
+/* a checkbox and its words, on one line */
+.check-line {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -7774,7 +7828,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 }
 
 .move-note {
-  margin-left: 1.6em;
+  margin-left: 22px; /* (under the words) */
 }
 
 .move-warn {
@@ -10301,11 +10355,6 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
   background: var(--vscode-settings-checkboxBackground, var(--vscode-checkbox-background, #3c3c3c));
   cursor: pointer;
   appearance: none;
-}
-
-.setting-value-checkbox:focus-visible {
-  outline: 1px solid var(--vscode-focusBorder, #0078d4);
-  outline-offset: 1px;
 }
 
 .setting-checkbox .icon {

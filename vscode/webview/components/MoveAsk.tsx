@@ -85,7 +85,7 @@ export function MoveAsk({ itemKey, li }: { itemKey: string; li?: boolean }) {
       {picked && r.targetShort ? <div class="small muted">It goes to {r.targetShort}.</div> : null}
       {picked && !r.back && !r.setting ? (
         <>
-          <label class="move-keep small">
+          <label class="check-line small">
             <input type="checkbox" checked={a.keepThere} onChange={(e) => moveAsk.set({ ...a, keepThere: (e.target as HTMLInputElement).checked })} />
             Keep this project's new plans there too
           </label>
