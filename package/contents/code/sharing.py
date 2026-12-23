@@ -1161,7 +1161,7 @@ def add_plans_setting(path):
             raise ValueError(f"{os.path.basename(path)} isn't a JSON object: left it as it is")
     data[td.PLANS_SETTING] = td.PROJECT_PLANS_DIR
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    td.write_atomic(path, (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    td.write_atomic(path, td.settings_json(data))
 
 
 def place(src, dest):

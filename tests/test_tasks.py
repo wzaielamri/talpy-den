@@ -574,6 +574,18 @@ class RowTests(Fixture):
         self.assertTrue(now["wrote1"] and now["wrote2"] and now["projects"][str(folder)]["hasTrustDialogAccepted"])
         self.assertEqual([f.name for f in account.parent.glob("*.tmp")], [])
 
+    def test_a_settings_file_with_half_an_emoji_in_it_is_written_too(self):
+        # (Claude cuts texts by UTF-16 units, and JSON takes the half as an escape; UTF-8 can't hold it)
+        import sharing
+        import week
+        path, half = self.home / ".claude-work/settings.json", {"cut": "half \ud83d", "é": "ü"}
+        for put in (td.write_claude_settings, week.write_settings, lambda path, data: sharing.add_plans_setting(str(path))):
+            path.write_text(json.dumps(half))
+            put(path, half)
+            self.assertEqual({k: v for k, v in json.loads(path.read_text()).items() if k in half}, half)
+        week.write_settings(path, {"é": "ü"})
+        self.assertIn('"é": "ü"', path.read_text())
+
     def test_a_worktree_is_trusted_when_its_repository_is(self):
         # Claude keeps a worktree's trust under the repository it belongs to
         # (a chat that went on in one of its own, .claude/worktrees/x): its

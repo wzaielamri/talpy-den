@@ -349,6 +349,16 @@ def file_stamp(path):
         return None
 
 
+def settings_json(data):
+    """data as the bytes of a settings file of Claude's, letters as they are.
+    One with half an emoji in it (Claude cuts texts so, and writes the half
+    as JSON's escape), which UTF-8 can't hold: every letter as an escape."""
+    try:
+        return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    except UnicodeEncodeError:
+        return (json.dumps(data, indent=2) + "\n").encode("ascii")
+
+
 def write_claude_settings(path, data, was=False):
     """Write one of Claude's settings.json in one go (the real file, not a
     link to it: what it points to stays one), keeping its mode; its folder
@@ -359,7 +369,7 @@ def write_claude_settings(path, data, was=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.talpy-den.tmp")
     try:
-        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        tmp.write_bytes(settings_json(data))
         if path.exists():
             import shutil
             shutil.copymode(str(path), str(tmp))

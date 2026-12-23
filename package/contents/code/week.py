@@ -2689,7 +2689,7 @@ def write_settings(path, data, was=False):
     path = Path(os.path.realpath(str(path)))  # (a link stays a link: its file changes)
     path.parent.mkdir(parents=True, exist_ok=True)
     # (who may read it stays as it was; through a new file no link was put at: a project's folder is its repo's)
-    raw = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    raw = td.settings_json(data)
     if was is not False and td.file_stamp(path) != was:
         return False
     td.write_atomic(path, raw)
