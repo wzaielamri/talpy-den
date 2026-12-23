@@ -1758,9 +1758,11 @@ export function isReply(text: string): boolean {
 // The chips for a turn that's over: Claude's own guess at your reply (predicted: a background
 // chat's), then Claude's question's (more options than fit: the ones it recommends, then the first
 // ones, in their order), then your usual replies after a turn that ended so, each once and none you
-// hid; at most CHIPS_MAX. Claude's guess and its question's choices are never a command (isReply)
+// hid; at most CHIPS_MAX. Claude's guess and its question's choices are never a command (isReply). who: the agent that
+// asked (another agent's chat has its question's alone)
 export function chipsOf(asks: Asks | null | undefined, ended: TurnEnded | null | undefined, usual: UsualReplies | null | undefined,
-                        hidden: ReadonlySet<string> = new Set(), predicted?: string | null): ReplyChip[] {
+                        hidden: ReadonlySet<string> = new Set(), predicted?: string | null, who = "Claude"): ReplyChip[] {
+  const theirs = (words: string) => words.replace(/\bClaude\b/g, () => who);
   const said = (predicted ?? "").trim();
   const guess = isReply(said) ? said : "";
   const room = CHIPS_MAX - (guess ? 1 : 0);
@@ -1778,7 +1780,7 @@ export function chipsOf(asks: Asks | null | undefined, ended: TurnEnded | null |
       ? `Claude's own guess at your reply: sends “${send}” (Alt+${n}). Shift+click: put it in the box first, to add to it.`
       : usual
       ? `Your usual reply after ${ENDED_AFTER[ended!]}: sends “${send}” (Alt+${n}). Shift+click: put it in the box first, to add to it. Right-click: don't suggest it again.`
-      : `Answers Claude's question with “${send}” (Alt+${n}).${recommended ? " Claude recommends this one." : ""} Shift+click: put it in the box first, to add to it.` });
+      : `${theirs("Answers Claude's question with")} “${send}” (Alt+${n}).${recommended ? theirs(" Claude recommends this one.") : ""} Shift+click: put it in the box first, to add to it.` });
     seen.add(replyKey(send));
   };
   if (guess) add(guess, guess, false, false, true);

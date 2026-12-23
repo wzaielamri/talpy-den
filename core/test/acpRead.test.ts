@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
 import { ACP_CAPABILITIES, type AcpAgentId } from "../src/agents";
-import { addNote, applyUpdate, MAX_LIST, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
+import { addNote, applyUpdate, MAX_LIST, newChatState, turnEnded, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
 import type { AcpAsk, AcpChatView, AcpHost, HostEvent } from "../src/agents/acp/host";
 import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
 import { ASK_DIFF_LINES, ASK_LINE_CHARS, toPaneItems } from "../src/agents/acp/items";
@@ -100,6 +100,59 @@ function setup(view = viewOf()) {
   const read = new AcpRead(fake.host, view.key, DEPS);
   return { fake, view, read };
 }
+
+test("Suggest replies: the question its last reply ends with, once its turn is over: worked out once a reply, none for one stopped, or off", async () => {
+  const asked: string[] = [];
+  let on = true;
+  const YES = { kind: "yesno" as const, choices: [{ label: "Yes", send: "Yes", recommended: false }] };
+  const view = viewOf((s) => {
+    turnStarted(s, "Fix the build", T0 + 1);
+    applyUpdate(s, said("Fixed. Shall I", "m1"), T0 + 2);
+    s.state = "working";
+  });
+  const fake = new FakeHost();
+  fake.views.set(view.key, view);
+  const read = new AcpRead(fake.host, view.key, { ...DEPS, suggest: () => on, asks: async (reply) => (asked.push(reply), YES) });
+  const place = new Place();
+  read.join(place);
+  const chips = () => [place.last.ended, place.last.over, place.last.asks];
+  const NONE = [undefined, undefined, undefined], ASKED = ["asked", true, YES];
+  const told = async () => (fake.changed(view.key), await wait(TICK_MS + 20));
+  applyUpdate(view.state, said(" commit it?", "m1"), T0 + 3);
+  await told();
+  assert.deepEqual([asked, chips()], [[], NONE], "streaming: nothing read of it");
+  turnEnded(view.state, "end_turn", null, T0 + 4);
+  await told();
+  assert.deepEqual([asked, chips()], [["Fixed. Shall I commit it?"], ASKED]);
+  addNote(view.state, "Saved", false, T0 + 5);
+  await told();
+  assert.deepEqual([asked.length, chips()], [1, ASKED], "once");
+  // your message on its way, a turn you stopped, a reply that asks nothing at its end, the setting off
+  view.queued = ["Yes"];
+  await told();
+  assert.deepEqual(chips(), NONE);
+  view.queued = [];
+  view.state.ended = "cancelled";
+  await told();
+  assert.deepEqual(chips(), NONE);
+  turnStarted(view.state, "Yes", T0 + 6);
+  await told();
+  assert.deepEqual(chips(), NONE);
+  applyUpdate(view.state, said("Shall I?\n\nI did: it's in.", "m2"), T0 + 7);
+  turnEnded(view.state, "end_turn", null, T0 + 8);
+  await told();
+  assert.deepEqual([asked.length, chips()], [1, NONE]);
+  applyUpdate(view.state, said("\n\nAnything else?", "m2"), T0 + 9);
+  on = false;
+  await told();
+  assert.deepEqual([asked.length, chips()], [1, NONE], "off");
+  on = true;
+  await read.readWhole();
+  await told();
+  assert.deepEqual([asked.length, chips()], [2, ASKED]);
+  read.leave(place);
+  read.dispose();
+});
 
 test("its places get the chat as a conversation: its items as toPaneItems makes them, its agent, settings, asks and context", () => {
   const ask: AcpAsk = { id: "ask-1", chatKey: "", toolCallId: "t1", title: "Run npm test", kind: "execute", diff: [], command: "npm test", at: T0 + 9,

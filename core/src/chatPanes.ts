@@ -263,7 +263,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const chatKey = agents ? this.agentChatOf({ key: pane.chatKey, host: pane.host, profileDir: pane.profileDir, chatId: pane.chatIdNow }, agents)?.key : undefined;
     // (its title as Talpy Den knows it: what its page says while the host hasn't the chat, looked up only then)
     const title = () => this.dash.agentChatOf(pane.host, pane.profileDir as AcpAgentId, pane.chatIdNow)?.title ?? null;
-    return acpRead().acpReadOf(agents, { host: pane.host, profileDir: pane.profileDir, chatIdNow: pane.chatIdNow, chatKey: chatKey ?? pane.chatKey, title });
+    return acpRead().acpReadOf(agents, { host: pane.host, profileDir: pane.profileDir, chatIdNow: pane.chatIdNow, chatKey: chatKey ?? pane.chatKey, title,
+      suggest: () => suggests(this.host), asks: async (reply) => (await this.backend.pane(["--asks", "-"], 20000, undefined, { "--text": reply })).asks ?? null });
   }
 
   // The driver of a chat that isn't Claude's, else none: another agent's is loaded, its host made (this is something you

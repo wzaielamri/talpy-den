@@ -1244,7 +1244,7 @@
             "talpyDen.suggestReplies": {
               "type": "boolean",
               "default": true,
-              "markdownDescription": "Suggest replies in Talpy Chat, in Claude's chats: once a turn is over, small chips above the box answer the question it ended with (its options, Yes or No…) or offer what you usually reply after a turn that ended the same way (a usage limit, a chat that stopped…), and what you type is completed in gray (Tab or → takes it). Nothing is sent without a click. Worked out on this computer, from your own chats on the chat's account; off, nothing is read for it. A chip's right-click menu hides one of your usual replies for good; **Talpy Den: Suggest Hidden Replies Again** brings them back.",
+              "markdownDescription": "Suggest replies in Talpy Chat: once the turn is over, small chips above the box answer the question it ended with (its options, Yes or No…), whichever agent asked. In a chat with Claude, they also offer what you usually reply after a turn that ended the same way (a usage limit, a chat that stopped…), and what you type is completed in gray (Tab or → takes it). Nothing is sent without a click. Worked out on this computer, from the chat's last reply and your own chats on its account; off, nothing is read for it. A chip's right-click menu hides one of your usual replies for good; **Talpy Den: Suggest Hidden Replies Again** brings them back.",
               "order": 9
             },
             "talpyDen.dictateLanguage": {

@@ -52,6 +52,10 @@ its permission prompt and its review.
         ("report"), and "agent": its description, type, model and status,
         "finished" as its meta file says (agent_conversation). None of a
         chat's extras. STAMP and --wait as a chat's
+  --asks - --text REPLY
+        the question a reply ends with as chips, as --conversation's "asks"
+        has Claude's: {"ok", "asks"} (another agent's reply, which Talpy
+        Chat has from its agent, once its turn is over). No chat is read
   --bookmark CHAT --key KEY [--off] [--kind you|claude] [--at MS] [--text TEXT] [--host HOST]
         bookmark the message with that key (yours or Claude's reply, written
         at MS, its first words TEXT), or not any more (--off); kept on this
@@ -3638,7 +3642,7 @@ def main(argv=None):
     session, text, stamp, limit, files, config_dirs, answers = None, None, None, PANE_ITEMS, [], [], None
     after, off, remote, pretty, source, expect, text_file, wait = False, False, False, False, None, None, None, 0.0
     actions = ("--conversation", "--send", "--answer", "--keys", "--review", "--compare", "--undo", "--commit", "--reviewed",
-               "--relay", "--live", "--oldest", "--shortcuts", "--complete", "--start", "--interrupt", "--replies",
+               "--relay", "--live", "--oldest", "--shortcuts", "--complete", "--start", "--interrupt", "--replies", "--asks",
                "--hide-reply", "--type-in", "--reply-text", "--set-options", "--bookmark", "--made",
                "--side-question", "--trust-folder", "--remote-control")
     osd, suggest, no_copy, keep_copy, as_file, made_path, step, offset = False, False, False, False, False, None, None, None
@@ -3962,6 +3966,9 @@ def main(argv=None):
             result = completions(home, config_dirs, target, profile, cwd)
         elif action == "--replies":
             result = chat_replies(home, config_dirs, cache_root, target, profile, cwd)
+        elif action == "--asks":
+            import replies
+            result = {"ok": True, "asks": replies.asks_of(text) if replies.ends_with_question(text) else None}
         elif action == "--reply-text":
             result = reply_text(home, config_dirs, target, profile, key)
         elif action == "--hide-reply":

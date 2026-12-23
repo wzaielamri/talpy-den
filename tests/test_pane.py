@@ -4280,6 +4280,15 @@ class AsksTests(unittest.TestCase):
         self.assertEqual(chips(replies.asks_of("C'est corrigé.\n\nVeux-tu que je le pousse ?"))[1][:1], [("Oui", "Oui", False)])
         self.assertEqual(chips(replies.asks_of("Listo.\n\n¿Quieres que lo suba ahora?"))[1][0][0], "Sí")
 
+    def test_another_agents_reply(self):
+        # Talpy Chat has it from its agent: on stdin, no chat named or read; one that asks nothing at its end: none
+        for reply, said in (("1. Merge\n2. Rebase\n\nWhich one?", ("options", [("1 · Merge", "1. Merge", False), ("2 · Rebase", "2. Rebase", False)])),
+                            ("Should I?\n\nI went ahead: it's merged.", None), ("", None)):
+            r = subprocess.run([sys.executable, str(CODE / "pane.py"), "--asks", "-", "--stdin-texts"], input=json.dumps({"--text": reply}).encode(),
+                               stdout=subprocess.PIPE, env={**os.environ, "HOME": "/nonexistent"})
+            got = json.loads(r.stdout)
+            self.assertEqual((got["ok"], chips(got["asks"])), (True, said))
+
     def test_no_chips(self):
         for reply in ("All tests pass.",                                       # (no question)
                       "Two things:\n\nShould I merge it? And should I tag it too?",   # (several: one click can't answer)

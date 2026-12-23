@@ -574,7 +574,7 @@ window.addEventListener("harness-post", (e: Event) => {
     setTimeout(() => send({ type: "result", kind: "stop", ok: params.get("stop") !== "fail",
                             message: params.get("stop") === "fail" ? "Claude's background service didn't answer" : "Stopped" }), 1500);
   } else if (m.type === "replies") {
-    send({ type: "replies", replies: usual });
+    send({ type: "replies", replies: agentId ? null : usual });
   } else if (m.type === "complete" && agentId) {   // (another agent's own commands, as its driver offers them)
     send({ type: "offers", offers: {
       commands: [{ name: "/memory", about: "Show what <b>Gemini</b> remembers about this project", kind: agentName, run: "here" },

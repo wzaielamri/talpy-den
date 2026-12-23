@@ -309,10 +309,10 @@ const TILE_WHAT: Record<string, string> = {
   chats: "The next tile of the chat area, in order (with Shift: the one before)",
   close: "Close the tile",
 };
-// Another agent's chat (agent: its name and what it can do): none of Claude Code's own keys (suggested replies, the grey
-// rest of a usual reply, Send Now's 5 s wait, a background send, bookmarks, its window), a picture's paste only where
+// Another agent's chat (agent: its name and what it can do): none of Claude Code's own keys (the grey rest of a usual
+// reply, Send Now's 5 s wait, a background send, bookmarks, its window), a picture's paste only where
 // it takes pictures, Claude's name its; and the keys of its own choices when it asks
-const AGENT_NO_KEYS: ReadonlySet<string> = new Set(["chips", "complete", "sendNow", "sendBackground", "bookmark", "bookmarks", "bookmarkSteps", "openWindow"]);
+const AGENT_NO_KEYS: ReadonlySet<string> = new Set(["complete", "sendNow", "sendBackground", "bookmark", "bookmarks", "bookmarkSteps", "openWindow"]);
 const AGENT_KEY_WHAT: Record<string, string> = {
   allow: "Its first Allow Once choice, if it offers one (questions: Send Answers)",
   always: "Its first Always Allow choice, if it offers one",
@@ -2514,9 +2514,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const headState = starting && chat?.state !== "waiting" ? "working" : chat?.fresh ? "new" : chat?.shown ?? chat?.state ?? "done";
   // Suggested replies: once its turn is over and the box is empty (chipsWanted), not with yours on their way
   const pendingHere = outgoing.length > 0 || answersOut.length > 0 || !!chat?.queued || items.some((it) => it.queued);
-  const chipsOn = !!chat && !acp && chipsWanted({ on: suggest && conversation, fresh: !!chat.fresh || starting, ended: turn.ended, over: turn.over,
+  const chipsOn = !!chat && chipsWanted({ on: suggest && conversation, fresh: !!chat.fresh || starting, ended: turn.ended, over: turn.over,
                                           state: chat.state, text, pending: pendingHere, resting: restUntil > 0, sentAt: sentAt.current }, Date.now());
-  const chips = useMemo(() => (chipsOn ? chipsOf(turn.asks, turn.ended, usual, hidden, turn.predicted) : []), [chipsOn, turn, usual, hidden]);
+  const chips = useMemo(() => (chipsOn ? chipsOf(turn.asks, turn.ended, usual, hidden, turn.predicted, who) : []), [chipsOn, turn, usual, hidden, who]);
   useEffect(() => {
     if (chips.length) chipsSeen.current = chips;
     else setChipMenu(null);

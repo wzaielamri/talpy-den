@@ -140,6 +140,8 @@ What follows is about ACP agents' chats; [What only Claude Code's chats have, so
 
 **In the reply box**, `@` lists the files of the chat's folder (up to 20,000, as git lists them), `/` the agent's own commands, and ↑ goes through your messages in this chat, then the ones you sent Claude Code in that folder. A message goes as you typed it, and each file it names in the chat's folder (`@src/app.ts`) goes with it as a link (ACP's `resource_link`), so an agent that reads linked files has it at once.
 
+**Suggested replies** answer the question the agent's reply ends with, as in Claude's chats: small chips above the reply box (its options, the one it recommends in bold; an either/or's two halves; *Yes* and *No*), each sent only with a click. What you usually reply, and what you type completed in gray, are for Claude's chats only: they come from Claude Code's own transcripts.
+
 **Compact Now** is in the menu of the context tag in the chat's header, and under the reply box once 90% of the context is used, where the agent has a command for it (`/compact`, else `/compress`): Talpy Den sends that command, once the turn ends if the agent is working. The menu takes what the summary must keep where the command does.
 
 **Recent chats** of an agent are the chats Talpy Den started with it and, where the agent lists its chats (`session/list`), the newest 50 of the ones it keeps, also those you started in its own terminal. Talpy Den asks an agent for its list (500 chats at most) at most once a minute, and only on a machine where that agent runs, or where Talpy Den started a chat with it before (then it starts the agent to ask).

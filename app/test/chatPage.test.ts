@@ -1226,6 +1226,18 @@ describe("another coding agent's chat", () => {
     assert.equal(await page.locator('img[src="x"]').count(), 0);
   });
 
+  test("Suggest replies: chips for the question its reply ends with, in its name, none of your usual replies; a click sends one, Alt+2 the second", skip, async () => {
+    const chip = page.locator(".pane-chip");
+    await show("theme=dark&agent=acp:gemini&ask=none&chips=options");
+    await listen();
+    await chip.first().waitFor({ timeout: 10000 });
+    assert.deepEqual(await chip.allInnerTexts(), ["1 · Run the linter first", "2 · Start the rename on a branch", "3 · Leave it as it is"]);
+    assert.match((await chip.nth(1).getAttribute("title")) ?? "", /^Answers Gemini CLI's question with “2\. Start the rename on a branch” \(Alt\+2\)\. Gemini CLI recommends this one\. /);
+    await chip.first().click();
+    assert.ok(await until(async () => (await posted("send")).length === 1, 3000));
+    assert.equal(((await posted("send"))[0] as unknown as { text: string }).text, "1. Run the linter first");
+  });
+
   test("its context: Compact Now with its own command, what to keep only where that takes words; none, its numbers alone", skip, async () => {
     const menu = page.locator(".toolbar-menu");
     await show("theme=dark&agent=acp:gemini&ask=none&context=95");

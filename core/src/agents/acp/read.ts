@@ -26,10 +26,10 @@ import { LIMIT, LIMIT_MAX, PAST_ABOVE, PAST_PAGE, pastStep } from "../../chatRea
 import type { ChatReader, ReadPlace } from "../../chatReader";
 import type { Disposable } from "../../events";
 import { shortLine } from "../../shared/model";
-import { CLOSED_CHAT, compactBy, linkShown, madeOf, type ContextLeft, type Conversation, type PaneItem, type ReviewAnswer, type ReviewFile } from "../../shared/pane";
+import { CLOSED_CHAT, compactBy, linkShown, madeOf, type Asks, type ContextLeft, type Conversation, type PaneItem, type ReviewAnswer, type ReviewFile } from "../../shared/pane";
 import type { PermissionAsk } from "../../shared/types";
 import { agentInfo } from "../info";
-import { modelOption, shownOptions, type AcpChatState } from "./chat";
+import { modelOption, shownOptions, type AcpChatState, type AcpEntry } from "./chat";
 import type { AcpAsk, AcpChatView, AcpHost } from "./host";
 import { chatKeyOf, profileDirOf } from "./ids";
 import { moreChanges, reviewOf, toPaneItems, type ReviewedFile } from "./items";
@@ -48,6 +48,8 @@ export const PANE_CAPS = Object.freeze({
 export const REVIEW_CAPS = Object.freeze({ DIFF_LINES: 400, DIFF_CHARS: 60000 });
 const { REACH_ABOVE, TEXT_CHARS, DETAIL_CHARS, DETAIL_LINES, EDIT_DIFF_LINES, DIFF_BUDGET, DIFF_GLIMPSE, DIFF_LINE_CHARS } = PANE_CAPS;
 const { DIFF_LINES: REVIEW_LINES, DIFF_CHARS: REVIEW_CHARS } = REVIEW_CAPS;
+const ASK_TAIL = 8000; // (of a reply: replies.py ASK_TAIL)
+const ASKS = /[?？؟]/; // (its last paragraph asks something: replies.py QMARK, looked for before pane.py is)
 const TITLE_CHARS = 72; // (a commit message's first line)
 const NOT_OPEN = "This chat isn't open anymore.";
 const NO_AGENTS = "Coding agents aren't available here.";
@@ -57,6 +59,8 @@ export interface AcpReadDeps {
   agentIcon: string | null;
   capabilities: Readonly<Capabilities>;
   title?: () => string | null; // (the chat's title as Talpy Den knows it, its record's: said while the host hasn't the chat)
+  suggest?: () => boolean; // (Suggest replies is on)
+  asks?: (reply: string) => Promise<Asks | null>; // (the question a reply ends with, as chips: pane.py --asks)
 }
 
 // A place's past view: the items around key, and whether the chat has more before and after (chatRead.ts's)
@@ -88,6 +92,7 @@ export class AcpRead implements ChatReader {
   private disposed = false;
   private opens = 0; // (opens of it going on: opening)
   private failed: { message: string; final: boolean } | null = null; // (why the last one didn't open, while the host hasn't the chat)
+  private asked: { reply: string; asks: Asks | null } | null = null; // (the last reply that ended with a question, by its entry and length: its chips)
 
   constructor(private readonly host: AcpHost, readonly chatKey: string, private readonly deps: AcpReadDeps) {
     this.heard = host.events((e) => {
@@ -341,7 +346,26 @@ export class AcpRead implements ChatReader {
       context: contextOf(st),
       compact: compactBy(st.commands),
       options: { model: modelOf(st), effort: null, ultracode: false, next: false },
+      ...(closed || v.queued.length ? {} : this.asksNow(st)),
     };
+  }
+
+  // Suggest replies: the question its last reply ends with, as chips, once its turn is over (at rest, and not one that
+  // was stopped or failed), as Claude's chats have it. Worked out once a reply, never as one streams; it comes a moment
+  // after the turn's end
+  private asksNow(st: AcpChatState): Pick<Conversation, "ended" | "over" | "asks"> {
+    if (!this.deps.asks || st.state !== "idle" || (st.ended !== null && st.ended !== "end_turn") || !this.deps.suggest?.()) return {};
+    const reply = lastReplyOf(st);
+    if (!reply || !ASKS.test(reply.text.slice(-ASK_TAIL).trimEnd().split(/\n\s*\n/).at(-1)!)) return {};
+    const key = `${reply.id}/${reply.text.length}`;
+    if (this.asked?.reply !== key) {
+      const mine = (this.asked = { reply: key, asks: null as Asks | null });
+      this.deps.asks(reply.text.slice(-ASK_TAIL)).then((asks) => {
+        mine.asks = asks;
+        if (asks && this.asked === mine && this.seen) this.send();
+      }, () => undefined);
+    }
+    return this.asked!.asks ? { ended: "asked", over: true, asks: this.asked!.asks } : {};
   }
 
   // (it's closed: its Reopen, its title as Talpy Den knows it, and message: CLOSED_CHAT, or why it didn't open)
@@ -397,14 +421,25 @@ export class AcpRead implements ChatReader {
  * by: chatPanes.ts agentChatOf), else found by the pane's chat id (a chat the Recap or a kept tile names by its id),
  * else the key a chat of that id would have; title: its title as Talpy Den knows it (its record's). Without the agents'
  * host (none in this window), a read that says so */
-export function acpReadOf(host: AcpHost | undefined, place: { host: string; profileDir: string; chatIdNow: string; chatKey: string; title?: () => string | null }): ChatReader {
+export function acpReadOf(host: AcpHost | undefined, place: { host: string; profileDir: string; chatIdNow: string; chatKey: string } & Pick<AcpReadDeps, "title" | "suggest" | "asks">): ChatReader {
   if (!host) return new NoAgents();
   const agent = place.profileDir as AcpAgentId;
   const key = place.chatKey.startsWith("acp|") ? place.chatKey
     : host.chats().find((c) => c.agent === agent && c.chatId === place.chatIdNow && machineKey(c.machine) === place.host)?.key
       ?? chatKeyOf(machineOf(place.host), agent, place.chatIdNow);
   const info = agentInfo(agent);
-  return new AcpRead(host, key, { agentName: info.name, agentIcon: info.icon, capabilities: info.capabilities, ...(place.title ? { title: place.title } : {}) });
+  return new AcpRead(host, key, { agentName: info.name, agentIcon: info.icon, capabilities: info.capabilities, ...(place.title ? { title: place.title } : {}),
+                                   ...(place.suggest ? { suggest: place.suggest } : {}), ...(place.asks ? { asks: place.asks } : {}) });
+}
+
+// The agent's last reply since your last message (or your answer to its form), its steps and notes after it left out
+function lastReplyOf(st: AcpChatState): Extract<AcpEntry, { kind: "reply" }> | null {
+  for (let i = st.entries.length - 1; i >= 0; i--) {
+    const e = st.entries[i];
+    if (e.kind === "you" || e.kind === "form") return null;
+    if (e.kind === "reply" && e.text.trim()) return e;
+  }
+  return null;
 }
 
 // A read where there's no agents' host: each place told why there's nothing to show

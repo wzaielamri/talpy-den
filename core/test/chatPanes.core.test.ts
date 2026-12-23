@@ -2702,6 +2702,32 @@ test("an agent's chat open in Talpy Chat that no list shows: its header has its 
   }
 });
 
+// Suggest replies on an agent's chat: the question its reply ends with is worked out by pane.py, the reply on its stdin,
+// no chat named; its chips go to the page as Claude's do. Off: nothing asked
+test("an agent's reply that ends with a question: its chips worked out from its words alone, none with Suggest replies off", async () => {
+  const agents = new FakeAgents();
+  applyUpdate(agents.state, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Fixed. Shall I commit it?" } }, NOW + 1);
+  agents.state.state = "idle";
+  const { surfaces, panes, fake, backend } = setup();
+  const YES = { kind: "yesno", choices: [{ label: "Yes", send: "Yes", recommended: false }] };
+  const asked: unknown[] = [];
+  (backend as unknown as { pane: unknown }).pane = async (args: string[], _ms: number, _signal: unknown, texts: unknown) => (args[0] === "--asks" && asked.push([args, texts]), { ok: true, asks: YES });
+  panes.agents = () => agents.host;
+  try {
+    panes.open(agentRef(agents));
+    const page = surfaces.opened[0];
+    page.say({ type: "ready" });
+    const last = () => page.of("conversation").at(-1)?.answer as { ended?: string; asks?: unknown };
+    await until(() => last()?.ended === "asked", 2000);
+    assert.deepEqual([last().asks, asked], [YES, [[["--asks", "-"], { "--text": "Fixed. Shall I commit it?" }]]]);
+    fake.set("suggestReplies", false);
+    await until(() => last()?.ended === undefined, 2000);
+    assert.deepEqual([last().ended, asked.length], [undefined, 1]);
+  } finally {
+    panes.dispose();
+  }
+});
+
 // A claude-acp chat has the id of the Claude chat it is, and pane.py finds a Claude chat by its id whatever profile it's
 // told: no action of an agent's Talpy Chat runs pane.py. Each goes to its driver, is answered from the agents' host, or
 // is refused, saying so
