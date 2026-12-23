@@ -929,11 +929,11 @@ describe("the strip under a chat's header", () => {
 });
 
 describe("a short window", () => {
-  // (which of these can be pressed: in sight as the page is drawn, or once scrolled to)
+  // (which of these can be pressed: in sight as the page is drawn, or once scrolled to; to half a pixel, as it opens with a slight zoom)
   const reach = (scroll: boolean) => page.evaluate((scrolled) => [...document.querySelectorAll<HTMLElement>(".ask-buttons .btn, .pane-buttons .btn:last-of-type")].filter((b) => {
     if (scrolled) b.scrollIntoView({ block: "nearest" });
     const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && !!hit && (b === hit || b.contains(hit) || hit.contains(b));
+    return r.left >= -0.5 && r.right <= innerWidth + 0.5 && r.top >= -0.5 && r.bottom <= innerHeight + 0.5 && !!hit && (b === hit || b.contains(hit) || hit.contains(b));
   }).map((b) => b.textContent!.trim()), scroll);
   const all = ["Allow once", "Always allow", "Deny…", "Send"];
 
