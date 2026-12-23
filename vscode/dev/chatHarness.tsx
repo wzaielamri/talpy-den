@@ -250,6 +250,9 @@ const agentForm = formOf({ type: "object", required: ["branch"], properties: {
 const agentRunAsk = (request: string, allowOnly = false) => ({
   tool: "execute", line: "npm test -- parser", key: request, command: "npm test -- parser", file: "", diff: [], always: "", request, toolUse: "tool/t9", answer: "acp" as const,
   options: [{ id: "proceed_once", label: "Allow Once", kind: "allow_once" as const }, { id: "proceed_always", label: copilot ? "Always Allow" : "Always allow npm", kind: "allow_always" as const },
+            // (&always=long: one whose button can't say it all)
+            ...(params.get("always") === "long" ? [{ id: "prefix", label: "Yes, and don't ask again for commands t…", kind: "allow_always" as const,
+                                                      whole: "Yes, and don't ask again for commands that start with `npm`" }] : []),
             ...(allowOnly ? [] : copilot ? [{ id: "cancel", label: "Deny", kind: "reject_once" as const }] : [{ id: "cancel", label: "Reject", kind: "reject_once" as const }, { id: "cancel_always", label: "Always reject", kind: "reject_always" as const }])] });
 if (agentId) {
   const asks = params.get("ask") ?? "permission";

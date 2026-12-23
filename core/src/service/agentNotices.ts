@@ -24,7 +24,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { alwaysTitle } from "../agents/acp/askNotice";
+import { alwaysTitle, noticeChoices } from "../agents/acp/askNotice";
 import { acpGroups } from "../agents/acp/status";
 import type { AcpHost } from "../agents/acp/host";
 import { machineKey } from "../agents/acp/machine";
@@ -39,7 +39,7 @@ import { TOAST_MS } from "../shared/dialogs";
 import { chatMark, trackKey } from "../shared/model";
 import type { ChatMark } from "../shared/types";
 import { questionsOf } from "../shared/pane";
-import { askHead, type Notice, type NotifyOptions, type SoundKind, TransitionTracker } from "../transitions";
+import { type Notice, type NotifyOptions, type SoundKind, TransitionTracker } from "../transitions";
 
 // marks: the chats' marks the window had (Notify me off, a hold), by their chat's mark id and machine; sounds: the
 // window's sounds and their volume (none: Notify sound off; a sound "": none for its kind); showPet: Talpy in a pose
@@ -208,7 +208,7 @@ export class AgentNotices implements Disposable {
     // (a form, a link: only a window can show them; sessionOf's "question". Its choices in its order, as its row and a
     // window's notice have them, but a No takes no note here: no window to type it in)
     const choices = p?.answer === "acp" && p.request && !questionsOf(p).length && n.session.reason !== "question"
-      ? (p.options ?? []).filter((o) => !(o.kind === "allow_always" && askHead(p).cut))
+      ? noticeChoices(p)
       : [];
     const key = n.key;
     if (n.kind !== "waiting") {

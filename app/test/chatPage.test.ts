@@ -1201,6 +1201,14 @@ describe("another coding agent's chat", () => {
                  "Gemini CLI is asking for a permission: your message picks “Reject”, then goes to Gemini CLI as your next message.");
   });
 
+  test("an always choice longer than its button: all it lets through in words over the buttons, and in its tooltip", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&always=long");
+    await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
+    const whole = "Yes, and don't ask again for commands that start with `npm`: from now on, without asking";
+    assert.deepEqual(await texts(".ask-always"), [whole]);
+    assert.equal(await page.locator('.ask-choices button[data-option="prefix"]').getAttribute("title"), whole);
+  });
+
   test("a permission with no No of its own: Stop, its way out, stops its turn; the line under the box says it waits for you", skip, async () => {
     await show("theme=dark&agent=acp:gemini&ask=allowonly");
     await listen();

@@ -252,11 +252,15 @@ export function AskBox({ chat, ask, onAnswer, onWholePlan, onTerminal, onStop, s
           sendKey={press && press.key === "allow" && !off && canAnswer && !denying ? press.at : 0}
         />
       ) : null}
+      {/* (an always choice whose button can't say all it lets through: in words; in a row, its tooltip has them) */}
+      {canAnswer && !denying && !compact ? choices.filter((c) => c.whole && c.kind === "allow_always").map((c) => (
+        <div key={c.id} class="muted small ask-always">{askChoiceTip(c)}</div>
+      )) : null}
       {canAnswer && !denying && choices.length ? (
         <div class="ask-buttons ask-choices">
           {choices.map((c) => (
             <button key={c.id || "deny"} type="button" class="btn secondary" disabled={off} data-option={c.id} onClick={() => (c.no ? noteFor(c) : pick(c))}
-              title={keyed ? tip(askChoiceTip(c), choiceKey(choices, c)) : c.kind === "allow_always" ? askChoiceTip(c) : undefined}>
+              title={keyed ? tip(askChoiceTip(c), choiceKey(choices, c)) : c.kind === "allow_always" || c.whole ? askChoiceTip(c) : undefined}>
               <Icon name={c.no ? I.deny : c.kind === "allow_always" ? I.always : I.allow} tone={c.no ? T.deny : c.kind === "allow_always" ? T.always : T.allow} />
               {c.no ? `${c.label}…` : c.label}
             </button>

@@ -12,7 +12,7 @@
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, type AcpAgentId } from "../../agents";
-import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showLines } from "../../shared/model";
+import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showControls, showLines } from "../../shared/model";
 import { linkLine } from "../../shared/pane";
 import type { Group, PermissionAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
 import { agentInfo, serverAgentNameIn } from "../info";
@@ -24,6 +24,7 @@ import { FEATURED } from "./registry";
 
 export const ROW_CHARS = 120; // of an agent's words in a row
 const LABEL_CHARS = 40; // of an ask's choice, a button
+const WHOLE_CHARS = 600; // of a longer one's words, beside its button (what an "always" lets through stands at their end)
 const MODEL_CHARS = 60;
 const RECENT_MAX = 10; // the recent chats a group lists when the dashboard doesn't say
 export const LISTED_MAX = 50; // of an agent's own list of its chats, the newest its group's recent chats take
@@ -50,7 +51,11 @@ const PLAIN: Record<AskChoice["kind"], RegExp> = {
 /** An ask's choices as its row, its chat and its notification name them (two that would say the same keep the agent's
  * words) */
 function choicesOf(ask: AcpAsk): AskChoice[] {
-  const own = ask.options.map((o): AskChoice => ({ id: o.id, label: ask.url && o.id === "open" ? "Open Link" : rowText(o.label, LABEL_CHARS), kind: o.kind }));
+  const own = ask.options.map((o): AskChoice => {
+    const label = ask.url && o.id === "open" ? "Open Link" : rowText(o.label, LABEL_CHARS);
+    const cut = o.label.length > LABEL_CHARS && label !== rowText(o.label, WHOLE_CHARS);
+    return { id: o.id, label, kind: o.kind, ...(cut ? { whole: shortLine(showControls(o.label), WHOLE_CHARS) } : {}) };
+  });
   const said = own.map((o) => (PLAIN[o.kind].test(o.label) ? CHOICE_WORDS[o.kind] : o.label));
   return own.map((o, i) => ({ ...o, label: said.indexOf(said[i]) === said.lastIndexOf(said[i]) ? said[i] : o.label || said[i] }));
 }
