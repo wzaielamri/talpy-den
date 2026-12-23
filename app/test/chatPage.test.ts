@@ -479,6 +479,25 @@ describe("the strip under a chat's header", () => {
   });
 });
 
+describe("a short window", () => {
+  // (which of these can be pressed: in sight as the page is drawn, or once scrolled to)
+  const reach = (scroll: boolean) => page.evaluate((scrolled) => [...document.querySelectorAll<HTMLElement>(".ask-buttons .btn, .pane-buttons .btn:last-of-type")].filter((b) => {
+    if (scrolled) b.scrollIntoView({ block: "nearest" });
+    const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && !!hit && (b === hit || b.contains(hit) || hit.contains(b));
+  }).map((b) => b.textContent!.trim()), scroll);
+  const all = ["Allow once", "Always allow", "Deny…", "Send"];
+
+  test("what's unfolded under the header never takes a prompt's answers or Send out of reach", skip, async () => {
+    await show("theme=dark&tasks=open&agents=open&ask=hook", 440, 700, ".ask-buttons");
+    assert.deepEqual(await reach(false), all, "in sight");
+    for (const [w, h] of [[440, 500], [300, 420], [280, 240]]) {
+      await show("theme=dark&tasks=open&agents=open&ask=hook", w, h, ".ask-buttons");
+      assert.deepEqual(await reach(true), all, `${w} × ${h}`);
+    }
+  });
+});
+
 describe("an agent's own chat", () => {
   // (what the page asked the core for)
   const listen = () => page.evaluate(() => {

@@ -1163,16 +1163,29 @@ button.pane-ctx[aria-expanded="true"] {
 /* A chat's tasks and subagents in its tab, under the header (ChatView.tsx
    TaskStrip, AgentStrip), a line each, its workflows' lines between them:
    folded, a progress bar and "3/7 · what it's on", "Agents 1/3 · …";
-   unfolded, the tasks, its subagents as under its row (AgentTree.tsx) */
-.pane-tasks {
-  margin: 2px 0 0;
+   unfolded, the tasks, its subagents as under its row (AgentTree.tsx).
+   One scroller for all of them (on the ground it sits on, opaque), at most half the view; an unfolded one's line stays
+   at its top, to fold it again. 4 px apart, closer than the view's 8 px between its parts */
+.pane-strips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 50cqh;
+  margin-top: 2px;
+  overflow: hidden auto;
+  background: var(--pane-ground, transparent);
 }
 
-/* (one line under another: 4 px apart, closer than the view's 8 px between its parts) */
-.pane-tasks + .pane-tasks,
-.pane-tasks + .pane-workflows,
-.pane-workflows + .pane-tasks {
-  margin-top: -4px;
+.pane-strips:empty {
+  display: none;
+}
+
+.pane-strips .pane-tasks-line[aria-expanded="true"],
+.pane-strips .wf-line[aria-expanded="true"] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--pane-ground, transparent);
 }
 
 .pane-tasks-line {
@@ -1244,13 +1257,8 @@ button.pane-ctx[aria-expanded="true"] {
   color: var(--td-working-text);
 }
 
-/* (a long list scrolls: the conversation keeps most of the tab; its chat view's height, .chat-view) */
 .pane-tasks-list {
-  max-height: 40cqh;
   margin: 0 0 2px calc(16px + 6px);
-  overflow-x: hidden;
-  overflow-y: auto;
-  background: var(--pane-ground, transparent); /* (a scroller, on the ground it sits on: opaque in the view) */
 }
 
 /* its tasks as a row's peek shows them (.peek-tasks, .task: TaskList.tsx), smaller */
@@ -4530,6 +4538,56 @@ body.vscode-high-contrast-light .pane-popups {
 
 .pane > :not(.pane-list) {
   flex-shrink: 0;
+}
+
+/* Talpy Chat in a short view (a small window, a tile): the conversation gives way first, then what's unfolded over the
+   tabs (.pane-strips), then what's asked, each down to a few lines and scrolling in itself; what still doesn't fit is
+   scrolled to, so no answer and no Send is ever out of reach. (A scroller: on the view's own ground, opaque) */
+.chat-view > .pane {
+  overflow: hidden auto;
+  background: var(--pane-base);
+}
+
+.chat-view > .pane:not(.pane-card) > .pane-list {
+  min-height: 2.6em;
+}
+
+.chat-view > .pane > .pane-strips:has(.pane-tasks-list) {
+  flex-shrink: 1000;
+  min-height: 3.8em;
+}
+
+@container (max-height: 560px) {
+  .chat-view > .pane > .pane-strips:not(:has(.pane-tasks-list)) {
+    flex-shrink: 1000;
+    min-height: 1.8em;
+  }
+}
+
+.chat-view > .pane > .ask-box {
+  flex-shrink: 1;
+  min-height: 5.6em;
+}
+
+/* (its buttons at its foot, whatever is scrolled in it) */
+.chat-view > .pane > .ask-box > .ask-buttons {
+  position: sticky;
+  bottom: -6px;
+  z-index: 1;
+  margin-bottom: -6px;
+  padding: 2px 0 6px;
+  background: var(--pane-ground);
+}
+
+/* (in a narrow view its buttons take two or three lines, more than its short box has: whole there, scrolled to) */
+@container (max-width: 380px) {
+  .chat-view > .pane > .ask-box {
+    flex-shrink: 0;
+  }
+
+  .chat-view > .pane > .ask-box > .ask-buttons {
+    position: static;
+  }
 }
 
 /* A plan, a run or a memory (doc.tsx): the chat tab's look, its text alone */

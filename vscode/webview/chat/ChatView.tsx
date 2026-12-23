@@ -3812,14 +3812,17 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         {chat?.usage && !chat.fresh ? <UsagePill usage={chat.usage} /> : null}
         <span class="pane-path">{(chat?.host ? chat.host + ":" : "") + (chat?.fresh ? chat.fresh.folder : chat?.cwd ?? "")}</span>
       </div>
-      {chat?.tasks ? (
-        <TaskStrip key={chat.chatId} tasks={chat.tasks} open={strip.tasks} onToggle={() => flipStrip("tasks")} />
-      ) : null}
-      {chat?.workflows?.runs.length ? <WorkflowStrip key={chat.chatId} workflows={chat.workflows} host={chat.host} post={post} /> : null}
-      {can.subagents && chat?.agents && chat.agents.total > 0 ? (
-        <AgentStrip key={chat.chatId} agents={chat.agents} withKey={!chat.tasks} open={strip.agents}
-          onToggle={() => flipStrip("agents")} host={chat.host} post={post} />
-      ) : null}
+      {/* (one scroller for the three, however many are unfolded: it gives way before what's asked and the reply box do) */}
+      <div class="pane-strips">
+        {chat?.tasks ? (
+          <TaskStrip key={chat.chatId} tasks={chat.tasks} open={strip.tasks} onToggle={() => flipStrip("tasks")} />
+        ) : null}
+        {chat?.workflows?.runs.length ? <WorkflowStrip key={chat.chatId} workflows={chat.workflows} host={chat.host} post={post} /> : null}
+        {can.subagents && chat?.agents && chat.agents.total > 0 ? (
+          <AgentStrip key={chat.chatId} agents={chat.agents} withKey={!chat.tasks} open={strip.agents}
+            onToggle={() => flipStrip("agents")} host={chat.host} post={post} />
+        ) : null}
+      </div>
       <div class="pane-tabs" role="tablist" ref={tabsRow}>
         {(["chat", "steps"] as const).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} class={tab === t ? "on" : ""} onClick={() => showTab(t)}
