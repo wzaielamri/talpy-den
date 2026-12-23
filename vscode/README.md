@@ -20,7 +20,7 @@ model servers.
   conversation, reply, answer its permission prompts and questions, stop it
   and review what it changed.
 - **Keep working when a limit stops you**: see how much of your Claude and
-  GitHub Copilot plans is used, and use **Continue with…** to go on in a new
+  GitHub Copilot plans is used, and use **Continue With…** to go on in a new
   chat with another agent, with a summary you can edit first.
 - **Find it again**: Find a Chat, recent and starred chats, and everything by
   project on the Projects tab.
@@ -60,7 +60,7 @@ by itself, so install a newer release the same way.
 **Needs** Linux (not Windows yet), VS Code 1.90 or newer, Python 3.7+ and at
 least one coding agent; for Claude's plan usage bars, `jq` and a small
 status-line snippet (**Talpy Den: Set Up Plan Usage Bars…** adds it). An SSH
-host needs key-based login (or **Log in…** where it wants a password) and
+host needs key-based login (or **Log In…** where it wants a password) and
 `python3`; nothing is installed there.
 
 ## Everything else
