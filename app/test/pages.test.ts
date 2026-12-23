@@ -253,3 +253,27 @@ test("beside big Talpy nothing is cut off, however many states chats are in, and
   });
   assert.deepEqual(over, { words: false, inside: true });
 });
+
+test("a narrow chat's header and working line: every tag and button in the view, nothing drawn over anything", skip, async () => {
+  for (const [query, width] of [
+    ["tags=1&rc=1", 600], ["tags=1&rc=1", 440], ["tags=1&rc=1&bookmarks=u1,m2", 300], ["bookmarks=u1,m2", 300], ["", 250],
+    ["agent=acp:github-copilot-cli&usage=1", 340], ["agent=acp:github-copilot-cli&usage=1", 300],
+  ] as const) {
+    await load("chat.html", `theme=dark-2026&width=${width}&agents=0&tasks=0&${query}`, ".pane-ctx", width, 700);
+    const at = `${query} at ${width} px`;
+    const seen = await page.evaluate(() => {
+      const view = document.querySelector(".chat-view")!.getBoundingClientRect(), box = (s: string) => document.querySelector(s)?.getBoundingClientRect();
+      const out = [...document.querySelectorAll<HTMLElement>(".pane-folder > *, .pane-tabs > *, .pane-working > *")]
+        .filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > view.right - 8).map((e) => e.className || e.textContent);
+      const words = box(".pane-working .grow"), next = [".pane-working-meta", ".pane-stop"].map((s) => box(`.pane-working ${s}`)).find((r) => r?.width);
+      return { out, over: !!words && !!next && words.right > next.left, line: words?.height ?? 0, path: document.querySelector<HTMLElement>(".pane-path")!.title };
+    });
+    assert.deepEqual(seen.out, [], at);
+    assert.equal(seen.over, false, at);
+    assert.ok(seen.line < 30, `${at}: ${seen.line} px high`);
+    assert.ok(seen.path.endsWith("/webapp"), at);
+  }
+  // (where there's room, in full: only what's in its tooltip goes)
+  await load("chat.html", "theme=dark-2026&width=700&agents=0&tasks=0", ".pane-ctx", 700, 700);
+  assert.ok(await page.locator(".pane-ctx-word").first().evaluate((e) => getComputedStyle(e).position === "static"));
+});

@@ -136,7 +136,8 @@ function TurnMeta({ turn, shown }: { turn: TurnSoFar; shown: boolean }) {
       cancelBeat(wish);
     };
   }, [turn.startedAt, shown]);
-  return <span class="pane-working-meta" title={turnHint(turn, now)}>{turnText(turn, now)}</span>;
+  const text = turnText(turn, now), steps = (text.indexOf(" · ") + 1 || text.length + 1) - 1; // (its steps apart: a narrow chat leaves them out)
+  return <span class="pane-working-meta" title={turnHint(turn, now)}>{text.slice(0, steps)}<span class="pane-working-steps">{text.slice(steps)}</span></span>;
 }
 
 // A tile's menus (its right-click menu, a chip's, the context tag's): in a layer over the page (.chat-popups, with the
@@ -483,7 +484,7 @@ function ContextPill({ ctx, open, onOpen, plain = false }: { ctx: ContextLeft; o
     return (
       <span class={`pane-ctx pane-ctx-plain lvl-${contextLevel(ctx)}`} title={`${contextText(ctx)}\n${formatTokens(ctx.used)} of its ${formatTokens(ctx.window)} tokens of context are used.`}>
         <span class="meter" aria-hidden="true"><span style={{ width: `${used}%` }} /></span>
-        {contextText(ctx)}
+        <PillWords text={contextText(ctx)} />
       </span>
     );
   return (
@@ -491,9 +492,15 @@ function ContextPill({ ctx, open, onOpen, plain = false }: { ctx: ContextLeft; o
       title={open ? undefined : `${contextText(ctx)}\n${contextHint(ctx)}\n\nClick: Compact now, or continue in a new chat`}
       onMouseDown={(e) => e.stopPropagation()} onClick={(e) => onOpen(e.currentTarget.getBoundingClientRect())}>
       <span class="meter" aria-hidden="true"><span style={{ width: `${used}%` }} /></span>
-      {contextText(ctx)}
+      <PillWords text={contextText(ctx)} />
     </button>
   );
+}
+
+// "Context 31% used": in a narrow header its number alone (styles.css .pane-ctx-word), all of it in its tooltip
+function PillWords({ text }: { text: string }) {
+  const [, before, number, after] = /^(.*?)(\d+%)(.*)$/.exec(text) ?? ["", text, "", ""];
+  return <span><span class="pane-ctx-word">{before}</span>{number}<span class="pane-ctx-word">{after}</span></span>;
 }
 
 // How much of an agent's plan is used, beside its chat's context: its numbers alone, nothing to click
@@ -502,7 +509,7 @@ function UsagePill({ usage }: { usage: AgentUsage }) {
   return (
     <span class={`pane-ctx pane-ctx-plain lvl-${usageLevel(pct)}`} title={agentUsageTitle(usage, Date.now())}>
       <span class="meter" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>
-      {`${usage.window.label} ${pct}% used`}
+      <PillWords text={`${usage.window.label} ${pct}% used`} />
     </span>
   );
 }
@@ -3492,6 +3499,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // (another agent's: a file is named in your message for it to read, a picture goes in where it takes pictures; none on
   // an SSH host where it takes no pictures, whose files here it can't read: the box's form and a card's alike)
   const attachShown = can.pictures || !chat?.host;
+  // (what the working line says; all of it in its tooltip, where the line cuts it off)
+  const workingText = (starting && chat?.state !== "working" ? "Starting"
+    : (!chat?.atWork || (chat.turnOver && !activity)) && soFar.shells.length ? shellsWaiting(soFar.shells.length)
+    : chat?.turnOver ? activity || "Its background work goes on"
+    : activity && !(tab === "steps" && last?.kind === "tool" && last.status === "open") ? activity : "Working") + "…";
+  const folderText = (chat?.host ? chat.host + ":" : "") + (chat?.fresh ? chat.fresh.folder : chat?.cwd ?? "");
   const attachButton = (
     <IconButton icon={I.attach} class="pane-attach" label="Attach files…"
       title={chat?.host ? `Attach pictures (copied to ${chat.host})`
@@ -3810,7 +3823,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             setCtxMenu(ctxMenu ? null : { x: Math.max(4, Math.min(at.x, menuRoom().width - 330)), y: at.y });
           }} /> : null}
         {chat?.usage && !chat.fresh ? <UsagePill usage={chat.usage} /> : null}
-        <span class="pane-path">{(chat?.host ? chat.host + ":" : "") + (chat?.fresh ? chat.fresh.folder : chat?.cwd ?? "")}</span>
+        <span class="pane-path" title={folderText || undefined}>{folderText}</span>
       </div>
       {/* (one scroller for the three, however many are unfolded: it gives way before what's asked and the reply box do) */}
       <div class="pane-strips">
@@ -3958,10 +3971,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                 <span class="pane-gutter">
                   <TalpyIcon state="thinking" moving={shown && !still} />
                 </span>
-                <span class="grow" title={stop.elsewhere || undefined}>{starting && chat?.state !== "working" ? "Starting"
-                  : (!chat?.atWork || (chat.turnOver && !activity)) && soFar.shells.length ? shellsWaiting(soFar.shells.length)
-                  : chat?.turnOver ? activity || "Its background work goes on"
-                  : activity && !(tab === "steps" && last?.kind === "tool" && last.status === "open") ? activity : "Working"}…</span>
+                <span class="grow" title={workingText + (stop.elsewhere ? `\n${stop.elsewhere}` : "")}>{workingText}</span>
                 {soFar.turn && chat?.state === "working" ? <TurnMeta turn={soFar.turn} shown={shown} /> : null}
                 {stop.can ? (
                   <button type="button" class="btn secondary small pane-stop" title={`${stop.title} (Esc, in an empty box)`} disabled={stopping}

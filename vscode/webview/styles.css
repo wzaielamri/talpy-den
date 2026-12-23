@@ -4922,11 +4922,14 @@ body.vscode-light .chat-bar-state.st-waiting {
   }
 }
 
-/* Where it runs (tags), and its folder: the first line under the bar */
+/* Where it runs (tags), and its folder: the first line under the bar. Short of room its words go first (a tag's with an
+   icon, the bars': the icon, the bar and the number stay, the rest in the tooltip), sooner where it has many tags; what
+   still doesn't fit goes on in a second line, the folder first */
 .pane-folder {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 6px;
   color: var(--td-muted);
 }
 
@@ -4934,7 +4937,23 @@ body.vscode-light .chat-bar-state.st-waiting {
   font-size: 0.75em;
 }
 
+@container (max-width: 720px) {
+  .pane-folder:has(> :nth-child(7)) :is(.tag-words, .pane-ctx-word) {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+@container (max-width: 480px) {
+  .pane-folder .pane-ctx-word,
+  .pane-folder:has(> :nth-child(5)) .tag-words {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
 .pane-path {
+  flex: 1 1 7em;
   min-width: 0;
   overflow: hidden;
   font-family: var(--vscode-editor-font-family, monospace);
@@ -4949,6 +4968,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 .pane-tabs button {
+  flex: none;
   padding: 6px 14px;
   border: none;
   border-bottom: 2px solid transparent;
@@ -5006,6 +5026,25 @@ body.vscode-light .chat-bar-state.st-waiting {
   border-color: var(--td-tag-border);
   background: color-mix(in srgb, var(--td-fg) 7%, transparent);
   color: inherit;
+}
+
+/* (narrow: all of them closer together, so the side questions and bookmarks stay in the view) */
+@container (max-width: 380px) {
+  .pane-tabs {
+    flex-wrap: wrap;
+  }
+
+  .pane-tabs button {
+    padding: 6px 6px;
+  }
+
+  .pane-tabs :is(.pane-tabs-side, .pane-tabs-marks) {
+    padding: 0 4px;
+  }
+
+  .pane-tabs .pane-tabs-side + .pane-tabs-marks {
+    margin-left: 0;
+  }
 }
 
 .pane-tabs-count {
@@ -6557,10 +6596,26 @@ button.pane-side-from:hover {
   height: 1.25em;
 }
 
-/* (its words take the line; Claude's turn so far and Stop at its end, as tall as the line, so nothing moves) */
+/* (its words take the line, one line, all of them in its tooltip; Claude's turn so far and Stop at its end, as tall as
+   the line, so nothing moves; in a narrow chat its turn's steps give way first, then its time) */
 .pane-working .grow {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container (max-width: 460px) {
+  .pane-working .pane-working-steps {
+    display: none;
+  }
+}
+
+@container (max-width: 290px) {
+  .pane-working .pane-working-meta {
+    display: none;
+  }
 }
 
 .pane-working .pane-working-meta {
