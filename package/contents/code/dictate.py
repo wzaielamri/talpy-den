@@ -523,7 +523,9 @@ def fetch_fw(name):
     target, part = fw_models() / name, fw_models() / (name + ".part")
     shutil.rmtree(part, ignore_errors=True)
     part.mkdir(parents=True)
-    env = dict(os.environ, HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_DISABLE_PROGRESS_BARS="1")
+    # (a plain download from huggingface.co: not with the login its tools keep, nor from another server)
+    env = {k: v for k, v in os.environ.items() if k not in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_ENDPOINT")}
+    env.update(HF_HUB_DISABLE_IMPLICIT_TOKEN="1", HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_DISABLE_PROGRESS_BARS="1")
     pin = FW_PINS.get(name)
     try:
         r = subprocess.run([fw_python(), "-I", "-c", FW_GET, name, str(part), pin[0] if pin else ""],

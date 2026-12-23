@@ -186,6 +186,7 @@ import os, sys
 script, args = sys.argv[3], sys.argv[4:]
 open({log!r}, "a").write(" ".join(args) + " offline=" + os.environ.get("HF_HUB_OFFLINE", "") + "\\n")
 if "download_model" in script:
+    open({log!r}, "a").write("env " + " ".join(sorted(k for k in os.environ if k.startswith(("HF_", "HUGGING")))) + "\\n")
     os.makedirs(os.path.join(args[1], ".cache"), exist_ok=True)
     open(os.path.join(args[1], "model.bin"), "w").write("m")
 else:
@@ -253,6 +254,13 @@ class FasterWhisperTests(DictateTests):
         self.assertTrue(got["ok"], got)
         self.assertTrue((self.whisper / "models/base/model.bin").is_file())
         self.assertEqual(self.log.read_text().count("base "), 1)
+
+    def test_a_download_says_nothing_of_your_hugging_face_login(self):
+        # (nor one asks another server than the one the privacy page names)
+        with mock.patch.dict(os.environ, HF_TOKEN="hf_x", HUGGING_FACE_HUB_TOKEN="hf_x", HF_ENDPOINT="https://example.invalid"):
+            self.assertTrue(self.run_it("--get-model", "small", model=False)["ok"])
+        line = next(l for l in self.log.read_text().splitlines() if l.startswith("env "))
+        self.assertEqual(line, "env HF_HUB_DISABLE_IMPLICIT_TOKEN HF_HUB_DISABLE_PROGRESS_BARS HF_HUB_DISABLE_TELEMETRY")
 
     def in_process(self):
         env = mock.patch.dict(os.environ, {"HOME": str(self.home), "XDG_DATA_HOME": str(self.home / "data")})
