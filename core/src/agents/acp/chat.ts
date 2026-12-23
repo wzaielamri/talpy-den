@@ -67,6 +67,8 @@ export interface AcpToolCall {
   input?: unknown; // its rawInput
   output: string; // the text of its content, or what it printed (printed)
   printed?: true; // its output came piece by piece in _meta: content with no text leaves it
+  exit?: number; // the code its command ended with, whichever update said it
+  exitSaid?: true; // ... that's the first line of its output (printed)
   diffs: AcpDiff[];
   moreDiffs?: number; // how many more changes its content had, past MAX_LIST: not kept
   locations: { path: string; line?: number }[];
@@ -703,6 +705,10 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
       const path = cut(l.path, LINE_CHARS);
       return l.line != null ? { path, line: l.line } : { path };
     });
+  if (t.exitSaid) { // (what comes after its end is told as before it)
+    t.output = t.output.slice(exitLine(t).length);
+    delete t.exitSaid;
+  }
   if (u.content != null) {
     const texts: string[] = [];
     const diffs: AcpDiff[] = [];
@@ -746,7 +752,9 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
 // What a command printed, where its update's content doesn't say it. Beside it, as terminals have it (a convention, not
 // the schema's): _meta.terminal_output_delta.data or _meta.terminal_output.data, a piece more to add, and
 // _meta.terminal_exit.exit_code. As the step ends: rawOutput's words when it has none of its own (nor a change: an
-// edit's "done"), and a command's when they're more of the same (one that sent only its newest piece each time)
+// edit's "done"), and a command's when they're more of the same (one that sent only its newest piece each time). A code
+// that isn't 0 (terminal_exit's, or rawOutput's) is said then, first, as Claude's results have it: what's shown of a long
+// output is its start
 function printed(t: AcpToolCall, u: acp.ToolCall | acp.ToolCallUpdate): void {
   const meta = objectOf(u._meta);
   const piece = meta && (objectOf(meta.terminal_output_delta) ?? objectOf(meta.terminal_output))?.data;
@@ -754,20 +762,25 @@ function printed(t: AcpToolCall, u: acp.ToolCall | acp.ToolCallUpdate): void {
     t.output = append(t.printed || !t.output ? t.output : `${t.output}\n`, piece);
     t.printed = true;
   }
+  const code = objectOf(meta?.terminal_exit)?.exit_code ?? objectOf(u.rawOutput)?.exit_code;
+  if (Number.isSafeInteger(code)) t.exit = code as number;
   if (t.status !== "completed" && t.status !== "failed") return;
   if (t.printed && TERMINAL_MARKS.test(t.output)) t.output = plainPrinted(t.output);
   const raw = u.rawOutput === undefined ? "" : rawText(u.rawOutput);
   if (raw && !/\S/.test(t.output)) t.output = !t.diffs.length || t.status === "failed" ? cut(raw) : t.output;
   else if (raw.length > t.output.length && t.kind === "execute" && !t.printed && raw.includes(lastLineOf(t.output))) t.output = cut(raw);
-  const code = objectOf(meta?.terminal_exit)?.exit_code ?? objectOf(u.rawOutput)?.exit_code;
-  if (Number.isSafeInteger(code) && code !== 0 && (t.printed || !t.output)) {
-    const said = `Exit code ${code}`;
-    if (!t.output.endsWith(said)) t.output = append(t.output && !t.output.endsWith("\n") ? `${t.output}\n` : t.output, said);
-  }
+  if (!t.exit || `${t.output}\n`.startsWith(exitLine(t))) return;
+  t.output = t.output ? exitLine(t) + t.output : exitLine(t).trimEnd();
+  t.exitSaid = true;
+}
+
+function exitLine(t: AcpToolCall): string {
+  return `Exit code ${t.exit}\n`;
 }
 
 // A step's rawOutput as its words: a text; an object's text by the names agents give it, what it wrote to both its
-// outputs, or its content's, its result's or its error's; a list's texts. "" for anything else
+// outputs, or its content's, its result's or its error's; a list's texts; a picture, a file or a link as in a step's
+// content (chunkText). "" for anything else
 const RAW_TEXTS = ["formatted_output", "aggregated_output", "output", "text", "message"];
 function rawText(raw: unknown, deep = 4): string {
   if (typeof raw === "string") return raw;
@@ -778,6 +791,8 @@ function rawText(raw: unknown, deep = 4): string {
   const words = (v: unknown): v is string => typeof v === "string" && /\S/.test(v);
   const named = RAW_TEXTS.find((k) => words(o[k]));
   if (named) return o[named];
+  const uri = o.type === "resource" ? objectOf(o.resource)?.uri : o.uri;
+  if (o.type === "image" || o.type === "audio" || (o.type === "resource" || o.type === "resource_link") && typeof uri === "string") return chunkText(o as unknown as acp.ContentBlock);
   return [o.stdout, o.stderr].filter(words).join("\n") || rawText(o.content, deep - 1) || rawText(o.result, deep - 1) || rawText(o.error, deep - 1);
 }
 

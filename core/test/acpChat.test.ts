@@ -252,8 +252,11 @@ test("a command's output sent beside its step's content, in _meta as terminals h
   const t = s.tools.get("c1")!;
   assert.match(t.output, /ok.* 1\n10%/s);
   apply(s, piece("c1", { terminal_output_delta: { data: "not ok 2", terminal_id: "c1" }, terminal_exit: { exit_code: 1, signal: null, terminal_id: "c1" } }, { status: "failed", content: terminal }));
-  assert.equal(t.output, "ok 1\n100%\nnot ok 2\nExit code 1");
+  assert.equal(t.output, "Exit code 1\nok 1\n100%\nnot ok 2");
   assert.ok(s.chars >= t.output.length);
+  // (more of it after its end: the code still first, once)
+  apply(s, piece("c1", { terminal_output_delta: { data: "\nlast" } }), piece("c1", {}, { content: terminal }));
+  assert.equal(t.output, "Exit code 1\nok 1\n100%\nnot ok 2\nlast");
   // (another's: terminal_output, a replayed command's whole output as it ends; one that ended well says no code)
   apply(s, piece("c2", { terminal_output: { data: "3 passing\n", terminal_id: "c2" }, terminal_exit: { exit_code: 0 } }, { status: "completed" }));
   assert.equal(s.tools.get("c2")!.output, "3 passing\n");
@@ -263,6 +266,9 @@ test("a command's output sent beside its step's content, in _meta as terminals h
   // (bounded as content is)
   for (let i = 0; i < 9; i++) apply(s, piece("c4", { terminal_output: { data: "z".repeat(10_000) } }));
   assert.equal(s.tools.get("c4")!.output.length, MAX_TEXT);
+  // (its code said before its end, and however much it printed)
+  apply(s, piece("c4", { terminal_exit: { exit_code: 3 } }), piece("c4", {}, { status: "failed" }));
+  assert.ok(s.tools.get("c4")!.output.startsWith("Exit code 3\nzzz"));
 });
 
 test("a step that ends without words of its own has its rawOutput's; a command that sent only its newest piece, the whole", () => {
@@ -280,6 +286,16 @@ test("a step that ends without words of its own has its rawOutput's; a command t
   assert.equal(said("d", { result: { content: [{ type: "text", text: "one" }, { type: "text", text: "two" }] }, error: null }), "one\ntwo");
   assert.equal(said("e", { result: null, error: { message: "No such server" } }, { status: "failed" }), "No such server");
   assert.equal(said("f", { exit_code: 2 }, { status: "failed" }), "Exit code 2");
+  assert.equal(said("f2", { formatted_output: "make: *** [all] Error 2", exit_code: 2 }, { status: "failed" }), "Exit code 2\nmake: *** [all] Error 2");
+  assert.equal(said("f3", { exit_code: 2 }, { status: "failed", content: text("boom") }), "Exit code 2\nboom");
+  assert.equal(said("f4", { exit_code: 2 }, { status: "failed", content: text("Exit code 2\nboom") }), "Exit code 2\nboom");
+  // (what isn't drawn is said to be there, as in a step's content; an address that isn't text: nothing)
+  const shot = { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" };
+  assert.equal(said("s1", { result: { content: [shot] } }), "(A picture, not shown here yet)");
+  assert.equal(said("s2", { result: { content: [{ type: "text", text: "Shot taken" }, shot] } }), "Shot taken\n(A picture, not shown here yet)");
+  assert.equal(said("s3", [{ type: "audio", data: "" }, { type: "resource", resource: { uri: "file:///w/a.txt", text: "x" } }, { type: "resource_link", uri: "https://example.org/a" }]),
+               "(A sound, not played here yet)\nfile:///w/a.txt\nhttps://example.org/a");
+  assert.equal(said("s4", [{ type: "resource", resource: { uri: 3 } }, { type: "resource_link" }, { type: "resource" }]), "");
   assert.equal(said("g", { changed: true }), "");
   assert.equal(said("h", "y".repeat(MAX_TEXT + 9)).length, MAX_TEXT);
   // (its own words stay; a change needs none, unless it failed)

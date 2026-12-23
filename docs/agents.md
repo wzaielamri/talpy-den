@@ -130,7 +130,7 @@ On an SSH host or in a container, an agent gets the environment that ssh (or the
 
 What follows is about ACP agents' chats; [What only Claude Code's chats have, so far](#what-only-claude-codes-chats-have-so-far) names the differences.
 
-**A step shows what it printed:** a command's output as it runs, where the agent sends it while it does, and *Exit code 1* after it when it failed; else what the step says as it ends (an MCP server's answer, say). A sound or a file's bytes an agent sends aren't drawn; a line in its place says so (*A file, not shown here yet*).
+**A step shows what it printed:** a command's output as it runs, where the agent sends it while it does, with *Exit code 1* first once it failed; else what the step says as it ends (an MCP server's answer, say). A sound or a file's bytes an agent sends aren't drawn; a line in its place says so (*A file, not shown here yet*).
 
 **The files it makes or names** have a line each under the step or the reply, which a click unfolds or opens, the same for every agent ([Features](features.md#chat-with-any-agent)). Where they come from in an ACP agent's chat:
 

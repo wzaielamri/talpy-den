@@ -261,7 +261,7 @@ test("a command's output sent in its updates' _meta, and an MCP tool's in rawOut
   await h.send(key, "go");
   await until(() => stateOf(h, key) === "idle" && replies(h, key).length === 1);
   const { tools } = chatOf(h, key).state;
-  assert.equal(tools.get("c1")!.output, "not ok 1\nExit code 1");
+  assert.equal(tools.get("c1")!.output, "Exit code 1\nnot ok 1\n");
   assert.equal(tools.get("m1")!.output, "2 pages");
 });
 
