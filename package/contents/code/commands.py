@@ -132,17 +132,28 @@ SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cach
              ".cache", "target", ".gradle", ".idea"}
 
 
+# (YAML's mark for a text in the lines under its key: description: >)
+BLOCK_TEXT = re.compile(r"[>|][+-]?\d?[+-]?")
+
+
 def front_matter(text):
-    """{key: value} of a Markdown file's front matter (--- … ---), and its first line of text after it."""
-    lines, meta, first = text.splitlines(), {}, ""
+    """{key: value} of a Markdown file's front matter (--- … ---), and its first line of text after it. A value over
+    several lines (indented under its key) is one line, whatever is in them: none is a key of its own."""
+    lines, meta, first, key = text.splitlines(), {}, "", None
     i = 0
     if lines and lines[0].strip() == "---":
         for i in range(1, len(lines)):
             if lines[i].strip() == "---":
                 break
-            key, sep, value = lines[i].partition(":")
-            if sep and key.strip():
-                meta[key.strip().lower()] = value.strip().strip("'\"")
+            if not lines[i].strip() or lines[i][0] in " \t":
+                if key is not None:
+                    meta[key] = (meta[key] + " " + lines[i].strip()).strip()
+                continue
+            name, sep, value = lines[i].partition(":")
+            key = name.strip().lower() if sep and name.strip() else None
+            if key is not None:
+                meta[key] = "" if BLOCK_TEXT.fullmatch(value.strip()) else value.strip()
+        meta = {k: v.strip("'\"") for k, v in meta.items()}
         i += 1
     for line in lines[i:]:
         line = line.strip().lstrip("#").strip()
@@ -230,15 +241,38 @@ def past_prompts(profile, cwd):
     return out
 
 
-def completions(profile, cwd):
-    """--complete for a chat on profile in folder cwd: {"ok", "cwd",
-    "commands" (Claude's, yours and the project's, sorted; each with its
-    run), "typed" (typed_kinds), "files", "filesCut", "history"}."""
+def up_to_root(folder):
+    """folder and those above it up to its repository's root, the nearest first; outside a repository folder alone."""
+    at, out = Path(folder), []
+    while True:
+        out.append(at)
+        if os.path.lexists(str(at / ".git")):
+            return out
+        if at.parent == at:
+            return out[:1]
+        at = at.parent
+
+
+def project_offers(profile, folders):
+    """The commands and skills of the project folders is in (up_to_root of each; as Claude Code reads them), the
+    nearest folder's last: it wins. Not your home folder's .claude, nor the profile's: those are yours."""
+    yours, places, out = {os.path.realpath(str(p)) for p in (Path.home() / ".claude", profile.path)}, [], []
+    for folder in folders:
+        places += [p for p in (at / ".claude" for at in (up_to_root(folder) if folder else ()))
+                   if p not in places and os.path.realpath(str(p)) not in yours]
+    for place in reversed(places):
+        out += command_files(place / "commands", "project") + skill_dirs(place / "skills", "project")
+    return out
+
+
+def completions(profile, cwd, started=None):
+    """--complete for a chat on profile in folder cwd (started: the one it
+    started in): {"ok", "cwd", "commands" (Claude's, yours and the
+    project's, sorted; each with its run), "typed" (typed_kinds), "files",
+    "filesCut", "history"}."""
     commands = builtin_offers()
     commands += command_files(profile.path / "commands", "yours") + skill_dirs(profile.path / "skills", "your")
-    if cwd:
-        commands += command_files(Path(cwd) / ".claude" / "commands", "project")
-        commands += skill_dirs(Path(cwd) / ".claude" / "skills", "project")
+    commands += project_offers(profile, (cwd, started))
     seen, unique = set(), []
     for c in reversed(commands):   # (yours and the project's before Claude's of the same name)
         if c["name"] not in seen:

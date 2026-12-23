@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isComparison, type Comparison } from "../../comparisons";
+import { agentUmask } from "../../platform/linux/agentUmask";
 import { absolutePath } from "../../platform/linux/searchPath";
 import { cleanupSettingOf, cleanupStatusOf, type CleanupSetting, type CleanupStatus } from "./oldChats";
 import { hostLabel, onHour12, shellQuote } from "../../shared/model";
@@ -144,7 +145,8 @@ function phoneDevices(list: unknown[]): PhoneDevice[] {
 // Your own PATH, as it was, goes along in TALPY_DEN_USER_PATH where it isn't that
 // already (base's own when base is a helper's environment already): a terminal or
 // app a helper opens for you gets it back (jump.py user_env), so what runs there
-// finds programs as you would. No agent gets it (sessionEnv: TALPY_…)
+// finds programs as you would. Your own umask too, in TALPY_DEN_USER_UMASK, under the core service (its own is
+// 0077, agentUmask.ts). No agent gets either (sessionEnv: TALPY_…)
 const KEPT_VSCODE = new Set(["VSCODE_EXTENSIONS", "VSCODE_PORTABLE"]);
 export function helperEnv(base: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -154,6 +156,10 @@ export function helperEnv(base: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv 
   }
   env.PATH = absolutePath(base.PATH, base.HOME);
   if (env.TALPY_DEN_USER_PATH === undefined && base.PATH !== undefined && base.PATH !== env.PATH) env.TALPY_DEN_USER_PATH = base.PATH;
+  // (under the core service, whose umask is 0077, yours goes along: what a helper starts for you, Claude included, gets
+  // it back, talpy_den.py your_umask)
+  const mask = agentUmask();
+  if (mask !== null) env.TALPY_DEN_USER_UMASK = mask.toString(8).padStart(4, "0");
   return env;
 }
 

@@ -449,7 +449,7 @@ export function portsContract(label: string, make: MakePortsWorld): void {
         // (its state comes once the conversation's first read has answered)
         assert.ok(await until(() => tab.of("chat").length > 0, 10000), "its state came");
         const told = tab.of("chat")[0].chat;
-        assert.deepEqual(told.queued, { id: "q-after-turn", prompt: "/compact", error: "", refused: "its background service is busy with the chat's tasks", retryAt });
+        assert.deepEqual(told.queued, { id: "q-after-turn", prompt: "/compact", error: "", refused: "its background service is busy with the chat's tasks", retryAt, back: true });
       } finally {
         panes.dispose();
       }

@@ -1110,15 +1110,17 @@ def conversation_slice(path, key, above, below, pictures=None):
     with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
         # (its own line is the first to name it: a later one names it as its parent, its result)
         at = next((n for n in (m.find(needle) for needle in needles) if n >= 0), -1)
-    if at < 0:
-        return None
+        if at < 0:
+            return None
+        # (read from its line's own start and end: with a picture pasted in, one line may be longer than what's read)
+        begins, ends = m.rfind(b"\n", 0, at) + 1, m.find(b"\n", at)
     back = ahead = SLICE_BYTES
     while True:
-        lines, start, end = window_lines(path, size, at - back, at + ahead)
+        lines, start, end = window_lines(path, size, begins - back, (ends if ends >= 0 else size) + ahead)
         found = made.Collector()
         items = conversation_items(lines, pictures, None, {}, found, None, False, start == 0)
         n = next((i for i, item in enumerate(items) if item.get("key") == key), -1)
-        if n < 0:   # (its line is in the middle of what was read: no item of it, none further either)
+        if n < 0:   # (its whole line was read: no item of it, none further either)
             return None
         first, last = (SLICE_EDGE if start > 0 else 0), len(items) - (SLICE_EDGE if end < size else 0)
         short_back = start > 0 and n - first < above and back < PANE_TAIL_MAX
@@ -1551,7 +1553,8 @@ def completions(home, extra_dirs, chat_id, profile_key=None, cwd=None):
     if profile is None:
         return place
     import commands   # (a module of its own, as replies.py: compiled once and kept)
-    return commands.completions(profile, place)
+    path = td.transcript_path(profile, chat_id) if chat_id != "-" else None
+    return commands.completions(profile, place, td.start_folder(path) if path is not None else None)
 
 
 def chat_replies(home, extra_dirs, cache_root, chat_id, profile_key=None, cwd=None, now=None):
@@ -1873,29 +1876,89 @@ def not_typed_now(entry, base, target, sending=True):
     return AGENT_VIEW if sending and td.agent_view_on_screen(screen) else None
 
 
-def tmux_type(entry, text, enter=True):
+# What Talpy Den typed into a chat's prompt in tmux and didn't send (a command for your Enter there: type_in; a
+# message whose Enter didn't come: tmux_type), kept in its state folder until it's sent, an hour at most: LEFT_DIR's
+# <pid of its Claude>.json {"text", "at"}
+LEFT_DIR = "typed"
+LEFT_MS = 3600_000
+LEFT_KEEP = 2000   # (characters of it)
+LEFT_COMPARED = 60   # (of them, looked for at the start of its prompt)
+LEFT_THERE = "Its prompt still has “%s”, unsent: press Enter there or clear it first"
+PASTED_SHOWN = "[Pastedtext#"   # (how Claude's prompt shows a long paste, its spaces left out)
+
+
+def left_file(home, entry):
+    pid = entry.get("pid")
+    return td.state_dir(td.cache_dir(Path(home or Path.home()))) / LEFT_DIR / f"{pid}.json" if isinstance(pid, int) and pid > 1 else None
+
+
+def note_left(file, text):
+    """Keep what's typed into a chat's prompt now (left_file; text None: it's sent)."""
+    if file is None:
+        return
+    try:
+        if text is None:
+            file.unlink()
+            return
+        td.private_dir(file.parent)
+        for old in file.parent.iterdir():
+            if time.time() - old.stat().st_mtime > LEFT_MS / 1000:
+                old.unlink()
+        td.write_json_atomic(file, {"text": text[:LEFT_KEEP], "at": int(time.time() * 1000)}, private=True)
+    except OSError:
+        pass
+
+
+def left_in_prompt(file, base, target):
+    """What Talpy Den typed into a chat's prompt before (note_left), while the prompt still starts with it, else None.
+    Only the prompt's box is read (td.screen_foot), its line breaks and spaces left out (Claude wraps its lines); a long
+    or many-line paste is one placeholder there. What you typed yourself is never told apart from anything."""
+    left = td.read_json(file) if file is not None and file.exists() else None
+    text = left.get("text") if isinstance(left, dict) else None
+    at = left.get("at") if isinstance(left, dict) else None
+    if not isinstance(text, str) or not text.strip() or not isinstance(at, int) or time.time() * 1000 - at > LEFT_MS:
+        return None
+    ok, screen = tmux_run(base, ["capture-pane", "-p", "-t", target])
+    box = "".join("".join(td.screen_foot(screen)[0]).split()) if ok else ""
+    box = box[1:] if box[:1] in ("❯", ">") else box
+    there = box.startswith("".join(text.split())[:LEFT_COMPARED]) \
+        or (box.startswith(PASTED_SHOWN) and ("\n" in text.strip() or len(text) > 500))
+    return text if there else None
+
+
+def tmux_type(entry, text, enter=True, home=None):
     """Paste text into a chat's tmux pane and send it (Enter; not with enter
     False: it waits in Claude's prompt for yours): (ok, message). Not into a
     chat that asks something (not_typed_now: a "1" would pick its Yes), nor
     one whose terminal shows one of its agents (that agent would get it);
     nor an Enter once it asks something after the paste (its dialog came up
     meanwhile: the Enter would pick its Yes) or its terminal went to an
-    agent: the text waits in Claude's prompt (ASKS_FIRST, AGENT_VIEW_FIRST)."""
+    agent: the text waits in Claude's prompt (ASKS_FIRST, AGENT_VIEW_FIRST).
+    Nor behind what Talpy Den left in that prompt before (left_in_prompt):
+    the two would go as one line."""
     base, target = tmux_base(entry)
     if base is None:
         return False, "It doesn't run in tmux (or tmux isn't installed)"
     why = not_typed_now(entry, base, target, enter)
     if why:
         return False, why
+    file, typed = left_file(home, entry), as_typed(text)
+    left = left_in_prompt(file, base, target)
+    if left is not None:
+        there = not enter and left == typed[:LEFT_KEEP]   # (the same command again: it's there)
+        return there, "" if there else LEFT_THERE % td.short_text(left, 40)
     # a buffer of its own: a reply typed meanwhile (each runs in its own
     # process) would else paste this text into its chat, or take it away
     _pastes[0] += 1
     buffer = f"talpy-den-{os.getpid()}-{_pastes[0]}"
-    for args, data in ((["load-buffer", "-b", buffer, "-"], as_typed(text).encode()),
+    for args, data in ((["load-buffer", "-b", buffer, "-"], typed.encode()),
                        (["paste-buffer", "-p", "-d", "-b", buffer, "-t", target], None),
                        (["send-keys", "-t", target, "Enter"], None))[:3 if enter else 2]:
         if args[0] == "send-keys":
             time.sleep(0.3)  # (Claude takes the paste in first)
+            ok, out = td.leave_tmux_mode(lambda args: tmux_run(base, args), target)
+            if not ok:
+                return False, f"{out}. Your message waits in its prompt, unsent"
             why = not_typed_now(entry, base, target)
             if why:
                 return False, ASKS_FIRST if why == ASKING else AGENT_VIEW_FIRST
@@ -1904,6 +1967,10 @@ def tmux_type(entry, text, enter=True):
             if args[0] == "paste-buffer":
                 tmux_run(base, ["delete-buffer", "-b", buffer])
             return False, out
+        if args[0] == "paste-buffer":
+            note_left(file, typed)   # (from here on it's in the prompt, whatever comes of its Enter)
+    if enter:
+        note_left(file, None)
     return True, ""
 
 
@@ -1955,6 +2022,9 @@ def answer_with_keys(entry, decision, note="", still=None):
         key = next((n for n, t in sorted(options.items()) if t == "No" or t.startswith("No,") or t.startswith("No ")), None)
     if key is None:
         return False, "That answer isn't one of the choices it shows"
+    ok, out = td.leave_tmux_mode(lambda args: tmux_run(base, args), target)
+    if not ok:
+        return False, out
     if still is not None and not still():
         return False, ASKS_ELSE
     ok, out = tmux_run(base, ["send-keys", "-t", target, key])
@@ -1997,8 +2067,20 @@ IN_PANEL = ("The chat is open in VS Code's Claude panel, which can't take a mess
             "Your message is in the clipboard: paste it there and press Enter.")
 IN_PANEL_TYPED = ("The chat is open in VS Code's Claude panel, which can't take text from Talpy Den. "
                   "It's in the clipboard: paste it there and press Enter.")
+PANEL_NO_CLIPBOARD = ("The chat is open in VS Code's Claude panel, which can't take a message from Talpy Den, "
+                      "and the clipboard couldn't be used here")
 TO_PANEL = ("The chat opens in VS Code's Claude panel with your message in its input: press Enter there. "
             "If VS Code already had the chat open, paste the message from the clipboard.")
+
+
+def copied_for_panel(answer, text):
+    """send's answer for a chat in VS Code's Claude panel (how "vscode"; any
+    other as it is), your message put in the clipboard for it here, before
+    its link is opened: where that can't be done, one that takes it only so
+    ("paste") says so instead, and nothing is opened."""
+    if answer.get("how") != "vscode" or copy_to_clipboard((text or "").strip()) or not answer.get("paste"):
+        return answer
+    return {"ok": False, "message": PANEL_NO_CLIPBOARD}
 
 
 def host_vscode_link(answer, ids, text):
@@ -2168,22 +2250,21 @@ def entry_route(entry):
                            "entrypoint": entry.get("entrypoint") if entry else "", "tmux": bool(entry and entry.get("tmux"))})
 
 
-def takeover_unready(home, path, profiles, profile_key, profile):
-    """Why Talpy Chat can't take over a chat open in VS Code's Claude panel,
-    said before Claude there is stopped for nothing (or before the takeover
-    is queued for the turn's end, where nothing can ask): the folder it goes
-    on in (go_on_with's: its transcript's, else your home folder) isn't
-    there, or Claude doesn't trust it yet, as a folder only VS Code used
-    never is, and a background chat can't ask ("trustAsk": Talpy Chat asks
+def go_on_unready(home, path, profiles, profile_key, profile, claude=None):
+    """Why a chat open elsewhere (a terminal, VS Code's Claude panel, a
+    background session that doesn't take the message) can't go on in the
+    background, said before Claude there is stopped for nothing (or before
+    a takeover is queued for the turn's end, where nothing can ask): what
+    td.background_unready says of the folder it goes on in (go_on_with's:
+    its transcript's, else your home folder). One Claude doesn't trust yet,
+    as a folder only VS Code used never is: "trustAsk" (Talpy Chat asks
     Claude's question). None: it can."""
     folder = (td.chat_folder(path) if path else None) or str(home)
-    if not os.path.isdir(folder):
-        return {"ok": False, "message": f"The folder {td.short_folder(folder, home)} isn't there"}
     runs_on = next((p for p in profiles if td.matches_profile(p, profile_key)), profile)
-    why = td.untrusted(runs_on, folder, home)
+    why = td.background_unready(runs_on, folder, home, claude or td.find_claude(home, ask_shell=True))
     if not why:
         return None
-    ask = trust_ask(home, folder)
+    ask = trust_ask(home, folder) if why.startswith(td.UNTRUSTED) else None
     return {"ok": False, "message": why, **({"trustAsk": ask} if ask else {})}
 
 
@@ -2197,7 +2278,7 @@ def asked_session(profiles, profile, ids):
 
 
 def takeover_later_unready(home, extra_dirs, profile_key, chat_id, session_id=None):
-    """takeover_unready for a takeover queued for when the turn ends
+    """go_on_unready for a takeover queued for when the turn ends
     (send_later): asked now, of a chat open in VS Code's Claude panel; None
     for any other (it goes as its route takes it then)."""
     profile_key = goes_on_with(home, extra_dirs, chat_id, profile_key)
@@ -2209,7 +2290,7 @@ def takeover_later_unready(home, extra_dirs, profile_key, chat_id, session_id=No
     if entry_route(entry) != "vscode":
         return None
     twice = td.open_twice(profiles, entry["sessionId"])
-    return {"ok": False, "message": twice} if twice else takeover_unready(home, path, profiles, profile_key, profile)
+    return {"ok": False, "message": twice} if twice else go_on_unready(home, path, profiles, profile_key, profile)
 
 
 def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, claude, scoped, profiles, profile,
@@ -2226,7 +2307,7 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
     if route == "tmux":
         if state == "waiting":
             return {"ok": False, "message": "It's asking you something: answer that first"}
-        ok, message = tmux_type(entry, text)
+        ok, message = tmux_type(entry, text, home=home)
         return {"ok": ok, "how": "typed", "message": "Sent (typed into its tmux pane)" if ok else message}
     # (open in VS Code's Claude panel, which takes no message from outside: pasted there; with how background
     # Claude goes on with a copy of it here, the panel keeps the original, and it's never stopped for it; with how
@@ -2251,8 +2332,9 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
                 "it there with your message, or go on in Talpy Chat: it goes on here in the background (the panel "
                 "can't open it again until that's stopped)"}
     claude = claude or td.find_claude(home, ask_shell=True)
-    if claude is None:
-        return {"ok": False, "message": "No claude command found"}
+    # (what would keep it from going on, said before its Claude is ended for it)
+    unready = lambda: {"ok": False, "message": twice} if twice \
+        else go_on_unready(home, path, profiles, profile_key, profile, claude)
     if entry is not None and entry.get("kind") == "bg":
         job_id = entry.get("jobId")
         if not td.valid_id(job_id or ""):
@@ -2278,23 +2360,25 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
             return {"ok": False, "refused": True, "message": stop_would_end(why, queued=True)}
         if busy:
             return {"ok": False, "message": stop_would_end(why)}
-        if twice:
-            return {"ok": False, "message": twice}
+        cannot = unready()
+        if cannot:
+            return cannot
         ok, message = td.stop_background(runs_on, job_id, td.read_job([runs_on], job_id), home, claude)
         if not ok:
             return {"ok": False, "message": message}
     elif entry is not None and route != "vscode":
         if state != "idle":
             return {"ok": False, "message": "It's at work: send it when this turn ends"}
-        if twice:
-            return {"ok": False, "message": twice}
+        cannot = unready()
+        if cannot:
+            return cannot
         ok, message = td.stop_chat(entry)
         if not ok:
             return {"ok": False, "message": message}
     elif entry is not None and how == "takeover":
-        unready = {"ok": False, "message": twice} if twice else takeover_unready(home, path, profiles, profile_key, profile)
-        if unready:
-            return unready
+        cannot = unready()
+        if cannot:
+            return cannot
         ok, message = td.stop_chat(entry)
         if not ok:
             return {"ok": False, "message": message}
@@ -2370,14 +2454,13 @@ def type_in(home, extra_dirs, profile_key, chat_id, text, session_id=None, copy=
                 break
     asks = entry is not None and td.session_state(entry) == "waiting"
     if entry is not None and entry.get("kind") == "interactive" and entry.get("tmux") and not asks:
-        ok, message = tmux_type(entry, text, enter=False)
+        ok, message = tmux_type(entry, text, enter=False, home=home)
         if ok:
             return {"ok": True, "how": "typed", "message": "It's typed into its terminal: press Enter there"}
     if entry is not None and entry.get("entrypoint") == "claude-vscode":
-        if copy:
-            copy_to_clipboard(text)
-        return {"ok": True, "how": "vscode", "link": vscode_open_link(entry["sessionId"]), "paste": True,
-                "message": IN_PANEL_TYPED}
+        answer = {"ok": True, "how": "vscode", "link": vscode_open_link(entry["sessionId"]), "paste": True,
+                  "message": IN_PANEL_TYPED}
+        return copied_for_panel(answer, text) if copy else answer
     copied = copy and copy_to_clipboard(text)
     first = "It's asking you something: answer that first, then paste it there" if asks else "Paste it into its terminal"
     return {"ok": True, "how": "copy", "copied": copied, "text": "" if copied else text,
@@ -2414,8 +2497,6 @@ def start_chat(home, extra_dirs, profile_key, folder, text, model=None, effort=N
         if plan_path is None:
             return {"ok": False, "message": "That plan isn't there any more"}
     claude = claude or td.find_claude(home, ask_shell=True)
-    if claude is None:
-        return {"ok": False, "message": "No claude command found"}
     hook = chat_hook_of(home, profile, hook_source, predict)
     options = (["--settings", hook["settings"]] if hook["settings"] else []) + options + td.picture_options(home, text)
     prefix = []
@@ -2447,20 +2528,36 @@ def job_chat(profile, job, wait=None):
     return td.job_chat(profile, job, JOB_RECORD_WAIT_S if wait is None else wait)
 
 
-def send_later(home, extra_dirs, profile_key, chat_id, text, session_id=None, how="auto", host="", name=""):
-    """Queue a message for when the chat's turn ends (the widget sends it then: jump.py --start-queued)."""
+COMMAND_TEXT = re.compile(r"/[A-Za-z][\w:-]*(?:\s|$)")   # a message that's one of Claude's commands (/compact …), not a path
+
+
+def send_later(home, extra_dirs, profile_key, chat_id, text, session_id=None, how="auto", host="", name="", predict=False):
+    """Queue a message for when the chat's turn ends (the widget sends it
+    then: jump.py --start-queued), after those of the chat that wait already:
+    they go in their order, and none takes another's place. predict: as
+    send's."""
     text = (text or "").strip()
     if not text:
         return False, "Write your message first"
     if how not in HOWS:
         return False, f"Not a way to send: {how}"
     entry = td.queue_entry(profile_key, "", text, int(time.time() * 1000), host, chat=chat_id, name=name)
-    entry.update(afterTurn=True, how=how, session=session_id if td.valid_id(session_id or "") else None)
-    cache_root = td.cache_dir(home)
-    for old in td.load_queue(cache_root):  # (one message waits per chat: the new one replaces it)
-        if old.get("afterTurn") and old.get("chat") == chat_id and (old.get("host") or "") == (host or ""):
-            td.change_queue(cache_root, take=old["id"])
-    td.change_queue(cache_root, add=entry)
+    entry.update(afterTurn=True, how=how, session=session_id if td.valid_id(session_id or "") else None, **({"suggest": True} if predict else {}))
+
+    def join(tasks):
+        # (a command that waits already, /compact picked twice: once, the way picked last. One that failed, and
+        # waits for you, goes for the new one: the same words)
+        same = [t for t in tasks if COMMAND_TEXT.match(text) and t.get("prompt") == text and t.get("afterTurn")
+                and t.get("chat") == chat_id and (t.get("host") or "") == (host or "")]
+        waits = next((t for t in same if not t.get("error")), None)
+        if waits is not None:
+            waits.update(how=how, session=entry["session"])
+            return True
+        for t in same:
+            tasks.remove(t)
+        tasks.append(entry)
+        return True
+    td.change_queue(td.cache_dir(home), edit=join)
     return True, "It's sent when this turn ends"
 
 
@@ -2830,7 +2927,6 @@ def chosen(files, wanted):
     return [f for f in files if not wanted or f["path"] in wanted]
 
 
-USER_UMASK = [None]  # your umask, before main() made this run's files private
 
 
 def undo(home, extra_dirs, chat_id, profile_key=None, wanted=()):
@@ -2865,8 +2961,7 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=()):
             elif current != original:
                 # (with your umask, not this run's private one: a file or
                 # folder it brings back is as you'd have made it)
-                mask = os.umask(USER_UMASK[0]) if USER_UMASK[0] is not None else None
-                try:
+                with td.your_umask():
                     os.makedirs(os.path.dirname(real), exist_ok=True)
                     mode = None  # (as the file is now, else as you'd make it)
                     if current is None and git_executable(full):  # (a script it removed runs again)
@@ -2876,9 +2971,6 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=()):
                         mode |= (mode & 0o444) >> 2
                     # (through a new file of a name no one could put a link at: the repo is the chat's)
                     td.write_atomic(real, original, mode)
-                finally:
-                    if mask is not None:
-                        os.umask(mask)
                 done += 1
         except OSError as exc:
             failed.append(f"{td.file_label(full, cwd, home)}: {exc.strerror or exc}")
@@ -2906,7 +2998,9 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=()):
             folder = os.path.dirname(folder)
         root = git_root(folder, roots) if folder else None
         if root:
-            by_repo.setdefault(root, []).append(os.path.relpath(f["path"], root))
+            # (by its real folder, as git names the repository: ~/work may be a link)
+            real = os.path.join(os.path.realpath(os.path.dirname(f["path"])), os.path.basename(f["path"]))
+            by_repo.setdefault(root, []).append(os.path.relpath(real, os.path.realpath(root)))
     if not by_repo:
         return False, "None of its files is in a git repository"
     done, ignored = [], 0
@@ -2916,21 +3010,36 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=()):
         left_out = set(out.split("\0")) - {""}
         ignored += len(left_out)
         paths[:] = [p for p in paths if p not in left_out]
+        # (one git took out already, by git mv or a commit of Claude's: git add refuses it, and
+        # the commit takes it only while the last one still has it)
+        gone = [p for p in paths if not os.path.lexists(os.path.join(root, p))]
+        taken_out = set(gone) - (listed(root, "ls-files", gone) if gone else set())
+        committed = taken_out - listed(root, "ls-tree", gone, "-r", "--name-only", "HEAD") if taken_out else set()
+        paths[:] = [p for p in paths if p not in committed]
         if not paths:
             continue
-        ok, _, err = git(root, "add", "-A", "--", *paths)
-        if not ok:
-            return False, f"git add in {td.short_path(root, home)}: {last_line(err)}"
-        ok, out, err = git(root, "commit", "-q", "-F", "-", "--only", "--", *paths, data=message.encode(), timeout=120)
+        to_add = [p for p in paths if p not in taken_out]
+        with td.your_umask():   # (a hook of the repository's may write files)
+            ok, _, err = git(root, "add", "-A", "--", *to_add) if to_add else (True, "", "")
+            if not ok:
+                return False, f"git add in {td.short_path(root, home)}: {last_line(err)}"
+            ok, out, err = git(root, "commit", "-q", "-F", "-", "--only", "--", *paths, data=message.encode(), timeout=120)
         if not ok:
             return False, f"git commit in {td.short_path(root, home)}: {last_line(err or out)}"
         ok, head, _ = git(root, "rev-parse", "--short", "HEAD")
         done.append(f"{td.short_path(root, home)} ({head.strip()})" if ok else td.short_path(root, home))
+    if not done and not ignored:
+        return False, "Nothing to commit: its files are gone, and git's last commit has them gone too"
     if not done:
         return False, "Nothing to commit: git ignores " + ("its file" if ignored == 1 else f"all {ignored} of its files")
     n = sum(len(p) for p in by_repo.values())
     left = f" (left out {ignored} file{'s' if ignored != 1 else ''} git ignores)" if ignored else ""
     return True, f"Committed {n} file{'s' if n != 1 else ''} in " + ", ".join(done) + left
+
+
+def listed(root, command, paths, *options):
+    """Those of paths a git command that lists files (ls-files: its index's, ls-tree) knows."""
+    return set(git(root, command, *options, "-z", "--", *paths)[1].split("\0"))
 
 
 def last_line(text):
@@ -3478,19 +3587,33 @@ ACTION_MODULES = {
 # after asking the login shell for claude: longer than other actions
 HOST_START_TIMEOUT = 110
 HOST_SIDE_TIMEOUT = td.SIDE_WAIT_S + 60   # (a side question there: its wait, and claude found there)
-MAY_HAVE_STARTED = "{where} didn't answer in time: the chat may have started there, so look for it in the list before you send it again"
+MAY_HAVE_STARTED = "{what}: the chat may have started there, so look for it in the list before you send it again"
+MAY_HAVE_GONE = "{what}: your message may have been sent there, so look at the chat before you send it again"
+
+
+def hook_code(kind):
+    """A hook's code for its copy on a host, as arguments (place_hook there)."""
+    path = Path(__file__).resolve().parent / HOOKS[kind]["source"]
+    return ["--hook-source", base64.b64encode(path.read_bytes()).decode()]
 
 
 def forward(host, args, action=None):
-    """Run this file on an SSH host (or in a container) with args: its answer."""
+    """Run this file on an SSH host (or in a container) with args: its answer. A chat started or woken there gets the
+    permission hook's code along, on stdin, for its copy there (a copy there that's newer stays)."""
     import remote
+    if action in ("--start", "--send") and "--hook-source" not in args:
+        args = [*args, *hook_code("relay")]
     also = ACTION_MODULES.get(action, ("reply_words.py", "replies.py", "commands.py", "turns.py", "chatpick.py", "made.py", "shells.py"))
     long = action in ("--start", "--send")
     answer = remote.host_answer(host, args, name="pane.py", also=also,
                                 timeout=HOST_START_TIMEOUT if long else HOST_SIDE_TIMEOUT
                                 if action == "--side-question" else remote.RUN_TIMEOUT)
-    if long and answer.get("timedOut"):   # (it got there and took too long: sent again, it could start a second chat)
-        answer = dict(answer, maybe=True, message=MAY_HAVE_STARTED.format(where=remote.place(host).label))
+    if long and (answer.get("timedOut") or answer.get("lost")):
+        # (it got there and took too long, or the connection went meanwhile: sent again, it could start a second chat)
+        answer = {k: v for k, v in answer.items() if k != "reached"}
+        where = remote.place(host).label
+        what = f"The connection to {where} was lost" if answer.get("lost") else f"{where} didn't answer in time"
+        answer.update(maybe=True, message=(MAY_HAVE_GONE if action == "--send" else MAY_HAVE_STARTED).format(what=what))
     return answer
 
 
@@ -3690,7 +3813,7 @@ def main(argv=None):
             sys.exit(__doc__)
     if action is None:
         sys.exit(__doc__)
-    USER_UMASK[0] = os.umask(0o077)
+    td.private_umask()
     home = Path.home()
     td.adopt_legacy_dirs(home)
     cache_root = td.cache_dir(home)
@@ -3744,16 +3867,13 @@ def main(argv=None):
         if host and action == "--send" and how == "copy":  # (the clipboard is this computer's)
             return emit(copy_answer((text or "").strip()))
         if host and action == "--send" and after:  # (queued here: the widget here sends it then)
-            ok, said = send_later(home, config_dirs, profile, target, text, session, how, host, name)
+            ok, said = send_later(home, config_dirs, profile, target, text, session, how, host, name, suggest)
             return emit({"ok": ok, "message": said})
         if host:
-            # (the hook's code goes along, on stdin: its copy there, for the chats Talpy Chat starts or
-            # wakes there, or for every chat; a copy there that's newer stays)
-            hook_kind = action[2:] if action in ("--relay", "--live") and target == "on" else \
-                "relay" if action in ("--start", "--send") else None
-            if hook_kind and source is None:
-                path = Path(__file__).resolve().parent / HOOKS[hook_kind]["source"]
-                rest += ["--hook-source", base64.b64encode(path.read_bytes()).decode()]
+            # (a hook for every chat there: its code goes along, on stdin; for the chats Talpy Chat starts or
+            # wakes there: forward)
+            if action in ("--relay", "--live") and target == "on" and source is None:
+                rest += hook_code(action[2:])
             if action == "--conversation" and away and since is None:   # (how far a window here last showed it)
                 rest += ["--since", str(td.seen_mark(cache_root, target, host))]
             if action == "--conversation" and seen:   # (the host's times, kept here)
@@ -3818,13 +3938,13 @@ def main(argv=None):
             if unready:
                 result = unready
             elif after:
-                ok, said = send_later(home, config_dirs, profile, target, text, session, how, "", name)
+                ok, said = send_later(home, config_dirs, profile, target, text, session, how, "", name, suggest)
                 result = {"ok": ok, "message": said}
             else:
                 result = send(home, config_dirs, profile, target, text, session, how, scoped=not remote,
                               hook_source=source, predict=suggest, if_turn_over=if_turn_over)
-                if result.get("how") == "vscode" and not (remote or no_copy):   # (IN_PANEL, TO_PANEL)
-                    copy_to_clipboard((text or "").strip())
+                if not (remote or no_copy):   # (IN_PANEL, TO_PANEL)
+                    result = copied_for_panel(result, text)
                 if how == "enter" and result.get("how") == "ask" and not remote:  # (on a host: copied here, above)
                     result = copy_answer((text or "").strip(), ENTER_COPIES)
         elif action == "--start":

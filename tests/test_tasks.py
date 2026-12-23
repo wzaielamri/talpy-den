@@ -977,7 +977,7 @@ class TaskTests(TaskFixture):
         # none on the helpers' PATH: not started at all
         with mock.patch.dict(os.environ, {"PATH": str(self.home / "nowhere"), "TALPY_DEN_USER_PATH": yours}):
             ok, message, _ = td.start_background(self.profile, str(self.folder), "go", self.home, "claude")
-        self.assertEqual((ok, message), (False, "Couldn't run claude: [Errno 2] No such file or directory: 'claude'"))
+        self.assertEqual((ok, message), (False, td.no_claude()))
         self.assertFalse(planted.exists())
         # none kept (the widget's helpers): their own environment, as before
         with mock.patch.dict(os.environ, {"PATH": str(self.bin)}):
@@ -4013,7 +4013,12 @@ class HideTests(Fixture):
         self.assertEqual(sorted(td.load_dismissed(self.cache)), ["acp:gemini|g1", "acp:gemini|g3@podman:web@lab", "bgdone"])
         self.assertEqual(self.run_jump("--undismiss-all", "--here")["message"], "Showing 2 hidden chats again")
         self.assertEqual(list(td.load_dismissed(self.cache)), ["acp:gemini|g3@podman:web@lab"])
-        self.assertEqual(self.run_jump("--undismiss-all")["message"], "Showing 1 hidden chat again")
+        # (bare, as the widgets ask it: this computer's; another machine's stay hidden)
+        for ask in (("--undismiss-all",), ("--show-hidden", "chats")):
+            self.assertEqual(self.run_jump(*ask)["message"], "No chat was hidden")
+            td.change_dismissed(self.cache, add="bgdone")
+            self.assertEqual(self.run_jump(*ask)["message"], "Showing 1 hidden chat again")
+            self.assertEqual(list(td.load_dismissed(self.cache)), ["acp:gemini|g3@podman:web@lab"])
 
 
 class DeleteTests(Fixture):

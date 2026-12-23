@@ -396,10 +396,12 @@ def ask(home, extra_dirs, profile_key, chat_id, question, pick="", history=(), c
             profile, chat_id = moved, now_id
     path = td.transcript_path(profile, chat_id)
     model = pick or td.chat_model(home, profile, chat_id, path)[0] or ""
-    folder = td.chat_folder(path) or str(home)
-    if not os.path.isdir(folder):
-        folder = str(home)
+    # (from the folder it started in, which Claude files it under: --resume finds it, and a part beside it, only from
+    # there; Claude's own cd moves the last one)
+    folder = next((f for f in (td.start_folder(path), td.chat_folder(path)) if f and os.path.isdir(f)), str(home))
     claude = claude or td.find_claude(home, ask_shell=True)
+    if td.claude_missing(claude):
+        return {"ok": False, "message": td.no_claude()}
     part, part_path, resume = None, None, chat_id
     if since:
         try:
@@ -416,9 +418,10 @@ def ask(home, extra_dirs, profile_key, chat_id, question, pick="", history=(), c
             return {"ok": False, "message": f"Couldn't make the copy: {exc.strerror or exc}"}
     try:
         claude = td.program_for_you(claude)  # (never a claude your PATH would find in the chat's folder)
-        proc = subprocess.Popen(command(claude, resume, model), cwd=folder, env=environment(profile, home, claude),
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                start_new_session=True)
+        with td.your_umask():
+            proc = subprocess.Popen(command(claude, resume, model), cwd=folder, env=environment(profile, home, claude),
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    start_new_session=True)
     except OSError as exc:
         if part_path is not None:
             gone(part_path)

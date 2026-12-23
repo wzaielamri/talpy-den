@@ -643,8 +643,8 @@ def login(profile, home, print_only=False):
         return False, NO_CLAUDE, None
     command = td.login_command(profile, home, claude)
     if not jump.open_terminal(str(home), command):
-        return False, "No terminal found to log in in", None
-    return True, f"Log in to {profile.label} in the terminal that opened", None
+        return False, "No terminal found to sign in in", None
+    return True, f"Sign in to {profile.label} in the terminal that opened", None
 
 
 def logout(home, extra, key):
@@ -1045,7 +1045,7 @@ def main(argv=None):
     if (action is None or (with_command and action != "--add") or (print_only and action not in ("--add", "--login"))
             or (not vscode and action != "--default")):
         sys.exit(USAGE)
-    os.umask(0o077)
+    td.private_umask()
     home, more, command = Path.home(), {}, None
     try:
         if action == "--list":

@@ -94,7 +94,17 @@ def find_sound(sound, dirs=None, theme=None):
 
 
 def do_not_disturb():
-    """Is Do Not Disturb on (the notification server's Inhibited property)?"""
+    """Is Do Not Disturb on: on GNOME its own setting (its notification server doesn't say), else, and where that can't
+    be read, the notification server's Inhibited property."""
+    gsettings = shutil.which("gsettings") if "GNOME" in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":") else None
+    if gsettings:
+        try:
+            r = subprocess.run([gsettings, "get", "org.gnome.desktop.notifications", "show-banners"],
+                               capture_output=True, text=True, timeout=2)
+            if r.returncode == 0:
+                return r.stdout.strip() == "false"
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     gdbus = shutil.which("gdbus")
     if not gdbus:
         return False

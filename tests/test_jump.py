@@ -160,6 +160,24 @@ class TerminalPathTests(unittest.TestCase):
         self.assertEqual(self.seen(), "/nonexistent/yours:.|none")
         self.assertEqual(os.environ["PATH"], self.helpers_path, "the helper's own PATH stays")
 
+    def test_a_terminal_gets_your_own_umask_back(self):
+        # (under the core service the helpers' is 0077: your shell in the terminal, and what runs there, gets yours)
+        before = os.umask(0o077)
+        self.addCleanup(os.umask, before)
+        for given, seen in (("0022", "0022 none"), ("0002", "0002 none"), (None, "0077 none")):
+            out = self.dir / "mask"
+            popen = subprocess.Popen
+            started = []
+            command = f'printf "%s %s" "$(umask)" "${{TALPY_DEN_USER_UMASK-none}}" > {shlex.quote(str(out))}'
+            with mock.patch.dict(os.environ, {"TALPY_DEN_USER_UMASK": given} if given else {}), \
+                    Patch(scope_prefix=lambda name: [], on_gnome=lambda: False, desktops=lambda: []), \
+                    mock.patch.object(td, "YOUR_UMASK", [None]), \
+                    mock.patch.object(jump.subprocess, "Popen", side_effect=lambda *a, **k: started.append(popen(*a, **k))):
+                self.assertTrue(jump.open_terminal(str(self.dir), command))
+            started[0].wait(timeout=10)
+            self.assertEqual(out.read_text()[-9:], seen)
+            self.assertEqual(os.umask(0o077), 0o077, "the helper's own stays")
+
     def test_without_one_kept_the_terminal_gets_the_helpers_path_as_before(self):
         self.assertEqual(self.seen(), f"{self.helpers_path}|none")
 

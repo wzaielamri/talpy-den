@@ -1190,9 +1190,10 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     `compact_boundary` (a system entry, `parentUuid` null) and the `isCompactSummary` user entry under it, so a
     part is a transcript of its own: such a boundary, a note that the start is left out, and the chat's entries
     from your message that starts the turn on (the first one's `parentUuid` the note's). `claude --resume ID`
-    finds an id only in the project folder of the folder it runs in (no path form), so the part is written
-    beside the chat, under `51de51de-c0de-4…` (SIDE_COPY_PREFIX, which every reader of transcripts skips), and
-    deleted once the copy says the side question started. Every entry's `sessionId` AND `session_id` are the
+    finds an id only in the project folder of the folder it runs in (no path form), so a side question runs in the
+    folder the chat started in (Claude files it under that one; its `cd`s move only the later entries' `cwd`), and
+    the part is written beside the chat, under `51de51de-c0de-4…` (SIDE_COPY_PREFIX, which every reader of
+    transcripts skips), and deleted once the copy says the side question started. Every entry's `sessionId` AND `session_id` are the
     part's: a `session_id` naming the chat is how a chat Claude moved to the background is told
     (LinkCache.moved_from), and a part that kept it moved the chat's side questions and marks to the part (seen
     with 1.20.0 installed). Size: what Claude read for its newest reply less what it had read and written by
@@ -2589,12 +2590,14 @@ main="$ext/$(jq -r .main "$ext/package.json")"
   - Test: PeekTests.test_recap_while_nothing_was_said_after_it, RowTests.test_recent_chats_carry_their_recap
     (test_tasks.py).
 - [ ] **Input placeholders.** `[Pasted text #N …]` and `[Image #N]` in a prompt mark it as not one of your
-  usual replies.
-  - Used in: replies.py usual_reply.
+  usual replies. In the prompt's box in tmux (between two rules, after `❯`), a pasted command or message shows
+  as it is, a long one as `[Pasted text #N …]`: that's how Talpy Den sees that what it left there, unsent, is
+  still there.
+  - Used in: replies.py usual_reply; pane.py left_in_prompt (talpy_den.py screen_foot).
   - Check: `has 'Pasted text #' '[Image #'`.
   - Breaks: pasted text could count as a usual reply (low impact: usual replies must also be one line of 40
-    characters or fewer).
-  - Test: SuggestedRepliesTests.test_your_usual_replies (test_pane.py).
+    characters or fewer); a message goes glued behind a command Talpy Den typed in for you to send.
+  - Test: SuggestedRepliesTests.test_your_usual_replies, LeftInPromptTests (test_pane.py).
 - [ ] **Permission dialog wording for keys.** For tmux chats without the hook, Talpy Den answers by keys. The
   screen contains "Do you want to", with numbered options like `❯ 1. Yes`, "2. Yes, and don't ask again for …"
   or "Yes, allow all edits during this session", and "3. No" / "No, and tell Claude…". A digit answers at
@@ -2821,14 +2824,15 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
     FindTests.test_every_word_in_name_folder_or_prompts (test_tasks.py).
 - [ ] **Your commands and skills in the `/` list.** From `$C/commands/**/*.md` (a file in a subfolder is named
   `dir:name`) and `$C/skills/<dir>/SKILL.md` (front matter `name`, else the folder's name, and `description`).
-  The same is read under the chat folder's `.claude/commands` and `.claude/skills` (that folder only, not its
-  parents). Plugins' commands and skills, and claude.ai-synced skills, aren't listed.
-  - Used in: commands.py completions, command_files, skill_dirs, front_matter; pane.py --complete.
+  The same is read under the `.claude/commands` and `.claude/skills` of the chat's folder and of those above it
+  up to the repository's root (the nearest wins), and of the folder it started in. Plugins' commands and skills, and claude.ai-synced skills, aren't listed.
+  - Used in: commands.py completions, project_offers, command_files, skill_dirs, front_matter; pane.py --complete.
   - Check: in a throwaway chat, type `/` and compare its own commands and skills with `pane.py --complete`'s
     answer for that chat (`jq -r '.commands[]|select(.kind!="Claude")|.name'`).
   - Breaks: your skills and commands are missing from Talpy Chat's list, or are named differently, so one sent
     comes back "Unknown command".
-  - Test: CompleteTests.test_commands_skills_files_and_past_prompts (test_pane.py).
+  - Test: CompleteTests.test_commands_skills_files_and_past_prompts, test_a_projects_commands_from_a_subfolder,
+    test_a_description_over_several_lines (test_pane.py).
 - [ ] **Claude's task lists.** TaskCreate and TaskUpdate keep `$C/tasks/<session id>/<n>.json`, one file per
   task (beside Claude's own `.highwatermark` and `.lock`). Fields: `id` (a number as a string), `subject`,
   `status` (pending, in_progress, completed; deleted ones are skipped), `activeForm` and `blocks`/`blockedBy`.

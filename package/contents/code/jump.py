@@ -17,8 +17,8 @@ a new chat (used by the Talpy Den widget).
     python3 -I jump.py --remote-new-vscode HOST [--cwd FOLDER_ON_HOST] [--account CONFIG_DIR|-]   (the same on an SSH host;
                                      --account first has VS Code's Claude there run on that account)
     python3 -I jump.py --dismiss SESSION_ID      (hide a finished chat)
-    python3 -I jump.py --undismiss-all [--here | --on HOST]   (show hidden ones again; --here: not other agents'
-                                                  chats on hosts; --on: only those on HOST)
+    python3 -I jump.py --undismiss-all [--here | --on HOST]   (show hidden ones again: this computer's, not other
+                                                  agents' chats on hosts, --here or not; --on: only those on HOST)
     python3 -I jump.py --hide KIND ID            (hide a chat, a plan, a memory or a project: KIND
                                                   chats|plans|memories|projects, ID its id, slug, key or folder)
     python3 -I jump.py --show-hidden KIND        (show the hidden ones of KIND again)
@@ -689,8 +689,7 @@ def jump_remote_vscode(host, session_id, folder="", allow=False):
     if mains:
         raise_window(mains, caption, require=True, prefer=os.path.basename(folder.rstrip("/")))
         time.sleep(0.3)  # let VS Code see its window focused, so the link opens there
-        subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-                         env=user_env())
+        open_link(opener, url)
         return True, f"Opened the conversation in VS Code ({remote_label(host)})"
     import remote
     if not remote.vscode_allowed(host, allow):
@@ -946,8 +945,7 @@ def open_in_vscode(entry, url):
     opener = shutil.which("xdg-open")
     if not opener:
         return False, "xdg-open is missing; can't hand the chat's link to VS Code"
-    subprocess.Popen([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True, env=user_env())
+    open_link(opener, url)
     return True, ""
 
 
@@ -977,8 +975,7 @@ def show_vscode_terminal(code, terminal, host=None):
         return False
     time.sleep(0.3)  # let VS Code see its window focused, so the link opens there
     link = TERMINAL_LINK + "?" + link_query({"pid": terminal, **({"host": host} if host else {})})
-    subprocess.Popen([opener, link], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-                     env=user_env())
+    open_link(opener, link)
     return True
 
 
@@ -1053,18 +1050,29 @@ def user_env():
     Code, a link's app): td.user_environ, so the command a terminal runs and
     your shell after it find programs as you would; None where the helpers
     run on yours already (user_path: started as before)."""
-    return None if user_path() is None else td.user_environ()
+    return None if user_path() is None and td.USER_UMASK not in os.environ else td.user_environ()
+
+
+def open_link(opener, link):
+    """Hand link to opener (xdg-open), with your environment and umask: the
+    program it opens may be started by it."""
+    with td.your_umask():
+        subprocess.Popen([opener, link], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, env=user_env())
 
 
 def start_app(args, cwd=None):
     """Start a program that lives on by itself (a terminal, VS Code), in a
     systemd scope of its own where possible (see scope_prefix), on your own
-    PATH (user_env). The program itself is looked up on the helper's."""
+    PATH (user_env) and with your umask. The program itself is looked up on
+    the helper's."""
     env = user_env()
     if env is not None:
         args = [shutil.which(args[0]) or args[0]] + list(args[1:])
-    subprocess.Popen(scope_prefix(Path(args[0]).name) + list(args), cwd=cwd, stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=env)
+    prefix = scope_prefix(Path(args[0]).name)
+    with td.your_umask():
+        subprocess.Popen(prefix + list(args), cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True, env=env)
 
 
 def remote_folder_uri(host, folder):
@@ -1915,9 +1923,9 @@ def queue_task(home, extra_dirs, dirname, folder, task, start_at, host="", accou
         if profile is None:
             return False, f"No Claude profile called {dirname}"
         folder = folder if folder and os.path.isdir(folder) else str(home)
-        if not td.folder_trusted(profile, folder, home):
-            return False, (f"Claude doesn't trust {td.short_folder(folder, home)} yet, and a background chat can't ask: "
-                           "start a chat there in a terminal once, or pick a project folder")
+        why = td.untrusted(profile, folder, home)
+        if why:
+            return False, why
         if task.plan:
             path = td.find_plan(profiles, task.plan, task.plan_profile, home)
             if path is None:
@@ -2065,13 +2073,28 @@ def user_stopped(home, extra_dirs, chat_id, host=""):
     return True, ""
 
 
-def unqueue(home, extra_dirs, task_id):
+def unqueue(home, extra_dirs, task_id, out=None):
+    """A queued task cancelled: it doesn't start. task_id: its id, or several,
+    a comma between (a chat's messages for when its turn ends). out (a dict)
+    gets the text of your messages taken out, in their order (Talpy Chat's
+    box gets it back): not of one that went meanwhile."""
     cache_root = td.cache_dir(home)
-    taken = td.change_queue(cache_root, take=task_id)
-    if taken and taken.get("afterTurn"):  # (a reply for when its turn ends: keep going stays as it was)
-        return True, "Cancelled your message"
-    if taken and taken.get("chat"):
-        td.keep_chat(cache_root, "", taken["chat"], on=False, host=taken.get("host") or "")  # (else it would be queued again at once)
+    ids, taken = set(task_id.split(",")), []
+
+    def take(tasks):
+        taken.extend(t for t in tasks if t["id"] in ids)
+        for t in taken:
+            tasks.remove(t)
+        return bool(taken)
+    td.change_queue(cache_root, edit=take)
+    replies = [t for t in taken if t.get("afterTurn")]
+    if replies and out is not None:
+        out["text"] = "\n".join(t.get("prompt") or "" for t in replies)
+    if replies and len(replies) == len(taken):  # (a reply for when its turn ends: keep going stays as it was)
+        return True, "Cancelled your messages" if len(replies) > 1 else "Cancelled your message"
+    for t in taken:
+        if t.get("chat") and not t.get("afterTurn"):
+            td.keep_chat(cache_root, "", t["chat"], on=False, host=t.get("host") or "")  # (else it would be queued again at once)
     return True, "Cancelled the queued task" if taken else "It isn't queued any more"
 
 
@@ -2149,6 +2172,33 @@ def refused_reply_stopped(cache_root, entry, at):
     return True
 
 
+BEFORE_IT_IN_PANEL = ("The chat is open in VS Code's Claude panel, and a message before this one waits to be pasted there: "
+                      "Start it now copies this one")
+
+
+def to_panel(home, extra_dirs, cache_root, entry, answer, now):
+    """A queued message (entry) whose chat is open in VS Code's Claude panel,
+    which takes none from outside (pane.send's answer, how "vscode"): put in
+    the clipboard, then the chat shown (the link). Only you can send it there,
+    so it's none that went: it stays in the queue, waiting for you, with what
+    this returns. One of the chat's that waits so already isn't pushed out of
+    the clipboard by the next, unless you started that one (now)."""
+    import pane
+    of = lambda t: (t.get("chat"), t.get("host") or "")
+    if not now and any(t.get("inPanel") and of(t) == of(entry) for t in td.load_queue(cache_root)):
+        return BEFORE_IT_IN_PANEL
+    answer = pane.copied_for_panel(answer, entry.get("prompt"))
+    if not answer.get("ok"):
+        return answer["message"]
+    entry["inPanel"] = True
+    opened, why = open_vscode_link(home, extra_dirs, entry.get("session") or entry["chat"], answer.get("link") or "", entry["profile"])
+    return (answer.get("message") or "") + (" Then cancel it here." if opened else f" (Couldn't open the chat: {why})")
+
+
+ENDED_SENDING = "It was interrupted as it was sent, so it may have gone all the same: look at the chat before you send it again"
+ENDED_STARTING = "It was interrupted as it started, so it may have started all the same: look for it in the list before you start it again"
+
+
 def start_queued(home, extra_dirs, task_id, out=None, now=False):
     """Start a queued task now, in the background: (ok, message). It's taken
     out of the queue first, so of several copies of the widget only one
@@ -2201,12 +2251,11 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
                 args.append("--if-turn-over")
             import pane
             if entry.get("host"):
-                import remote
-                answer = pane.host_vscode_link(remote.host_answer(entry["host"], args, name="pane.py"),
+                answer = pane.host_vscode_link(pane.forward(entry["host"], args + (["--suggest"] if entry.get("suggest") else []), "--send"),
                                                (entry.get("session"), entry["chat"]), task.text)
             else:
                 answer = pane.send(home, extra_dirs, entry["profile"], entry["chat"], task.text, entry.get("session"),
-                                   how, claude_path(home), if_turn_over=not now)
+                                   how, claude_path(home), predict=entry.get("suggest") is True, if_turn_over=not now)
             if answer.get("turnRuns"):  # (its turn goes on after all, or it asks you: it waits on, as it was, but no
                 # "Tries again at" from a refusal before: not what happened now; the count stays, for the backoff)
                 td.change_queue(cache_root, put_back={k: v for k, v in entry.items() if k != "refused"}, after=at)
@@ -2224,8 +2273,8 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
                 out.update(refused=why)
                 return True, ""
             ok, message = bool(answer.get("ok")) and answer.get("how") != "ask", answer.get("message") or ""
-            if answer.get("how") == "vscode" and isinstance(answer.get("link"), str):
-                open_vscode_link(home, extra_dirs, entry.get("session") or entry["chat"], answer["link"], entry["profile"])
+            if ok and answer.get("how") == "vscode":
+                ok, message = False, to_panel(home, extra_dirs, cache_root, entry, answer, now)
         elif entry.get("chat") and entry.get("host"):
             import remote
             # (before it starts: a status meanwhile mustn't queue it again, see keep_going)
@@ -2270,6 +2319,10 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
             ok, message = new_chat_background(home, extra_dirs, entry["profile"], entry.get("folder"), task)
     except Exception as exc:  # (it goes back to the queue, saying why)
         ok, message = False, f"{type(exc).__name__}: {exc}"
+    except BaseException:  # (ended as it started: stop_on_term, as you log out or a front end gives up on it)
+        td.change_queue(cache_root, put_back=dict({k: v for k, v in entry.items() if k not in td.REFUSED_KEYS},
+                                                  error=ENDED_SENDING if entry.get("afterTurn") else ENDED_STARTING), after=at)
+        raise
     if not ok and entry.get("host") and answer.get("reached") is False:
         # (the host or the container couldn't be reached: it starts by itself once that answers again,
         # td.requeue_reached; anything else waits for you to start it again or cancel it)
@@ -2354,8 +2407,7 @@ def open_vscode_chat(caption, wait, prefer="", link=VSCODE_NEW_CHAT):
     time.sleep(0.3)  # let VS Code see its window focused, so the link opens there
     opener = shutil.which("xdg-open")
     if opener:
-        subprocess.Popen([opener, link], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True, env=user_env())
+        open_link(opener, link)
 
 
 REMOTE_CONNECT_WAIT = 90  # seconds a remote window may take to connect (a first server install, a slow host)
@@ -2388,8 +2440,7 @@ def open_remote_vscode_chat(host, wait, prefer="", link=VSCODE_NEW_CHAT, missed=
     time.sleep(0.3)  # let VS Code see its window focused, so the link opens there
     opener = shutil.which("xdg-open")
     if opener:
-        subprocess.Popen([opener, link], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True, env=user_env())
+        open_link(opener, link)
 
 
 def vscode_for(home, extra_dirs, dirname):
@@ -2760,8 +2811,9 @@ def open_diffs(code, items):
                 os.close(os.open(current, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600))
             except OSError:
                 pass  # (there already, or it can't be made: the diff shows what's there)
-        subprocess.run([code, "--reuse-window", "--diff", item["original"], current], stdin=subprocess.DEVNULL,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, env=user_env())
+        with td.your_umask():
+            subprocess.run([code, "--reuse-window", "--diff", item["original"], current], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, env=user_env())
 
 
 def show_changes(home, extra_dirs, session_id, profile_dir=None, turn=False):
@@ -2863,8 +2915,7 @@ def hand_over_comparison(code, comparison, message, manifest=None):
         if folder and os.path.isdir(folder):
             start_vscode_chat(code, folder, link)  # the folder's window, then the link there
         else:
-            subprocess.Popen([shutil.which("xdg-open"), link], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True, env=user_env())
+            open_link(shutil.which("xdg-open"), link)
         return True, f"Comparing {message} in VS Code"
     items = comparison["items"]
     later(lambda: open_diffs(code, items))
@@ -3274,7 +3325,7 @@ def dismiss(home, extra_dirs, session_id, kept=None):
 
 
 def undismiss_all(home, extra_dirs, _session_id=None):
-    on = _session_id[1:] if _session_id and _session_id.startswith("@") else None
+    on = _session_id[1:] if _session_id and _session_id.startswith("@") else ""
     return td.show_hidden(td.cache_dir(home), "chats", on)
 
 
@@ -3345,7 +3396,7 @@ USAGE = ("usage: jump.py [--stop [--busy] | --interrupt] SESSION_ID [--profile P
          "       jump.py --stop SESSION_ID [--profile PROFILE] [--busy] --and-keep-off CHAT_ID   (and Keep going off)\n"
          "       jump.py --stop|--interrupt|--dismiss SESSION_ID ... --kept CHAT_ID   (of a chat that keeps going)\n"
          "               (a chat goes on by itself after every usage limit, until --keep-off)\n"
-         "       jump.py --unqueue|--start-queued TASK_ID [--now]\n"
+         "       jump.py --unqueue TASK_ID[,TASK_ID]... | --start-queued TASK_ID [--now]\n"
          "               (--now: Start it now; a chat's go-on ends the background commands it waits for at once)\n"
          "       jump.py --star|--unstar CHAT_ID [--host HOST]   (starred: listed under the account's Starred)\n"
          "       jump.py --mark CHAT_ID [--color black|red|green|yellow|blue|magenta|cyan|white|none] [--notify on|off]\n"
@@ -3698,7 +3749,7 @@ def main(argv=None):
         elif action is start_queued:
             ok, message = start_queued(Path.home(), extra, session_id, extra_out, now=start_now)
         elif action is unqueue:
-            ok, message = unqueue(Path.home(), extra, session_id)
+            ok, message = unqueue(Path.home(), extra, session_id, extra_out)
         elif action is requeue:
             ok, message = requeue(Path.home(), extra, session_id, start_at)
         elif action in ("--star", "--unstar", "--star-plan", "--unstar-plan"):

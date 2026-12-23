@@ -284,6 +284,13 @@ class LoginTests(Home):
         self.assertIn(f"CLAUDE_CONFIG_DIR={shlex.quote(str(self.home / '.claude-side'))} claude auth login", command)
         self.assertIn("Sign in to Claude for side (~/.claude-side)", command)
 
+    def test_login_says_where_as_sign_out_does(self):
+        out = self.main("--login", ".claude-work")
+        self.assertEqual((out["ok"], out["message"]), (True, "Sign in to work in the terminal that opened"))
+        with mock.patch("jump.open_terminal", return_value=False):
+            out = self.main("--login", ".claude-work")
+        self.assertEqual((out["ok"], out["message"]), (False, "No terminal found to sign in in"))
+
     def test_print_command_for_a_terminal_of_your_own(self):
         out = self.main("--login", ".claude-work", "--print-command")
         self.assertTrue(out["ok"])

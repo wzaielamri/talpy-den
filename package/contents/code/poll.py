@@ -13,7 +13,7 @@ import os
 import sys
 from pathlib import Path
 
-os.umask(0o077)  # cache files are private to the user
+umask = os.umask(0o077)  # cache files are private to the user
 sys.dont_write_bytecode = True  # no __pycache__ inside the installed widget...
 if sys.version_info >= (3, 8):  # ...but a copy in the data folder (3.7 compiles every time)
     compiled = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "talpy-den" / "pycache"
@@ -25,6 +25,7 @@ if sys.version_info >= (3, 8):  # ...but a copy in the data folder (3.7 compiles
         pass
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script dir off sys.path
 import talpy_den  # noqa: E402
+talpy_den.YOUR_UMASK = [umask]  # (yours: for what a check starts for you, talpy_den.your_umask)
 
 if __name__ == "__main__":
     talpy_den.main()

@@ -56,9 +56,11 @@ KNOWN = frozenset(tuple(PICTURES) + PAGES + PLANS)   # (the extensions of what a
 
 # A picture's or a video's name in a text: a quick look first (most texts have none), then each
 # path, up to NAMED_MAX of them (a word of the text that ends with one's extension: absolute,
-# ~/…, or relative to the chat's folder; "https://…" and globs left out)
+# ~/…, or relative to the chat's folder; "https://…" and globs left out). Only from a word's
+# start (the lookbehind): a long unbroken one, base64 say, is gone through once, not from each
+# of its characters
 SHOWN_IN = re.compile(r"\.(?:png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv)(?![\w-])", re.I)
-SHOWN_PATH = re.compile(r"[^\s`'\"()\[\]<>{}|,;:=*?]+\.(?:png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv)(?![\w-])", re.I)
+SHOWN_PATH = re.compile(r"(?<![^\s`'\"()\[\]<>{}|,;:=*?])[^\s`'\"()\[\]<>{}|,;:=*?]+\.(?:png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv)(?![\w-])", re.I)
 NAMED_MAX = 12
 NEW_SLACK_MS = 2000   # (a file a little older than the turn's start: the clocks of the write and the transcript)
 

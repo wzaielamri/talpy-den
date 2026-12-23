@@ -10077,7 +10077,40 @@ def user_environ():
     yours = env.pop(USER_PATH, None)
     if yours is not None:
         env["PATH"] = yours
+    env.pop(USER_UMASK, None)
     return env
+
+
+# Your umask, where the core service's own is 0077 (its helperEnv: your user manager's); else the one a run had
+# before it made its own files private (private_umask)
+USER_UMASK = "TALPY_DEN_USER_UMASK"
+YOUR_UMASK = [None]
+
+
+def private_umask():
+    """From now on this run's files are yours alone (cache files), whatever
+    your umask, which is kept for what it starts for you (your_umask)."""
+    was = os.umask(0o077)
+    if was != 0o077 or YOUR_UMASK[0] is None:   # (a second time in one process: the first's)
+        YOUR_UMASK[0] = was
+
+
+@contextlib.contextmanager
+def your_umask():
+    """What's started in here has your own umask, not this run's private one
+    or the core service's: Claude and every command it runs, a terminal, VS
+    Code make files in your projects as your other programs do. (Around the
+    start alone: the umask is the whole process's.)"""
+    given = os.environ.get(USER_UMASK) or ""
+    mask = int(given, 8) if re.fullmatch("0?[0-7]{3}", given) else YOUR_UMASK[0]
+    if mask is None:
+        yield
+        return
+    was = os.umask(mask)
+    try:
+        yield
+    finally:
+        os.umask(was)
 
 
 def program_for_you(program):
@@ -10203,9 +10236,28 @@ def untrusted(profile, folder, home=None):
     home = home or Path.home()
     if folder_trusted(profile, folder, home):
         return None
-    where = "your home folder" if Path(folder) == home else short_folder(folder, home)
-    return (f"{UNTRUSTED}{where} yet, and a background chat can't ask: start a chat there "
+    if Path(folder) == home:   # (never kept: a chat started there in a terminal once changes nothing)
+        return (f"{UNTRUSTED}your home folder for good: it asks each time it starts there, and a background chat can't "
+                "ask. Use a terminal for a chat there, or pick a project folder")
+    return (f"{UNTRUSTED}{short_folder(folder, home)} yet, and a background chat can't ask: start a chat there "
             "in a terminal once (Claude asks whether you trust it), or pick a project folder")
+
+
+def background_unready(profile, folder, home, claude="claude"):
+    """Why `claude --bg` can't start in folder on profile, or None: the
+    folder is gone, Claude doesn't trust it (and can't ask there), or there's
+    no claude command, or one too old. It starts nothing: a caller that ends
+    a chat's Claude for it to go on there asks first, so none is ended for
+    nothing."""
+    if not os.path.isdir(folder):
+        return f"The folder {short_folder(folder, home)} isn't there"
+    why = untrusted(profile, folder, home)
+    if why:
+        return why
+    if claude_missing(claude):
+        return no_claude()
+    version = claude_version(claude, user_environ().get("PATH"))
+    return claude_too_old(version, claude) if version and version_key(version) < BG_FROM else None
 
 
 def start_background(profile, folder, prompt, home=None, claude="claude", wait=BACKGROUND_WAIT, prefix=(),
@@ -10225,9 +10277,7 @@ def start_background(profile, folder, prompt, home=None, claude="claude", wait=B
     home = home or Path.home()
     if prompt is None and not resume or prompt is not None and not prompt.strip():
         return False, "Write what Claude should do first", None
-    if not os.path.isdir(folder):
-        return False, f"The folder {short_folder(folder, home)} isn't there", None
-    why = untrusted(profile, folder, home)
+    why = background_unready(profile, folder, home, claude)
     if why:
         return False, why, None
     try:
@@ -10243,14 +10293,13 @@ def start_background(profile, folder, prompt, home=None, claude="claude", wait=B
     folder_bin = os.path.dirname(claude)
     if folder_bin and os.path.isfile(os.path.join(folder_bin, "node")):
         env["PATH"] = folder_bin + os.pathsep + env.get("PATH", "")
-    version = claude_version(claude, env.get("PATH"))
-    if version and version_key(version) < BG_FROM:
-        return False, claude_too_old(version, claude), None
     argv = [*prefix, claude, "--bg", *(["--resume", resume] if resume else []), *options,
             *([prompt_arg(prompt)] if prompt is not None else [])]
     try:
-        r = subprocess.run(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=wait)
+        # (yours, also for the background service it may start, which every later background chat comes from)
+        with your_umask():
+            r = subprocess.run(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, timeout=wait)
     except OSError as exc:
         return False, f"Couldn't run claude: {exc}", None
     except subprocess.TimeoutExpired:
@@ -10651,6 +10700,10 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     twice = None if in_panel else open_twice(profiles, chat_id)
     if twice:
         return {"ok": False, "message": twice}
+    # (what would keep it from going on said before anything is ended for it)
+    why = background_unready(profile, folder, home, claude)
+    if why:
+        return {"ok": False, "message": why, **({"trust": folder} if why.startswith(UNTRUSTED) else {})}
     busy = background_work(profiles, chat_id) if limited and ends_at is not None and not in_panel else None
     if busy is not None:
         entry, runs_on, commands = busy
@@ -11138,6 +11191,23 @@ def note_attached(groups, profiles):
             s["attached"] = attached_in(s, rows, clients, reals)
 
 
+TMUX_MODE = "Its tmux pane is scrolled back, which keeps keys from Claude, and it didn't leave that: press q there, then try again"
+
+
+def leave_tmux_mode(run, target):
+    """Bring a chat's tmux pane out of copy mode, where a turn of the mouse
+    wheel puts it (or another mode of tmux's): keys sent to it go to the mode,
+    never to Claude, and tmux says they went. Before each key Talpy Den
+    presses there. run(args): tmux's (ok, output). (ok, why not)"""
+    for leave in (["send-keys", "-t", target, "-X", "cancel"], ["copy-mode", "-t", target, "-q"], None):  # (-q: any mode, tmux 3.2)
+        ok, mode = run(["display-message", "-p", "-t", target, "#{pane_in_mode}"])
+        if not ok or mode.strip() in ("", "0"):
+            return ok, "" if ok else mode
+        if leave:
+            run(leave)
+    return False, TMUX_MODE
+
+
 def interrupt_chat(entry):
     """Interrupt a working or waiting chat in tmux: Ctrl+C in its pane, as if
     you pressed it there (the turn and its subagents stop; the chat stays).
@@ -11158,14 +11228,22 @@ def interrupt_chat(entry):
         return False, "tmux isn't installed here"
     socket = tmux_socket(entry["pid"])
     target = pane.rsplit(".", 1)[-1] if "." in pane else pane  # its pane id, e.g. %3
-    try:
-        r = subprocess.run([tmux, *(["-S", socket] if socket else []), "send-keys", "-t", target, "C-c"],
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return False, f"tmux didn't answer: {exc}"
-    if r.returncode != 0:
+
+    def run(args):
+        try:
+            r = subprocess.run([tmux, *(["-S", socket] if socket else []), *args], stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return False, f"tmux didn't answer: {exc}"
         lines = [l for l in (r.stderr + "\n" + r.stdout).splitlines() if l.strip()]
-        return False, f"tmux: {lines[-1].strip() if lines else f'exit {r.returncode}'}"
+        if r.returncode != 0:
+            return False, f"tmux: {lines[-1].strip() if lines else f'exit {r.returncode}'}"
+        return True, r.stdout
+    ok, said = leave_tmux_mode(run, target)
+    if ok:
+        ok, said = run(["send-keys", "-t", target, "C-c"])
+    if not ok:
+        return False, said
     return True, "Interrupted (Ctrl+C in its tmux pane); the chat stays open there"
 
 
@@ -12145,8 +12223,9 @@ def stop_background(profile, job_id, job=None, home=None, claude=None):
     if folder and os.path.isfile(os.path.join(folder, "node")):  # an npm install under nvm needs its node
         env["PATH"] = os.pathsep.join([folder, env.get("PATH", "")])
     try:
-        r = subprocess.run([claude, "stop", job_id], env=env, cwd=str(home), stdin=subprocess.DEVNULL,
-                           capture_output=True, text=True, timeout=60)
+        with your_umask():
+            r = subprocess.run([claude, "stop", job_id], env=env, cwd=str(home), stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, f"claude stop didn't finish: {exc}"
     lines = [l.strip() for l in (r.stdout + "\n" + r.stderr).splitlines() if l.strip()]
@@ -14734,8 +14813,8 @@ def save_dismissed(cache_root, sessions):
 DISMISSED_KEEP_MS = 30 * 86400_000  # a removed session not seen again for this long is forgotten
 
 
-def change_dismissed(cache_root, add=None, forget=(), clear=False, now_ms=None):
-    """Change dismissed.json (add a session id, forget some, or clear it)
+def change_dismissed(cache_root, add=None, forget=(), now_ms=None):
+    """Change dismissed.json (add a session id, or forget some)
     under a lock: every copy of this script and jump.py write it. The
     sessions removed now."""
     private_dir(cache_root)
@@ -14743,8 +14822,6 @@ def change_dismissed(cache_root, add=None, forget=(), clear=False, now_ms=None):
         fcntl.flock(lock, fcntl.LOCK_EX)
         sessions = load_dismissed(cache_root)
         before = dict(sessions)
-        if clear:
-            sessions = {}
         for i in forget:
             sessions.pop(i, None)
         if add is not None:
@@ -14843,7 +14920,7 @@ def hide_item(cache_root, kind, item_id, kept=None):
     return True, f"Hid this {one}"
 
 
-def show_hidden(cache_root, kind, on=None):
+def show_hidden(cache_root, kind, on=""):
     """Show the hidden chats (plans, memories, projects) again: (ok,
     message). on: of the chats, only those of a machine ("" this computer;
     a host or a container: other agents' chats there, which are kept here
@@ -14852,13 +14929,13 @@ def show_hidden(cache_root, kind, on=None):
         return False, "Only chats, plans, memories and projects can be hidden"
     one, many = HIDE_WORDS[kind]
     ids = load_dismissed(cache_root) if kind == "chats" else load_hidden(cache_root)[kind]
-    if on is not None and kind == "chats":
+    if kind == "chats":
         ids = [i for i in ids if (i.partition("@")[2] if AGENT_HIDDEN.fullmatch(i) else "") == on]
     count = len(ids)
     if not count:
         return True, f"No {one} was hidden"
     if kind == "chats":
-        change_dismissed(cache_root, forget=ids, clear=on is None)
+        change_dismissed(cache_root, forget=ids)
     else:
         change_hidden(cache_root, kind, clear=True)
     return True, f"Showing {count} hidden {one if count == 1 else many} again"
@@ -16233,11 +16310,29 @@ def claude_version(claude, path=None):
     return None
 
 
+def this_machine():
+    """This machine by name (an SSH host's own, where this runs there)."""
+    import socket
+    return socket.gethostname().split(".")[0] or "this computer"
+
+
+def claude_missing(claude):
+    """Whether claude, as find_claude gives it, is no command at all (its "claude": none found anywhere)."""
+    import shutil
+    return claude == "claude" and not shutil.which(claude)
+
+
+def no_claude():
+    """Why nothing starts where there's no claude command (find_claude found none)."""
+    return (f"Can't find the claude command on {this_machine()}: it isn't on PATH, in ~/.local/bin or npm's or nvm's "
+            "folders, on your login shell's PATH, nor in VS Code's Claude Code extension. Add its folder to PATH in "
+            f"~/.profile there, then log in again, or install Claude Code ({CLAUDE_INSTALL_PAGE})")
+
+
 def claude_too_old(version, claude=None):
     """Why a background start isn't made with a claude of version (older than BG_FROM); claude: its path (the Claude
     Code extension's own is updated with the extension)."""
-    import socket
-    here = socket.gethostname().split(".")[0] or "this computer"
+    here = this_machine()
     if claude and bundled_version(os.path.realpath(claude)):
         return (f"The claude that comes with the Claude Code extension on {here} is {version}: Talpy Den's background "
                 f"chats need {'.'.join(map(str, BG_FROM))} or newer (an older one starts a copy of the chat at each "
@@ -16685,7 +16780,7 @@ def main(argv=None):
             picked = [p for p in args.pop(0).split(",") if p]
         else:
             sys.exit(USAGE)
-    os.umask(0o077)  # cache files are private to the user
+    private_umask()  # cache files are private to the user
     home = Path.home()
     adopt_legacy_dirs(home)
     cache_root = cache_dir(home)

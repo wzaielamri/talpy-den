@@ -136,6 +136,45 @@ class CompleteTests(PaneFixture):
                          (str(self.folder), got["commands"], got["files"], got["history"]))
         self.assertFalse(self.cli("--complete", "-", "--cwd", str(self.folder), "--profile", ".claude-nope")["ok"])
 
+    def test_a_projects_commands_from_a_subfolder(self):
+        # (Claude's cd moves the chat's folder: those of the folders above it, up to the repository's, are Claude's too)
+        app = self.folder / "app"
+        (self.folder / ".git").mkdir(parents=True)
+        write(self.folder / ".claude/skills/release/SKILL.md", "---\nname: release\ndescription: Cuts a release\n---\n")
+        write(self.folder / ".claude/commands/test.md", "Run all the tests")
+        write(app / ".claude/commands/test.md", "Run the app's tests")
+        write(self.folder.parent / ".claude/commands/outside.md", "Not this repository's")
+        write(self.folder / "lib/.claude/commands/lib.md", "The other folder's")
+        (self.home / ".claude/commands").mkdir(parents=True)
+        write(self.home / ".claude/commands/mine.md", "Mine, on another account")
+
+        def offered(first, last):
+            t = self.now - 100
+            transcript = self.home / ".claude-work/projects" / td.mangle(str(first)) / f"{SID}.jsonl"
+            for old in (self.home / ".claude-work/projects").glob("*/*.jsonl"):
+                old.unlink()
+            write(transcript, lines(prompt("fix it", t, cwd=str(first)), prompt("and the app", t + 1, cwd=str(last))))
+            got = self.cli("--complete", SID, "--profile", ".claude-work")
+            return {c["name"]: c["about"] for c in got["commands"] if c["kind"].startswith("project")}
+        self.assertEqual(offered(self.folder, app), {"/release": "Cuts a release", "/test": "Run the app's tests"})
+        self.assertEqual(offered(self.folder / "lib", app),   # (and those of where it started)
+                         {"/release": "Cuts a release", "/test": "Run the app's tests", "/lib": "The other folder's"})
+        # outside a repository: the folder's own; your home folder's .claude is yours, never a project's
+        (self.folder / ".git").rmdir()
+        self.assertEqual(offered(app, app), {"/test": "Run the app's tests"})
+        self.assertEqual(offered(self.home, self.home), {})
+
+    def test_a_description_over_several_lines(self):
+        for text, meta in (
+                ("---\nname: release\ndescription: >\n  Cuts a release of the app:\n  tag, notes.\n\n  And uploads it.\nmodel: x\n---\nText",
+                 {"name": "release", "description": "Cuts a release of the app: tag, notes. And uploads it.", "model": "x"}),
+                ("---\ndescription: |-\n  Fix it.\n  name: wrong\nname: lint\n---\n", {"name": "lint", "description": "Fix it. name: wrong"}),
+                ("---\ndescription:\n  Below the key\n---\n", {"description": "Below the key"}),
+                ("---\ndescription: \"Use when\n  a release: is due\"\n---\n", {"description": "Use when a release: is due"}),
+                ("---\nname: 'one'\ndescription: Plain: words\n---\n", {"name": "one", "description": "Plain: words"})):
+            self.assertEqual(commands_py.front_matter(text)[0], meta)
+        self.assertEqual(commands_py.front_matter("---\ndescription: >\n  Folded\n---\n\n# Title\n")[1], "Title")
+
     def test_a_command_linked_to_a_device_or_a_pipe_isnt_read(self):
         # (a repo can ship .claude/commands/deploy.md -> /dev/zero: reading it whole took all the memory)
         commands, skills = self.folder / ".claude/commands", self.folder / ".claude/skills"
@@ -1040,13 +1079,94 @@ class AgentViewTests(unittest.TestCase):
 
     def test_not_typed(self):
         self.assertEqual(self.typed([MAIN_SCREEN]), ((True, ""), ["capture-pane", "load-buffer", "paste-buffer",
-                                                                 "capture-pane", "send-keys"]))
+                                                                 "display-message", "capture-pane", "send-keys"]))
         self.assertEqual(self.typed([AGENT_SCREEN]), ((False, pane.AGENT_VIEW), ["capture-pane"]))
         # (gone to an agent as it was pasted: no Enter, it waits in the prompt)
         self.assertEqual(self.typed([MAIN_SCREEN, AGENT_SCREEN]),
-                         ((False, pane.AGENT_VIEW_FIRST), ["capture-pane", "load-buffer", "paste-buffer", "capture-pane"]))
+                         ((False, pane.AGENT_VIEW_FIRST), ["capture-pane", "load-buffer", "paste-buffer", "display-message", "capture-pane"]))
         # (a command put in its prompt for your Enter there: as before, you see where it is)
         self.assertEqual(self.typed([AGENT_SCREEN], enter=False)[0], (True, ""))
+
+
+class LeftInPromptTests(unittest.TestCase):
+    """What Talpy Den typed into a chat's prompt in tmux and didn't send (a command for your Enter, a message whose
+    chat asked something first) stays there: the next message isn't glued behind it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.prompt, self.buffer, self.sent, self.asks = "", "", [], False
+        self.entry = {"pid": 4242, "tmux": "%3", "sessionId": SID, "kind": "interactive", "status": "idle"}
+        for name, value in (("tmux_base", lambda e: (["tmux"], e["tmux"])), ("tmux_run", self.run_tmux)):
+            p = mock.patch.object(pane, name, side_effect=value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(pane.time, "sleep", side_effect=self.meanwhile)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def meanwhile(self, seconds):
+        self.asked, self.asks = self.asks, False
+
+    asked = False
+
+    def run_tmux(self, base, args, data=None):
+        """tmux with Claude's prompt in its pane: a paste adds to what's in it, Enter sends the line."""
+        if args[0] == "load-buffer":
+            self.buffer = data.decode()
+        elif args[0] == "paste-buffer":
+            self.prompt += self.buffer
+        elif args[0] == "send-keys":
+            self.sent.append(self.prompt)
+            self.prompt = ""
+        elif args[0] == "capture-pane":
+            if self.asked:
+                return True, SCREEN
+            shown = "[Pasted text #1 +%d lines]" % self.prompt.count("\n") if self.prompt.count("\n") > 2 else self.prompt
+            rows = [shown[i:i + 40] for i in range(0, len(shown), 40)] or [""]
+            return True, "❯ /config\n" + "─" * 44 + "\n❯\xa0" + "\n  ".join(rows) + "\n" + "─" * 44 + "\n  ? for shortcuts\n"
+        return True, ""
+
+    def type(self, text, enter=True):
+        return pane.tmux_type(self.entry, text, enter, home=self.home)
+
+    def test_a_command_for_your_enter_there(self):
+        self.assertEqual(self.type("/config", enter=False), (True, ""))
+        ok, message = self.type("please run the tests")
+        self.assertEqual((ok, message), (False, pane.LEFT_THERE % "/config"))
+        self.assertEqual((self.prompt, self.sent), ("/config", []))
+        # (the same again: it's there already; another: not behind it)
+        self.assertEqual(self.type("/config", enter=False), (True, ""))
+        self.assertEqual((self.type("/model", enter=False)[0], self.prompt), (False, "/config"))
+        # sent there (its line stands above the prompt then), or cleared: nothing in the way
+        self.prompt = ""
+        self.assertEqual(self.type("please run the tests"), (True, ""))
+        self.assertEqual(self.sent, ["please run the tests"])
+        # what you typed yourself stays as it is, also where Talpy Den had something before
+        self.prompt = "/config"
+        self.assertEqual(self.type(" theme"), (True, ""))
+
+    def test_a_message_that_waits_as_the_chat_asked_first(self):
+        for text in ("and update the changelog, with a line for each of the changes of this week",
+                     "do these:\n1. the tests\n2. the docs\n3. the changelog\n4. a tag"):
+            with self.subTest(text=text):
+                self.prompt, self.sent, self.asks, self.asked = "", [], True, False
+                self.assertEqual(self.type(text), (False, pane.ASKS_FIRST))
+                self.asked = False   # (you answered)
+                ok, message = self.type("and the docs")
+                self.assertEqual((ok, message), (False, pane.LEFT_THERE % td.short_text(text, 40)))
+                self.assertEqual((self.prompt, self.sent), (text, []))
+        # an hour on it's no longer looked for
+        with mock.patch.object(pane.time, "time", return_value=time.time() + 3700):
+            self.assertTrue(self.type("; and the docs")[0])
+
+    def test_a_sent_message_leaves_nothing_behind(self):
+        self.assertEqual(self.type("run the tests"), (True, ""))
+        self.assertEqual([p for p in self.home.rglob("*") if p.is_file() and "typed" in str(p)], [])
+        self.type("/config", enter=False)
+        kept = [p for p in self.home.rglob("*.json") if "typed" in str(p)]
+        self.assertEqual([(p.stat().st_mode & 0o777, p.parent.stat().st_mode & 0o777) for p in kept], [(0o600, 0o700)])
 
 
 # A stand-in for Claude's terminal (its own, raw, as Claude's UI reads it): what's typed goes into its prompt; a file
@@ -1144,6 +1264,35 @@ class EnterRaceTests(unittest.TestCase):
         real_sleep(0.3)
         log = self.folder / "log"
         return answer, log.read_text() if log.exists() else ""
+
+    def tmux(self, *args):
+        r = subprocess.run(["tmux", "-S", str(self.folder / "tmux.sock"), *args], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def test_keys_reach_claude_in_a_pane_scrolled_back(self):
+        # (the mouse wheel puts a pane in tmux's copy mode, which takes the keys: tmux says they went all the same)
+        target = self.entry["tmux"].rsplit(".", 1)[-1]
+        self.tmux("copy-mode", "-t", target)
+        self.assertEqual(self.typed("and the docs"), ((True, ""), "ENTER dialog=False typed=and the docs\n"))
+        self.assertEqual(self.tmux("display-message", "-p", "-t", target, "#{pane_in_mode}"), "0")
+        # Stop: its Ctrl+C (the stand-in has it in its prompt); a mode that isn't copy mode's is left too
+        for mode in ("copy-mode", "choose-tree"):
+            self.tmux(mode, "-t", target)
+            self.assertTrue(td.interrupt_chat(self.entry)[0])
+        self.assertEqual(self.typed("go on")[1].splitlines()[1:], ["ENTER dialog=False typed=\x03\x03go on"])
+        # an answer to its dialog: No, by its key (what's logged at the next Enter)
+        (self.folder / "dialog").touch()
+        for _ in range(200):
+            if (self.folder / "shown").exists():
+                break
+            time.sleep(0.01)
+        time.sleep(0.05)
+        self.tmux("copy-mode", "-t", target)
+        self.assertEqual(pane.answer_with_keys(self.entry, "deny"), (True, "Denied"))
+        self.tmux("send-keys", "-t", target, "Enter")
+        time.sleep(0.3)
+        self.assertEqual((self.folder / "log").read_text().splitlines()[2:], ["ENTER dialog=True typed=4"])
 
     def test_sent_with_no_dialog(self):
         self.assertEqual(self.typed("also update the changelog"), ((True, ""), "ENTER dialog=False typed=also update the changelog\n"))
@@ -1264,7 +1413,8 @@ class ToolUseTests(PaneFixture):
                     with open(self.path, "a") as f:
                         f.write(lines(*meanwhile))
                 return True, SCREEN
-            sent.append(argv[-1])
+            if argv[0] == "send-keys":
+                sent.append(argv[-1])
             return True, ""
         with mock.patch.object(pane, "tmux_base", return_value=(["tmux"], "%3")), \
                 mock.patch.object(pane, "tmux_run", side_effect=run), mock.patch.object(pane.time, "sleep"):
@@ -1738,6 +1888,34 @@ class SendFixture(PaneFixture):
 
 
 
+class UmaskTests(SendFixture):
+    """Claude (and every command it runs, and the background service it may start) gets your umask, not the private
+    one of the run that starts it: the files it makes in your projects are as a terminal's Claude makes them."""
+
+    def setUp(self):
+        super().setUp()
+        seen = self.home / "umask"
+        write(self.bin / "claude", f'#!/bin/sh\nprintf "%s %s" "$(umask)" "${{TALPY_DEN_USER_UMASK-none}}" > {seen}\n'
+                                   'echo "backgrounded · 1a2b3c4d"\n')
+        self.seen = seen.read_text
+        self.addCleanup(os.umask, os.umask(0o022))
+        for p in (mock.patch.object(td, "YOUR_UMASK", [None]), mock.patch.object(pane, "JOB_RECORD_WAIT_S", 0),
+                  mock.patch.object(td, "find_claude", return_value=str(self.bin / "claude"))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_chat_started_or_woken_from_talpy_chat(self):
+        for mask, given, seen in ((0o022, None, "0022 none"), (0o002, None, "0002 none"),
+                                  (0o077, "0022", "0022 none")):   # (the core service's helpers run with 0077 themselves)
+            with mock.patch.dict(os.environ, {"TALPY_DEN_USER_UMASK": given} if given else {}):
+                for args in (("--start", ".claude-work", "--cwd", str(self.folder)), ("--send", SID, "--profile", ".claude-work")):
+                    (self.home / "umask").write_text("")
+                    os.umask(mask)
+                    self.cli(*args, "--text", "hello")
+                    self.assertEqual(self.seen(), seen, args)
+                    self.assertEqual(os.umask(0o077), 0o077, "its own files stay private")
+
+
 class TrustAndSendTests(SendFixture):
     """A message that can't go because Claude doesn't trust the folder its chat goes on in (a folder
     renamed since: trusted under its old name only), where a background chat can't ask: Talpy Chat
@@ -1762,6 +1940,31 @@ class TrustAndSendTests(SendFixture):
         answer = self.send()
         self.assertTrue(answer["ok"], answer)
         self.assertEqual(self.calls()[-1][:3], ["--bg", "--resume", SID])
+
+    def test_whats_open_elsewhere_isnt_ended_for_a_go_on_that_cant_start(self):
+        # a chat open in a terminal (or a background one whose service doesn't take the message), whose folder
+        # Claude doesn't trust (your home folder: never kept), is gone, or where there's no claude command or one
+        # too old: said before its Claude is ended, which goes on where it is
+        old = self.home / "lib/node_modules/@anthropic-ai/claude-code"
+        write(old / "package.json", {"name": "@anthropic-ai/claude-code", "version": "2.1.200"})
+        write(old / "claude", "#!/bin/sh\n")
+        gone, claude = self.home / "repos/app-worktree", str(self.bin / "claude")
+        for cwd, claude, said in ((self.home, claude, "Claude doesn't trust your home folder for good"),
+                                  (gone, claude, "The folder ~/repos/app-worktree isn't there"),
+                                  (self.folder, "claude", "Can't find the claude command on "),
+                                  (self.folder, str(old / "claude"), " is 2.1.200: Talpy Den's background chats need ")):
+            self.chat(prompt("fix it", self.now - 100, cwd=str(cwd)), text_reply("Done.", self.now - 90, "m1", "end_turn"))
+            for open_as in ({}, {"kind": "bg", "jobId": "bgjob1"}):
+                self.live(status="idle", **open_as)
+                with mock.patch.object(td, "stop_chat") as ended, mock.patch.object(td, "stop_background") as stopped, \
+                        mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+                    answer = pane.send(self.home, [], ".claude-work", SID, "and the docs", None, "background", claude)
+                    # (a go-on of its own, Keep going's or a queued one: the same)
+                    went_on = td.continue_chat(self.home, [], ".claude-work", SID, claude=claude, force=True)
+                self.assertEqual((answer["ok"], went_on["ok"], went_on["message"]), (False, False, answer["message"]))
+                self.assertIn(said, answer["message"])
+                self.assertNotIn("trustAsk", answer)
+                self.assertEqual((ended.call_count, stopped.call_count), (0, 0), (said, open_as))
 
     def test_nothing_to_ask_for_the_home_folder_nor_on_a_host(self):
         self.assertIsNone(pane.trust_ask(self.home, str(self.home)))   # (Claude asks there every time)
@@ -2118,7 +2321,7 @@ class SendTests(SendFixture):
         self.chat(prompt("fix it", self.now - 100, cwd=str(self.folder)), text_reply("Done.", self.now - 90, "m1", "end_turn"))
         answer = self.cli("--send", SID, "--profile", ".claude-work", "--text", "and the docs", "--how", "takeover", "--after-turn")
         self.assertEqual(answer, {"ok": True, "message": "It's sent when this turn ends"})
-        self.assertEqual([e.get("how") for e in td.load_queue(td.cache_dir(self.home))], ["takeover"])
+        self.assertEqual([e.get("how") for e in td.load_queue(td.cache_dir(self.home))], ["background", "takeover"])
         # sent by jump.py: its turn over, a background shell still at work there ("shell"): it waits on
         for status in ("busy", "shell"):
             self.live(entrypoint="claude-vscode", status=status)
@@ -2316,17 +2519,130 @@ class SendTests(SendFixture):
         answer = self.cli("--send", SID, "--profile", ".claude-work", "--text", "next: docs", "--after-turn",
                           "--how", "background", "--session", SID, "--name", "Fix it")
         self.assertEqual(answer, {"ok": True, "message": "It's sent when this turn ends"})
-        self.cli("--send", SID, "--profile", ".claude-work", "--text", "next: the docs", "--after-turn")
-        (task,) = td.queued_tasks(self.cache, int(time.time() * 1000))  # (one waits per chat)
-        self.assertEqual((task["chat"], task["prompt"], task["afterTurn"], task["due"], task["how"]),
-                         (SID, "next: the docs", True, False, "auto"))
+        (task,) = td.queued_tasks(self.cache, int(time.time() * 1000))
+        self.assertEqual((task["chat"], task["prompt"], task["afterTurn"], task["due"], task["how"], task["session"]),
+                         (SID, "next: docs", True, False, "background", SID))
         import jump
         with mock.patch.object(pane, "send", return_value={"ok": True, "how": "typed", "message": "Sent"}) as sent, \
                 mock.patch.object(jump.td, "cache_dir", return_value=self.cache), \
                 mock.patch.object(jump, "claude_path", return_value="claude"):
             self.assertEqual(jump.start_queued(self.home, [], task["id"]), (True, "Sent"))
-        self.assertEqual(sent.call_args[0][1:6], ([], ".claude-work", SID, "next: the docs", None))
+        self.assertEqual(sent.call_args[0][1:6], ([], ".claude-work", SID, "next: docs", SID))
         self.assertEqual(td.load_queue(self.cache), [])
+
+    def test_messages_for_the_turns_end_wait_in_their_order(self):
+        # One queued while another waits joins it: none takes another's place (Compact, Recap and an agent
+        # panel's words go this way too, and a reply you wrote isn't theirs to throw away)
+        queue = lambda text, *more: self.cli("--send", SID, "--profile", ".claude-work", "--text", text, "--after-turn", *more)
+        waits = lambda: [t["prompt"] for t in td.load_queue(self.cache)]
+        for text in ("A long reply", "/compact", "and the docs", "and the docs"):
+            self.assertEqual(queue(text)["message"], "It's sent when this turn ends")
+        self.assertEqual(waits(), ["A long reply", "/compact", "and the docs", "and the docs"])
+        # the same command again waits once, the way picked last; the chat of that id on a host is another one
+        queue("/compact", "--how", "background")
+        queue("/compact", "--host", "lab")
+        self.assertEqual([(t["prompt"], t["host"], t["how"]) for t in td.load_queue(self.cache) if t["prompt"] == "/compact"],
+                         [("/compact", "", "background"), ("/compact", "lab", "auto")])
+        # one that failed waits for you, not for the turn: picked again, it goes with this turn's end
+        td.change_queue(self.cache, edit=lambda tasks: tasks[1].update(error="its terminal is gone") or True)
+        queue("/compact")
+        self.assertEqual([(t["prompt"], t["error"]) for t in td.load_queue(self.cache) if not t["host"]],
+                         [("A long reply", ""), ("and the docs", ""), ("and the docs", ""), ("/compact", "")])
+
+    def test_a_message_whose_chat_is_open_in_vscodes_panel_by_then_isnt_lost(self):
+        # (only you can send it there) The text is in the clipboard before the panel comes up, and it stays
+        # in the queue, waiting for you; one the clipboard can't take opens nothing. The chat's next one
+        # doesn't push it out of the clipboard by itself: Start it now copies it
+        import jump
+        self.live(entrypoint="claude-vscode", status="idle")
+        for text in ("Write the handoff note", "and the docs"):
+            self.cli("--send", SID, "--profile", ".claude-work", "--text", text, "--after-turn")
+        first, second = (t["id"] for t in td.load_queue(self.cache))
+        does, works = [], [False]
+        with mock.patch.object(jump.td, "cache_dir", return_value=self.cache), \
+                mock.patch.object(jump, "claude_path", return_value="claude"), \
+                mock.patch.object(pane, "copy_to_clipboard", side_effect=lambda text: does.append(text) or works[0]), \
+                mock.patch.object(jump, "open_vscode_link", side_effect=lambda *a: does.append(a[3]) or (True, "")):
+            start = lambda task, **kw: jump.start_queued(self.home, [], task, **kw)
+            waits = lambda: {t["prompt"]: t["error"] for t in td.load_queue(self.cache)}
+            ok, said = start(first)
+            self.assertEqual((ok, said, does.copy()), (False, pane.PANEL_NO_CLIPBOARD, ["Write the handoff note"]))
+            self.assertEqual(waits(), {"Write the handoff note": said, "and the docs": ""})
+            works[0] = True
+            ok, said = start(first, now=True)
+            self.assertEqual((ok, said, does[1:]), (False, pane.IN_PANEL + " Then cancel it here.",
+                                                    ["Write the handoff note", pane.vscode_open_link(SID)]))
+            self.assertEqual(waits(), {"Write the handoff note": said, "and the docs": ""})
+            self.assertEqual((start(second), len(does)), ((False, jump.BEFORE_IT_IN_PANEL), 3))
+            start(second, now=True)
+            self.assertEqual(does[3:], ["and the docs", pane.vscode_open_link(SID)])
+            self.assertEqual(list(waits()), ["Write the handoff note", "and the docs"])
+
+    def test_a_message_for_vscodes_panel_the_clipboard_cant_take_says_so(self):
+        self.live(entrypoint="claude-vscode")
+        with mock.patch.object(pane, "copy_to_clipboard", return_value=False):
+            for action in ("--send", "--type-in"):
+                self.assertEqual(self.cli(action, SID, "--profile", ".claude-work", "--text", "and the docs"),
+                                 {"ok": False, "message": pane.PANEL_NO_CLIPBOARD})
+                self.assertTrue(self.cli(action, SID, "--profile", ".claude-work", "--text", "and the docs", "--no-copy")["ok"])
+
+    def test_cancelled_messages_give_their_text_back_in_order(self):
+        # Talpy Chat's Cancel takes back every message that waits; one that went meanwhile isn't given
+        # back (you'd send it twice), and a task's text isn't Talpy Chat's
+        import jump
+        for text in ("A long reply", "/compact", "and the\ndocs"):
+            self.cli("--send", SID, "--profile", ".claude-work", "--text", text, "--after-turn")
+        first, second, third = (t["id"] for t in td.load_queue(self.cache))
+        td.change_queue(self.cache, add=td.queue_entry(".claude-work", "", "a task", 5))
+        td.change_queue(self.cache, take=second)
+        with mock.patch.object(jump.td, "cache_dir", return_value=self.cache):
+            out = {}
+            self.assertEqual(jump.unqueue(self.home, [], ",".join((first, second, third)), out), (True, "Cancelled your messages"))
+            self.assertEqual(out, {"text": "A long reply\nand the\ndocs"})
+            (task,) = td.load_queue(self.cache)
+            out = {}
+            self.assertEqual(jump.unqueue(self.home, [], first, out), (True, "It isn't queued any more"))
+            self.assertEqual(jump.unqueue(self.home, [], task["id"], out), (True, "Cancelled the queued task"))
+            self.assertEqual((out, td.load_queue(self.cache)), ({}, []))
+
+    def test_a_reply_or_a_task_ended_as_it_starts_is_back_in_the_queue(self):
+        # (its helper is stopped, you log out: jump.py's own handler raises SystemExit, and the text was gone)
+        import jump
+        self.cli("--send", SID, "--profile", ".claude-work", "--text", "and the docs", "--after-turn")
+        td.change_queue(self.cache, add=td.queue_entry(".claude-work", str(self.folder), "write the report", 5))
+        with mock.patch.object(pane, "send", side_effect=SystemExit(143)), \
+                mock.patch.object(jump, "new_chat_background", side_effect=KeyboardInterrupt), \
+                mock.patch.object(jump.td, "cache_dir", return_value=self.cache), \
+                mock.patch.object(jump, "claude_path", return_value="claude"):
+            for task, ends in zip(td.load_queue(self.cache), (SystemExit, KeyboardInterrupt)):
+                with self.assertRaises(ends):
+                    jump.start_queued(self.home, [], task["id"])
+        self.assertEqual([(t["prompt"], t["error"]) for t in td.load_queue(self.cache)],
+                         [("and the docs", jump.ENDED_SENDING), ("write the report", jump.ENDED_STARTING)])
+
+    def test_a_reply_after_the_turn_goes_to_a_host_as_one_sent_now(self):
+        # (with the permission hook's code for its copy there, Suggest replies' prediction, and the time a wake there
+        # takes; one that got there and gave no answer may have gone: it never goes again by itself)
+        import jump
+        for answer, said in (({"ok": True, "how": "background", "message": "Went on in the background"}, None),
+                             ({"ok": False, "timedOut": True, "message": "lab didn't answer within 110 s"}, "didn't answer in time"),
+                             ({"ok": False, "reached": False, "lost": True, "message": "Connection reset"}, "The connection to lab was lost"),
+                             ({"ok": False, "reached": False, "message": "No route to lab"}, "It starts once lab answers again")):
+            self.cli("--send", SID, "--profile", ".claude-work", "--text", "and the docs", "--after-turn", "--suggest", "--host", "lab")
+            (task,) = td.load_queue(self.cache)
+            with mock.patch("remote.host_answer", return_value=answer) as there, \
+                    mock.patch.object(jump.td, "cache_dir", return_value=self.cache):
+                jump.start_queued(self.home, [], task["id"])
+            args = there.call_args[0][1]
+            self.assertEqual(base64.b64decode(args[args.index("--hook-source") + 1]), (CODE / "permission_hook.py").read_bytes())
+            self.assertIn("--suggest", args)
+            self.assertEqual(there.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT})
+            left = td.load_queue(self.cache)
+            self.assertEqual(len(left), 0 if said is None else 1)
+            for t in left:
+                self.assertIn(said, t["error"])
+                self.assertEqual("may have been sent" in t["error"], "unreachable" not in t)
+                td.change_queue(self.cache, take=t["id"])
 
     def test_a_reply_after_the_turn_waits_on_while_claudes_turn_goes_on(self):
         # Sent only once Claude's own turn is over (pane.send's if_turn_over, on a host --if-turn-over):
@@ -2359,9 +2675,9 @@ class SendTests(SendFixture):
             td.change_queue(self.cache, take=task["id"])
 
     def test_a_reply_put_back_keeps_its_place_before_one_queued_meanwhile(self):
-        # /compact is taken out to be sent; meanwhile you queue a follow-up (nothing of the chat's is in
-        # the queue then: it's added, not put in its place); /compact's turn runs after all: it's put
-        # back where it was, before the follow-up, as it is when it waits for the chat to be idle
+        # /compact is taken out to be sent; meanwhile you queue a follow-up; /compact's turn runs after
+        # all: it's put back where it was, before the follow-up, as it is when it waits for the chat to
+        # be idle
         import jump
         td.change_queue(self.cache, add=td.queue_entry(".claude-work", "", "a task", 5, chat=None))
         self.cli("--send", SID, "--profile", ".claude-work", "--text", "/compact", "--after-turn")
@@ -2399,7 +2715,7 @@ class SendTests(SendFixture):
                                         afterTurn=True, createdAt=moment, **kw)
         td.change_queue(self.cache, edit=lambda tasks: tasks.insert(0, reply("the tests first", error="its terminal is gone")) or True)
 
-        def queued_meanwhile(*args, **kw):   # (added as it is: send_later would take the chat's others out)
+        def queued_meanwhile(*args, **kw):
             td.change_queue(self.cache, add=reply("and then the docs"))
             return {"ok": False, "turnRuns": True, "message": pane.TURN_RUNS}
         with mock.patch.object(pane, "send", side_effect=queued_meanwhile), \
@@ -2881,6 +3197,12 @@ class TalpyChatHookTests(SendFixture):
         self.assertEqual((answer["ok"], answer["maybe"]), (False, True))
         self.assertIn("the chat may have started there", answer["message"])
 
+    def test_without_a_claude_command_it_says_so(self):
+        with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}), mock.patch.object(td, "find_claude", return_value="claude"):
+            answer = self.cli("--start", ".claude-work", "--cwd", str(self.folder), "--text", "Fix the tests")
+            self.assertEqual((answer["ok"], answer["message"]), (False, td.no_claude()))
+        self.assertTrue(td.no_claude().startswith("Can't find the claude command on "))
+
     def test_a_job_record_that_never_names_its_chat(self):
         with mock.patch.object(pane, "JOB_RECORD_WAIT_S", 0.2):
             (self.home / ".claude-work/jobs").mkdir(parents=True, exist_ok=True)
@@ -3126,6 +3448,16 @@ class ChatPickTests(SendFixture):
         # nothing started, your settings untouched
         self.assertEqual(self.calls(), [])
         self.assertEqual(json.loads(self.settings.read_text()), {"model": "opus"})
+
+    def test_an_idle_background_chat_that_couldnt_wake_isnt_stopped_for_them(self):
+        gone = self.home / "repos/gone"
+        self.chat(prompt("fix it", self.now - 100, cwd=str(gone)))
+        write(self.home / ".claude-work/sessions/30.json", session(SID, cwd=str(gone), kind="bg", status="idle", jobId=SID[:8]))
+        write(self.state, {"sessionId": SID, "respawnFlags": ["--model", "haiku"]})
+        with mock.patch.object(td, "stop_background") as stopped:
+            answer = self.set(model="sonnet")
+        self.assertEqual((answer["ok"], answer["message"], stopped.call_count), (False, "The folder ~/repos/gone isn't there", 0))
+        self.assertEqual(self.flags(), ["--model", "haiku"])
 
     def test_an_idle_background_chat_is_woken_again_with_them_at_once(self):
         # (live-checked on 2.1.318: claude stop, its saved options changed, claude --bg --resume FULL-ID with no
@@ -3577,6 +3909,34 @@ class ReviewTests(PaneFixture):
             self.assertEqual([f["label"] for f in self.cli("--review", SID)["files"]], ["a.py", "new.py"])
             answer = self.cli("--commit", SID, "--message", "Set x to 3")
         self.assertEqual(answer, {"ok": False, "message": "None of its files is in a git repository"})
+
+    @unittest.skipUnless(HAVE_GIT, "needs git")
+    def test_commit_after_git_took_a_file_out(self):
+        # (git add refuses a file neither on disk nor in its index: nothing at all was committed)
+        self.git("mv", "-f", "a.py", "moved.py")
+        answer = self.cli("--commit", SID, "--message", "Move a.py")
+        self.assertTrue(answer["ok"], answer)
+        self.assertRegex(answer["message"], r"^Committed 2 files in ")
+        self.assertEqual(self.git("show", "--name-status", "--format=", "HEAD").split(), ["D", "a.py", "A", "new.py"])
+        self.assertIn("AM moved.py", self.git("status", "--porcelain"))   # (not the chat's: as it was)
+        # … nor once a commit has it gone
+        write(self.folder / "new.py", "z = 1\n")
+        answer = self.cli("--commit", SID, "--message", "Set z to 1")
+        self.assertRegex(answer["message"], r"^Committed 1 file in ")
+        self.assertEqual(self.git("show", "--name-status", "--format=", "HEAD").split(), ["M", "new.py"])
+        self.assertEqual(self.cli("--commit", SID, "--message", "Gone", "--file", str(self.folder / "a.py")),
+                         {"ok": False, "message": "Nothing to commit: its files are gone, and git's last commit has them gone too"})
+
+    @unittest.skipUnless(HAVE_GIT, "needs git")
+    def test_commit_through_a_linked_folder(self):
+        # (~/work a link to another disk: git names its repository by the real folder)
+        link = self.home / "linked"
+        link.symlink_to(self.folder)
+        files = [{"path": str(link / name)} for name in ("a.py", "new.py")]
+        with mock.patch.object(pane, "chat_review", return_value={"ok": True, "files": files}):
+            ok, message = pane.commit(self.home, [], SID, "Set x to 3")
+        self.assertTrue(ok, message)
+        self.assertEqual(self.git("show", "--name-only", "--format=", "HEAD").split(), ["a.py", "new.py"])
 
     @unittest.skipUnless(HAVE_GIT, "needs git")
     def test_commit_only_its_files(self):
@@ -4519,6 +4879,19 @@ class SliceTests(PaneFixture):
         self.assertEqual((self.keys(end), end["earlier"], end["later"]), ([f"u{k}" for k in range(2988, 3000)], True, False))
         both = self.slice("u1500", 5000, 5000)   # (PANE_ITEMS_MAX on each side at most)
         self.assertEqual((len(both["items"]), both["earlier"], both["later"]), (3000, False, False))
+
+    def test_a_message_whose_line_is_longer_than_the_first_read(self):
+        # (a prompt with a picture pasted in: its id stands behind the picture's data)
+        rows = self.prompts(200)
+        rows[100]["message"]["content"] = [{"type": "text", "text": "look at this"}, {"type": "image", "source": {
+            "type": "base64", "media_type": "image/png", "data": "A" * 9000}}]
+        rows[100]["uuid"] = rows[100].pop("uuid")
+        self.chat(*rows)
+        with mock.patch.object(pane, "SLICE_BYTES", 2000):
+            for key in (99, 100, 101):
+                got = self.slice(f"u{key}", 3, 3)
+                self.assertTrue(got["found"], key)
+                self.assertEqual(self.keys(got), [f"u{k}" for k in range(key - 3, key + 4)])
 
     def test_not_in_the_chat(self):
         self.chat(*self.prompts(300))
@@ -5704,6 +6077,29 @@ class SideQuestionTests(SideFixture):
         run = self.calls()[0]
         self.assertEqual((run["path"], run["userPath"]), (yours, None))
         self.assertFalse(planted.exists(), "never the chat folder's claude")
+
+    def test_in_the_folder_claude_files_the_chat_under(self):
+        # (claude --resume finds a chat, and a part of one, only from the folder it started in; Claude's cd moves the last)
+        (self.folder / "app").mkdir()
+        t = self.now - 100
+        filed = self.home / ".claude-work/projects" / td.mangle(str(self.folder)) / f"{SID}.jsonl"
+        write(filed, lines(dict(prompt("fix it", t, cwd=str(self.folder)), uuid="u1"),
+                           dict(text_reply("Done.", t + 1, "m1", "end_turn"), cwd=str(self.folder / "app"), uuid="u2")))
+        if filed != self.transcript:
+            self.transcript.unlink()
+        for more in ((), ("--from", "u1")):
+            got = self.ask("why that file?", *more)
+            self.assertTrue(got["ok"], got)
+            self.assertEqual([c["cwd"] for c in self.calls() if "cwd" in c][-1], str(self.folder))
+        # (that folder gone: where it last ran)
+        self.assertEqual(td.chat_folder(filed), str(self.folder / "app"))
+        with mock.patch.object(td, "start_folder", return_value="/nonexistent/repo"):
+            self.ask("and now?")
+        self.assertEqual([c["cwd"] for c in self.calls() if "cwd" in c][-1], str(self.folder / "app"))
+
+    def test_without_a_claude_command_it_says_so(self):
+        with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}), mock.patch.object(td, "find_claude", return_value="claude"):
+            self.assertEqual(side.ask(self.home, [], "work", SID, "why?"), {"ok": False, "message": td.no_claude()})
 
     def test_a_question_goes_to_a_copy_of_the_chat_and_is_kept(self):
         got = self.ask("why that file?")
