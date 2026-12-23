@@ -14,7 +14,7 @@ const ID = "a".repeat(64);
 const MODELS = { models: [{ value: "", label: "Default model" }, { value: "m-large", label: "M Large" }], efforts: [], modes: [] };
 
 function menuOf(o: { claude?: ClaudeRow[]; opencode?: { own: string; copy: string }; servers?: ServerRow[]; saidOn?: Record<string, string>;
-                  auth?: Record<string, Partial<AgentRow>> } = {}) {
+                  auth?: Record<string, Partial<AgentRow>>; install?: ((tell: (t: unknown) => void) => Promise<void>) } = {}) {
   const fake = new FakeHost();
   fake.values.set("agents", { "codex-acp": true });
   fake.values.set("modelServers", [{ name: "Work models", url: "https://models.example.com/v1" }]);
@@ -29,7 +29,7 @@ function menuOf(o: { claude?: ClaudeRow[]; opencode?: { own: string; copy: strin
     // (auth: what's known of Codex's login, by machine)
     now: (host: string | null = null) => ({ agents: { ...agents, agents: agents.agents.map((r) => (r.id === "codex-acp" ? { ...r, ...o.auth?.[host ?? ""] } : r)) }, servers: { servers: o.servers ?? [] } as unknown as ServersTold }),
     optionsOf: () => ({ models: [], efforts: [], modes: [] }),
-    hear: async (m: AgentsAsk | ServersAsk, tell: (t: unknown) => void) => (asked.push(m), tell({ said: o.saidOn?.[m.act] ?? "" })),
+    hear: async (m: AgentsAsk | ServersAsk, tell: (t: unknown) => void) => (asked.push(m), m.act === "installOpenCode" && o.install ? o.install(tell) : tell({ said: o.saidOn?.[m.act] ?? "", opencode: agents.opencode })),
   } as unknown as AgentsPage;
   const menu = new AgentsMenu({
     host: fake, page,
@@ -140,4 +140,25 @@ test("a model server added in three boxes, OpenCode offered where there's none; 
   answers(refused.fake, "http://far.example/v1", "Far", "");
   await refused.menu.server();
   assert.deepEqual(refused.fake.recorded.messages.map((m) => [m.level, m.text]), [["warning", "Use https:// for a server that isn't on this computer."]]);
+});
+
+// (the page tells each time what's so there: installing from your yes on, then what it came to)
+test("Install Talpy Den's Copy…: said while it runs, then that it's there or why it isn't; not installed, nothing", async () => {
+  const run = async (install: (tell: (t: unknown) => void) => Promise<void>, there = {}) => {
+    const { fake, menu } = menuOf({ opencode: { own: "", copy: "", ...there }, install });
+    fake.answer.message = (_, actions) => actions[0];
+    fake.answer.input = (() => { const texts = ["https://b.example/v1", "Mine", ""]; return () => texts.shift(); })();
+    await menu.server();
+    return [fake.recorded.progress.map((p) => p.title).filter((t) => t.includes("Install")), fake.recorded.messages.slice(1).map((m) => [m.level, m.text])];
+  };
+  const told = (o: object, more: object = {}) => ({ opencode: { own: "", copy: "", installing: false, ...o }, ...more });
+  assert.deepEqual(await run(async (tell) => (tell(told({ installing: true })), await Promise.resolve(), tell(told({ copy: "/c/opencode" })))),
+    [["Installing OpenCode…"], [["info", "Talpy Den's copy of OpenCode is installed on this computer. New chat lists your model servers."]]]);
+  assert.deepEqual(await run(async (tell) => (tell(told({ installing: true })), await Promise.resolve(), tell(told({ said: "The download didn't match its checksum." })))),
+    [["Installing OpenCode…"], [["warning", "The download didn't match its checksum."]]]);
+  assert.deepEqual(await run(async (tell) => (tell(told({ installing: true })), tell(told({}, { problem: "Couldn't check this computer." })))),
+    [["Installing OpenCode…"], [["warning", "Couldn't check this computer."]]]);
+  assert.deepEqual(await run(async (tell) => tell(told({}))), [[], []], "Cancel in its question");
+  assert.deepEqual(await run(async (tell) => tell(told({ installing: true })), { installing: true }),
+    [[], [["info", "Talpy Den's copy of OpenCode is being installed on this computer already."]]], "asked for before");
 });

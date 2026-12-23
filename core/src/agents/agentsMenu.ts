@@ -8,7 +8,7 @@ import type { HostServices, PickItem } from "../host";
 import { noLinks } from "../notify";
 import { settingsOf } from "../settings";
 import { type AgentOptions, choiceText, CLAUDE_OPTIONS, listOf, OPTION_KINDS, type StartsWith } from "../shared/agentOptions";
-import { hostLabel } from "../shared/model";
+import { hostLabel, hostWhere } from "../shared/model";
 import type { AccountsOn, AgentRow, Group, ServerRow } from "../shared/types";
 import type { AgentsAsk, AgentsPage, AgentsTold, ServersAsk, ServersTold } from "./agentsPage";
 import { checkUrl } from "./acp/servers";
@@ -179,7 +179,30 @@ export class AgentsMenu {
     if (there.copy || there.own) return void host.message("info", noLinks(`${label} is added. New chat lists it.`));
     const install = "Install Talpy Den's Copy…";
     if ((await host.message("info", noLinks(`${label} is added. Its chats run through OpenCode, which isn't installed on this computer.`), {}, install)) === install)
-      await this.ask({ type: "agentsPage", act: "installOpenCode", host: null });
+      await this.install(null);
+  }
+
+  // Install Talpy Den's Copy… on a machine: the page's question, then, from your yes on, that it's being installed (a
+  // download of some minutes), and what it came to
+  private async install(host: string | null): Promise<void> {
+    const where = host ? hostWhere(host) : "on this computer";
+    if (this.p.page.now(host).agents.opencode.installing) return this.say(`Talpy Den's copy of OpenCode is being installed ${where} already.`);
+    let last: AgentsTold | undefined;
+    let begun = false;
+    let begin = (): void => undefined;
+    const started = new Promise<void>((resolve) => (begin = resolve));
+    const done = this.p.page.hear({ type: "agentsPage", act: "installOpenCode", host }, (told) => {
+      last = told as AgentsTold;
+      if (!last.opencode.installing) return;
+      begun = true;
+      begin();
+    });
+    await Promise.race([started, done]);
+    if (!begun) return;
+    await this.p.host.progress({ where: "notification", title: "Installing OpenCode…" }, () => done);
+    const wrong = last?.opencode.said || last?.problem;
+    if (wrong) return void this.p.host.message("warning", noLinks(wrong));
+    this.say(`Talpy Den's copy of OpenCode is installed ${where}. New chat lists your model servers.`);
   }
 }
 
