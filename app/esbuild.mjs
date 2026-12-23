@@ -169,9 +169,9 @@ function rpmFiles() {
     "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/",
     "Upstream-Name: talpy-den",
     "Source: https://github.com/wzaielamri/talpy-den",
-    "Comment: The packages bundled into the app, with their licences, are listed in",
+    "Comment: The packages bundled into the app, with their licenses, are listed in",
     " /opt/talpy-den/resources/licenses/THIRD-PARTY-NOTICES.txt; Electron's and Chromium's",
-    " licences are /opt/talpy-den/LICENSE.electron.txt and /opt/talpy-den/LICENSES.chromium.html.",
+    " licenses are /opt/talpy-den/LICENSE.electron.txt and /opt/talpy-den/LICENSES.chromium.html.",
     "",
     "Files: *",
     `Copyright: ${notice.replace(/^Copyright (\(c\) )?/, "")}`,
@@ -217,9 +217,9 @@ async function licenses(metafiles) {
 }
 
 const NOTICES_INTRO = `
-Talpy Den bundles these packages into its files, each with its version, its licence and its licence's text as the
+Talpy Den bundles these packages into its files, each with its version, its license and its license's text as the
 package ships it (then its NOTICE file's, where it has one), and a snapshot of the ACP agent registry, last.
-Electron's and Chromium's licences are LICENSE.electron.txt and LICENSES.chromium.html, beside the app.`;
+Electron's and Chromium's licenses are LICENSE.electron.txt and LICENSES.chromium.html, beside the app.`;
 
 if (!tests) {
   const [main, preload, core] = await Promise.all([

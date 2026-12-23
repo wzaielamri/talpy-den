@@ -235,7 +235,7 @@ function coreCode() {
 // package the extension's files bundle (its own and the pages': results, their builds' metafiles) with its licence,
 // and the ACP agent registry's snapshot
 const NOTICES_INTRO = `
-Talpy Den bundles these packages into its files, each with its version, its licence and its licence's text as the
+Talpy Den bundles these packages into its files, each with its version, its license and its license's text as the
 package ships it (then its NOTICE file's, where it has one), and a snapshot of the ACP agent registry, last.`;
 function notices(results, file) {
   writeNotices(file, results.flatMap((r) => (r.main ? [r.main, r.agents] : [r.metafile])).map((metafile) => ({ metafile, cwd: process.cwd() })), NOTICES_INTRO);
