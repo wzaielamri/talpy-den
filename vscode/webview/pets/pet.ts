@@ -24,7 +24,7 @@
 // can't be picked up; a chat's pet still opens its chat when clicked.
 
 import type { ChatRef, GameName as Games, Session } from "../../../core/src/shared/types";
-import { hostLabel, shownState, stateText } from "../../../core/src/shared/model";
+import { hostLabel, shownState, stateText, type UsageWarning } from "../../../core/src/shared/model";
 import { CookieGame, type CookieWords } from "../../vendor/talpy/cookie.mjs";
 import { Films } from "../../vendor/talpy/films.mjs";
 import { DECOR, SCORED, pickGame, type Game, type RunThing } from "../../vendor/talpy/games.mjs";
@@ -42,6 +42,9 @@ export const LARGE = 8;
 // Events that happened while a stage was hidden are acted out when it shows
 // again, if they're this recent
 const MISSED_MS = 60000;
+
+// The usage warnings the hero said, by window, each till that resets (a tab's switch makes a new hero)
+const saidUsage = new Map<string, number>();
 
 // How far apart a Talpy's pictures come on ticks pace ms apart: a whole number
 // of ticks (a film counts its pictures in ticks: any other number plays its
@@ -281,12 +284,15 @@ export class Pet {
       this.talpy.react("contextFull");
       this.say(this.contextFullText);
     }, true, true);
-    // Close to a usage limit: mind-blown now and then; at the limit out of steam
+    // Close to a usage limit: mind-blown now and then; at the limit out of steam. Each limit is said once
     this.usageTimer = new Timer(clock, 25000, () => {
       if (this.held || this.talpy.busy) return;
-      const input = this.stage.heroInput;
-      this.talpy.react((input?.maxFiveHour ?? 0) >= 100 ? "battery" : "mindblown");
-      this.say(input?.highUsageText ?? "");
+      const next = this.usageToSay(), five = this.stage.heroInput?.maxFiveHour ?? 0;
+      if (!next && five < 90) return;
+      this.talpy.react(five >= 100 || next?.full ? "battery" : "mindblown");
+      if (!next) return;
+      saidUsage.set(next.key, next.until);
+      this.say(next.text);
     }, true, true);
 
     // A chat's pet ends up on its spot, whatever came while it dug: another
@@ -414,8 +420,16 @@ export class Pet {
     this.lookTimer.setRunning(live && this.lone && this.stage.hovering && !this.held && !this.cookieOn && !this.play?.on && mood !== "done");
     this.contextTimer.setRunning(live && this.contextFullText !== "" && working && !this.leaving && !this.cookieOn);
     this.usageTimer.setRunning(
-      live && this.isMain && (this.stage.heroInput?.highUsageText ?? "") !== "" && mood !== "done" && !this.leaving && !this.cookieOn,
+      live && this.isMain && ((this.stage.heroInput?.maxFiveHour ?? 0) >= 90 || !!this.usageToSay()) && mood !== "done" && !this.leaving && !this.cookieOn,
     );
+  }
+
+  // The first plan window nearly used up that wasn't said yet (its number moving by a minute is no new window)
+  private usageToSay(): UsageWarning | undefined {
+    return this.stage.heroInput?.highUsage.find((w) => {
+      const said = saidUsage.get(w.key);
+      return said === undefined || Math.abs(said - w.until) > 3_600_000;
+    });
   }
 
   changed(): void {

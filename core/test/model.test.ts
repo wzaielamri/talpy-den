@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { demoProjects, demoState } from "../src/shared/demo";
 import { chatMenuFacts } from "../src/shared/chatMenu";
-import { CHAT_COLORS, type ChatMark, type Group, type HostState, type RecentChat, type Session, type Status, type ViewState } from "../src/shared/types";
+import { CHAT_COLORS, type ChatMark, type Group, type HostState, type LimitWindow, type RecentChat, type Session, type Status, type ViewState } from "../src/shared/types";
 import {
+  highUsage,
   chatIdKey,
   chatMark,
   markIdOf,
@@ -200,6 +201,18 @@ function machine(groups: Group[]): Status {
 function host(name: string, groups: Group[], current = false): HostState {
   return { name, loading: false, ok: true, error: "", result: machine(groups), updatedAt: NOW, current };
 }
+
+test("a plan window at 90% or more is said once, whichever agent's it is, and not once it has reset", () => {
+  const windows = (...w: object[]) => ({ limits: { updatedAt: NOW, windows: w.map((x) => ({ resetsAt: NOW + 3600_000, reset: false, ...x })) as LimitWindow[] } });
+  const copilot = { id: "gc", agent: "acp:github-copilot-cli", agentName: "GitHub Copilot", name: "GitHub Copilot" } as Partial<Group>;
+  const said = (...groups: Group[]) => highUsage(groups, NOW).map((w) => w.text);
+  assert.deepEqual(said(
+    account("work", 0, NOW, windows({ key: "five_hour", label: "5h", pct: 92.4 }, { key: "seven_day_opus", label: "7d Opus", pct: 100 }, { key: "seven_day", label: "7d", pct: 89 })),
+    account("gc", 0, NOW, { ...copilot, ...windows({ key: "premium_interactions", label: "AI credits", unit: "AI credits", pct: 95 }) }),
+    account("work", 91, NOW, { host: "lab" }),
+  ), ["Claude: 92% of the 5-hour limit used", "Claude: 100% of the 7-day Opus limit used", "GitHub Copilot: 95% of the AI credits used"], "the same account on a host isn't said again");
+  assert.deepEqual(said(account("work", 0, NOW, windows({ key: "five_hour", label: "5h", pct: 95, reset: true }, { key: "seven_day", label: "7d", pct: 95, resetsAt: NOW - 1 }))), []);
+});
 
 test("an account on this computer and on hosts shows its plan usage once, the newest numbers", () => {
   const status = machine([account("work", 80, NOW - 60_000), account("personal", 40, NOW - 9 * 60_000)]);

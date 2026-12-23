@@ -3,6 +3,7 @@
 // stages: the hero (big Talpy with the headline and counts) and one stage per
 // account (a pet per chat). Ported from the widget's PetStrip.qml + Pet.qml.
 
+import type { UsageWarning } from "../../../core/src/shared/model";
 import type { ChatRef, Counts, GameName, ScoredGame, Session, TalpyLevel } from "../../../core/src/shared/types";
 
 // A chat that may get a pet on its account's stage
@@ -17,7 +18,7 @@ export interface HeroInput {
   mood: string; // heroMood(): error | loading | needs | agents | working | idle | done
   headline: string; // headlineText()
   counts: Counts;
-  highUsageText: string; // "work: 95% of the 5-hour limit!" or ""; said now and then
+  highUsage: UsageWarning[]; // the plan windows nearly used up ("Claude (work): 95% of the 5-hour limit used"); each said once
   contextFullText: string; // "fix parser: context 91% full" or ""; said now and then
   maxFiveHour: number; // highest 5-hour usage %: at 100 the hero is out of steam
   agentsRunning: number; // agentsRunning(): the subagents at work (mood agents: "Juggling 3 agents!")

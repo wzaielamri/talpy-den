@@ -226,7 +226,7 @@ function account(maxPets = 3) {
 // The hero's input in a mood (nothing else going on)
 function heroInput(mood: string) {
   return {
-    mood, headline: "", counts: { waiting: 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsageText: "", contextFullText: "",
+    mood, headline: "", counts: { waiting: 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsage: [], contextFullText: "",
     maxFiveHour: 0, agentsRunning: 0, waiting: null,
   };
 }
@@ -445,13 +445,42 @@ test("the hero's light pulses and the night's stars twinkle on the beat, not on 
   stage.destroy();
 });
 
+test("the hero says each plan window that's nearly used up once, till it resets", () => {
+  const t = load();
+  const hero = (highUsage: object[], five = 0) => {
+    const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {} });
+    t.resize.at(-1)!([{ contentRect: { width: 400, height: 96 } }]);
+    t.intersect.at(-1)!([{ isIntersecting: true }]);
+    const pet = stage.pets[0], said: string[] = [];
+    pet.say = (text: string) => void said.push(text);
+    const fire = () => ((pet.talpy.run = null), pet.usageTimer.fn());
+    stage.update({ ...heroInput("idle"), highUsage, maxFiveHour: five });
+    return { stage, pet, said, fire };
+  };
+  const until = Date.now() + 86_400_000;
+  const month = { key: "GitHub Copilot|credits|high", text: "GitHub Copilot: 95% of the AI credits used", full: false, until };
+  const five = { key: "Claude|five_hour|high", text: "Claude: 92% of the 5-hour limit used", full: false, until };
+  const one = hero([month, five], 92);
+  for (let i = 0; i < 4; i++) one.fire();
+  assert.deepEqual(one.said, [month.text, five.text]);
+  assert.ok(one.pet.usageTimer.running, "close to the 5-hour limit he still shows it now and then");
+  one.stage.destroy();
+  // (another hero, a tab's switch later; the next month)
+  const two = hero([{ ...month, until: until + 1000 }]);
+  assert.deepEqual([two.said, two.pet.usageTimer.running], [[], false]);
+  two.stage.update({ ...heroInput("idle"), highUsage: [{ ...month, until: until + 30 * 86_400_000 }] });
+  two.fire();
+  assert.deepEqual(two.said, [month.text]);
+  two.stage.destroy();
+});
+
 test("a stage hidden while Talpy goes after a cookie draws him once and lets the page go on", async () => {
   const t = load();
   const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {} });
   t.resize[0]([{ contentRect: { width: 400, height: 96 } }]);
   t.intersect[0]([{ isIntersecting: true }]);
   stage.update({
-    mood: "idle", headline: "", counts: { waiting: 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsageText: "",
+    mood: "idle", headline: "", counts: { waiting: 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsage: [],
     contextFullText: "", maxFiveHour: 0, agentsRunning: 0, waiting: null,
   });
   assert.ok(stage.pets[0].placeCookie(40, 30));
@@ -474,7 +503,7 @@ test("a drag that starts downward pushes the hero into his burrow; up or sideway
   t.resize[0]([{ contentRect: { width: 400, height: 96 } }]);
   t.intersect[0]([{ isIntersecting: true }]);
   stage.update({
-    mood: "idle", headline: "", counts: { waiting: 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsageText: "",
+    mood: "idle", headline: "", counts: { waiting: 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsage: [],
     contextFullText: "", maxFiveHour: 0, agentsRunning: 0, waiting: null,
   });
   const hero = stage.pets[0];
@@ -540,7 +569,7 @@ test("a drag down, up, then down again before he comes out pushes the hero again
   t.resize[0]([{ contentRect: { width: 400, height: 96 } }]);
   t.intersect[0]([{ isIntersecting: true }]);
   stage.update({
-    mood: "idle", headline: "", counts: { waiting: 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsageText: "",
+    mood: "idle", headline: "", counts: { waiting: 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsage: [],
     contextFullText: "", maxFiveHour: 0, agentsRunning: 0, waiting: null,
   });
   const hero = stage.pets[0];
@@ -590,7 +619,7 @@ test("a game's holes show while it's on; the stage hidden or a chat that needs y
   t.resize[0]([{ contentRect: { width: 400, height: 96 } }]);
   t.intersect[0]([{ isIntersecting: true }]);
   const input = (mood: string) => ({
-    mood, headline: "", counts: { waiting: mood === "needs" ? 1 : 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsageText: "",
+    mood, headline: "", counts: { waiting: mood === "needs" ? 1 : 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsage: [],
     contextFullText: "", maxFiveHour: 0, agentsRunning: 0, waiting: null,
   });
   stage.update(input("idle"));
@@ -628,7 +657,7 @@ test("Talpy's Run grows the stage while on, and a chat that needs you ends it, c
   t.resize[0]([{ contentRect: { width: 400, height: 176 } }]);
   t.intersect[0]([{ isIntersecting: true }]);
   const input = (mood: string) => ({
-    mood, headline: "", counts: { waiting: mood === "needs" ? 1 : 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsageText: "",
+    mood, headline: "", counts: { waiting: mood === "needs" ? 1 : 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsage: [],
     contextFullText: "", maxFiveHour: 0, agentsRunning: 0, waiting: null,
   });
   stage.update(input("idle"));
@@ -684,7 +713,7 @@ test("with Talpy quiet the hero takes no cookie and tells no jokes", () => {
   t.resize[0]([{ contentRect: { width: 400, height: 96 } }]);
   t.intersect[0]([{ isIntersecting: true }]);
   stage.update({
-    mood: "idle", headline: "", counts: { waiting: 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsageText: "",
+    mood: "idle", headline: "", counts: { waiting: 0, working: 0, idle: 1, limit: 0, done: 0 }, highUsage: [],
     contextFullText: "", maxFiveHour: 0, agentsRunning: 0, waiting: null,
   });
   t.setLevelAll("quiet");

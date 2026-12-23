@@ -1024,13 +1024,22 @@ export function agentTag(g: Pick<Group, "agent" | "agentName" | "name">, all: re
   return new Set(all.filter((x) => !isAcp(x.agent)).map((x) => x.name)).size > 1 ? `Claude (${g.name})` : "Claude";
 }
 
-// Accounts close to their 5-hour limit, e.g. "Claude (work): 100% of the 5-hour limit!"
-export function highUsageText(groups: Group[]): string {
-  const parts: string[] = [];
+/** A plan window that's nearly used up, as Talpy says it: "Claude (work): 92% of the 5-hour limit used". key: the
+ * window, and whether it's full (a warning of its own); until: when it resets, 0 when that isn't known */
+export interface UsageWarning { key: string; text: string; full: boolean; until: number }
+
+// The plan windows at 90% or more, whichever agent's, each once (an account on several machines has the same ones);
+// one that has reset since has none
+export function highUsage(groups: Group[], now: number): UsageWarning[] {
+  const out = new Map<string, UsageWarning>();
   for (const g of groups)
-    for (const w of g.limits ? g.limits.windows : [])
-      if (w.key === "five_hour" && w.pct >= 90) parts.push(`${agentTag(g, groups)}: ${Math.round(w.pct)}% of the 5-hour limit!`);
-  return parts.join(" ");
+    for (const w of g.limits ? g.limits.windows : []) {
+      if (w.pct < 90 || w.reset || (w.resetsAt !== null && w.resetsAt <= now)) continue;
+      const who = agentTag(g, groups), full = w.pct >= 100, key = `${who}|${w.key}|${full ? "full" : "high"}`;
+      const what = w.unit ? w.label : `${w.label.replace(/^(\d+)h\b/, "$1-hour").replace(/^(\d+)d\b/, "$1-day")} limit`;
+      if (!out.has(key)) out.set(key, { key, text: `${who}: ${Math.round(w.pct)}% of the ${what} used`, full, until: w.resetsAt ?? 0 });
+    }
+  return [...out.values()];
 }
 
 // A row's key: its account and conversation, so its pet, its notifications
