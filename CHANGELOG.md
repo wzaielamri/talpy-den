@@ -66,10 +66,10 @@
 - **See how much space your chats take:** the Old chats setting (in VS Code, *Talpy Den: Old Chats*) shows how many chats each agent has stored on a machine, their size and what each limit would delete; **Delete Old Chats…** deletes them once, whenever you choose.
 - **Gemini CLI's own cleanup of chats after 30 days is turned off** while Old chats is set, as Claude Code's is; *Not set* puts both back.
 - **An Old chats choice you made before is still for Claude's chats only,** until you press **Apply to Every Agent…** there.
-- **Delete This Chat… deletes other agents' chats too,** all but GitHub Copilot's: it asks first, stops a chat that's at work, and deletes it at its agent, for good.
-- **Setup adds the coding agents it finds** (the app): it names the ones installed on this computer and adds them to New Chat when you say so. Codex counts as installed without its ACP adapter too, and **Add Agent…** then says that the adapter is what's left.
+- **Delete This Chat… is there for every agent's chat,** all but GitHub Copilot's: it asks first, stops a chat that's at work, and deletes it at its agent, for good.
+- **Setup adds the coding agents it finds** (the app): it names the ones installed on this computer and adds them to New Chat when you say so. Codex counts as installed without its ACP adapter too; setup, New Chat and **Add Agent…** then say that the adapter is what's left, and setup ends with a button for the page that installs it.
 - **Claude Code is one agent among the others:** Add Agent… installs it and signs in to a first account like any other agent, and New Chat lists the agents by name, the one used last first; before your first chat it opens on the agent you added last.
-- **Commands and settings that act on Claude alone say so** (*Live Mode for Claude's Chats…*, *Set Up Claude's Plan Usage Bars…*, *Claude's new chat model*), and the command lists leave those out where there's no Claude Code.
+- **Commands and settings that act on Claude alone say so** (*Live Mode for Claude's Chats…*, *Set Up Claude's Plan Usage Bars…*, *Claude's new chat model*), and the command lists leave those out where there's no Claude Code. **Add Claude Account…** says first when Claude Code isn't installed, and makes no folder then.
 - **Setup asks whether to keep all your chats** where an agent deletes them by itself (Claude Code and Gemini CLI do, after 30 days); if setup ran before, a notification asks once.
 - **Whoever replies in Talpy Chat has one color,** Talpy's lilac, the same for every agent, in place of Claude's orange.
 - **Every agent's row shows what was said last,** the step it's on, or why its turn failed, and unfolds to the last exchange.
@@ -104,8 +104,8 @@
 - **Settings → Agents shows Sign In… only where an agent doesn't say it's signed in,** and **Sign Out…** where the agent offers it (GitHub Copilot, for example).
 - **VS Code's own `copilot` no longer counts as the GitHub Copilot CLI:** its chats failed or waited on an install question. Talpy Den looks for the real one, here and on hosts.
 - **OpenCode's two installs have different names:** the agent's **Install…** runs its maker's script on the machine; **Install Talpy Den's Copy…**, under Model servers, sends a copy from this computer for your model servers' chats.
-- **Find a Chat finds other agents' chats:** by name and folder, and by what was said in one that's open. It listed Claude's alone.
-- **Hide takes another agent's idle chat off the list,** as it does Claude's; it moves to the account's recent chats and comes back once it works again.
+- **Find a Chat finds every agent's chats:** by name and folder, and by what was said in one that's open. It listed Claude's alone.
+- **Hide takes any agent's idle chat off the list,** not Claude's alone; it moves to the account's recent chats and comes back once it works again.
 - **The app's settings no longer list *Show usage in status bar*:** the app has no status bar, so it did nothing there. VS Code's keeps it.
 - **One wording for every agent:** an account signs in and out, Claude's too (*Sign In…*, *Sign Out…*, *Not signed in*; it said *Log in…*), and a permission prompt's choices say *Allow Once*, *Always Allow* and *Deny* where the agent's own words (*Allow*, *Yes*, *Reject*…) say no more. An SSH host's *Log In…* stays: it logs in to a machine.
 - **Projects gives a chat the time its recent chat's line has:** opening a chat and writing nothing moved the one and not the other (*1h ago* beside *23h ago*).

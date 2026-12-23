@@ -27,9 +27,10 @@
   left to do there: install it, sign in, ready.
 - Claude Code is one agent among the others: Add Agent… installs it and signs in to a first account like any other agent,
   New Chat… lists the agents by name, the one used last first, and the commands and settings that act on Claude alone say
-  so, and leave the Command Palette where there's no Claude Code.
-- Codex counts as installed without its ACP adapter too: Add Agent… lists it with the installed ones, and says that the
-  adapter is what's left.
+  so, and leave the Command Palette where there's no Claude Code. Add Claude Account… says first when Claude Code isn't
+  installed, and makes no folder then.
+- Codex counts as installed without its ACP adapter too: Add Agent… lists it with the installed ones, and New Chat… and
+  Add Agent… say that the adapter is what's left.
 - Star the models you use: they come first where you pick a model, in New Chat… and over a chat's reply box; a long list
   has the ones you used last next, and a search box.
 - Continue With… in every chat's ⋯ menu carries its work on with any agent, also after a usage limit: New Chat opens on
@@ -77,7 +78,7 @@
   puts both back.
 - An Old chats choice you made before is still for Claude's chats only, until you press **Apply to Every Agent…**
   there.
-- Delete This Chat… deletes other agents' chats too, all but GitHub Copilot's: it asks first, stops a chat that's at
+- Delete This Chat… is there for every agent's chat, all but GitHub Copilot's: it asks first, stops a chat that's at
   work, and deletes it at its agent, for good.
 - Whoever replies in Talpy Chat has one color, Talpy's lilac, the same for every agent, in place of Claude's orange.
 - Every agent's row shows what was said last, the step it's on, or why its turn failed, and unfolds to the last
@@ -193,8 +194,8 @@
 - Installing an agent says how it went, and on a host its terminal stays at a shell there. An agent installed with npm
   goes to `~/.local` where npm's global folder isn't yours to write to (it failed with *EACCES*).
 - VS Code's own `copilot` no longer counts as the GitHub Copilot CLI: its chats failed or waited on an install question.
-- Find a Chat finds other agents' chats too, by name and folder, and by what was said in one that's open.
-- Hide takes another agent's idle chat off the list; it moves to the recent chats and comes back once it works again.
+- Find a Chat finds every agent's chats, by name and folder, and by what was said in one that's open.
+- Hide takes any agent's idle chat off the list; it moves to the recent chats and comes back once it works again.
 - One wording for every agent: an account signs in and out, Claude's too (*Sign In…*, *Sign Out…*), and a permission
   prompt's choices say *Allow Once*, *Always Allow* and *Deny* where the agent's own words say no more.
 - Projects gives a chat the time its recent chat's line has, and Projects and the Recap show a shared chat under the
