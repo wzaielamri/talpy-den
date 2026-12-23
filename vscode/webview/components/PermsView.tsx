@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ChatFilter, Choice } from "../../../core/src/shared/machine";
-import { hostLabel, thisWindowFirst } from "../../../core/src/shared/model";
+import { hostWhere, thisWindowFirst } from "../../../core/src/shared/model";
 import type { Group, PermsData, ViewState, WeekGrant, WeekRule } from "../../../core/src/shared/types";
 import { claudeShown, GRANTED_FEW, grantedIntro, grantMeaning, grantMeta, grantOwners, grantShown, grantTag, ownLists, promptsText, promptsTitle, ruleMeaning, ruleMeta, waitText } from "../../../core/src/shared/week";
 import { I, Icon, T } from "../util/icons";
@@ -103,7 +103,7 @@ export function PermsView({ state }: { state: ViewState }) {
       {answer?.error ? <div class="msg error" role="alert">Couldn't read your permissions: {answer.error}</div> : null}
       {machines.map((src) =>
         !src.ok ? (
-          <div key={src.host} class="msg error" role="alert">Couldn't read the permissions on {hostLabel(src.host)}: {src.error || "no answer"}</div>
+          <div key={src.host} class="msg error" role="alert">Couldn't read the permissions {hostWhere(src.host)}: {src.error || "no answer"}</div>
         ) : !src.host && hereHidden ? (
           <div key="" class="week">
             <HereHiddenLine what="its permissions aren't" />
@@ -112,7 +112,7 @@ export function PermsView({ state }: { state: ViewState }) {
           </div>
         ) : (
           <div key={src.host} class="week">
-            <Granted {...granted} title={"Permissions you gave" + (src.host ? ` on ${hostLabel(src.host)}` : first.length ? " on this computer" : "")}
+            <Granted {...granted} title={"Permissions you gave" + (src.host ? ` ${hostWhere(src.host)}` : first.length ? " on this computer" : "")}
               intro granted={src.granted ?? []} host={src.host} notes={src.agentNotes} own={ownLists(groupsOn(src.host), filter)} />
             {claudeShown(filter) ? (
               <Prompts prompts={src.prompts ?? null} host={src.host} many={many} rules={state.settings.recapRules !== false} reload={ask} change={change}
@@ -160,7 +160,7 @@ function Prompts({ prompts: p, host, many, rules: suggest, reload, change: busyK
   return (
     <section class="week-section">
       <h2>{promptsTitle(host, many)}</h2>
-      <div>{p.answered ? promptsText(p) : `You answered no permission prompts on ${host ? hostLabel(host) : "this computer"} in the last 7 days.`}</div>
+      <div>{p.answered ? promptsText(p) : `You answered no permission prompts ${host ? hostWhere(host) : "on this computer"} in the last 7 days.`}</div>
       {p.byTool.length ? <div class="small muted">For: {p.byTool.map(([tool, n]) => `${tool} ${n}`).join(" · ")}</div> : null}
       {rules.length ? (
         <div class="small muted">

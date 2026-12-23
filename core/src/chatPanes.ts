@@ -1689,7 +1689,7 @@ class Pane implements Disposable, ReadPlace {
       if (!r.ok && (typeof r.started === "string" || r.maybe === true)) {
         this.startedNote = typeof r.started === "string"
           ? `It started already${r.started ? ` (${r.started})` : ""}, but its chat wasn't found in time: open it from the list`
-          : `It may have started on ${this.host || "this computer"}: look for it in the list (sending again here won't start another)`;
+          : `It may have started ${this.host ? hostWhere(this.host) : "on this computer"}: look for it in the list (sending again here won't start another)`;
         this.owner.refresh(this.host);
       }
       if (this.disposed || !r.ok || typeof r.chat !== "string") return { ok: false, message: String(r.message ?? "It didn't start") };
@@ -2353,7 +2353,7 @@ class Pane implements Disposable, ReadPlace {
         }
         if (m.type === "attach" && "picture" in got && got.picture === false) {
           if (this.host) this.post({ type: "picture", id: m.id, path: "", error: this.agentChat
-            ? `Only pictures go to a chat on ${hostLabel(this.host)} (in your message): that file is on this computer.`
+            ? `Only pictures go to a chat ${hostWhere(this.host)} (in your message): that file is on this computer.`
             : `Only pictures go to ${hostLabel(this.host)}'s chat (copied there): that file is on this computer` });
           else this.post({ type: "file", id: m.id, path: got.path });
           break;

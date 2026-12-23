@@ -1139,7 +1139,7 @@ export function formatTokens(n: number): string {
 export function planUsageText(limits: Limits, from: string, now: number, fetchAt?: number | null): string {
   if (fetchingUsage(limits, now, fetchAt)) return "Fetching the plan usage…";
   if (!Number.isFinite(limits.updatedAt)) return "";
-  const on = from ? `, on ${hostLabel(from)}` : "";
+  const on = from ? `, ${hostWhere(from)}` : "";
   return now - limits.updatedAt < 60000 ? `Plan usage updated just now${on}` : `Plan usage as of ${duration(now - limits.updatedAt)} ago${on}`;
 }
 

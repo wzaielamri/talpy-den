@@ -1,7 +1,7 @@
 import { drawCard } from "../util/card";
 import { Fragment, type JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { clockText, hostLabel, plural } from "../../../core/src/shared/model";
+import { clockText, hostLabel, hostWhere, plural } from "../../../core/src/shared/model";
 import { type ChatFilter, type Choice, type FilterChoices, filterOn } from "../../../core/src/shared/machine";
 import { isAcp, type AgentId } from "../../../core/src/agents";
 import type { Group, LimitAccount, LimitHistory, WeekChat, WeekDay, WeekPlanWindow, WeekRecap, WeekSpan, WeekTip, WeekTipChat } from "../../../core/src/shared/types";
@@ -840,7 +840,7 @@ function Lanes({ recap, tagOf }: { recap: WeekRecap; tagOf: TagOf }) {
         {lanes.map((l) => (
           <li key={l.key}>
             <button type="button" class="week-lane-name small" disabled={!!l.host || !l.id}
-              title={l.host ? `${l.name} on ${hostLabel(l.host)}` : `Open “${l.name}”`}
+              title={l.host ? `${l.name} ${hostWhere(l.host)}` : `Open “${l.name}”`}
               onClick={() => post({ type: "openWeekChat", chatId: l.id, profileDir: l.profileDir ?? "", name: l.name, cwd: "" })}>
               <Named name={(l.host ? hostLabel(l.host) + ": " : "") + l.name} tag={tagOf(l)} />
             </button>

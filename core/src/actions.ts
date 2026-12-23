@@ -472,7 +472,7 @@ export class Actions {
         const choice = await this.host.message("warning", answer.message, { modal: true }, open, terminal);
         if (choice === open) return this.openSystem(chat, true);
         if (choice === terminal) {
-          if (!chat.terminalCommand) return this.fail(`This chat runs in a terminal on ${hostLabel(host)}; Talpy Den can't bring it here.`);
+          if (!chat.terminalCommand) return this.fail(`This chat runs in a terminal ${hostWhere(host)}; Talpy Den can't bring it here.`);
           await this.inTerminal(`${host}|${chat.key}`, chat.name, chat.terminalCommand, this.place(host), this.chatOn(host));
         }
         return;

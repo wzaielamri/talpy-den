@@ -21,7 +21,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Group, HostProjects, ProjectRow } from "../../../core/src/shared/types";
 import { isAcp, type AgentId } from "../../../core/src/agents";
 import { type ChatFilter, type Choice, filterOn, type MachineRow, rowTag } from "../../../core/src/shared/machine";
-import { containerOf, duration, folderIn, hiddenCount, hostLabel, listedChats, openChatsByProject, pagedTitle, pageSizeOf, projectLists, stateText, thisWindowFirst } from "../../../core/src/shared/model";
+import { containerOf, duration, folderIn, hiddenCount, hostLabel, hostWhere, listedChats, openChatsByProject, pagedTitle, pageSizeOf, projectLists, stateText, thisWindowFirst } from "../../../core/src/shared/model";
 import { groupOfLine, projectAgents, projectKept, starredNow } from "../../../core/src/shared/projects";
 import { post } from "../env";
 import { hideHint } from "../util/chat";
@@ -147,7 +147,7 @@ function HostProjectsSection({ read, lead, now, agents, filter }: { read: HostPr
   const view = useView();
   const result = view.hosts.find((h) => h.name === read.host)?.result ?? null;
   const groups = (result?.groups ?? []).map((g) => ({ ...g, host: read.host }));
-  const name = hostLabel(read.host);
+  const name = hostLabel(read.host), where = hostWhere(read.host);
   const container = containerOf(read.host);
   const hidden = (["chats", "plans", "memories", "projects"] as const).reduce((n, kind) => n + hiddenCount(result, kind), 0);
   return (
@@ -156,7 +156,7 @@ function HostProjectsSection({ read, lead, now, agents, filter }: { read: HostPr
         <Icon name={container ? I.container : I.host} class="host-icon" />
         <h2 class="host-name" title={name}>{container ? container.name : read.host}</h2>
         <span class="spacer" />
-        {read.busy ? <Spinner label={`Reading the projects on ${name}…`} /> : null}
+        {read.busy ? <Spinner label={`Reading the projects ${where}…`} /> : null}
         {hidden > 0 ? (
           <IconButton
             icon={I.showHidden}
@@ -166,10 +166,10 @@ function HostProjectsSection({ read, lead, now, agents, filter }: { read: HostPr
           />
         ) : null}
       </div>
-      {!read.ok ? <div class="msg error" role="alert">Couldn't read the projects on {name}: {read.error}</div> : null}
+      {!read.ok ? <div class="msg error" role="alert">Couldn't read the projects {where}: {read.error}</div> : null}
       {read.projects.length ? <ProjectList projects={read.projects} hiddenPaths={read.hiddenPaths} host={read.host} groups={groups} now={now} agents={agents} filter={filter} />
-        : read.busy ? <Reading text={`Reading the chats on ${name} by project…`} />
-        : read.ok ? <div class="muted host-empty">{`No projects on ${name} yet`}</div> : null}
+        : read.busy ? <Reading text={`Reading the chats ${where} by project…`} />
+        : read.ok ? <div class="muted host-empty">{`No projects ${where} yet`}</div> : null}
     </section>
   );
 }

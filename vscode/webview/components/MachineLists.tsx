@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect } from "preact/hooks";
 import { isAcp } from "../../../core/src/agents";
-import { allGroups, checkAnswered, hostLabel, pagedTitle, pageSizeOf } from "../../../core/src/shared/model";
+import { allGroups, checkAnswered, hostWhere, pagedTitle, pageSizeOf } from "../../../core/src/shared/model";
 import { type ChatFilter, type Choice, instructionsTag, filterOn, lineShown, machineInstructions, machineKeyOf, machinePlans, machineRecent, machineStarred, otherShown, rowTag } from "../../../core/src/shared/machine";
 import type { Group, RecentChat, ViewState } from "../../../core/src/shared/types";
 import { lookOnce } from "../util/agentLook";
@@ -71,7 +71,7 @@ export function MachineLists({ groups, host, agents, filter, listed }:
   const hows = new Map<Group, Reopen>(); // (what reopening a chat of each does: reckoned once a drawing)
   const how = (g: Group): Reopen => hows.get(g) ?? hows.set(g, reopenOf(view, g)).get(g)!;
   const paneFirst = view.settings.clickOpensPane !== false;
-  const where = host ? `on ${hostLabel(host)}` : "on this computer";
+  const where = host ? hostWhere(host) : "on this computer";
   const click = paneFirst ? "Click one to open it in Talpy Chat; its menu (⋯, or a right-click) has Open in, to reopen it somewhere else."
     : "Click one to reopen it, as Click opens says; its menu (⋯, or a right-click) has Open in, for every other place.";
   const paged = (name: "chats" | "plans", count: number) => {

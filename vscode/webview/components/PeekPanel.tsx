@@ -1,4 +1,4 @@
-import { agentNameOf, hostLabel, plural, recapText, recapTitle } from "../../../core/src/shared/model";
+import { agentNameOf, hostWhere, plural, recapText, recapTitle } from "../../../core/src/shared/model";
 import { TaskList } from "./TaskList";
 import type { ChatRef, Session } from "../../../core/src/shared/types";
 import { post } from "../env";
@@ -13,7 +13,7 @@ export function PeekPanel({ session: s, host, chat }: { session: Session; host?:
   const changes = s.changes;
   const stats = s.stats;
   const now = useView().now;
-  const elsewhere = host ? `Its files are on ${hostLabel(host)}: compare them there.` : "";
+  const elsewhere = host ? `Its files are ${hostWhere(host)}: compare them there.` : "";
   return (
     <div class="peek small">
       {peek?.recap?.text ? (

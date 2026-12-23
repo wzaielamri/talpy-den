@@ -502,6 +502,7 @@ test("an account's plan usage line reads as in the widget", () => {
   assert.equal(planUsageText(limits(5 * 60_000), "", NOW), "Plan usage as of 5m ago");
   assert.equal(planUsageText(limits(20_000), "lab", NOW), "Plan usage updated just now, on lab");
   assert.equal(planUsageText(limits(5 * 60_000), "lab", NOW), "Plan usage as of 5m ago, on lab");
+  assert.equal(planUsageText(limits(5 * 60_000), "docker:web@lab", NOW), "Plan usage as of 5m ago, in web on lab");
 });
 
 // Set Up Plan Usage Bars… is offered while a Claude plan account of the machine (logged in, its numbers shown here) has

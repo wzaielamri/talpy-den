@@ -3,7 +3,7 @@
 // waits for a permission, and its review (what it changed, Undo, Commit,
 // Mark reviewed). Shared by the extension and the tab's page.
 
-import { afterTurnWaits, agentNameOf, clockText, dateText, duration, formatTokens, hostLabel, shortLine, showControls } from "./model";
+import { afterTurnWaits, agentNameOf, clockText, dateText, duration, formatTokens, hostWhere, shortLine, showControls } from "./model";
 import { type AgentUsage, answersFrom, ownAnswer, type Agent, type Answers, type AskShown, type Decision, type PermissionAsk, type Question, type QueuedTask, type RecentChat,
          type Review, type Session, type SessionState, type Status } from "./types";
 import { ACP_CAPABILITIES, CLAUDE_CODE, isAcp, type AgentId, type Capabilities } from "../agents";
@@ -850,7 +850,7 @@ export function pickerItems(kind: "model" | "effort", q: string, now?: ChatOptio
 // What the line under the box says of a command (null: what it says of any message, routeHint)
 export function commandHint(ran: CommandRun | null, route: PaneChat["route"] | undefined, host = "", now?: ChatOptions | null): string | null {
   if (!ran) return null;
-  const where = host ? ` (on ${hostLabel(host)})` : "";
+  const where = host ? ` (${hostWhere(host)})` : "";
   if (ran.run === "off") return ran.why;
   if (ran.run === "page") return "Enter opens Talpy Den's Permissions tab: what Claude may do without asking, in every chat.";
   if (ran.run === "picker") {
@@ -1268,7 +1268,7 @@ export function clipboardCode(code: string): string {
 // How a reply reaches the chat, in a sentence (busy: Claude at work there; one open in VS Code's Claude panel is taken
 // over only once it's idle there)
 export function routeHint(route: PaneChat["route"], hasProcess: boolean, kind: string, host: string, asks: ReplyAnswer = "", busy = false): string {
-  const where = host ? ` (on ${hostLabel(host)})` : "";
+  const where = host ? ` (${hostWhere(host)})` : "";
   if (asks) return answerHint(asks) + where;
   switch (route) {
     case "tmux":
@@ -1977,7 +1977,7 @@ export function agentTag(name: string): { tag: string; title: string } {
 // The line under the box of another agent's chat: where your message goes (at work, or waiting for your answer to what
 // it asks: once its turn ends)
 export function agentHint(name: string, host: string, state: string | undefined): string {
-  const where = host ? ` (on ${hostLabel(host)})` : "";
+  const where = host ? ` (${hostWhere(host)})` : "";
   const said = state === "working" ? `${name} is working: your message is sent when its turn ends.`
     : state === "waiting" ? `${name} is waiting for your answer above. A message you send now goes once its turn ends.`
     : `Your message goes to ${name}.`;
@@ -1986,7 +1986,7 @@ export function agentHint(name: string, host: string, state: string | undefined)
 // While it asks a permission with a No of its own (no: that choice's name), your reply picks that No, then goes as your
 // next message: the line under the box, and its send button's words
 export function agentAnswerHint(name: string, no: string, host: string): string {
-  const where = host ? ` (on ${hostLabel(host)})` : "";
+  const where = host ? ` (${hostWhere(host)})` : "";
   return `${name} is asking for a permission: your message picks “${no}”, then goes to ${name} as your next message.${where}`;
 }
 export function agentAnswerSend(no: string): string {

@@ -3,7 +3,7 @@
 
 import { isAcp, type AgentId } from "../agents";
 import { agentIdOf, filterOn, type ChatFilter, type Choice } from "./machine";
-import { agentTag, canEndChat, chatRefOf, clockText, dayLabel, duration, goOnAt, hostLabel, keptChat, plural, recentRef } from "./model";
+import { agentTag, canEndChat, chatRefOf, clockText, containerOf, dayLabel, duration, goOnAt, hostLabel, hostWhere, keptChat, plural, recentRef } from "./model";
 import type {
   ChatRef, Group, HostState, LimitAccount, LimitEra, LimitEvent, LimitHistory, LimitPeriod, LimitShare, LimitTokens, LimitWeek, RecentChat, Session, Status, WeekDay, WeekGrant,
   WeekBefore, WeekLane, WeekMix, WeekModel, WeekNumbers, WeekPlanUse, WeekPlanWindow, WeekRecap, WeekRule, WeekShare, WeekSpan, WeekSum, WeekTip, WeekTipChat,
@@ -504,7 +504,7 @@ export function tipChatFigure(key: string, c: Pick<WeekTipChat, "count">): strin
 // A chat line's tooltip: what a click does, or why it does nothing (an SSH
 // host's chat: its row under its host opens it)
 export function chatOpenTitle(c: Pick<WeekTipChat, "name" | "chatId" | "host">): string {
-  return c.host ? `${c.name}\nOn ${hostLabel(c.host)}: its row under ${hostLabel(c.host)} opens it`
+  return c.host ? `${c.name}\n${containerOf(c.host) ? "In" : "On"} ${hostLabel(c.host)}: its row under ${hostLabel(c.host)} opens it`
     : c.chatId ? `Open “${c.name}”` : `${c.name}\nNot found: there's nothing to open`;
 }
 
@@ -867,21 +867,20 @@ export function ruleMeaning(r: { kind: string; value: string }): "folder" | "edi
 
 // many: there's more than one agent, so what's Claude's is said to be
 export function grantedIntro(granted: WeekGrant[], host = "", many = false): string {
-  const name = host ? hostLabel(host) : "";
+  const where = host ? hostWhere(host) : "on this computer";
   if (many) {
-    const on = name || "this computer";
     const from = [
       ...(granted.some((g) => !g.agent) ? ["Claude's settings and the folders you trusted"] : []),
       ...(granted.some((g) => g.agent && g.kind !== "start") ? ["GitHub Copilot's own list"] : []),
       ...(granted.some((g) => g.kind === "start") ? ["the agents you allowed to start"] : []),
     ];
-    if (!from.length) return `Talpy Den knows of nothing that lets chats on ${on} go without asking you.`;
-    return `What lets chats on ${on} go without asking you: ${from.length > 1 ? `${from.slice(0, -1).join(", ")} and ${from[from.length - 1]}` : from[0]}. Revoke takes one back.`;
+    if (!from.length) return `Talpy Den knows of nothing that lets chats ${where} go without asking you.`;
+    return `What lets chats ${where} go without asking you: ${from.length > 1 ? `${from.slice(0, -1).join(", ")} and ${from[from.length - 1]}` : from[0]}. Revoke takes one back.`;
   }
-  if (!granted.length) return `Nothing lets chats on ${name || "this computer"} skip a permission prompt: they ask you each time.`;
+  if (!granted.length) return `Nothing lets chats ${where} skip a permission prompt: they ask you each time.`;
   return host
-    ? `What lets chats on ${name} go without asking you, as listed there: its settings, its trusted folders, and the .claude ` +
-      `settings of the folders Claude ran in. Revoke takes one out of its file on ${name}.`
+    ? `What lets chats ${where} go without asking you, as listed there: its settings, its trusted folders, and the .claude ` +
+      `settings of the folders Claude ran in. Revoke takes one out of its file ${where}.`
     : "What lets chats on this computer go without asking you: your settings and your administrator's, the folders you " +
       "trusted, the .claude settings of the folders Claude ran in, and what you approved in them. Revoke takes one out of its file.";
 }
@@ -935,7 +934,7 @@ export function waitText(chats: number): string {
 }
 
 export function promptsTitle(host: string, many: boolean): string {
-  const on = host ? ` on ${hostLabel(host)}` : "";
+  const on = host ? ` ${hostWhere(host)}` : "";
   return `${many ? "Claude's permission prompts" : "Permission prompts"}${on}, last 7 days`;
 }
 
@@ -960,11 +959,11 @@ export function ruleMeta(r: WeekRule): string {
 
 // (others: the filter keeps other agents, and one is on the dashboard or has turns kept)
 export function footText(recap: WeekRecap, others = false): string {
-  const hosts = recap.sources.filter((s) => s.host && s.ok).map((s) => hostLabel(s.host));
+  const hosts = recap.sources.filter((s) => s.host && s.ok).map((s) => hostWhere(s.host));
   const guessed = recap.prices.guessed.length ? ` (${recap.prices.guessed.join(", ")} at the price of its family's newest model)` : "";
   const claude = recap.claudeIn !== false || !recap.othersIn;   // (nothing of Claude's shown: where its figures come from isn't said)
   const lines = [
-    ...(claude ? [`Read from ${others ? "Claude's" : "the"} chats on this computer${hosts.length ? ` and on ${hosts.join(", ")}` : ""}, without using any tokens. ` +
+    ...(claude ? [`Read from ${others ? "Claude's" : "the"} chats on this computer${hosts.length ? ` and ${hosts.join(", ")}` : ""}, without using any tokens. ` +
       `Prices: Claude's API list prices of ${dateText(recap.prices.asOf)}${guessed}.`] : []),
     ...(others ? ["Another agent's turns are counted as they end in Talpy Den: a chat with it outside Talpy Den isn't counted."] : []),
   ];

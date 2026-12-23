@@ -19,7 +19,7 @@ import type { HostServices, PickItem } from "./host";
 import { noLinks } from "./notify";
 import type { Place, TerminalPort } from "./ports";
 import { type Settings, settingsOf } from "./settings";
-import { accountCan, accountDetail, accountNameProblem, containerOf, hostLabel, machineStatus } from "./shared/model";
+import { accountCan, accountDetail, accountNameProblem, containerOf, hostLabel, hostWhere, machineStatus } from "./shared/model";
 import type { AccountAct, AccountAdd, AccountInfo, AccountsOn, Group, HostMessage, WebviewMessage } from "./shared/types";
 
 // (an account and its line moved where the app's settings page reads them too: shared/types.ts, shared/model.ts)
@@ -89,7 +89,7 @@ export class Accounts {
   }
 
   private where(host?: string): string {
-    return host ? ` on ${hostLabel(host)}` : "";
+    return host ? ` ${hostWhere(host)}` : "";
   }
 
   private call(args: string[], host?: string): Promise<Record<string, any>> {
@@ -189,7 +189,7 @@ export class Accounts {
     if (!accounts) return;
     const items: Item<() => Promise<void>>[] = [
       { label: "$(person-add) Add Account…", detail: "A ~/.claude-NAME folder, signed in with Claude's own login", run: () => this.add(accounts, host) },
-      { label: `Accounts${host ? ` on ${hostLabel(host)}` : " on this computer"}`, separator: true },
+      { label: `Accounts${host ? ` ${hostWhere(host)}` : " on this computer"}`, separator: true },
       ...accounts.map((a) => ({
         label: `$(${a.loggedIn ? "account" : "circle-slash"}) ${a.label}`,
         description: a.folder,
@@ -396,7 +396,7 @@ export class Accounts {
     void this.host.message("info",
       noLinks(
         (host
-          ? `Sign in to ${name} on ${hostLabel(host)} in the terminal: open the address Claude shows in your browser, sign in with the other account, and paste the code you get back.`
+          ? `Sign in to ${name} ${hostWhere(host)} in the terminal: open the address Claude shows in your browser, sign in with the other account, and paste the code you get back.`
           : `Sign in to ${name} in the terminal: your browser opens, sign in there with the other account.`) +
           (onPage ? " Afterwards, Make Default on its card makes it the account " : ` Afterwards, Claude Accounts → ${name} → Make Default makes it the account `) +
           (this.host.environment.client === "app" ? "plain claude runs on." : `${wordsFor(this.host).claude} and plain claude run on.`),
@@ -455,7 +455,7 @@ export class Accounts {
       if (!group) return this.fail(`${a.label} isn't in the list yet: try again in a moment.`);
       if (host) {
         if (await this.switcher.switchHost({ ...group, host }, true))
-          void this.host.message("info", noLinks(`${a.label} is the default account on ${hostLabel(host)} now.`));
+          void this.host.message("info", noLinks(`${a.label} is the default account ${hostWhere(host)} now.`));
         return;
       }
       return this.switcher.switchTo(group);
