@@ -7327,7 +7327,8 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   outline-offset: 2px;
 }
 
-.pane-shot {
+/* (its tools at the left, whichever an agent has: the room is after the last one) */
+.pane-buttons > .icon-btn:not(:has(~ .icon-btn)) {
   margin-right: auto;
 }
 

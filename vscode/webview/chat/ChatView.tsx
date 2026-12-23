@@ -4160,7 +4160,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               <IconButton icon={I.cancel} tone={T.cancel} label="Stop, don't write it down" onClick={() => post({ type: "dictate", action: "cancel" })} />
             ) : null}
             {attachShown ? attachButton : null}
-            {can.pictures ? <IconButton icon={I.screenshot} class="pane-shot" label="Screenshot…" title="Screenshot: pick a region of the screen, its picture goes in your reply"
+            {can.pictures ? <IconButton icon={I.screenshot} label="Screenshot…" title="Screenshot: pick a region of the screen, its picture goes in your reply"
               onClick={screenshot} /> : null}
             {sendButtons}
           </div>
