@@ -305,10 +305,10 @@ def turn_before(path, end, kept=None):
     try:
         with open(path, "rb") as f:
             ino = os.fstat(f.fileno()).st_ino
-            was = td.read_json(kept, 4096) if kept is not None else None
+            was = td.own_json(kept, 4096) if kept is not None else None
             if not (isinstance(was, dict) and was.get("ino") == ino
                     and all(isinstance(was.get(k), int) and not isinstance(was.get(k), bool) for k in keys)
-                    and was["offset"] < end and was["offset"] <= was["upto"]):
+                    and 0 <= was["offset"] < end and was["offset"] <= was["upto"]):
                 was = None
             if was is not None:   # (still its prompt there: the transcript wasn't written again)
                 f.seek(was["offset"])
@@ -329,7 +329,7 @@ def turn_before(path, end, kept=None):
         try:
             if was is None:
                 prune_kept(kept.parent, KEPT_TURN_DAYS)
-            td.private_dir(kept.parent)
+            td.own_dir(kept.parent.parent, kept.parent.name)
             td.write_json_atomic(kept, {"ino": ino, "offset": offset, "at": at, "upto": end, "steps": steps}, private=True)
         except OSError:
             pass

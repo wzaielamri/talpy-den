@@ -20,19 +20,24 @@ import fcntl
 import json
 import os
 import re
+import stat
 import sys
 import time
 
 VERSION = 1  # (of the live files it writes)
 # This file's version: a status check brings an older copy of it in
 # ~/.local/share/talpy-den up to date (talpy_den.refresh_hooks)
-HOOK_REVISION = 6  # (4: the chat's line in words, a step's intent; 5: in words while it asks too; 6: no link followed)
+# (4: the chat's line in words, a step's intent; 5: in words while it asks too; 6: no link followed; 7: its locks in the
+# state folder, a live file read as a plain file only)
+HOOK_REVISION = 7
 STEPS = 8  # the last steps a live file keeps
 AGENTS = 20
 TEXT = 70  # characters of a step's words
 SAID = 200  # of what Claude said last
 KEEP_S = 3 * 86400  # live files of chats not heard from for this long go
 SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+VIEW_MAX = 1 << 20  # bytes of a live file (one is a few KB)
+LOCKS = 16  # lock files, a chat's by its id: more than one chat may take turns on one, and none is left behind
 LIVE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,80}\.(json|lock|json\.[0-9a-f]+\.tmp)$")
 # tools that ask you something (their permission request is the question)
 ASKS = {"AskUserQuestion": "question", "ExitPlanMode": "plan"}
@@ -71,6 +76,38 @@ def claude_pid():
 def folder():
     base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
     return os.path.join(base, "talpy-den", "live")
+
+
+def lock_file(sid):
+    """The lock a chat's events take turns on, in Talpy Den's state folder
+    (as talpy_den.state_dir has it): one in the cache could be held by any
+    program that may write ~/.cache, a container given it, and each event's
+    hook would wait for it for good."""
+    base = os.environ.get("XDG_STATE_HOME")
+    if not base:
+        cache = os.path.normpath(os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"))
+        base = (os.path.join(os.path.dirname(cache), ".local", "state") if os.path.basename(cache) == ".cache"
+                else os.path.join(cache, "state"))
+    root = os.path.join(base, "talpy-den")
+    os.makedirs(root, mode=0o700, exist_ok=True)
+    return os.path.join(root, "live-%x.lock" % (sum(sid.encode()) % LOCKS))
+
+
+def read_view(path):
+    """The live file at path, or None: a plain file of a live file's size
+    alone, never one that's waited for (a pipe put there) or a link's."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_size > VIEW_MAX:
+                return None
+            view = json.loads(os.read(fd, VIEW_MAX).decode("utf-8"))
+        finally:
+            os.close(fd)
+    except (OSError, ValueError, RecursionError):
+        return None
+    return view if isinstance(view, dict) and view.get("v") == VERSION else None
 
 
 def short(value, limit=TEXT):
@@ -191,8 +228,8 @@ def fold(view, event, now):
     tool = event.get("tool_name") if isinstance(event.get("tool_name"), str) else ""
     inp = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
     tid = event.get("tool_use_id") if isinstance(event.get("tool_use_id"), str) else None
-    steps = [s for s in view.get("steps") or [] if isinstance(s, dict)]
-    agents = [a for a in view.get("agents") or [] if isinstance(a, dict)]
+    steps, agents = ([x for x in (view.get(key) if isinstance(view.get(key), list) else []) if isinstance(x, dict)]
+                     for key in ("steps", "agents"))
 
     def step_of(create):
         text = describe(tool, inp)
@@ -281,25 +318,19 @@ def fold(view, event, now):
 
 
 def tidy(where, now):
-    """Live files of chats not heard from for days go (once per new session).
-    A lock goes with its live file only: it's never written, so its age is
-    the chat's, and a hook of a chat running for days may hold it. Through
-    the folder itself, and only names given here: another program may write
-    in ~/.cache, and mustn't lead this to other files."""
+    """Live files of chats not heard from for days go (once per new session),
+    and the locks an older version kept beside them. Through the folder
+    itself, and only names given here: another program may write in ~/.cache,
+    and mustn't lead this to other files."""
     try:
         folder = os.open(where, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError:
         return
     try:
-        names = [n for n in os.listdir(folder) if LIVE_NAME.match(n)]
-        there = set(names)
-        for name in sorted(names, key=lambda n: n.endswith(".lock")):  # (live files first)
-            if name.endswith(".lock") and name[:-5] + ".json" in there:
-                continue
+        for name in os.listdir(folder):
             try:
-                if now - os.stat(name, dir_fd=folder, follow_symlinks=False).st_mtime > KEEP_S:
+                if LIVE_NAME.match(name) and now - os.stat(name, dir_fd=folder, follow_symlinks=False).st_mtime > KEEP_S:
                     os.unlink(name, dir_fd=folder)
-                    there.discard(name)
             except OSError:
                 pass
     except OSError:
@@ -327,14 +358,10 @@ def main():
     path = os.path.join(where, sid + ".json")
     old = os.umask(0o077)
     try:
-        with open(os.path.join(where, sid + ".lock"), "a") as lock:
+        with open(lock_file(sid), "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)  # (Claude doesn't wait for one event's hook before the next)
-            try:
-                with open(path, encoding="utf-8") as f:
-                    view = json.load(f)
-            except (OSError, ValueError):
-                view = None
-            if not isinstance(view, dict) or view.get("v") != VERSION:
+            view = read_view(path)
+            if view is None:
                 view = {"v": VERSION, "sessionId": sid, "state": "idle", "doing": "", "steps": [], "agents": []}
             view = fold(view, event, now)
             if view is None:
@@ -348,7 +375,7 @@ def main():
             with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
                 json.dump(view, f, ensure_ascii=True, separators=(",", ":"))
             os.replace(tmp, path)
-    except OSError:
+    except (OSError, RecursionError):
         return 0
     finally:
         os.umask(old)

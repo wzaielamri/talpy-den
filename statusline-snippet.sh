@@ -20,10 +20,12 @@
   cw_cfg=$(realpath -e -- "$cw_cfg" 2>/dev/null || printf '%s' "$cw_cfg")
   case "$cw_sid" in ''|*[!A-Za-z0-9_-]*) ;; *)
     cw_dir="${XDG_CACHE_HOME:-$HOME/.cache}/talpy-den/statusline/${cw_cfg##*/}"
-    mkdir -p "$cw_dir" &&
-      { printf '%s' "$input" | jq -c --arg d "$cw_cfg" '. + {talpyDenConfigDir: $d}' > "$cw_dir/.$cw_sid.tmp" ||
-        printf '%s' "$input" > "$cw_dir/.$cw_sid.tmp"; } &&
-      mv -f "$cw_dir/.$cw_sid.tmp" "$cw_dir/$cw_sid.json"
+    cw_out=$(printf '%s' "$input" | jq -c --arg d "$cw_cfg" '. + {talpyDenConfigDir: $d}') || cw_out=$input
+    # Written under a name nobody can guess and only as a new file (set -C),
+    # then renamed: other programs may write in ~/.cache, and a link one
+    # puts there never has this write into the file it names.
+    mkdir -p "$cw_dir" && cw_tmp=$(mktemp -u "$cw_dir/.$cw_sid.XXXXXX") && set -C &&
+      printf '%s\n' "$cw_out" > "$cw_tmp" && mv -f "$cw_tmp" "$cw_dir/$cw_sid.json"
   ;; esac
 ) 2>/dev/null || :
 # <<< talpy-den <<<

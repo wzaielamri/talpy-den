@@ -283,8 +283,8 @@ def answer_after_mark(stdout):
     if mark < 0:
         return None
     try:
-        answer = json.loads(stdout[mark + 1 + len(td.REMOTE_MARK):])
-    except ValueError:
+        answer = td.STRICT.decode(stdout[mark + 1 + len(td.REMOTE_MARK):])
+    except (ValueError, RecursionError):
         return None
     return answer if isinstance(answer, dict) else None
 
@@ -336,16 +336,20 @@ def packed(script):
 
 def xz_program(script):
     """script packed with xz, as PYTHON takes it too: kept here by its hash
-    (in the cache folder, 0600), since xz takes ~0.4 s for a chat's read's
-    ~1 MB, once per version of it; a copy that isn't whole is packed again."""
+    (in the state folder, 0600: it runs on the hosts, so never in the cache),
+    since xz takes ~0.4 s for a chat's read's ~1 MB, once per version of it; a
+    copy that isn't whole, or has more after it (python3 there would run that
+    too), is packed again."""
     data = script.encode("utf-8")
     key = hashlib.sha256(data).hexdigest()
-    folder = td.cache_dir(Path.home()) / PACKED_DIR
+    folder = packed_folder()
     path = folder / (key + ".xz")
     try:
         blob = path.read_bytes()
         # (unpacked no further than the script's size: a copy that would unpack to more isn't it)
-        if hashlib.sha256(lzma.LZMADecompressor().decompress(blob, max_length=len(data) + 1)).hexdigest() == key:
+        unpacked = lzma.LZMADecompressor()
+        whole = hashlib.sha256(unpacked.decompress(blob, max_length=len(data) + 1)).hexdigest() == key
+        if whole and unpacked.eof and not unpacked.unused_data:
             if time.time() - path.stat().st_mtime > 86400:
                 os.utime(str(path))   # (in use: kept)
             return blob
@@ -361,8 +365,12 @@ def xz_program(script):
     return blob
 
 
+def packed_folder():
+    return td.state_dir(td.cache_dir(Path.home())) / PACKED_DIR
+
+
 def no_lzma_file(host):
-    return td.cache_dir(Path.home()) / PACKED_DIR / ("no-lzma-" + hashlib.sha1(host.encode()).hexdigest()[:16])
+    return packed_folder() / ("no-lzma-" + hashlib.sha1(host.encode()).hexdigest()[:16])
 
 
 def lzma_there(host):
@@ -677,12 +685,11 @@ def inspect(p, timeout=CONTAINER_STATE_TIMEOUT):
     line = engine_line(p, args)
     if p.host is not None:  # (a Toolbox's user is you there: your name there comes along)
         line[-1] = posix(" ".join(shlex.quote(a) for a in [p.engine, *args]) + " && id -un")
-    r = subprocess.run(line, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-                       timeout=timeout)
+    r = run_capped(line, "", timeout, most=ENGINE_MAX)
     lines = r.stdout.strip().splitlines()
     try:
-        info = json.loads(lines[0]) if r.returncode == 0 and lines else None
-    except ValueError:
+        info = td.STRICT.decode(lines[0]) if r.returncode == 0 and lines else None
+    except (ValueError, RecursionError):
         info = None
     if not isinstance(info, dict):
         return None, r
@@ -750,19 +757,21 @@ def run_on(ident, command, stdin=None, timeout=RUN_TIMEOUT, binary=False):
 # 50 KB), and a host that sends more can't fill this computer's memory, or
 # Talpy Den's cache with it (hosts/<host>.json, read at every start)
 ANSWER_MAX = 16 << 20
+ENGINE_MAX = 1 << 20  # (what an engine there says of one container: a few KB)
 
 
 class TooMuch(OSError):
     """A host's output went past ANSWER_MAX: the command there was ended (cant_run says so)."""
 
 
-def run_capped(line, stdin=None, timeout=RUN_TIMEOUT, binary=False):
+def run_capped(line, stdin=None, timeout=RUN_TIMEOUT, binary=False, most=None):
     """subprocess.run(line, input=stdin, capture_output=True, timeout=timeout,
     text=not binary, errors="replace") (stdin may be bytes either way: a
-    packed script), reading at most ANSWER_MAX bytes of
+    packed script), reading at most ANSWER_MAX bytes (most) of
     stdout and of stderr as they come: past that the command is ended, and
     TooMuch raised. (As subprocess's own: writes of PIPE_BUF a pipe takes
     in one go, so neither side waits on the other.)"""
+    most = most or ANSWER_MAX
     data = None if stdin is None else stdin if binary or isinstance(stdin, bytes) else stdin.encode("utf-8")
     proc = subprocess.Popen(line, stdin=subprocess.PIPE if data is not None else None,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -797,8 +806,8 @@ def run_capped(line, stdin=None, timeout=RUN_TIMEOUT, binary=False):
                         continue
                     got[f].append(chunk)
                     size[f] += len(chunk)
-                    if size[f] > ANSWER_MAX:
-                        raise TooMuch(f"over {ANSWER_MAX >> 20} MB")
+                    if size[f] > most:
+                        raise TooMuch(f"over {most >> 20} MB")
         proc.wait(max(0, deadline - time.monotonic()))
     except BaseException:  # (a timeout, too much, or SIGTERM: the widget gave up on it)
         proc.kill()
@@ -889,10 +898,11 @@ def start(ident):
     if not p.container:
         raise ValueError(f"not a container: {ident}")
     try:
-        r = subprocess.run(engine_line(p, ["start", p.name]), stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, errors="replace", timeout=RUN_TIMEOUT)
+        r = run_capped(engine_line(p, ["start", p.name]), "", RUN_TIMEOUT, most=ENGINE_MAX)
     except subprocess.TimeoutExpired:
         return False, f"{p.label} didn't start within {RUN_TIMEOUT} s"
+    except TooMuch as exc:
+        return False, cant_run(p, exc)
     except OSError:
         return False, f"{p.engine_title} isn't installed here"
     if r.returncode != 0:
@@ -1731,7 +1741,7 @@ def publish_host_jobs(out):
 # renews goes after a year).
 NOTE_ID_FILE = "computer-id"  # (state folder: a random word, this computer's own; it never leaves it)
 NOTE_ID = re.compile(r"^[0-9a-f]{32}$")
-NOTED_DIR = "cleanup-noted"  # (cache: what each host has noted of this computer)
+NOTED_DIR = "cleanup-noted"  # (state folder: what each host has noted of this computer)
 NOTE_AGAIN_S = 30 * 86400
 
 
@@ -1747,7 +1757,7 @@ def note_by(host):
 
 
 def noted_file(host):
-    return td.cache_dir(Path.home()) / NOTED_DIR / (check_host(host) + ".json")
+    return td.state_dir(td.cache_dir(Path.home())) / NOTED_DIR / (check_host(host) + ".json")
 
 
 def cleanup_note(host, always=False):
@@ -1833,7 +1843,7 @@ def host_status(host, done_hours=None, recent=None, tokens=True, usage_refresh=N
             out[kind] = True
         return out
     result = answer_after_mark(r.stdout)
-    if result is None:
+    if result is None or result.get("ok") and not readable(result):
         return {"ok": False, "host": host, "error": f"{p.label} sent an answer Talpy Den can't read.", "elapsedMs": elapsed}
     if not result.get("ok"):
         return {"ok": False, "host": host, "error": f"{p.label}: {result.get('error') or 'status failed'}", "elapsedMs": elapsed}
@@ -1848,6 +1858,36 @@ def host_status(host, done_hours=None, recent=None, tokens=True, usage_refresh=N
     except (OSError, ValueError):
         pass
     return out
+
+
+GROUP_LISTS = ("sessions", "recent", "starred", "sharedHere", "projects", "plans", "starredPlans", "memories", "instructions")
+CHAT_WORDS = ("key", "sessionId", "chatId", "name", "cwd", "cwdShort", "profile", "profileDir", "kind", "entrypoint",
+              "state", "reason", "waitingFor", "detail")
+CHAT_FIGURES = ("since", "startedAt", "context", "costUsd", "pid")
+
+
+def readable(result):
+    """Is a host's answer in the shape everything reads it in (its lists, its chats' ids and words, its figures)? Its
+    accounts and chats are worked with together with this computer's: one that isn't would take those down too."""
+    def rows(value):
+        return value is None or isinstance(value, list) and all(isinstance(v, dict) for v in value)
+
+    def words(value, keys):
+        return all(value.get(k) is None or isinstance(value[k], str) for k in keys)
+
+    def figures(value, keys):
+        return all(value.get(k) is None or td.number(value[k]) is not None for k in keys)
+
+    def account(g):
+        limits, named = g.get("limits"), [g.get("profiles") or [], g.get("profileKeys") or []]
+        return isinstance(g.get("sessions"), list) and all(rows(g.get(k)) for k in GROUP_LISTS) \
+            and words(g, ("id", "name", "title")) \
+            and all(words(s, CHAT_WORDS) and figures(s, CHAT_FIGURES) for s in g["sessions"]) \
+            and all(isinstance(names, list) and all(isinstance(n, str) for n in names) for names in named) \
+            and (limits is None or isinstance(limits, dict) and isinstance(limits.get("windows"), list) and rows(limits["windows"])
+                 and all(td.number(w.get("pct")) is not None and figures(w, ("resetsAt",)) for w in limits["windows"]))
+    return isinstance(result.get("groups"), list) and rows(result["groups"]) and all(map(account, result["groups"])) \
+        and rows(result.get("hiddenGroups")) and figures(result, ("generatedAt", "dismissed"))
 
 
 def chats_with_ids(result):
@@ -1866,12 +1906,12 @@ def chats_with_ids(result):
 
 # Each host's and container's last answer, kept for the next start: the
 # widget shows it at once (dimmed, "updated 3 min ago") while its first check
-# runs. In Talpy Den's cache folder, private to you (its chats are in it).
-ANSWERS_DIR = "hosts"
+# runs. In Talpy Den's state folder (td.host_answers), private to you (its
+# chats are in it), never the cache: a click runs its commands there.
 
 
 def answer_file(host):
-    return td.cache_dir(Path.home()) / ANSWERS_DIR / (check_host(host) + ".json")
+    return td.host_answers(td.cache_dir(Path.home())) / (check_host(host) + ".json")
 
 
 def remember_answer(host, out):
@@ -1880,10 +1920,18 @@ def remember_answer(host, out):
         path = answer_file(host)
         td.private_dir(path.parent)
         result = out.get("result") or {}
-        offset = int(time.time() * 1000) - (result.get("generatedAt") or int(time.time() * 1000))
-        td.write_json_atomic(path, {"at": int(time.time() * 1000), "offset": offset, "answer": out})
-        os.chmod(str(path), 0o600)
+        offset = int(time.time() * 1000) - (td.number(result.get("generatedAt")) or int(time.time() * 1000))
+        td.write_json_atomic(path, {"at": int(time.time() * 1000), "offset": offset, "answer": out}, private=True)
     except (OSError, ValueError, TypeError):
+        pass
+
+
+def forget_answer(host):
+    """host was taken off the list: its last answer goes. (Taken off where
+    nothing says so, it goes a month after it last came: td.tidy_pictures.)"""
+    try:
+        os.unlink(str(answer_file(host)))
+    except (OSError, ValueError):
         pass
 
 
@@ -1896,13 +1944,13 @@ def last_answers(hosts):
             # (kept as JSON, an answer may take 3 times its size, \uXXXX; one bigger was kept before ANSWER_MAX)
             if answer_file(host).stat().st_size > 3 * ANSWER_MAX:
                 continue
-            saved = td.read_json(answer_file(host))
-        except (OSError, ValueError):
+            saved = td.STRICT.decode((td.read_plain(answer_file(host)) or b"").decode("utf-8"))
+        except (OSError, ValueError, RecursionError):
             continue
-        if isinstance(saved, dict) and isinstance(saved.get("answer"), dict) and saved["answer"].get("ok"):
-            if isinstance(saved["answer"].get("result"), dict):  # (one kept before ids were checked, too)
-                chats_with_ids(saved["answer"]["result"])
-            out[host] = {"at": saved.get("at") or 0, "offset": saved.get("offset") or 0, "answer": saved["answer"]}
+        answer = saved.get("answer") if isinstance(saved, dict) else None
+        if isinstance(answer, dict) and answer.get("ok") and isinstance(answer.get("result"), dict) and readable(answer["result"]):
+            chats_with_ids(answer["result"])   # (one kept before ids were checked, too)
+            out[host] = {"at": td.number(saved.get("at")) or 0, "offset": td.number(saved.get("offset")) or 0, "answer": answer}
     return out
 
 
@@ -2114,7 +2162,7 @@ def watch(host, name, timeout=WATCH_S, chats=()):
     kept = watch_told(host, name)
     if chats:
         try:
-            told = td.read_json(kept)
+            told = td.own_json(kept)
         except (OSError, ValueError):
             told = None
         told = told if isinstance(told, dict) else {}
@@ -2135,7 +2183,7 @@ def watch(host, name, timeout=WATCH_S, chats=()):
                 # one started; this run's own chats first, a few hundred at most)
                 now = {c: stamps[c] for c in chats if isinstance(stamps.get(c), str)}
                 try:
-                    before = td.read_json(kept)
+                    before = td.own_json(kept)
                 except (OSError, ValueError):
                     before = None
                 before = {c: v for c, v in before.items() if c not in now and isinstance(v, str)} \
@@ -2953,7 +3001,7 @@ def main(argv=None):
             sys.exit(USAGE)
     except (ValueError, OSError) as exc:
         out = {"ok": False, "error": str(exc), "message": str(exc)}
-    print(json.dumps(out))  # ASCII: a lone surrogate in a host's text can't break it
+    print(td.to_json(out))  # ASCII: a lone surrogate in a host's text can't break it
 
 
 if __name__ == "__main__":

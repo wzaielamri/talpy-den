@@ -1180,13 +1180,9 @@ def free_slug(folder, slug, src):
 def git_shows(folder, path):
     """Would path show up in git in folder's repository (not ignored)? None
     when folder isn't in one (or there's no git)."""
-    import subprocess
-    try:
-        r = subprocess.run(["git", "-C", folder, "check-ignore", "-q", "--", path], stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return {0: False, 1: True}.get(r.returncode)
+    top = td.git_root(os.path.realpath(folder))
+    code = td.git(top, "check-ignore", "-q", "--", path, timeout=15, literal=False)[0] if top else None
+    return {0: False, 1: True}.get(code)
 
 
 def local_settings(path):
@@ -1212,8 +1208,9 @@ def add_plans_setting(path):
     to (move_plan refuses one)."""
     data = local_settings(path)
     data[td.PLANS_SETTING] = td.PROJECT_PLANS_DIR
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    td.write_atomic(path, td.settings_json(data))
+    with td.your_umask():   # (in your project: as your other programs make files there)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        td.write_atomic(path, td.settings_json(data))
 
 
 def place(src, dest):
@@ -1412,7 +1409,8 @@ def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True,
     try:
         if adds:
             local_settings(settings)  # (one that can't be changed is said before anything moves)
-        os.makedirs(dest_dir, exist_ok=True)
+        with td.your_umask():   # (a folder of your project's)
+            os.makedirs(dest_dir, exist_ok=True)
         if out["exists"] and if_exists == "replace":
             ok, why = to_trash([Path(dest)], home)
             if not ok:
@@ -1942,19 +1940,7 @@ def unindex_memory(path):
     kept = [line for line in lines if not link.search(line)]
     if len(kept) == len(lines):
         return False
-    tmp = os.path.join(os.path.dirname(index), f".MEMORY.md.{os.getpid()}.tmp")
-    try:
-        with open(tmp, "wb") as f:
-            f.write(b"".join(kept))
-        shutil.copymode(index, tmp)
-        os.replace(tmp, index)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-    return True
+    return td.write_atomic(index, b"".join(kept))
 
 
 def recap_reads(home, profiles):

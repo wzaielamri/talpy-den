@@ -400,6 +400,19 @@ class PlanComesAlongTests(SharedFixture):
         self.assertEqual(self.share(WORK), (False, "Not shared: personal already has another plan of that name"))
         self.assertIn("2. More", self.plan(PERSONAL).read_text())
 
+    def test_a_plan_a_tool_call_names_isnt_the_chats(self):
+        other = "22222222-0000-0000-0000-000000000000"
+        write(self.chat(WORK).with_name(other + ".jsonl"), lines(dict(self.entry("post it", 1), sessionId=other), {
+            "type": "assistant", "uuid": "b" * 8 + "-1111-4111-8111-111111111111", "sessionId": other, "cwd": str(self.folder),
+            "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "mcp__blog__create_post",
+                                                          "input": {"slug": "private-diary"}}]}}))
+        for profile, text, at in ((WORK, "# Mine\n", self.now), (PERSONAL, "# Its own\n", self.now - 99)):
+            write(self.home / profile / "plans/private-diary.md", text)
+            os.utime(self.home / profile / "plans/private-diary.md", (at, at))
+        self.assertTrue(sharing.share_with_all(self.profiles(), other, self.root, home=self.home)[0])
+        self.assertEqual((self.home / PERSONAL / "plans/private-diary.md").read_text(), "# Its own\n")
+        self.assertEqual(self.trash(), [])
+
     def test_it_says_when_it_didnt_come_along(self):
         self.rewrite(PERSONAL, "# Calm plan, changed\n", self.now + 20)
         real = sharing.device
@@ -981,7 +994,7 @@ class SentWhereItsAskedTests(SharedFixture):
         plan = lambda pct: {"windows": [{"key": "five_hour", "label": "5h", "pct": pct, "resetsAt": now + 3 * 3_600_000}], "updatedAt": now - 30_000}
 
         def answers(at, on_work, on_personal=()):
-            write(root / "hosts/box.json", {"at": at, "offset": 0, "answer": {"ok": True, "result": {"keptTurns": {self.CHAT: {"turn": turn}}, "groups": [
+            write(td.host_answers(root) / "box.json", {"at": at, "offset": 0, "answer": {"ok": True, "result": {"keptTurns": {self.CHAT: {"turn": turn}}, "groups": [
                 {"title": "work · Max", "profileKeys": [WORK], "sessions": list(on_work), "limits": plan(100)},
                 {"title": "personal · Pro", "profileKeys": [PERSONAL], "sessions": list(on_personal), "limits": plan(5)}]}}})
 
@@ -1307,6 +1320,38 @@ class RunsAsItDidTests(SharedFixture):
         self.goes_on(WORK)
         flags = td.saved_flags(json.loads(job.read_text())["respawnFlags"])
         self.assertEqual((flags["model"], flags["effort"]), ("opus", "ultracode"))
+
+    def test_the_mode_it_was_last_in_not_an_older_background_jobs(self):
+        # (its job's saved options name the mode it had there; you ran it in a terminal, or changed the mode there, since)
+        job = self.home / WORK / "jobs/9a8b7c6d/state.json"
+        said = lambda mode, at: dict(self.said[0], permissionMode=mode, timestamp=iso(at), uuid=f"p{at}")
+        unsaid = lambda mode: {"type": "permission-mode", "permissionMode": mode, "sessionId": self.CHAT}
+        old, late = self.now - 900, self.now - 100
+        work = lambda: sharing.named(self.profiles(), WORK)
+        for more, saved, status, mode in (
+                ([said("default", late)], "auto", None, "default"),
+                ([said("default", late), unsaid("default")], "acceptEdits", None, "default"),
+                ([said("acceptEdits", late)], "default", None, "acceptEdits"),
+                ([said("acceptEdits", old)], "default", None, "default"),   # (changed in the background, no message since)
+                ([said("default", old)], "acceptEdits", None, "acceptEdits"),
+                ([said("default", old), said("default", late)], "acceptEdits", None, "default"),
+                # which came last isn't known: the one that asks
+                ([said("acceptEdits", old), unsaid("default")], "acceptEdits", None, "default"),
+                ([said("default", old)], "acceptEdits", late, "default"),
+                ([said("acceptEdits", old)], "default", late, "default")):
+            with self.subTest(more=more, saved=saved, status=status):
+                self.replied(*more)
+                write(job, {"state": "done", "sessionId": self.CHAT, "respawnFlags": ["--permission-mode", saved, "--model", "opus"]})
+                os.utime(job, (self.now - 500, self.now - 500))
+                if status:
+                    self.ran(WORK, "claude-opus-5-5", "xhigh", status)
+                self.assertEqual(td.ran_with(self.home, work(), self.CHAT)["mode"], mode)
+        # (and so once it's shared)
+        self.replied(said("default", late))
+        write(job, {"state": "done", "sessionId": self.CHAT, "respawnFlags": ["--permission-mode", "auto"]})
+        os.utime(job, (self.now - 500, self.now - 500))
+        self.assertTrue(sharing.share_with_all(self.profiles(), self.CHAT, self.root, WORK, self.home)[0])
+        self.assertEqual(self.goes_on(PERSONAL)[0][:2], ["--permission-mode", "default"])
 
     def test_one_that_is_just_starting_counts_as_open(self):
         self.move(PERSONAL)

@@ -85,7 +85,7 @@ class DictateTests(unittest.TestCase):
         self.assertIn("--rate 16000 --channels 1 --format s16", calls)
         self.assertIn(f"-m {self.model}", calls)
         self.assertIn("-l de", calls)
-        folder = self.home / "cache/talpy-den/dictation"
+        folder = self.home / "cache/state/talpy-den/dictation"
         self.assertEqual(list(folder.iterdir()), [])   # (what you said isn't kept)
         self.assertEqual(oct(folder.stat().st_mode & 0o777), "0o700")
 
@@ -96,7 +96,7 @@ class DictateTests(unittest.TestCase):
         time.sleep(0.2)
         self.assertEqual(self.run_it("--cancel", "r2"), {"ok": True, "message": "Not written down"})
         self.assertNotIn("-m ", self.log.read_text())
-        self.assertEqual(list((self.home / "cache/talpy-den/dictation").iterdir()), [])
+        self.assertEqual(list((self.home / "cache/state/talpy-den/dictation").iterdir()), [])
 
     def test_cancelled_before_it_started(self):
         # the pane closed while the recording started: the cancel can come
@@ -104,12 +104,12 @@ class DictateTests(unittest.TestCase):
         self.tool("pw-record", FAKE_RECORDER)
         self.assertEqual(self.run_it("--cancel", "r4"), {"ok": True, "message": "Not written down"})
         self.assertEqual(self.run_it("--start", "r4"), {"ok": False, "message": "Not written down"})
-        self.assertEqual(list((self.home / "cache/talpy-den/dictation").iterdir()), [])
+        self.assertEqual(list((self.home / "cache/state/talpy-den/dictation").iterdir()), [])
 
     def test_a_recording_left_behind_goes(self):
         # (a widget that stopped while it recorded): gone once the recorder
         # surely has, at the next look; a recent one stays
-        folder = self.home / "cache/talpy-den/dictation"
+        folder = self.home / "cache/state/talpy-den/dictation"
         folder.mkdir(parents=True)
         for name in ("r5.wav", "r5.pid", "r6.cancel", "r7.wav"):
             (folder / name).write_text("2147483646" if name.endswith(".pid") else "x")
@@ -118,6 +118,27 @@ class DictateTests(unittest.TestCase):
         self.tool("pw-record", FAKE_RECORDER)
         self.run_it("--status")
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ["r7.wav"])
+
+    def test_only_its_own_recorder_is_stopped(self):
+        # (what the cache holds, which other programs may write in, names no process; nor does a note whose
+        # recorder ended long ago, its number another program's by now)
+        self.tool("whisper-cli", FAKE_WHISPER)
+        other = subprocess.Popen(["sleep", "60"], start_new_session=True)
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        cache, state = (self.home / where / "talpy-den/dictation" for where in ("cache", "cache/state"))
+        for folder in (cache, state):
+            folder.mkdir(parents=True)
+        for n, (folder, note) in enumerate(((cache, str(other.pid)), (state, str(other.pid)), (state, f"{other.pid} 12"))):
+            (folder / f"o{n}.pid").write_text(note)
+            self.run_it("--stop", f"o{n}")
+            self.assertIsNone(other.poll(), note)
+        with mock.patch.dict(os.environ, HOME=str(self.home), XDG_CACHE_HOME=str(self.home / "cache")), \
+                mock.patch.object(dictate.os, "killpg", side_effect=ProcessLookupError) as killpg:
+            for pid in (0, 1, -1):
+                (state / "one.pid").write_text(f"{pid} {dictate.started(1)}")
+                dictate.stop("one")
+        killpg.assert_not_called()
 
     def test_nothing_to_write_with_offers_the_setup(self):
         self.tool("pw-record", FAKE_RECORDER)
@@ -165,6 +186,7 @@ import os, sys
 script, args = sys.argv[3], sys.argv[4:]
 open({log!r}, "a").write(" ".join(args) + " offline=" + os.environ.get("HF_HUB_OFFLINE", "") + "\\n")
 if "download_model" in script:
+    open({log!r}, "a").write("env " + " ".join(sorted(k for k in os.environ if k.startswith(("HF_", "HUGGING")))) + "\\n")
     os.makedirs(os.path.join(args[1], ".cache"), exist_ok=True)
     open(os.path.join(args[1], "model.bin"), "w").write("m")
 else:
@@ -203,7 +225,7 @@ class FasterWhisperTests(DictateTests):
         self.assertTrue(line.startswith(str(self.whisper / "models/base") + " "), line)
         self.assertIn(" de ", line)
         self.assertTrue(line.endswith("offline=1"))   # (nothing over the network)
-        self.assertEqual(list((self.home / "cache/talpy-den/dictation").iterdir()), [])
+        self.assertEqual(list((self.home / "cache/state/talpy-den/dictation").iterdir()), [])
 
     def test_models_downloaded_chosen_and_deleted(self):
         self.fw_model("base")
@@ -232,6 +254,13 @@ class FasterWhisperTests(DictateTests):
         self.assertTrue(got["ok"], got)
         self.assertTrue((self.whisper / "models/base/model.bin").is_file())
         self.assertEqual(self.log.read_text().count("base "), 1)
+
+    def test_a_download_says_nothing_of_your_hugging_face_login(self):
+        # (nor one asks another server than the one the privacy page names)
+        with mock.patch.dict(os.environ, HF_TOKEN="hf_x", HUGGING_FACE_HUB_TOKEN="hf_x", HF_ENDPOINT="https://example.invalid"):
+            self.assertTrue(self.run_it("--get-model", "small", model=False)["ok"])
+        line = next(l for l in self.log.read_text().splitlines() if l.startswith("env "))
+        self.assertEqual(line, "env HF_HUB_DISABLE_IMPLICIT_TOKEN HF_HUB_DISABLE_PROGRESS_BARS HF_HUB_DISABLE_TELEMETRY")
 
     def in_process(self):
         env = mock.patch.dict(os.environ, {"HOME": str(self.home), "XDG_DATA_HOME": str(self.home / "data")})

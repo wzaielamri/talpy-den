@@ -1986,7 +1986,7 @@ class LimitHistoryTests(Home):
         (self.cache_root / td.USAGE_PAST_FILE).unlink()
         import fcntl
         import threading
-        fd = os.open(str(self.cache_root / "tokens.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+        fd = os.open(str(td.state_dir(self.cache_root) / "tokens.lock"), os.O_CREAT | os.O_RDWR, 0o600)
         fcntl.flock(fd, fcntl.LOCK_EX)
         threading.Timer(0.3, lambda: os.close(fd)).start()
         self.history()
@@ -2367,8 +2367,8 @@ class GrantedTests(Projects):
         for file, change in changes:
             asked, times = [], [99]
 
-            def read_json(path, *a):
-                got = read(path, *a)
+            def read_json(path, *a, **kw):
+                got = read(path, *a, **kw)
                 if os.path.realpath(str(path)) == os.path.realpath(str(file)) and self.locked() and times[0] > len(asked):
                     asked.append(path)
                     write(file, dict(read(file), meanwhile=len(asked)))
@@ -2389,7 +2389,7 @@ class GrantedTests(Projects):
         """Whether a helper holds the lock of Claude's settings now."""
         import fcntl
         td.private_dir(td.cache_dir(self.home))
-        with open(str(td.cache_dir(self.home) / "claude-settings.lock"), "a") as f:
+        with open(str(td.state_dir(td.cache_dir(self.home)) / "claude-settings.lock"), "a") as f:
             try:
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:

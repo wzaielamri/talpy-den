@@ -1335,7 +1335,7 @@ def listed_host_session(job_id):
     answers (only files whose name is a host name); None if none lists it."""
     import remote
     try:
-        names = [f.stem for f in (td.cache_dir(Path.home()) / remote.ANSWERS_DIR).glob("*.json")]
+        names = [f.stem for f in td.host_answers(td.cache_dir(Path.home())).glob("*.json")]
     except OSError:
         return None
     hosts = []
@@ -1388,12 +1388,12 @@ def taker_alive(home):
     """Whether a Talpy Den front end that takes open requests runs: a widget that checked lately (instances.json),
     or the VS Code window that speaks for all (its leader file names a running process)."""
     cache, now = td.cache_dir(home), time.time() * 1000
-    widgets = td.read_json(cache / "instances.json")
+    widgets = td.own_json(cache / "instances.json")
     for w in widgets.values() if isinstance(widgets, dict) else []:
         seen, every = (td.number(w.get("seen")), td.number(w.get("interval"))) if isinstance(w, dict) else (None, None)
         if seen is not None and now - seen <= max(TAKER_FRESH_MS, 3 * (every or 0)):
             return True
-    leader = td.read_json(cache / "vscode-notify.json")
+    leader = td.own_json(cache / "vscode-notify.json")
     pid = leader.get("pid") if isinstance(leader, dict) else None
     if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
         try:
@@ -1643,16 +1643,38 @@ def pick_files(home, start):
     return True, "", {"paths": paths}
 
 
+# Characters that break a line, or reorder, hide or blank out text (core/src/shared/model.ts UNSEEN_CHARS), and bytes
+# that aren't UTF-8
+UNSEEN_CHARS = re.compile("[\x00-\x1f\x7f-\x9f\xad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069"
+                          "\u3164\ufeff\uffa0\U000e0000-\U000e007f\udc80-\udcff]")
+SHOWN_CONTROLS = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def shown_name(folder, home):
+    """A folder's path for a question to answer, its UNSEEN_CHARS written as
+    escapes (as showControls in model.ts does): a name may hold line breaks,
+    and one you downloaded could say the question's answer itself, and push
+    the rest of it out of sight."""
+    def shown(m):
+        code = ord(m.group())
+        if 0xdc80 <= code <= 0xdcff:
+            code -= 0xdc00  # (os.fsdecode's, for a byte)
+        return SHOWN_CONTROLS.get(m.group()) or ("\\x%02x" % code if code < 0x100 else "\\u%04x" % code if code < 0x10000 else "\\u{%x}" % code)
+    return UNSEEN_CHARS.sub(shown, td.short_folder(folder, home))
+
+
 def trust_question(place, folder, home):
     """What to ask before a folder is trusted for Claude from here
     (td.trust_place's facts), in the words of Claude's own question."""
-    lines = [f"Claude doesn't trust {td.short_folder(folder, home)} yet, and a chat in Talpy Chat runs in the background, "
+    def named(f):  # (in quotes only the end closes: what a name says is never read as Talpy Den's words)
+        return "“" + shown_name(f, home).replace("”", "\\u201d") + "”"
+    lines = [f"Claude doesn't trust {named(folder)} yet, and a chat in Talpy Chat runs in the background, "
              "where Claude can't ask you.",
              "Is this a project you created or one you trust? Trusting it lets Claude Code read, edit and run files there, "
              "and the folder's own Claude settings count from then on (hooks, MCP servers, permission rules: they can "
              "run programs)."]
     if place["repo"] and place["key"] != os.path.realpath(folder):
-        lines.append(f"It's part of the repository at {td.short_folder(place['key'], home)}: trusting it trusts that whole "
+        lines.append(f"It's part of the repository at {named(place['key'])}: trusting it trusts that whole "
                      "repository.")
     if place["settings"]:
         lines.append(f"It has Claude settings of its own ({', '.join(place['settings'])}): look at them first if the project "
@@ -1665,10 +1687,15 @@ def ask_trust(title, question):
     """The trust question in a desktop dialog (KDE's, else GTK's; on GNOME
     GTK's first): "trust", "terminal" (open it in a terminal, where Claude
     asks itself) or None (cancelled, or no dialog to ask with: GTK's has two
-    buttons, so closing it is the terminal there)."""
+    buttons, so closing it is the terminal there). Both may take the text for
+    markup, and a backslash in it for an escape: a folder's name is neither,
+    so it's given as markup with all of that written out."""
+    import html
     yes, no = "Trust It, Open in Talpy Chat", "Open in a Terminal"
-    kde = ["kdialog", "--title", title, "--warningyesnocancel", question, "--yes-label", yes, "--no-label", no]
-    gtk = ["zenity", "--question", "--icon=dialog-warning", "--title", title, "--text", question, "--ok-label", yes,
+    text = html.escape(question, quote=False).replace("\\", "&#92;")
+    kde = ["kdialog", "--title", title, "--warningyesnocancel", "<qt>" + text.replace("\n", "<br>") + "</qt>", "--yes-label", yes,
+           "--no-label", no]
+    gtk = ["zenity", "--question", "--icon=dialog-warning", "--title", title, "--text", text, "--ok-label", yes,
            "--cancel-label", no, "--width=520"]
     args = next((a for a in ([gtk, kde] if on_gnome() else [kde, gtk]) if shutil.which(a[0])), None)
     if args is None:
@@ -1699,7 +1726,7 @@ def pick_folder(home, extra_dirs, profile_key, folder=None):
         return not error, error, {}
     if not os.path.isdir(folder):
         return False, f"The folder {td.short_folder(folder, home)} isn't there", {}
-    out = {"path": folder, "short": td.short_folder(folder, home), "trusted": td.folder_trusted(profile, folder, home)}
+    out = {"path": folder, "short": shown_name(folder, home), "trusted": td.folder_trusted(profile, folder, home)}
     place = None if out["trusted"] else td.trust_place(folder, home)
     if place is not None and not here:
         out["trustQuestion"] = trust_question(place, folder, home)
@@ -2102,21 +2129,32 @@ def background_named(commands):
     return f"its background command{'s' if len(commands) > 1 else ''} {words}", "them" if len(commands) > 1 else "it"
 
 
+def background_counted(commands):
+    """The same for go-on.log: how many, never what they are (a command line
+    can hold a password, and the log stays)."""
+    if not commands:
+        return "its background work"
+    return "its background command" if len(commands) == 1 else f"its {len(commands)} background commands"
+
+
 def go_on_waits(cache_root, entry, answer, due, now_ms, out, at=None):
     """A chat's go-on waits for its background commands (td.continue_chat's
     "waits" answer): back in the queue (at: the ids of the tasks before it there), tried again in
     a minute, saying so ("waits": the queue shows it, no error). The first
     time it's said ("notify": a notification) and logged (td.log_go_on)."""
-    what, it = background_named(answer.get("commands") or [])
+    commands = answer.get("commands") or []
+    what, it = background_named(commands)
     ends = answer.get("endsAt") or due + td.GO_ON_WAIT_MS
-    note = f"Waits for {what} to finish before it goes on; {start_time(ends)} it ends {it}"
+
+    def waits(what):
+        return f"waits for {what} to finish before it goes on; {start_time(ends)} it ends {it}"
+    note, chat = "W" + waits(what)[1:], f"“{entry.get('name') or entry['chat'][:8]}”"
     first = not entry.get("waits")
     td.change_queue(cache_root, put_back=dict(entry, startAt=now_ms + 60_000, dueAt=due, waits=note, error=""), after=at)
-    message = f"“{entry.get('name') or entry['chat'][:8]}” " + note[0].lower() + note[1:]
     if first:
-        td.log_go_on(cache_root, message + (f" · {entry['host']}" if entry.get("host") else ""))
+        td.log_go_on(cache_root, f"{chat} {waits(background_counted(commands))}" + (f" · {entry['host']}" if entry.get("host") else ""))
     out.update(waits=note, notify=first)
-    return True, message
+    return True, f"{chat} {waits(what)}"
 
 
 REFUSED_AGAIN_MS = 60_000      # a reply its chat's background service refused is tried again this much later
@@ -2341,12 +2379,12 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
     elif entry.get("chat") and not message:
         return True, ""  # it went on already: nothing to start
     elif entry.get("chat") and "ended" in answer:  # (it waited for its background commands, then ended them)
-        what, _ = background_named(answer.get("ended") or [])
-        message = (f"“{entry.get('name') or entry['chat'][:8]}” "
-                   + ("started now: it ended " if now else "ended ") + what + " and "
-                   + (message[0].lower() + message[1:] if message.startswith("Went on") else "went on: " + message))
-        td.log_go_on(cache_root, message + (f" · {entry['host']}" if entry.get("host") else ""))
-        out.update(ended=answer.get("ended") or [], notify=True)
+        ended = answer.get("ended") or []
+        before = f"“{entry.get('name') or entry['chat'][:8]}” " + ("started now: it ended " if now else "ended ")
+        after = " and " + (message[0].lower() + message[1:] if message.startswith("Went on") else "went on: " + message)
+        message = before + background_named(ended)[0] + after
+        td.log_go_on(cache_root, before + background_counted(ended) + after + (f" · {entry['host']}" if entry.get("host") else ""))
+        out.update(ended=ended, notify=True)
     return ok, message or "Started"
 
 
@@ -2660,21 +2698,8 @@ EXTENSION_FOLDERS = {"code": ".vscode", "code-insiders": ".vscode-insiders", "co
 def git_original(path, missing=b""):
     """A file's content as of git's HEAD: missing (b"": new since) for a
     file git doesn't have there, None outside a git repository."""
-    folder = os.path.dirname(path)
-    if not shutil.which("git") or not os.path.isdir(folder):
-        return None
-    try:
-        top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
-        if top.returncode != 0:
-            return None
-        root = top.stdout.decode(errors="replace").strip()
-        rel = os.path.relpath(os.path.realpath(path), os.path.realpath(root))
-        shown = subprocess.run(["git", "-C", root, "show", f"HEAD:{rel}"],
-                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
-    except (OSError, subprocess.TimeoutExpired, ValueError):
-        return None
-    return shown.stdout if shown.returncode == 0 else missing
+    top = td.git_top(os.path.dirname(path))
+    return None if top is None else td.git_committed(top, path, missing)
 
 
 def read_bytes(path):
@@ -2842,7 +2867,9 @@ def open_comparison(manifest, allow=False):
     """Open a comparison the app wrote (its manifest: what --changes --list
     gave, as changes.json in the comparison's own folder) in VS Code. The
     manifest must be in the cache's changes folder, and so must its copies,
-    as the VS Code extension takes them (changes.ts readComparison); an SSH
+    and every path a whole one, as the VS Code extension takes them
+    (comparisons.ts isComparison): another program may write there, and `code`
+    takes a file named --install-extension=… for an option. An SSH
     host's or a container's ("host": pane.py --compare made it there) names
     its files and copies there, in a window connected to it
     (hand_over_remote_comparison; allow: as jump_remote_vscode's)."""
@@ -2850,14 +2877,15 @@ def open_comparison(manifest, allow=False):
     if code is None:
         return False, "VS Code isn't installed: a chat's changes open in VS Code's changes view"
     root = td.cache_dir(Path.home()) / "changes"
-    comparison = td.read_json(Path(manifest)) if inside(manifest, root) else None
+    comparison = td.own_json(Path(manifest)) if inside(manifest, root) else None
     items = comparison.get("items") if isinstance(comparison, dict) else None
     host = comparison.get("host") if isinstance(comparison, dict) else None
     import remote
     there = isinstance(host, str) and bool(remote.HOST_NAME.match(host))
     if not (isinstance(items, list) and items and isinstance(comparison.get("title"), str) and (host is None or there) and all(
             isinstance(i, dict) and all(isinstance(i.get(k), str) for k in ("label", "path", "original"))
-            and (td.remote_copy(i["original"]) and i["path"].startswith("/") if there else inside(i["original"], root))
+            and i["path"].startswith("/") and i["original"].startswith("/")
+            and (td.remote_copy(i["original"]) if there else inside(i["original"], root))
             for i in items)):
         return False, "That isn't one of Talpy Den's comparisons (they're kept for a day)"
     if not isinstance(comparison.get("folder"), str):
@@ -2939,16 +2967,12 @@ def list_changes(home, extra_dirs, session_id, profile_dir=None, turn=False):
 # saved as a Markdown file (talpy_den.agent_run) and opened in the app you
 # use for those. The VS Code extension opens the file itself (--no-open).
 
-RUNS_KEEP_S = 86400  # saved runs are removed after a day
-# (save_run's, a page of a Markdown file: markdown_page, a host's plan: remote.open_plan; and any not whole yet)
-RUNS_NAMES = re.compile(r".{1,60} \([A-Za-z0-9]{0,8}\)\.md|plan-[A-Za-z0-9_.-]+\.md|[A-Za-z0-9_.-]{1,80}\.html|\..+\.tmp")
-
 
 def runs_folder(home):
-    """The folder for saved runs; files older than a day are removed."""
+    """The folder for saved runs; files older than a day are removed (once a day too: td.tidy_pictures)."""
     root = td.cache_dir(home)
     with td.own_folder(root, "agent-runs") as folder:
-        td.let_go(folder, RUNS_NAMES, RUNS_KEEP_S)
+        td.let_go(folder, td.RUNS_NAMES, td.RUNS_KEEP_S)
     return root / "agent-runs"
 
 
@@ -3437,6 +3461,7 @@ def stop_on_term(signum, frame):
 def main(argv=None):
     if argv is None:
         signal.signal(signal.SIGTERM, stop_on_term)
+    td.private_umask()   # (what it makes is yours alone; what it starts has your own umask)
     args = sys.argv[1:] if argv is None else list(argv)
     if args[:1] == ["--job"]:  # --job ID, and nothing else: no other option is reachable through it
         if len(args) != 2:

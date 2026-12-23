@@ -169,7 +169,7 @@ def chats_text(n):
 def note_logged_out(cache_root, profile, out):
     """Remember (out) or forget that this profile was logged out here."""
     path = cache_root / "accounts.json"
-    data = td.read_json(path)
+    data = td.own_json(path)
     data = data if isinstance(data, dict) else {}
     notes = data.get("loggedOut") if isinstance(data.get("loggedOut"), dict) else {}
     if out:
@@ -258,10 +258,7 @@ def add_command(profile, home):
         return False, problem
     path = bin_dir(home) / name
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{name}.{os.getpid()}.tmp")
-    tmp.write_text(command_script(profile.path.name, profile.label), encoding="utf-8")
-    os.chmod(str(tmp), 0o755)
-    os.replace(str(tmp), str(path))
+    td.write_atomic(path, command_script(profile.path.name, profile.label).encode("utf-8"), 0o755)
     if not on_path(home):
         return True, f"Added {name}, but {short(bin_dir(home), home)} isn't on your PATH: add it there to run {name}"
     return True, f"Added {name}: it runs Claude on {profile.label}"
@@ -796,6 +793,26 @@ def stop_service(profile, home, claude):
     return ""
 
 
+def take_out_key(folder):
+    """A Claude Console login is an API key in the folder's .claude.json, and
+    so in the copies Claude keeps of that file: take it out of them. The
+    names of those that may still have it (never the key itself, anywhere)."""
+    left = []
+    for path in sorted(folder.glob(".claude.json*")) + sorted(folder.glob("backups/.claude.json*")):
+        if path.is_symlink() or not path.is_file():
+            continue  # (a link's file isn't in the folder)
+        try:
+            data = path.read_bytes()
+            if b"primaryApiKey" not in data:
+                continue
+            entries = json.loads(data)
+            if entries.pop("primaryApiKey", None) is not None:
+                td.write_atomic(path, json.dumps(entries, indent=2).encode(), mode=0o600)
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+            left.append(path.name)
+    return left
+
+
 def remove_account(home, extra, key):
     profile, profiles = find_profile(home, extra, key)
     if profile is None:
@@ -823,7 +840,7 @@ def remove_account(home, extra, key):
         why = stop_service(profile, home, claude)
         if why:
             return False, f"{profile.label} isn't removed: {why}" + (f" ({hand_over_text(handed, True)})" if handed else "")
-        if profile.account_id is not None or os.path.lexists(str(credentials)):
+        if profile.account_id is not None or profile.api_key or os.path.lexists(str(credentials)):
             code, said = run_claude(profile, home, claude, ["auth", "logout"])
             if code != 0:
                 notes.append(f"couldn't sign out first ({said or f'exit {code}'})")
@@ -833,6 +850,7 @@ def remove_account(home, extra, key):
         os.unlink(str(credentials))
     except FileNotFoundError:
         pass
+    key_left = take_out_key(profile.path)
     _, said = remove_command(profile, home)
     if said:
         notes.append(said)
@@ -842,7 +860,9 @@ def remove_account(home, extra, key):
     words = td.account_removed(td.cache_dir(home), profile, [p for p in profiles if p.real != profile.real])
     if words:
         notes.append(words[0].lower() + words[1:])
-    message = f"Removed {profile.label}: {short(profile.path, home)} is in the Trash ({name}), without its login"
+    message = f"Removed {profile.label}: {short(profile.path, home)} is in the Trash ({name}), " + (
+        f"but the API key it's signed in with is still in it ({', '.join(key_left)}), and still valid until you delete it in the Claude Console"
+        if key_left else "without its login")
     if handed:
         notes.insert(0, hand_over_text(handed, True))
     return True, message + ("; " + "; ".join(notes) if notes else "")

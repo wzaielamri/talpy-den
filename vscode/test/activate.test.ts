@@ -156,7 +156,7 @@ test("activates, registers everything, and shows the first poll", linuxOnly, asy
 // (talpyDen.accounts; the switch's button when the other accounts are hidden) lists the accounts
 test("Add Account… and Claude Accounts…, from their commands and from the account switch, open the extension's accounts", linuxOnly, async (t) => {
   const home = madeUpHome([".claude", ".claude-work"]);
-  const hidden = path.join(home, ".cache", "talpy-den", "hidden.json");
+  const hidden = path.join(home, ".local", "state", "talpy-den", "hidden.json");
   fs.mkdirSync(path.dirname(hidden), { recursive: true });
   fs.writeFileSync(hidden, JSON.stringify({ accounts: { ".claude-work": 1 } })); // (work hidden, as Claude Accounts → Hide does)
   helpersIn(home, t);

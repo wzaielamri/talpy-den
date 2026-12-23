@@ -3750,11 +3750,11 @@ class ReviewTests(PaneFixture):
                                "backup": {"backupFileName": None, "version": 1}, "sessionId": SID},
                               tool_use(f"w{n}", "Write", {"file_path": path, "content": "m"}, t + n, f"w{n}"), tool_result(f"w{n}", t + n)))
         asked = []
-        real = pane.git
+        real = td.git
         def counted(folder, *args, **kw):
             asked.append(args[0])
             return real(folder, *args, **kw)
-        with mock.patch.object(pane, "git", counted):
+        with mock.patch.object(td, "git", counted):
             r = pane.chat_review(self.home, [], SID)
         self.assertEqual(len(r["files"]), 6)
         self.assertEqual(asked.count("rev-parse"), 1)
@@ -5501,6 +5501,14 @@ class RelayTests(PaneFixture):
             time.sleep(0.05)
         (request,) = td.permission_requests(cache / "talpy-den").values()
         self.assertEqual((request["pid"], request["hookPid"]), (os.getpid(), hook.pid))   # (exec: the shell is the hook)
+
+    def test_a_host_taken_off_leaves_no_answer_here(self):
+        import remote
+        for host in ("gpu", "lab"):
+            remote.remember_answer(host, {"ok": True, "result": {"groups": []}})
+        with mock.patch("remote.host_answer", return_value={"ok": False, "message": "It can't be reached"}):
+            self.cli("--relay", "forget", "--host", "gpu")
+        self.assertEqual([p.name for p in td.host_answers(self.cache).iterdir()], ["lab.json"])
 
     def test_on_a_host_it_gets_the_hook(self):
         with mock.patch("remote.host_answer", return_value={"ok": True, "message": "ok"}) as asked:

@@ -59,12 +59,12 @@ class InstallTests(unittest.TestCase):
         (self.bin / name).write_text(text)
         (self.bin / name).chmod(0o755)
 
-    def install(self, *args, env=None):
+    def install(self, *args, env=None, root=ROOT):
         # (TALPY_DEN_SYSTEM_UNITS: a folder of the test's, empty unless a test puts the app's unit there: never the
         # system's /usr/lib/systemd/user, where an installed app's core would change what install.sh does)
         env = {"HOME": str(self.home), "PATH": f"{self.bin}:{os.environ['PATH']}", "STUB_LOG": str(self.log),
                "XDG_CURRENT_DESKTOP": "KDE", "TALPY_DEN_SYSTEM_UNITS": str(self.system_units), **(env or {})}
-        return subprocess.run(["bash", str(ROOT / "install.sh"), "--yes", *args], capture_output=True, text=True,
+        return subprocess.run(["bash", str(root / "install.sh"), "--yes", *args], capture_output=True, text=True,
                                env=env, stdin=subprocess.DEVNULL)
 
     def statusline(self, command, text):
@@ -355,6 +355,28 @@ class InstallTests(unittest.TestCase):
                                                    "systemctl --user enable --now talpy-den-core.socket"])
         self.assertNotIn("try-restart", self.log.read_text())  # (a first install: nothing to restart)
         self.assertNotIn("kpackagetool6", self.log.read_text())  # (the core only: no widget)
+
+    def test_the_cores_packages_are_those_its_lock_file_names(self):
+        # (a checkout updated since: npm's own note of what it installed is older than core/package-lock.json)
+        env = self.core_env()
+        checkout = self.home.parent / "checkout"
+        shutil.copytree(str(ROOT / "core/systemd"), str(checkout / "core/systemd"))
+        shutil.copy(str(ROOT / "install.sh"), str(checkout / "install.sh"))
+        lock, noted = checkout / "core/package-lock.json", checkout / "core/node_modules/.package-lock.json"
+        lock.write_text("{}")
+        def installs():
+            out = self.install("--core", env=env, root=checkout)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            calls = self.calls("npm")
+            self.log.unlink()
+            return calls
+        self.assertEqual(installs(), ["npm ci --ignore-scripts"])
+        noted.parent.mkdir()
+        noted.write_text("{}")
+        os.utime(str(lock), (1000, 1000))
+        self.assertEqual(installs(), [])
+        os.utime(str(noted), (900, 900))
+        self.assertEqual(installs(), ["npm ci --ignore-scripts"])
 
     def test_the_units_name_the_node_found_and_the_install_folder(self):
         env = self.core_env()

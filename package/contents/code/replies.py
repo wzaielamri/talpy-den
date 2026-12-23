@@ -483,7 +483,7 @@ def reply_history(cache_root, profile, now=None):
     now = time.time() if now is None else now
     since = now - REPLY_DAYS * 86400
     kept_path = Path(cache_root) / "replies" / ("%s.json" % td.short_id(str(profile.path)))
-    kept = td.read_json(kept_path)
+    kept = td.own_json(kept_path)
     files = kept.get("files") if isinstance(kept, dict) and kept.get("version") == REPLY_CACHE_VERSION else None
     files = files if isinstance(files, dict) else {}
     found = {}
@@ -522,7 +522,7 @@ def reply_history(cache_root, profile, now=None):
                        "records": records + more}
     if changed:
         try:
-            td.private_dir(kept_path.parent)
+            td.own_dir(cache_root, "replies")
             td.write_json_atomic(kept_path, {"version": REPLY_CACHE_VERSION, "files": files}, private=True)
         except OSError:
             pass

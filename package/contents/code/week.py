@@ -331,15 +331,22 @@ def new_record(kind, st):
             "state": {"turn": None, "timed": False, "tools": {}, "msg": None,
                       "ctx": {"last": None, "ctx": 0, "carried": 0, "first": 0, "start": None, "pending": 0,
                               "large": 0}},
-            # (limitResets: {str(a limit hit's ms): when that limit reset, ms}, for the hits that say it,
-            # of the transcript up to limitResetsTo: backfill_limit_resets; recaps: Claude's recaps of
-            # the chat, [ms, text]; tests: its last edit and the tests after it (talpy_den.py
-            # new_tests); both and the hours' commits of the transcript up to workTo, the hours'
-            # usage by effort level up to effortTo: backfill_work; a subagent's also ownTests: its
-            # own edits and test runs count in its tests)
-            "data": {"turns": [], "prompts": [], "limits": [], "limitResets": {}, "limitResetsTo": 0, "hours": {},
-                     "names": {}, "folder": "", "prompt": "", "startTokens": None, "recaps": [],
-                     "tests": td.new_tests(), "workTo": 0, "effortTo": 0}}
+            "data": new_data()}
+
+
+def new_data():
+    # (limitResets: {str(a limit hit's ms): when that limit reset, ms}, for the hits that say it,
+    # of the transcript up to limitResetsTo: backfill_limit_resets; recaps: Claude's recaps of
+    # the chat, [ms, text]; tests: its last edit and the tests after it (talpy_den.py
+    # new_tests); both and the hours' commits of the transcript up to workTo, the hours'
+    # usage by effort level up to effortTo: backfill_work; a subagent's also ownTests: its
+    # own edits and test runs count in its tests)
+    return {"turns": [], "prompts": [], "limits": [], "limitResets": {}, "limitResetsTo": 0, "hours": {},
+            "names": {}, "folder": "", "prompt": "", "startTokens": None, "recaps": [],
+            "tests": td.new_tests(), "workTo": 0, "effortTo": 0}
+
+
+DATA_SHAPE = {k: type(v) for k, v in new_data().items() if isinstance(v, (list, dict, int))}
 
 
 def reply_id(mid):
@@ -359,6 +366,14 @@ def first_seen(counted, data, ts, kind, uid):
     counted.add(key)
     hour_agg(data, ts)[1]["m"].append(key)
     return True
+
+
+def record_ok(rec):
+    """Whether a file's record is of new_record's shape (another program may write in ~/.cache): one that isn't is
+    read again, and can't keep the Recap from showing."""
+    data = rec.get("data") if isinstance(rec, dict) else None
+    return isinstance(data, dict) and isinstance(rec.get("chat"), str) and isinstance(rec.get("offset"), int) \
+        and all(k not in data or isinstance(data[k], kind) for k, kind in DATA_SHAPE.items())
 
 
 def scan(profiles, cache, now_ms, keep=True):
@@ -1252,8 +1267,11 @@ def load_cache(cache_root):
             (cache_root / name).unlink()
         except OSError:
             pass
-    data = td.read_json(cache_path(cache_root))
-    return data if isinstance(data, dict) and isinstance(data.get("files"), dict) else {"files": {}}
+    data = td.own_json(cache_path(cache_root))
+    if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
+        return {"files": {}}
+    data["files"] = {key: rec for key, rec in data["files"].items() if record_ok(rec)}
+    return data
 
 
 class cache_lock:
@@ -1270,7 +1288,9 @@ class cache_lock:
         self.held, self.fd, waited = True, None, 0.0
         try:
             td.private_dir(self.cache_root)
-            self.fd = os.open(str(self.cache_root / CACHE_LOCK), os.O_CREAT | os.O_RDWR, 0o600)
+            state = td.state_dir(self.cache_root)
+            td.private_dir(state)
+            self.fd = os.open(str(state / CACHE_LOCK), os.O_CREAT | os.O_RDWR, 0o600)
         except OSError:
             return self
         self.held = False
@@ -1346,7 +1366,7 @@ def keep_history(cache_root):
 
 def past_windows(cache_root):
     """How many of the plan's windows that ended talpy_den.py keeps (usage-past.json)."""
-    data = td.read_json(cache_root / td.USAGE_PAST_FILE)
+    data = td.own_json(cache_root / td.USAGE_PAST_FILE)
     windows = data.get("windows") if isinstance(data, dict) else None
     return len(windows) if isinstance(windows, list) else 0
 
@@ -3653,7 +3673,7 @@ def plan_windows(cache_root, profiles, now_ms):
     are the newest reading's (plan_limits, as the Chats tab's), when it's
     newer than the history's last point: the checks note one only as they
     run, and a Refresh's fetch comes in between."""
-    data = td.read_json(cache_root / "usage.json")
+    data = td.own_json(cache_root / "usage.json")
     groups = data.get("groups") if isinstance(data, dict) and isinstance(data.get("groups"), dict) else {}
     logged_out = td.logged_out_notes(cache_root)
     out = []
@@ -3664,8 +3684,9 @@ def plan_windows(cache_root, profiles, now_ms):
             td.plan_limits(cache_root / "statusline", members, now_ms)
         newest = {w["key"]: w for w in (now or {}).get("windows") or ()}
         windows = []
-        for key, rec in (groups.get(td.short_id(gid)) or {}).items():
-            points = [p for p in rec.get("points") or [] if isinstance(p, list) and len(p) == 2] if isinstance(rec, dict) else []
+        kept = groups.get(td.short_id(gid))
+        for key, rec in kept.items() if isinstance(kept, dict) else ():
+            points = td.good_points(rec.get("points")) if isinstance(rec, dict) else []
             if not points or key not in td.WINDOW_ORDER:
                 continue
             resets = rec.get("resetsAt")
@@ -3757,7 +3778,9 @@ def limit_readings(cache_root, profiles, now_ms, plans, snapshots=True):
     out, archived = {}, set()
 
     def add(aid, key, resets, plan, points):
-        if aid not in groups or not td.window_hours(key) or not isinstance(resets, (int, float)) or resets < cutoff:
+        if not isinstance(aid, str) or not isinstance(key, str) or not isinstance(resets, (int, float)):
+            return None  # (of another shape: another program may write in ~/.cache)
+        if aid not in groups or not td.window_hours(key) or resets < cutoff:
             return None
         slot = round(resets / 120_000)
         w = out.setdefault(aid, {}).setdefault(key, {}).get(slot)
@@ -3765,18 +3788,18 @@ def limit_readings(cache_root, profiles, now_ms, plans, snapshots=True):
             w = out[aid][key][slot] = {"resetsAt": int(resets), "plan": plan, "points": {}}
         w["plan"] = w["plan"] or plan
         start = resets - td.window_hours(key) * HOUR_MS - 60_000
-        for p in points:  # (one from before the window began is no reading of it)
-            if isinstance(p, (list, tuple)) and len(p) == 2 and all(td.number(v) is not None for v in p) and p[0] >= start:
+        for p in td.good_points(points):  # (one from before the window began is no reading of it)
+            if p[0] >= start:
                 w["points"][int(p[0])] = float(p[1])
         return slot
 
-    past = td.read_json(cache_root / td.USAGE_PAST_FILE)
+    past = td.own_json(cache_root / td.USAGE_PAST_FILE)
     for w in past.get("windows") or [] if isinstance(past, dict) and isinstance(past.get("windows"), list) else []:
         if isinstance(w, dict):
             slot = add(w.get("group"), w.get("key"), w.get("resetsAt"), w.get("plan"), w.get("points") or [])
             if slot is not None:
                 archived.add((w["group"], w["key"], slot))
-    current = td.read_json(cache_root / "usage.json")
+    current = td.own_json(cache_root / "usage.json")
     current = current.get("groups") if isinstance(current, dict) and isinstance(current.get("groups"), dict) else {}
     for aid, keys in current.items():
         for key, rec in (keys.items() if isinstance(keys, dict) else ()):
@@ -3785,7 +3808,7 @@ def limit_readings(cache_root, profiles, now_ms, plans, snapshots=True):
     for aid, members in groups.items() if snapshots else ():
         reals = [p.real for p in members]
         for mtime, path in td.snapshot_files(cache_root / "statusline", members):
-            snap = td.read_json(path)
+            snap = td.own_json(path)
             limits = snap.get("rate_limits") if isinstance(snap, dict) else None
             if not isinstance(limits, dict) or not td.snapshot_of(snap, reals):
                 continue
@@ -4337,7 +4360,7 @@ def limit_history(cache_root, profiles, now_ms, account="", home=None):
         # too, a moment every few seconds: waited for, up to LIMITS_LOCK_WAIT_S)
         deadline = time.time() + LIMITS_LOCK_WAIT_S
         while True:
-            with td.ScanLock(cache_root / "tokens.lock") as lock:
+            with td.ScanLock(td.state_dir(cache_root) / "tokens.lock") as lock:
                 if lock.held:
                     try:
                         td.save_usage_past(cache_root, ended, now_ms)
@@ -4576,7 +4599,7 @@ def exchange_rates(cache_root, now_s, fetch=None):
     """The newest rates: the saved ones, fetched again when older than
     RATES_EVERY_S (after a failed try, not again for RATES_RETRY_S: the tab
     mustn't wait on a network that's down every time it reads)."""
-    data = td.read_json(cache_root / RATES_FILE)
+    data = td.own_json(cache_root / RATES_FILE)
     data = data if isinstance(data, dict) else {}
     saved = data if isinstance(data.get("rates"), dict) and "USD" in data["rates"] else None
     if (saved and now_s - (td.number(data.get("fetchedAt")) or 0) < RATES_EVERY_S
@@ -5352,10 +5375,8 @@ def monday_due(cache_root, now_s):
     year, week, _ = datetime.date(t.tm_year, t.tm_mon, t.tm_mday).isocalendar()
     name = "%d-W%02d" % (year, week)
     td.private_dir(cache_root)
-    import fcntl
-    with open(cache_root / (MONDAY_FILE + ".lock"), "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        mark = td.read_json(cache_root / MONDAY_FILE)
+    with td.own_lock(cache_root, MONDAY_FILE):
+        mark = td.own_json(cache_root / MONDAY_FILE)
         if isinstance(mark, dict) and mark.get("week") == name:
             return None
         first = not isinstance(mark, dict)

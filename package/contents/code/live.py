@@ -85,6 +85,7 @@ FILE_MASK = 0x2 | 0x4 | 0x8 | 0x400 | 0x800
 CHAT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$")   # (a chat's id, nothing a glob or a path reads otherwise)
 REMOTE_MARK = "@@talpy-den@@"  # (talpy_den.REMOTE_MARK: the line before a host's answer)
 PERMISSIONS = "permissions"
+CACHED_MAX = 4 << 20   # bytes of a file of the cache read here (cached)
 
 
 def state_root(home):
@@ -270,13 +271,25 @@ def offered_path(home, name):
     return os.path.join(live_dir(home), ".offered-" + hashlib.sha1(name.encode()).hexdigest()[:12] + ".json")
 
 
-def load_offered(path):
+def cached(path):
+    """The JSON object in a file of the cache, or None: a plain file of at
+    most CACHED_MAX bytes alone (another program may write in ~/.cache, a
+    container given it: no link is followed, no pipe waited for)."""
     try:
-        with open(path, encoding="utf-8") as f:
-            offered = json.load(f)
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        try:
+            st = os.fstat(fd)
+            data = os.read(fd, CACHED_MAX) if stat.S_ISREG(st.st_mode) and st.st_size <= CACHED_MAX else b""
+        finally:
+            os.close(fd)
+        found = json.loads(data.decode("utf-8"))
     except (OSError, ValueError, RecursionError):
-        return {}
-    return offered if isinstance(offered, dict) else {}
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def load_offered(path):
+    return cached(path) or {}
 
 
 def save_offered(path, offered):
@@ -415,13 +428,18 @@ def changed_chats(seen, snap):
     return sorted(out)
 
 
+def view_ok(view):
+    """Whether a live file has the shape the hook gives one (talpy_den.py has the same check): what draws it counts on that, and
+    another program may write in ~/.cache."""
+    return all(isinstance(view.get(k), (str, type(None))) for k in ("state", "doing", "asks", "said", "failed")) \
+        and all(isinstance(view.get(k), (int, float, type(None))) for k in ("at", "turnAt", "saidAt")) \
+        and all(isinstance(view.get(k), (list, type(None))) and all(isinstance(x, dict) for x in view.get(k) or ())
+                for k in ("steps", "agents"))
+
+
 def read_view(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            view = json.load(f)
-    except (OSError, ValueError):
-        return None
-    return view if isinstance(view, dict) and isinstance(view.get("sessionId"), str) else None
+    view = cached(path)
+    return view if view is not None and isinstance(view.get("sessionId"), str) and view_ok(view) else None
 
 
 def seen_path(home, name):
@@ -429,13 +447,12 @@ def seen_path(home, name):
 
 
 def load_seen(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            seen = json.load(f)
-    except (OSError, ValueError):
+    seen = cached(path)
+    if seen is None or not isinstance(seen.get("live"), dict) or not isinstance(seen.get("sessions"), dict):
         return None
-    ok = isinstance(seen, dict) and isinstance(seen.get("live"), dict) and isinstance(seen.get("sessions"), dict)
-    return seen if ok else None
+    if isinstance(seen.get("ids"), dict):
+        seen["ids"] = {p: sid for p, sid in seen["ids"].items() if isinstance(sid, str)}
+    return seen
 
 
 def save_seen(path, snap, at):

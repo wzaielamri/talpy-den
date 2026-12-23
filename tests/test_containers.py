@@ -509,6 +509,27 @@ class HostContainerTests(FakeEngines):
         self.assertEqual(self.calls()[-1], ["lab", "docker start off"])
 
 
+    def test_a_host_that_sends_too_much(self):
+        # (what an inspect or a start says there is read up to a limit too, as its other answers)
+        self.engine("docker", self.host_engines, script="#!/bin/sh\nwhile echo %s; do :; done\n" % ("x" * 4000))
+        too_much = "web on lab sent too much (over 1 MB): Talpy Den stopped reading it."
+        self.assertEqual(remote.running_container(remote.place("docker:web@lab")), (None, too_much))
+        self.assertEqual(remote.exec_user(remote.place("docker:web@lab")), ("", False))
+        self.assertEqual(remote.start("docker:web@lab"), (False, too_much))
+
+
+    def test_a_number_json_does_not_have_in_a_hosts_list(self):
+        # (one an earlier version kept: with it the front ends could read no host at all)
+        path = remote.containers_file()
+        td.private_dir(path.parent)
+        path.write_text('{"hosts": {"lab": {"containers": [{"id": "docker:web@lab", "x": NaN}], "notes": [], "at": 5}}}')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            remote.main(["--hosts"])
+        (web,) = json.loads(out.getvalue(), parse_constant=self.fail)["hostContainers"]["lab"]["containers"]
+        self.assertEqual((web["id"], web["x"]), ("docker:web@lab", None))
+
+
 class LastAnswerTests(FakeEngines):
     def test_the_last_answer_is_kept_for_the_next_start(self):
         self.engine("podman")
@@ -522,7 +543,7 @@ class LastAnswerTests(FakeEngines):
         self.assertEqual(sorted(last), ["lab", "podman:box"])
         self.assertEqual(last["podman:box"]["answer"]["result"]["groups"][0]["sessions"][0]["name"], "work in the box")
         self.assertLess(abs(last["lab"]["offset"]), 60000)  # (the same computer: no hours off, however slow it is)
-        path = td.cache_dir(Path.home()) / "hosts/podman:box.json"
+        path = td.host_answers(td.cache_dir(Path.home())) / "podman:box.json"
         self.assertEqual(oct(path.stat().st_mode & 0o777), "0o600")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

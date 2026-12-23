@@ -524,6 +524,59 @@ class RowTests(Fixture):
         slugs.save()
         self.assertEqual(td.SlugCache(self.cache / "plans.json").slug(path, path.stat()), "calm-red-owl")
 
+    def test_a_tool_calls_argument_named_slug_is_no_plan(self):
+        path = self.home / ".claude-work/projects/-p/chat8.jsonl"
+        call = reply([{"type": "tool_use", "id": "t1", "name": "mcp__blog__create_post",
+                       "input": {"slug": "private-diary", "text": "x"}}], self.now - 50)
+        write(path, lines(prompt("post it", self.now - 60), call))
+        slug = lambda start=0: td.transcript_slug(path, path.stat().st_size, start)
+        self.assertIsNone(slug())
+        write(path, lines(prompt("plan it", self.now - 90, slug="calm-red-owl"), call, call))
+        self.assertEqual(slug(), "calm-red-owl")
+        # one with a slug of its own too, and one that isn't whole yet
+        write(path, lines(prompt("plan it", self.now - 90, slug="calm-red-owl"), dict(call, slug="warm-red-owl"))
+              + '{"slug":"half-red-owl","type":"us')
+        self.assertEqual(slug(), "warm-red-owl")
+        size = path.stat().st_size
+        with open(path, "a") as f:
+            f.write('er"}\n')
+        self.assertEqual(slug(size - 5), "half-red-owl")
+        # far from the end
+        write(path, lines(prompt("plan it", self.now - 90, slug="calm-red-owl"), prompt("x" * 300000, self.now - 80), call))
+        self.assertEqual(slug(), "calm-red-owl")
+
+    def test_a_cache_of_another_shape_doesnt_fail_every_check(self):
+        # (any program that may write ~/.cache could leave one, and each check failed the same way until it was deleted)
+        write(self.home / ".claude-work/projects/-p/chat7.jsonl", lines(prompt("plan it", self.now - 60, slug="calm-red-owl")))
+        write(self.home / ".claude-work/plans/calm-red-owl.md", "# Calm")
+        stamp = td.state_dir(td.cache_dir(self.home)) / td.CACHES_FORGOTTEN
+
+        def check():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), mock.patch.object(td.Path, "home", return_value=self.home):
+                td.main(["--recent", "10", "--plans", "10"])
+            return json.loads(out.getvalue())
+        good = check()
+        self.assertEqual((good["ok"], good["errors"], stamp.exists()), (True, [], False))
+        tokens = next(td.cache_dir(self.home).glob("tokens-.claude-work-*.json"))
+        for path, key in ((td.cache_dir(self.home) / "plans.json", "slugs"), (td.cache_dir(self.home) / "chats.json", "peeks"),
+                          (tokens, "messages")):
+            data = json.loads(path.read_text())
+            entry = next(iter(data[key]), None)
+            for odd in (5, {entry: [1, 2, 3]} if entry else [1]):
+                write(path, dict(data, **{key: odd}))
+                result = check()
+                self.assertEqual((result["ok"], result["errors"]), (True, []), (path.name, odd))
+                if stamp.exists():
+                    stamp.unlink()
+        # once an hour at most: with a failure of another cause each check would read everything again
+        with mock.patch.object(td, "note_live", side_effect=TypeError("odd")):
+            self.assertEqual(check()["errors"], ["live mode: odd"])
+            self.assertTrue(stamp.exists())
+            kept = (td.cache_dir(self.home) / "chats.json").stat().st_ino
+            self.assertEqual(check()["errors"], ["live mode: odd"])
+            self.assertEqual((td.cache_dir(self.home) / "chats.json").stat().st_ino, kept)
+
     def test_recent_chats_carry_their_recap(self):
         w = self.home / ".claude-work"
         t = self.now - 3600
@@ -900,9 +953,7 @@ class FindRepliesTests(Fixture):
     def test_one_search_reads_at_a_time(self):
         # a search still reading (an older one on a host, till it sees nobody waits): the next one waits for it,
         # and out of time, searches what's kept
-        folder = self.cache / "find-replies"
-        folder.mkdir(parents=True)
-        fd = os.open(str(folder / ".lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+        fd = os.open(str(td.state_dir(self.cache) / "find-replies.lock"), os.O_WRONLY | os.O_CREAT, 0o600)
         try:
             td.fcntl.flock(fd, td.fcntl.LOCK_EX)
             found = td.find_replies(self.home, self.cache, [], "linker", budget=0.2)
@@ -2138,10 +2189,10 @@ class GoOnWaitsTests(TaskFixture):
         later = int(time.time() * 1000) + td.KEEP_TAKE_MS + 60_000
         td.look_after_kept(self.home, self.cache_root(), [], [{"profileKeys": [".claude-work"], "sessions": []}], later)
         self.assertEqual([t["id"] for t in td.load_queue(self.cache_root())], [task["id"]])
-        # said and logged once
+        # said and logged once (the log never has the command: it can hold a password)
         (line,) = self.log_lines()
-        self.assertRegex(line, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  “Fix it” waits for its background command “python3 -m "
-                               r"http.server 8000” to finish before it goes on; (tomorrow )?at \d\d:\d\d it ends it$")
+        self.assertRegex(line, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  “Fix it” waits for its background command "
+                               r"to finish before it goes on; (tomorrow )?at \d\d:\d\d it ends it$")
         again = self.queue("--start-queued", task["id"])
         self.assertEqual((again["ok"], again["notify"], again["waits"]), (True, False, answer["waits"]))
         self.assertEqual(len(self.log_lines()), 1)
@@ -2164,7 +2215,15 @@ class GoOnWaitsTests(TaskFixture):
         self.assertEqual(td.load_queue(self.cache_root()), [])
         self.assertIsNotNone(td.kept_chats(self.cache_root())[0]["wentOnAt"])
         self.assertEqual(len(self.log_lines()), 2)
-        self.assertTrue(self.log_lines()[1].endswith(answer["message"]))
+        self.assertTrue(self.log_lines()[1].endswith("“Fix it” ended its background command and went on in the background on work (1a2b3c4d)"))
+
+    def test_the_log_keeps_a_month(self):
+        now = time.time()
+        for days, text in ((45, "long ago"), (29, "lately"), (0, "now")):
+            td.log_go_on(self.cache_root(), text, now - days * 86400)
+        self.assertEqual([line[21:] for line in self.log_lines()], ["lately", "now"])
+        self.assertEqual([jump.background_counted(c) for c in ([], ["a"], ["a", "b"])],
+                         ["its background work", "its background command", "its 2 background commands"])
 
     def test_start_it_now_ends_what_it_waits_for_at_once_and_says_so(self):
         # Start It Now on a go-on
@@ -2185,7 +2244,8 @@ class GoOnWaitsTests(TaskFixture):
                                                          "work (1a2b3c4d)",
                                   "ended": ["python3 -m http.server 8000"], "notify": True})
         self.assertEqual(td.load_queue(self.cache_root()), [])
-        self.assertTrue(self.log_lines()[-1].endswith(answer["message"]))
+        self.assertTrue(self.log_lines()[-1].endswith("“Fix it” started now: it ended its background command and went on in "
+                                                      "the background on work (1a2b3c4d)"))
         # an SSH host's: it asks the host to end them at once (its clock may be behind)
         self.assertTrue(self.queue("--queue-continue", self.SID, "--profile", ".claude", "--at", str(self.at), "--cwd",
                                    "/srv/app", "--host", "lab", "--name", "Lab chat")["ok"])
@@ -3167,7 +3227,7 @@ class KeepGoingOnHostsTests(TaskFixture):
                               "limits": {"windows": [{"key": "five_hour", "pct": 100, "resetsAt": self.reset - offset}]}}]}
         if kept:
             result["keptTurns"] = {chat or self.SID: {"gone": True} if gone else {"away": True} if away else {"turn": turn}}
-        write(self.cache_root() / "hosts" / f"{host or self.HOST}.json",
+        write(td.host_answers(self.cache_root()) / f"{host or self.HOST}.json",
               {"at": at, "offset": offset, "answer": {"ok": True, "host": host or self.HOST, "result": result}})
 
     def limit(self, at, offset=0):
@@ -3176,6 +3236,27 @@ class KeepGoingOnHostsTests(TaskFixture):
     def look(self, now_ms, groups=()):
         td.look_after_kept(self.home, self.cache_root(), [], list(groups), now_ms)
         return td.load_queue(self.cache_root())
+
+    def test_a_hosts_odd_answer_holds_up_no_other_chat(self):
+        other = "7c3b1a20-0000-4000-8000-000000000002"
+        self.keep()
+        self.queue("--keep-going", other, "--profile", ".claude", "--cwd", "/srv/app", "--name", "Tidy up", "--host", "box")
+        self.answer(self.limit(self.now_ms - 60_000), host="box", chat=other)
+        self.answer(self.limit(self.now_ms - 60_000))
+        path = td.host_answers(self.cache_root()) / "lab.json"
+        good = path.read_text()
+        for key, value in (("sessions", 5), ("profileKeys", 5), ("title", {"a": 1})):
+            saved = json.loads(good)
+            saved["answer"]["result"]["groups"][0][key] = value
+            write(path, saved)
+            with self.subTest(key):
+                tasks = {t["host"]: t for t in self.look(self.now_ms)}
+                self.assertIn("box", tasks)
+                self.assertTrue(all(isinstance(t["account"], str) for t in tasks.values()), tasks)
+                self.assertEqual({k["host"] for k in self.kept()}, {"lab", "box"})
+                if key != "title":
+                    (note,) = [k["note"] for k in self.kept() if k["host"] == "lab"]
+                    self.assertEqual(note, "lab sent an answer Talpy Den can't read: it can go on once it sends one it can")
 
     def kept(self):
         return td.kept_chats(self.cache_root())
@@ -3707,7 +3788,7 @@ class GoOnSoonerTests(TaskFixture):
                   "groups": [{"title": "lab · Max", "profileKeys": [".claude"], "sessions": [],
                               "limits": self.limits(read_ms, week_pct, five_pct, self.OFF)}],
                   "keptTurns": {self.SID: {"turn": dict(turn, at=turn["at"] - self.OFF, resets=turn["resets"] - self.OFF)}}}
-        write(self.cache_root() / "hosts/lab.json",
+        write(td.host_answers(self.cache_root()) / "lab.json",
               {"at": at or self.now_ms, "offset": self.OFF, "answer": {"ok": True, "host": "lab", "result": result}})
 
     def test_a_hosts_chat_that_keeps_going_too(self):

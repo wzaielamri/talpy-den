@@ -905,6 +905,26 @@ class SnippetTests(unittest.TestCase):
         out, err, files = results.pop()
         return out, err, list(files)
 
+    def test_a_link_in_the_cache_gets_nothing_written(self):
+        # (it wrote through .<session>.tmp, a name another program may put a link at: a file of yours was overwritten)
+        for shell in SHELLS:
+            with tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp) / "cache/talpy-den/statusline/.claude-work"
+                folder.mkdir(parents=True)
+                yours = Path(tmp) / "notes.txt"
+                yours.write_text("mine")
+                for name in (".s9.tmp", "s9.json"):
+                    (folder / name).symlink_to(yours)
+                env = {**os.environ, "HOME": tmp, "XDG_CACHE_HOME": tmp + "/cache", "CLAUDE_CONFIG_DIR": "/x/.claude-work"}
+                script = "set -e\ninput=$(cat)\n" + (ROOT / "statusline-snippet.sh").read_text()
+                for _ in range(2):
+                    subprocess.run([shell, "-c", script], input='{"session_id": "s9", "n": "a\\\\nb"}', env=env, text=True, check=True)
+                self.assertEqual(yours.read_text(), "mine")
+                self.assertEqual(sorted(os.listdir(folder)), [".s9.tmp", "s9.json"])
+                self.assertFalse((folder / "s9.json").is_symlink())
+                self.assertEqual(json.loads((folder / "s9.json").read_text()),
+                                 {"session_id": "s9", "n": "a\\nb", "talpyDenConfigDir": "/x/.claude-work"})
+
     def test_plain_posix_sh(self):
         """No bash-only syntax: the snippet also goes into #!/bin/sh scripts."""
         code = [line for line in (ROOT / "statusline-snippet.sh").read_text().splitlines()
@@ -2006,6 +2026,19 @@ class ContentFileTests(Fixture):
         self.assertIn("Deep one", [c["name"] for g in result["groups"] for c in g["recent"]])
 
 
+class JsonTests(unittest.TestCase):
+    """What Talpy Den writes and prints is JSON to every reader: Python's own NaN and Infinity aren't."""
+    def test_a_number_json_does_not_have(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.json"
+            td.write_json_atomic(path, {"a": [float("nan"), 1.5, {"b": float("inf")}], "c": (1, -float("inf"))})
+            self.assertEqual(path.read_text(), '{"a":[null,1.5,{"b":null}],"c":[1,null]}')
+            # (nor is a file of the cache's that says one taken: another program can have written it)
+            for word in ("NaN", "Infinity", "1e999"):
+                path.write_text('{"a": %s}' % word)
+                self.assertIsNone(td.own_json(path), word)
+
+
 class StateTests(Fixture):
     def test_what_talpy_den_acts_on_is_kept_out_of_the_cache(self):
         # (a container given ~/.cache could queue a task there, or change the settings every copy takes)
@@ -2023,6 +2056,36 @@ class StateTests(Fixture):
         write(fresh / "keep.json", {"chats": [{"chat": "planted"}]})
         td._STATE.clear()
         self.assertEqual(td.load_keep(fresh)["chats"], [])
+
+    def test_your_stars_and_hidden_accounts_move_once_too(self):
+        # (gone or forged in the cache, they'd no longer keep a chat from the cleanup)
+        state = Path(self.tmp.name) / "state/cache"
+        write(state / ".moved", "")  # (as an update from a version that moved the others already finds it)
+        write(self.cache / "queue.json", {"tasks": [{"id": "task2", "prompt": "planted"}]})
+        write(self.cache / "stars.json", {"chats": [{"id": "abcdef12", "host": "lab"}], "plans": []})
+        write(self.cache / "hidden.json", {"accounts": {".claude-work": 1}})
+        self.assertEqual(td.starred_of(td.load_stars(self.cache), "lab")["chats"], {"abcdef12"})
+        self.assertEqual(td.load_hidden(self.cache)["accounts"], {".claude-work": 1})
+        self.assertEqual(td.load_queue(self.cache), [], "the queue was moved before: never again")
+        for name in ("stars.json", "hidden.json"):
+            self.assertEqual(oct((state / name).stat().st_mode & 0o777), "0o600")
+            os.unlink(self.cache / name)  # (an older version beside this one reads it, this one doesn't)
+        td._STATE.clear()
+        write(self.cache / "hidden.json", {"accounts": {}})
+        td.change_stars(self.cache, "chats", "beef0123")
+        self.assertEqual([s["id"] for s in td.load_stars(self.cache)["chats"]], ["abcdef12", "beef0123"])
+        self.assertEqual(td.load_hidden(self.cache)["accounts"], {".claude-work": 1})
+
+    def test_nothing_in_the_cache_names_a_program_or_a_hosts_command(self):
+        planted = self.cache / "x"
+        write(planted, "#!/bin/sh\n")
+        planted.chmod(0o755)
+        write(self.cache / "claude.json", {"at": self.now, "path": str(planted), "bundled": str(planted), "stamp": []})
+        write(self.cache / "hosts/lab.json", {"at": 1, "answer": {"ok": True, "result": {"groups": []}}})
+        with mock.patch.object(td, "find_claude", return_value="claude"), mock.patch.object(td, "bundled_claude", return_value=None):
+            self.assertIsNone(td.cached_find_claude(self.home, self.cache, self.now))
+        self.assertIsNone(td.host_answer_for_keep(self.cache, "lab"))
+        self.assertFalse((self.cache / "claude.json").exists() or (self.cache / "hosts").exists(), "gone from there")
 
 
 class MarkTests(Fixture):
@@ -3766,10 +3829,10 @@ class JobsFileTests(unittest.TestCase):
         self.assertFalse(self.here(9500))
 
     def test_each_machines_chats(self):
-        (self.cache / "hosts").mkdir(parents=True)
+        td.host_answers(self.cache).mkdir(parents=True)
 
         def answered(host, at_ms):   # (remote.py keeps each place's last answer there)
-            kept = self.cache / "hosts" / (host + ".json")
+            kept = td.host_answers(self.cache) / (host + ".json")
             kept.write_text("{}")
             os.utime(str(kept), (at_ms / 1000, at_ms / 1000))
         now = 10_000_000
@@ -4240,6 +4303,19 @@ class UsageHistoryTests(Fixture):
         self.collect(with_tokens=False)
         self.assertEqual(self.history(), [20])
 
+    def test_a_history_of_another_shape(self):
+        # (another program may write in ~/.cache: the account's limits didn't show till the window ended)
+        gid = self.group(self.collect(with_tokens=False), "work")["id"]
+        now_ms = int(self.now * 1000)
+        self.snapshot(20, 0)
+        for points, kept in ((5, [20]), ([1, None, "x", [], [None, 3], [now_ms - 7200_000, 10]], [10, 20])):
+            write(self.cache / "usage.json", {"version": 1, "groups": {gid: {"five_hour": {
+                "resetsAt": now_ms + 3600_000, "points": points}, "seven_day": 5}, "other": 5}})
+            result = self.collect(with_tokens=False)
+            self.assertEqual(result["errors"], [])
+            self.assertEqual(self.group(result, "work")["limits"]["windows"][0]["pct"], 20)
+            self.assertEqual(self.history(), kept)
+
     def past(self):
         data = json.loads((self.cache / td.USAGE_PAST_FILE).read_text())
         return [(w["key"], w["plan"], [p[1] for p in w["points"]]) for w in data["windows"]]
@@ -4594,7 +4670,7 @@ class UsageRefreshTests(UsageFetchFixture):
         self.assertEqual(len(self.check(now=self.now + 301)), 1)
         # another copy deciding right now: this one leaves it
         import fcntl
-        with open(self.cache / "usage-check.lock", "a") as lock:
+        with open(td.state_dir(self.cache) / "usage-check.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             self.assertEqual(self.check(now=self.now + 700), [])
         self.assertEqual(len(self.check(now=self.now + 700)), 1)

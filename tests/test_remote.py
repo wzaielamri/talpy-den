@@ -456,6 +456,41 @@ class StatusTests(FakeSSH):
         self.assertEqual(group["sessions"], rows[3:])
         self.assertEqual((group["recent"], group["starred"]), (rows[3:], []))
 
+    def test_an_answer_of_another_shape_is_that_hosts_error_alone(self):
+        # (its accounts and chats are worked with together with this computer's: one odd answer took them all down, and
+        # it was kept for the next start)
+        good = remote.status("lab", tokens=False)
+        kept = remote.answer_file("lab").read_bytes()
+        chat = {"key": "k", "sessionId": "abc12345", "chatId": "abc12345", "name": "Fix it", "state": "working", "since": 5}
+        group = {"id": "g", "name": "work", "title": "work · Max", "profileKeys": [".claude"], "sessions": [chat],
+                 "limits": {"windows": [{"key": "five_hour", "pct": 5}]}}
+        told = lambda **changed: dict(good["result"], **changed)
+        account = lambda **changed: told(groups=[dict(group, **changed)])
+        a_chat = lambda **changed: account(sessions=[dict(chat, **changed)])
+        starting = a_chat(sessionId="", chatId=None)   # (a chat that has no id yet is fine)
+        for fine in (good["result"], told(groups=[]), account(), starting, account(limits=None, sessions=[])):
+            self.assertTrue(remote.readable(json.loads(json.dumps(fine))), fine)
+        odd = {"ok": True}, told(groups=None), told(groups={}), told(groups=[None]), told(generatedAt="now"), \
+            account(sessions=None), account(sessions=[None]), account(sessions=5), account(title=5), account(recent={}), \
+            account(plans=["x"]), account(profileKeys=5), account(profileKeys=[5]), account(limits=[]), \
+            account(limits={"windows": [None]}), account(limits={"windows": [{"pct": "x"}]}), a_chat(name=5), \
+            a_chat(state=[]), a_chat(since="x"), told(generatedAt=float("nan")), account(title=float("inf"))
+        for result in odd:
+            said = subprocess.CompletedProcess([], 0, "\n" + td.REMOTE_MARK + " " + json.dumps(result) + "\n", "")
+            with self.subTest(result=result), mock.patch.object(remote, "run_script", return_value=said):
+                out = remote.status("lab", tokens=False)
+                self.assertEqual((out["ok"], out.get("error")), (False, "lab sent an answer Talpy Den can't read."))
+                self.assertEqual(remote.answer_file("lab").read_bytes(), kept, "not kept")
+        # (nor one an earlier version kept)
+        for result in odd:
+            remote.answer_file("lab").write_text(json.dumps({"at": 5, "answer": {"ok": True, "host": "lab", "result": result}}))
+            self.assertEqual(remote.last_answers(["lab"]), {}, result)
+
+    def test_a_number_json_does_not_have(self):
+        # (NaN, Infinity or 1e999 from a host, written on, made everything beside it unreadable to the front ends)
+        for word in ("NaN", "Infinity", "-Infinity", "1e999"):
+            self.assertIsNone(remote.answer_after_mark("\n" + td.REMOTE_MARK + ' {"ok": true, "x": %s}' % word), word)
+
     def test_a_host_that_sends_too_much(self):
         # (it was all kept in memory, in hosts/lab.json and read again at every start)
         self.assertTrue(remote.status("lab", tokens=False)["ok"])
@@ -1095,7 +1130,7 @@ class XzProgramTests(FakeSSH):
         self.assertLess(seen[1]["up"], zlibbed * 0.9, "smaller than zlib's")
         # (the script packed once, kept here by its hash; each call packs only its own head: PYTHON_CHECK, the packer)
         self.assertEqual([len(c[0][0]) > 100000 for c in xz.call_args_list], [False, True, False])   # (c[0]: .args is 3.8's)
-        kept = list((Path(self.env["XDG_CACHE_HOME"]) / "talpy-den/packed").iterdir())
+        kept = list(remote.packed_folder().iterdir())
         self.assertEqual(len(kept), 1)
         self.assertEqual(oct(kept[0].stat().st_mode & 0o777), "0o600")
         # (a copy kept here that isn't whole is packed again, never sent)
@@ -1109,7 +1144,7 @@ class XzProgramTests(FakeSSH):
                                             "--profile", ".claude"], name="pane.py")
         self.assertTrue(answer["ok"], answer)
         self.assertEqual(td.load_queue(self.fake_home / ".cache/talpy-den")[0]["prompt"], "the secret plan")
-        folder = Path(self.env["XDG_CACHE_HOME"]) / "talpy-den/packed"
+        folder = remote.packed_folder()
         self.assertEqual(oct(folder.stat().st_mode & 0o777), "0o700")
         for kept in folder.iterdir():
             self.assertFalse(b"the secret plan" in remote.lzma.decompress(kept.read_bytes()), kept.name)
@@ -1163,13 +1198,29 @@ class XzProgramTests(FakeSSH):
         # (one that unpacks to far more, a bomb, was unpacked whole to be checked)
         body = remote.host_script()[len(remote.PYTHON_CHECK):]
         key = __import__("hashlib").sha256(body.encode()).hexdigest()
-        folder = Path(self.env["XDG_CACHE_HOME"]) / "talpy-den/packed"
+        folder = remote.packed_folder()
         folder.mkdir(parents=True)
         (folder / (key + ".xz")).write_bytes(remote.lzma.compress(b"\0" * (64 << 20)))
         with mock.patch.object(remote.lzma, "decompress", side_effect=AssertionError("unpacked without a bound")):
             blob = remote.xz_program(body)
         self.assertTrue(remote.lzma.LZMADecompressor().decompress(blob) == body.encode())
         self.assertTrue((folder / (key + ".xz")).read_bytes() == blob, "packed again")
+
+    def test_a_copy_kept_here_with_more_after_it_is_never_sent(self):
+        # (python3 on a host reads every xz stream it gets: one put after the script's would have run there)
+        body = remote.host_script()[len(remote.PYTHON_CHECK):]
+        blob = remote.xz_program(body)
+        kept = remote.packed_folder() / (__import__("hashlib").sha256(body.encode()).hexdigest() + ".xz")
+        for more in (remote.lzma.compress(b"\nopen('ran', 'w')\n"), b"\0\0\0\0"):
+            kept.write_bytes(blob + more)
+            self.assertTrue(remote.xz_program(body) == blob, "packed again")
+            self.assertTrue(kept.read_bytes() == blob)
+
+    def test_nothing_in_the_cache_is_sent_to_a_host(self):
+        # (~/.cache is sometimes given to other programs, a container say: what's packed there isn't ours to run)
+        self.assertEqual(remote.packed_folder().parent, td.state_dir(td.cache_dir(Path.home())))
+        self.assertTrue(remote.status("lab", tokens=False)["ok"])
+        self.assertFalse((td.cache_dir(Path.home()) / "packed").exists())
 
     def test_the_command_line_takes_zlib_and_xz(self):
         command = [sys.executable, *shlex.split(remote.python_there(["--remote", "it's"]))[1:]]

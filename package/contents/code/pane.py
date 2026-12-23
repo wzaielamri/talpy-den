@@ -232,7 +232,6 @@ Python 3.7+ and the standard library only.
 """
 import base64
 import difflib
-import fcntl
 import itertools
 import json
 import os
@@ -2153,7 +2152,7 @@ def trust_ask(home, folder):
         import jump
     except ImportError:   # (on an SSH host or in a container: only what the action needs goes there, and a
         return None       # folder there isn't asked about from here: trusted in a terminal there)
-    return {"folder": folder, "short": td.short_folder(str(place["key"]), home),
+    return {"folder": folder, "short": jump.shown_name(str(place["key"]), home),
             "question": jump.trust_question(place, folder, home)}
 
 
@@ -2600,18 +2599,10 @@ def read_bytes(path):
     return td.bytes_to_compare(path, None)[0]
 
 
-def git(folder, *args, data=None, timeout=20, literal=True):
-    """(ok, stdout, stderr) of git in folder. Paths are names, not patterns
-    (else a chat's a[1].txt would take your a1.txt along; literal=False for
-    a command that takes no patterns and refuses the option: check-ignore)."""
-    if not shutil.which("git"):
-        return False, "", "git isn't installed"
-    try:
-        r = subprocess.run(["git", *(["--literal-pathspecs"] if literal else []), "-C", folder, *args], input=data,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return False, "", str(exc)
-    return r.returncode == 0, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+def git(root, *args, **options):
+    """(ok, stdout, stderr) of git in a repository's top folder (td.git)."""
+    code, out, err = td.git(root, *args, **options)
+    return code == 0, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
 
 def git_root(folder, roots=None):
@@ -2620,8 +2611,7 @@ def git_root(folder, roots=None):
     for each of those, not one for each file)."""
     if roots is not None and folder in roots:
         return roots[folder]
-    ok, out, _ = git(folder, "rev-parse", "--show-toplevel", timeout=5) if os.path.isdir(folder) else (False, "", "")
-    root = out.strip() if ok and out.strip() else None
+    root = td.git_top(folder)
     if roots is not None:
         roots[folder] = root
     return root
@@ -2631,15 +2621,7 @@ def git_original(path, missing=b"", roots=None):
     """A file's content as of git's HEAD: missing (b"": new since) for a
     file git doesn't have there, None outside a git repository."""
     root = git_root(os.path.dirname(path), roots)
-    if root is None:
-        return None
-    rel = os.path.relpath(os.path.realpath(path), os.path.realpath(root))
-    try:
-        r = subprocess.run(["git", "-C", root, "show", f"HEAD:{rel}"], stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return r.stdout if r.returncode == 0 else missing
+    return None if root is None else td.git_committed(root, path, missing)
 
 
 def git_executable(path):
@@ -3022,10 +3004,11 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=()):
             continue
         to_add = [p for p in paths if p not in taken_out]
         with td.your_umask():   # (a hook of the repository's may write files)
-            ok, _, err = git(root, "add", "-A", "--", *to_add) if to_add else (True, "", "")
+            ok, _, err = git(root, "add", "-A", "--", *to_add, reading=False) if to_add else (True, "", "")
             if not ok:
                 return False, f"git add in {td.short_path(root, home)}: {last_line(err)}"
-            ok, out, err = git(root, "commit", "-q", "-F", "-", "--only", "--", *paths, data=message.encode(), timeout=120)
+            ok, out, err = git(root, "commit", "-q", "-F", "-", "--only", "--", *paths, data=message.encode(), timeout=120,
+                               reading=False)
         if not ok:
             return False, f"git commit in {td.short_path(root, home)}: {last_line(err or out)}"
         ok, head, _ = git(root, "rev-parse", "--short", "HEAD")
@@ -3056,8 +3039,7 @@ def mark_reviewed(cache_root, chat_id, host="", on=True, now_ms=None):
     changed its files before td.reviewed_since)."""
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
     td.private_dir(cache_root)
-    with open(cache_root / "reviewed.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with td.own_lock(cache_root, "reviewed"):
         since = td.reviewed_since(cache_root, now_ms)
         chats = {k: v for k, v in td.load_reviewed(cache_root).items() if v == 0 or now_ms - v < td.REVIEWED_KEEP_MS}
         chats[td.review_key(chat_id, host)] = now_ms if on else 0
@@ -3895,6 +3877,9 @@ def main(argv=None):
                 if made.type_of(made_path or "") == "video":   # (its file here, brought in parts, for the chat's page to play)
                     return emit(made.bring(home, host, made_path,
                                            lambda at: forward(host, [*rest, "--offset", str(at)], action)))
+            if action == "--relay" and target == "forget":   # (it's off the list: what's kept of it here goes too)
+                import remote
+                remote.forget_answer(host)
             answer = forward(host, rest, action)
             if action == "--interrupt" and answer.get("ok"):   # (a chat of it that keeps going, kept here: you took over)
                 td.note_user_stop(cache_root, [target, session], host)

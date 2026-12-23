@@ -16,7 +16,7 @@ sets up in a Python environment of its own (no sudo, no compiler).
         model; minutes
     python3 -I dictate.py --start ID
         start recording (the microphone, until --stop or --cancel; at most
-        five minutes) into the widget's private cache
+        five minutes) into Talpy Den's own folder (recordings)
     python3 -I dictate.py --stop ID [--language L]
         stop and write it down: {"ok", "text"}; the recording is deleted
     python3 -I dictate.py --cancel ID
@@ -143,13 +143,17 @@ def fw_models():
     return data_dir() / "models"
 
 
-def cache_dir():
-    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
-    path = Path(base) / "talpy-den" / "dictation"
-    if path.is_symlink():   # (~/.cache is sometimes given to other programs: a link one put there isn't followed)
-        path.unlink()
-    path.mkdir(parents=True, exist_ok=True)
-    path.chmod(0o700)   # (what you said)
+def recordings():
+    """The folder of the recordings and of which process makes each: with what Talpy Den acts on (talpy_den.state_dir's,
+    whose code this doesn't load), not in ~/.cache, which other programs are sometimes given."""
+    cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    above, name = os.path.split(cache.rstrip("/"))
+    state = os.environ.get("XDG_STATE_HOME") or (os.path.join(above, ".local", "state") if name == ".cache" else
+                                                 os.path.join(cache, "state"))
+    path = Path(state) / "talpy-den" / "dictation"
+    for folder in (path.parent, path):
+        folder.mkdir(parents=True, exist_ok=True)
+        folder.chmod(0o700)   # (what you said)
     return path
 
 
@@ -331,7 +335,7 @@ def remove_setup():
 def paths(rid):
     if not rid or set(rid) - VALID_ID or len(rid) > 64:
         raise ValueError("Not a recording: " + str(rid))
-    folder = cache_dir()
+    folder = recordings()
     return folder / (rid + ".wav"), folder / (rid + ".pid")
 
 
@@ -340,7 +344,7 @@ def tidy():
     it recorded) goes once its recorder surely has: LONGEST_S, then up to
     10 minutes writing it down."""
     # (through the folder itself, as talpy_den.let_go, whose code this doesn't load: only a recording's own files)
-    folder = os.open(str(cache_dir()), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    folder = os.open(str(recordings()), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         for name in os.listdir(folder):
             try:
@@ -362,7 +366,7 @@ def start(rid):
     # (its own session: the widget's command ends now, the recording goes on; at most LONGEST_S)
     proc = subprocess.Popen(["timeout", "--signal=INT", str(LONGEST_S)] + cmd, stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    pid_file.write_text(str(proc.pid))
+    pid_file.write_text(f"{proc.pid} {started(proc.pid)}")
     cancelled = wav.with_suffix(".cancel")
     if cancelled.exists():  # (cancelled while it started: see cancel)
         cancel(rid)
@@ -373,10 +377,24 @@ def start(rid):
     return {"ok": True, "message": "Recording"}
 
 
+def started(pid):
+    """When a process started (its /proc start time), or None: a number names another program once its own has ended."""
+    try:
+        with open("/proc/%d/stat" % pid, "rb") as f:
+            return int(f.read().rpartition(b")")[2].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def stop_recording(pid_file):
     try:
-        pid = int(pid_file.read_text())
+        pid, since = (int(n) for n in pid_file.read_text().split())
     except (OSError, ValueError):
+        return
+    # (never 0, 1 or less, which name more than one program)
+    if pid <= 1 or started(pid) != since:
+        with contextlib.suppress(OSError):
+            pid_file.unlink()
         return
     try:
         os.killpg(pid, signal.SIGINT)   # (the recorder closes its file properly)
@@ -505,7 +523,9 @@ def fetch_fw(name):
     target, part = fw_models() / name, fw_models() / (name + ".part")
     shutil.rmtree(part, ignore_errors=True)
     part.mkdir(parents=True)
-    env = dict(os.environ, HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_DISABLE_PROGRESS_BARS="1")
+    # (a plain download from huggingface.co: not with the login its tools keep, nor from another server)
+    env = {k: v for k, v in os.environ.items() if k not in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_ENDPOINT")}
+    env.update(HF_HUB_DISABLE_IMPLICIT_TOKEN="1", HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_DISABLE_PROGRESS_BARS="1")
     pin = FW_PINS.get(name)
     try:
         r = subprocess.run([fw_python(), "-I", "-c", FW_GET, name, str(part), pin[0] if pin else ""],
