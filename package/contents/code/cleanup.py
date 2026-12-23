@@ -1015,11 +1015,13 @@ def set_mode(home, cache_root, extra_dirs, mode, days=None, start=True):
 
 def ask(home, cache_root, profiles):
     """Whether to ask, once, if every chat is to be kept ("ask"): nothing is
-    set, it wasn't asked before, and Claude Code deletes chats of an account
-    shown here ("days": the soonest)."""
+    set ("set"), it wasn't asked before, and an agent used here deletes chats
+    by itself ("agents": which, and after how many days; Claude Code: the
+    soonest of the accounts shown). "days": the soonest of all."""
     s = load_setting(cache_root)
     days = min([a["days"] for a in claude_days(home, td.shown_profiles(profiles, cache_root))] or [CLAUDE_KEEPS])
-    return {"ok": True, "ask": s["mode"] == "claude" and not s["asked"] and days < CLAUDE_KEEPS, "days": days}
+    agents = [{"name": "Claude Code", "days": days}] if days < CLAUDE_KEEPS else []
+    return {"ok": True, "ask": s["mode"] == "claude" and not s["asked"] and bool(agents), "set": s["mode"] != "claude", "days": days, "agents": agents}
 
 
 # ---------------------------------------------------------------- what's stored

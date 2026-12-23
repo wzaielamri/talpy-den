@@ -38,6 +38,22 @@
 - Read a plan or a document right in the chat: one a reply names by its path (`~/plans/design.md`) has a line under
   the reply, as pictures and videos do, and a click on the line, or on the path itself, shows it there; **Open** opens
   it in the editor. A link that leads to another kind of file isn't shown.
+- Old chats is one choice for every agent: keep them all, or delete the ones you haven't used for a year, 90 days, 30
+  days or a number of days of your own. The setting, and *Talpy Den: Old Chats* in VS Code, show how many chats each
+  agent has stored, how much space they take and what each limit would delete, for this computer and each SSH host and
+  container; **Delete Old Chats…** deletes them once, whenever you choose. Starred, open and queued chats always stay.
+- Whoever replies in Talpy Chat has one color, Talpy's lilac, the same for every agent, in place of Claude's orange.
+- Every agent's row shows what was said last, the step it's on, or why its turn failed, and unfolds to the last
+  exchange.
+- New Chat lists the folders you used last with any agent on that machine, the same list for each agent; your home
+  folder is there on a host without Claude too.
+- The Recap names the agent when you use only one, whichever it is, on its tiles, the shared picture and Monday's
+  message.
+- Talpy tells you when any plan limit is nearly used up, a week's or GitHub Copilot's credits too, once at 90% and
+  once when it's full.
+- Find a Chat says what it searched when nothing has your words.
+- A notification asks once whether to keep all your chats, where an agent deletes them by itself (Claude Code does,
+  after 30 days).
 - Files Claude sends you (its *SendUserFile* step) show in Talpy Chat: pictures, videos, pages and PDFs.
 - Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy
   Chat, with the agent started as that chat's was: your own command, npx, or goose's Ollama model. A Copilot CLI chat

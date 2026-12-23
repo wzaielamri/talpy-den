@@ -10,6 +10,7 @@
 - **Continue With…** goes on with a chat's work in a new chat with another agent, also after a usage limit, with a summary you can edit first.
 - **Your own model servers as agents,** through OpenCode, with their keys in your desktop keyring.
 - **The Recap, Projects, Permissions, Find a Chat and the *Same files* warning** cover every agent, and GitHub Copilot's plan usage shows beside Claude's.
+- **Old chats:** see how much space each agent's chats take, and keep them all or choose when they're deleted.
 - **Claude Code's chats:** the videos they make play in Talpy Chat, and moving a chat to another account is safer.
 
 ### Every change
@@ -47,6 +48,16 @@
 - **Rename… works on every agent's chat:** Talpy Den keeps the name and shows it in every list and notification; an empty name brings the agent's own back.
 - **Videos play in Talpy Chat** (the app and VS Code): one Claude made, sent you or names shows as a line, as pictures do, and unfolds to a player that fits the chat and goes full screen (in VS Code it fills the chat's tab); a host's or a container's too, up to 100 MB. VS Code's own player shows only H.264 (MP4, MOV), most without sound: **Open** plays any video in your video player.
 - **Read a plan or a document right in the chat** (the app and VS Code): one a reply names by its path (`~/plans/design.md`) has a line under the reply, as pictures and videos do, and a click on the line, or on the path itself, shows it there; **Open** opens it in your editor. A link that leads to another kind of file isn't shown.
+- **Old chats is one choice for every agent** (the app and VS Code): keep them all, or delete the ones you haven't used for a year, 90 days, 30 days or a number of days of your own. The setting, and *Talpy Den: Old Chats* in VS Code, show how many chats each agent has stored, how much space they take and what each limit would delete, for this computer and each SSH host and container; **Delete Old Chats…** deletes them once, whenever you choose. Starred, open and queued chats always stay.
+- **Setup asks whether to keep all your chats** where an agent deletes them by itself (Claude Code does, after 30 days); if setup ran before, a notification asks once.
+- **Whoever replies in Talpy Chat has one color,** Talpy's lilac, the same for every agent, in place of Claude's orange.
+- **Every agent's row shows what was said last,** the step it's on, or why its turn failed, and unfolds to the last exchange.
+- **New Chat lists the folders you used last with any agent on that machine,** the same list for each agent; your home folder is there on a host without Claude too.
+- **The Recap names the agent when you use only one,** whichever it is, on its tiles, the shared picture and Monday's message.
+- **Talpy tells you when any plan limit is nearly used up,** a week's or GitHub Copilot's credits too, once at 90% and once when it's full.
+- **Find a Chat says what it searched when nothing has your words.**
+- **install.sh says that the Plasma widget and the GNOME extension show Claude Code's chats only,** and asks before installing them where there's no Claude Code folder.
+- **Your apps menu and software center find Talpy Den by an agent's name,** and list it under Development too.
 - **Files Claude sends you** (its *SendUserFile* step) show in Talpy Chat: pictures, videos, pages and PDFs.
 - **Keep only on … is in a shared chat's ⋯ menu,** also while the chat runs.
 - **Settings → Agents has a card for every agent, Claude first with its accounts:** how it is on the machine you pick, what its new chats start with, and Sign In…, Sign Out…, Set Up… or Remove. It takes the place of the **Accounts** section. VS Code has the same page as an editor tab (**Agents…**).

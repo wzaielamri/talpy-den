@@ -415,7 +415,7 @@ class StoredTests(Home):
 
     def test_asked_once_and_only_where_claude_code_deletes_chats(self):
         ask = lambda: cleanup.ask(self.home, self.cache, td.discover_profiles(self.home))
-        self.assertEqual(ask(), {"ok": True, "ask": True, "days": 30})
+        self.assertEqual(ask(), {"ok": True, "ask": True, "set": False, "days": 30, "agents": [{"name": "Claude Code", "days": 30}]})
         self.shared_settings.write_text(json.dumps({"cleanupPeriodDays": 3650}))
         self.assertFalse(ask()["ask"])
         self.shared_settings.write_text("{}")

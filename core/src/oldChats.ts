@@ -7,7 +7,7 @@
 //   have changed.
 // - The page's asks are checked here (storedAsk); a machine is read as the page asks, never on a timer.
 // - Whether to keep every chat is asked once (keepAsk: the app's setup, else a notification), while nothing is set and
-//   Claude Code, whose own cleanup deletes chats, is here.
+//   an agent that deletes chats by itself is here (Claude Code).
 
 import type { Backend } from "./agents/claudeCode/backend";
 import { DEMO_ONLY } from "./clientWords";
@@ -60,29 +60,43 @@ export function storedOf(r: Record<string, any> | null): StoredOn | null {
 
 // ---------------------------------------------------------------- asked once
 
-// (nothing: no answer, or no reason to ask)
-export async function keepAsk(backend: Pick<Backend, "cleanup">, dirs: string[]): Promise<{ days: number } | null> {
+// The agents that delete chats by themselves here, and after how many days
+export type SelfCleaning = { name: string; days: number }[];
+
+// (null: no answer, or no reason to ask; again: asked before is no reason not to)
+export async function keepAsk(backend: Pick<Backend, "cleanup">, dirs: string[], again = false): Promise<SelfCleaning | null> {
   const r = await backend.cleanup(["--ask", ...dirs]);
-  return r?.ok && r.ask === true ? { days: Number(r.days) || 30 } : null;
+  if (!r?.ok || !Array.isArray(r.agents) || !(r.ask === true || (again && r.set === false))) return null;
+  const agents = r.agents.filter((a: any) => typeof a?.name === "string" && a.name && count(a.days)).map((a: any) => ({ name: a.name as string, days: a.days as number }));
+  return agents.length ? agents : null;
 }
 export const keepAsked = (backend: Pick<Backend, "cleanup">): Promise<unknown> => backend.cleanup(["--asked"]);
 export const keepAll = (backend: Pick<Backend, "cleanup">, dirs: string[]): Promise<Record<string, any> | null> =>
   backend.cleanup(["--set", "talpy", String(FOREVER_DAYS), ...dirs], 120000);
 
+// "Claude Code deletes chats that haven't been used for 30 days", "Claude Code and Gemini CLI delete…", or each with its own
+export function cleaningText(agents: SelfCleaning): string {
+  const [first, ...others] = agents;
+  if (others.some((a) => a.days !== first.days))
+    return `${first.name} deletes chats that haven't been used for ${daysText(first.days)}, ${others.map((a) => `${a.name} for ${daysText(a.days)}`).join(", ")}`;
+  return `${[others.length ? agents.slice(0, -1).map((a) => a.name).join(", ") : "", agents[agents.length - 1].name].filter(Boolean).join(" and ")} ` +
+    `${others.length ? "delete" : "deletes"} chats that haven't been used for ${daysText(first.days)}`;
+}
 export const KEEP_ALL_QUESTION = "Keep all your chats?";
-export const keepAllDetail = (days: number): string =>
-  `Claude Code deletes chats that haven't been used for ${daysText(days)}. Talpy Den can turn this off in Claude Code's settings ` +
-  "(cleanupPeriodDays), so chats are deleted only when you choose to. You can change this later with the Old chats setting.";
+export const keepAllDetail = (agents: SelfCleaning): string =>
+  `${cleaningText(agents)}. Talpy Den can turn this off in ${agents.length > 1 ? "their" : "its"} settings, so chats are deleted only when you choose to. ` +
+  "You can change this later with the Old chats setting.";
+export const KEPT_ALL = "All chats are kept. You can change this with the Old chats setting.";
 
 // The notification, for one whose setup ran before it was asked there (the app), and in VS Code
 export async function askToKeep(host: Pick<HostServices, "message">, backend: Pick<Backend, "cleanup">, dirs: string[]): Promise<void> {
   const ask = await keepAsk(backend, dirs);
   if (!ask) return;
   await keepAsked(backend); // (once, also when it's never answered)
-  const pick = await host.message("info", noLinks(`Claude Code deletes chats that haven't been used for ${daysText(ask.days)}. Keep all your chats instead?`), undefined, "Keep All", "Not Now");
+  const pick = await host.message("info", noLinks(`${cleaningText(ask)}. Keep all your chats instead?`), undefined, "Keep All", "Not Now");
   if (pick !== "Keep All") return;
   const r = await keepAll(backend, dirs);
-  if (r?.ok) void host.message("info", "All chats are kept. You can change this with the Old Chats setting.");
+  if (r?.ok) void host.message("info", KEPT_ALL);
   else void host.message("warning", noLinks(`Old chats: ${r?.message || "the setting couldn't be changed"}`));
 }
 

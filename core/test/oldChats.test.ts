@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { test } from "node:test";
-import { askToKeep, OldChats, storedAsk, type StoredTold } from "../src/oldChats";
+import { askToKeep, cleaningText, OldChats, storedAsk, type StoredTold } from "../src/oldChats";
 import { settingsOf } from "../src/settings";
 import { choiceOf, choiceText, cleanupOf, cleanupText, keepsNotes, oldChatsChoice, overridesNote, rowName, rowsShown, runText, sentence, sizeText, totalOf, type StoredRow } from "../src/shared/oldChats";
 import { FakeHost } from "./fakeHost";
@@ -104,15 +104,17 @@ test("the setting follows cleanup.py's choice, another copy's change and an olde
 });
 
 test("whether to keep every chat is asked once, also when it isn't answered", async () => {
-  const w = world({ "--ask": () => ({ ok: true, ask: true, days: 30 }), "--asked": () => ({ ok: true }), "--set": () => ({ ok: true }) });
+  const w = world({ "--ask": () => ({ ok: true, ask: true, set: false, days: 30, agents: [{ name: "Claude Code", days: 30 }] }), "--asked": () => ({ ok: true }), "--set": () => ({ ok: true }) });
   await askToKeep(w.host, w.backend, []);
   assert.deepEqual(w.asked.map((a) => a[0]), ["--ask", "--asked"]);
   w.host.answer.message = () => "Keep All";
   await askToKeep(w.host, w.backend, []);
   assert.deepEqual(w.asked.at(-1), ["--set", "talpy", "3649"]);
-  const none = world({ "--ask": () => ({ ok: true, ask: false, days: 3650 }) });
+  const none = world({ "--ask": () => ({ ok: true, ask: false, set: false, days: 3650, agents: [] }) });
   await askToKeep(none.host, none.backend, []);
   assert.equal(none.host.recorded.messages.length, 0);
+  assert.equal(cleaningText([{ name: "Claude Code", days: 20 }, { name: "Gemini CLI", days: 30 }]),
+    "Claude Code deletes chats that haven't been used for 20 days, Gemini CLI for 30 days");
 });
 
 test("the page's asks are checked, and only a machine shown is read or cleaned", async () => {

@@ -647,13 +647,80 @@ test("Not Now changes nothing and asks again next time", async () => {
   assert.equal(one.host.recorded.messages[0].options?.detail, `Imported 4 settings from VS Code.\n\n${FIRST_DETAIL}`);
 });
 
+// cleanup.py's stand-in: an agent here deletes chats by itself, whether to keep every chat not asked yet, nothing set
+function cleaningIn(w: World, agents: { name: string; days: number }[]): { calls(): string[]; fails(): void } {
+  const code = w.deps.codeDir, log = path.join(code, "cleanup.log");
+  write(log, "");
+  write(path.join(code, "cleanup.py"), [
+    "import json, os, sys",
+    "here = os.path.dirname(os.path.abspath(__file__))",
+    "args = [a for i, a in enumerate(sys.argv[1:]) if a != '--config-dir' and sys.argv[i] != '--config-dir']",
+    "open(os.path.join(here, 'cleanup.log'), 'a').write(' '.join(args) + '\\n')",
+    "was = lambda name: os.path.exists(os.path.join(here, name))",
+    "if args[0] == '--ask':",
+    `    print(json.dumps({'ok': True, 'ask': not was('asked') and not was('set'), 'set': was('set'), 'agents': ${JSON.stringify(agents)}}))`,
+    "elif args[0] == '--set' and was('set-fails'):",
+    "    print(json.dumps({'ok': False, 'message': 'the setting could not be written'}))",
+    "else:",
+    "    open(os.path.join(here, args[0][2:]), 'w').close()",
+    "    print(json.dumps({'ok': True}))",
+  ].join("\n") + "\n");
+  return { calls: () => fs.readFileSync(log, "utf8").split("\n").filter(Boolean), fails: () => write(path.join(code, "set-fails"), "") };
+}
+
+test("whether to keep every chat: asked once, only where an agent here deletes chats by itself", async () => {
+  const KEEP = "Keep all your chats?", CLAUDE = [{ name: "Claude Code", days: 30 }];
+  const w = world();
+  let c = cleaningIn(w, CLAUDE);
+  w.answer(setUpAnd({ [KEEP]: "Yes" }));
+  assert.equal((await firstStart(w.deps))?.oldChats, "done");
+  assert.match(w.host.recorded.messages[0].options!.detail!, /\n• Keeping all your chats\n/);
+  assert.equal(w.host.recorded.messages.find((m) => m.text === KEEP)?.options?.detail,
+    "Claude Code deletes chats that haven't been used for 30 days. Talpy Den can turn this off in its settings, so chats are deleted only when you choose to. " +
+    "You can change this later with the Old chats setting.");
+  assert.ok(w.last()?.detail?.includes("• All chats are kept. You can change this with the Old chats setting."));
+  assert.deepEqual(c.calls(), ["--ask", "--asked", "--set talpy 3649"]);
+  // (set: never asked again)
+  assert.equal((await firstStart(w.deps, true))?.oldChats, "already");
+  assert.equal(w.texts().filter((t) => t === KEEP).length, 1);
+
+  // No: said how to keep them; Set Up Talpy Den Again… asks again
+  const no = world();
+  c = cleaningIn(no, [...CLAUDE, { name: "Gemini CLI", days: 30 }]);
+  no.answer(setUpAnd({ [KEEP]: "No" }));
+  assert.equal((await firstStart(no.deps))?.oldChats, "skipped");
+  assert.ok(no.last()?.detail?.includes("• Claude Code and Gemini CLI delete chats that haven't been used for 30 days. To keep every chat, change the Old chats setting to Keep all."));
+  assert.deepEqual(c.calls(), ["--ask", "--asked"]);
+  c.fails();
+  no.answer(setUpAnd({ [KEEP]: "Yes" }));
+  assert.equal((await firstStart(no.deps, true))?.oldChats, "failed");
+  assert.ok(no.last()?.detail?.includes("• The Old chats setting couldn't be changed: the setting could not be written."));
+
+  // None deletes any: not asked, not listed, no line
+  const none = world();
+  cleaningIn(none, []);
+  none.answer(setUpAnd());
+  assert.equal((await firstStart(none.deps))?.oldChats, "already");
+  assert.ok(!none.texts().includes(KEEP) && !/Old chats|every chat/.test(none.last()?.detail ?? ""), none.last()?.detail);
+
+  // Set up before it was asked: a notification, not a dialog, once
+  const before = world();
+  c = cleaningIn(before, CLAUDE);
+  await before.deps.state.update("app.setUp", "1.32.0");
+  assert.equal(await firstStart(before.deps), null);
+  for (let i = 0; i < 100 && !before.texts().length; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(before.host.recorded.messages.map((m) => [m.text, !!m.options?.modal]),
+    [["Claude Code deletes chats that haven't been used for 30 days. Keep all your chats instead?", false]]);
+  assert.deepEqual(c.calls(), ["--ask", "--asked"]);
+});
+
 test("it runs once; again runs it again", async () => {
   const w = world();
   appUnitsIn(w);
   w.show(path.join(w.appUnits, "talpy-den-core.socket"), "disabled", "inactive");
   w.answer(setUpAnd({ [SET_UP_BARS]: "Yes", [RELAY]: "Yes", [LIVE]: "Yes", [LOGIN]: "Yes", [UPDATES]: "Yes" }));
   const report = await firstStart(w.deps);
-  assert.deepEqual(report, { core: "done", agents: "unavailable", statusLine: "done", relay: "done", live: "done", login: "done", updates: "done" });
+  assert.deepEqual(report, { core: "done", agents: "unavailable", oldChats: "already", statusLine: "done", relay: "done", live: "done", login: "done", updates: "done" });
   assert.equal(w.deps.state.get("app.setUp", undefined), "test", "the version that ran it");
   // the steps in install.sh's order (then the app's own), then the last message: what was done, and how to undo each
   assert.deepEqual(w.texts().filter((t) => !t.startsWith("Plan usage bars are set up.")), [FIRST, SET_UP_BARS, RELAY, LIVE, LOGIN, UPDATES, LAST]);

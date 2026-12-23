@@ -21,23 +21,25 @@
 // 3. The coding agents found on this computer and not added yet, all of them in one question: their commands looked for
 //    as the Agents page looks (find.ts; before the first message, which names the step only with some to add), nothing
 //    of theirs started. Yes adds them (New Chat then offers them). None to add: not asked, and the last message says so.
-// 4. Plan usage bars: setUpUsageBars, which shows what changes, asks, and backs each file up (the snippet read only
+// 4. Keep all your chats? (oldChats.ts): only where an agent here deletes chats by itself and Old chats isn't set; Yes
+//    sets it to Keep all, No leaves it. Asked once: a start after a setup that didn't ask it yet asks in a notification.
+// 5. Plan usage bars: setUpUsageBars, which shows what changes, asks, and backs each file up (the snippet read only
 //    then: one that can't be read fails this step alone). Only while it's wanted (usageBarsWanted: an account with no
 //    plan usage, or old numbers while a chat of it works): with every account's numbers coming in, it's skipped
 //    unasked, and the first message doesn't list it; not known yet (no status), asked as before.
-// 5. The permission hook and 6. live mode: pane.py --relay|--live status; on, `on` again (its copy brought up to date)
-//    and not asked; else asked, and `on` on Yes. With no Claude account on this computer (claudeHere), 4 to 6 are
+// 6. The permission hook and 7. live mode: pane.py --relay|--live status; on, `on` again (its copy brought up to date)
+//    and not asked; else asked, and `on` on Yes. With no Claude account on this computer (claudeHere), 5 to 7 are
 //    skipped unasked (their hooks would make a Claude folder there is no use for), and the last message has one line
 //    for the three.
-// 7. Start at login (install.sh has no such step), only for the installed app (execPath, the app's binary; `electron .`
+// 8. Start at login (install.sh has no such step), only for the installed app (execPath, the app's binary; `electron .`
 //    from a checkout isn't): on already (its entry there and the setting on), its entry written again and not asked;
 //    else asked: Yes sets the setting startAtLogin (off by default: it says whether the entry is there), then writes
 //    the autostart entry; No unsets the setting (its default, off), then removes the entry. A setting that can't be
 //    written fails the step. The app follows the setting from then on (followStartAtLogin).
-// 8. New versions (the update check: the app's packages have no repository), only for the installed app, as 7: on
+// 9. New versions (the update check: the app's packages have no repository), only for the installed app, as 8: on
 //    already (the setting updateCheck), not asked; else asked: Yes sets it, No unsets it (its default, off: off means
 //    never). A setting that can't be written fails the step. The app follows it from then on (updateCheck.ts).
-// 9. The last message: what each step did, and how to undo it (or do it later).
+// 10. The last message: what each step did, and how to undo it (or do it later).
 // A step that fails says so at the end, and the rest goes on. The app quitting while it asks (quitting) ends it at
 // once: its dialogs end as dismissed, which is no answer; nothing more is changed, and app.setUp stays unset. A quit
 // while a step works ends it before its next question and before the next step, so nothing asks during the quit.
@@ -49,6 +51,7 @@ import { Backend, runProcess } from "../agents/claudeCode/backend";
 import type { Disposable, Event } from "../events";
 import type { HostServices, HostSettings } from "../host";
 import { BUILD } from "../protocol/version";
+import { askToKeep, cleaningText, KEEP_ALL_QUESTION, KEPT_ALL, keepAll, keepAllDetail, keepAsk, keepAsked, type SelfCleaning } from "../oldChats";
 import { homeOf, type Settings, xdgDir } from "../settings";
 import { shortLine, showControls } from "../shared/model";
 import { setUpUsageBars } from "../usageBars";
@@ -72,13 +75,13 @@ export interface SetupDeps {
   imported?: { plasma: number; vscode: number }; // the import's count, said in the first message
   quitting?: AbortSignal; // aborted as the app quits (before its windows close): the flow ends there
   // whether the usage bars' snippet is wanted (the window's view: its context's talpyDen.usageBarsWanted, from
-  // usageBarsWanted; undefined while not known): false, step 4 is skipped unasked
+  // usageBarsWanted; undefined while not known): false, step 5 is skipped unasked
   usageBarsWanted?: () => boolean | undefined;
   // whether the machine has a Claude plan account (its context's talpyDen.planAccount, planAccount): false, the skipped
-  // step 4 says no account is logged in yet, not that plan usage comes in
+  // step 5 says no account is logged in yet, not that plan usage comes in
   planAccount?: () => boolean | undefined;
   // whether the machine has a Claude account at all (its context's talpyDen.claudeHere; undefined while not known): false
-  // (another agent alone), steps 4 to 6 are skipped unasked and the first message doesn't list them
+  // (another agent alone), steps 5 to 7 are skipped unasked and the first message doesn't list them
   claudeHere?: () => boolean | undefined;
   // settles once claudeHere is known, or soon after if it isn't (claudeSaid): the first message waits for it
   checked?: () => Promise<void>;
@@ -88,7 +91,7 @@ export interface SetupDeps {
 
 export type StepResult = "done" | "already" | "skipped" | "unavailable" | "failed";
 export interface SetupReport {
-  core: StepResult; agents: StepResult; statusLine: StepResult; relay: StepResult; live: StepResult; login: StepResult; updates: StepResult;
+  core: StepResult; agents: StepResult; oldChats: StepResult; statusLine: StepResult; relay: StepResult; live: StepResult; login: StepResult; updates: StepResult;
 }
 
 const SET_UP_KEY = "app.setUp";
@@ -234,7 +237,7 @@ async function ask(d: SetupDeps, level: "info" | "warning", text: string, detail
 }
 
 // The first message's detail: what follows, after what the import brought over
-function firstDetail(imported: SetupDeps["imported"], agents: boolean, usageBars: boolean, claude: boolean): string {
+function firstDetail(imported: SetupDeps["imported"], agents: boolean, oldChats: boolean, usageBars: boolean, claude: boolean): string {
   const settings = (n: number) => `${n} ${n === 1 ? "setting" : "settings"}`;
   const brought = [
     ...(imported?.plasma ? [`${settings(imported.plasma)} from the Plasma widget`] : []),
@@ -243,6 +246,7 @@ function firstDetail(imported: SetupDeps["imported"], agents: boolean, usageBars
   return (brought.length ? `Imported ${brought.join(" and ")}.\n\n` : "") +
     `Setup enables the Talpy Den background service (${SOCKET}), then asks you about each of these:\n` +
     (agents ? "• Adding the coding agents found on this computer\n" : "") +
+    (oldChats ? "• Keeping all your chats\n" : "") +
     (usageBars ? "• Plan usage bars in Claude Code's status line\n" : "") +
     (claude ? "• Answering Claude's permission prompts from Talpy Den\n" +
       "• Live mode, which shows each step of Claude's chats as it happens\n" : "") +
@@ -376,6 +380,23 @@ async function agentsStep(d: SetupDeps, found: AgentFound[] | Error): Promise<St
   return { result: "done", line: `Added: ${names(toAdd)}. ${AGENTS_SETTING}` };
 }
 
+// ---------------------------------------------------------------- old chats
+
+const backendOf = (d: SetupDeps) => new Backend(d.codeDir, () => d.python, d.env);
+
+// cleaning: the agents here that delete chats by themselves, null with nothing to ask (no line then)
+async function oldChatsStep(d: SetupDeps, cleaning: SelfCleaning | null): Promise<Step> {
+  if (!cleaning) return { result: "already", line: "" };
+  const backend = backendOf(d);
+  const yes = await ask(d, "info", KEEP_ALL_QUESTION, keepAllDetail(cleaning));
+  await keepAsked(backend);
+  if (!yes) return { result: "skipped", line: `${cleaningText(cleaning)}. To keep every chat, change the Old chats setting to Keep all.` };
+  const r = await keepAll(backend, d.settings.configDirArgs());
+  if (r?.ok) return { result: "done", line: KEPT_ALL };
+  d.host.log.warn(`First start: old chats: ${r?.message || "the helper gave no answer"}`);
+  return { result: "failed", line: `The Old chats setting couldn't be changed: ${showControls(String(r?.message || "the helper gave no answer"))}.` };
+}
+
 // ---------------------------------------------------------------- Claude Code's steps
 
 const UNDO_BARS = "To remove them, choose Remove Claude's Plan Usage Status-Line Snippet…";
@@ -479,7 +500,7 @@ const HOOKS = {
 async function hookStep(d: SetupDeps, kind: "relay" | "live"): Promise<Step> {
   const words = HOOKS[kind];
   if (d.claudeHere?.() === false) return { result: "skipped", line: "" }; // (said once: NO_CLAUDE)
-  const backend = new Backend(d.codeDir, () => d.python, d.env);
+  const backend = backendOf(d);
   // pane.py's answer, or the step's failure (said in the log)
   const pane = async (what: "status" | "on"): Promise<{ on: boolean } | Step> => {
     const r = await backend.pane([`--${kind}`, what, ...d.settings.configDirArgs()], 30000);
@@ -608,20 +629,25 @@ export function appSetUp(start: (again: boolean) => Promise<void>, log: (level: 
 // null: not now (Not Now, Escape), or done already (without again)
 export async function firstStart(deps: SetupDeps, again = false): Promise<SetupReport | null> {
   const { host, state } = deps;
-  if (!again && state.get<unknown>(SET_UP_KEY, undefined) !== undefined) return null;
-  const [found] = await Promise.all([
+  if (!again && state.get<unknown>(SET_UP_KEY, undefined) !== undefined) {
+    void (async () => askToKeep(host, backendOf(deps), deps.settings.configDirArgs()))().catch((error: unknown) => host.log.warn(`Old chats: ${(error as Error).message}`));
+    return null;
+  }
+  const [found, cleaning] = await Promise.all([
     agentsHere(deps).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error)))),
+    (async () => keepAsk(backendOf(deps), deps.settings.configDirArgs(), again))().catch(() => null),
     deps.checked?.(),
   ]);
   if (deps.quitting?.aborted) return null;
   const claude = deps.claudeHere?.() !== false;
   const toAdd = !(found instanceof Error) && found.some((a) => !a.added);
-  const go = await host.message("info", "Set up Talpy Den", { modal: true, detail: firstDetail(deps.imported, toAdd, deps.usageBarsWanted?.() !== false && claude, claude) }, SET_UP, NOT_NOW);
+  const go = await host.message("info", "Set up Talpy Den", { modal: true, detail: firstDetail(deps.imported, toAdd, !!cleaning, deps.usageBarsWanted?.() !== false && claude, claude) }, SET_UP, NOT_NOW);
   if (go !== SET_UP || deps.quitting?.aborted) return null;
-  let core: Step, agents: Step, statusLine: Step, relay: Step, live: Step, login: Step, updates: Step;
+  let core: Step, agents: Step, oldChats: Step, statusLine: Step, relay: Step, live: Step, login: Step, updates: Step;
   try {
     core = await step(deps, "Background service", () => coreStep(deps));
     agents = await step(deps, "Coding agents", () => agentsStep(deps, found));
+    oldChats = await step(deps, "Old chats", () => oldChatsStep(deps, cleaning));
     statusLine = await step(deps, "Plan usage bars", () => statusLineStep(deps));
     relay = await step(deps, "Permission prompts", () => hookStep(deps, "relay"));
     live = await step(deps, "Live mode", () => hookStep(deps, "live"));
@@ -634,7 +660,7 @@ export async function firstStart(deps: SetupDeps, again = false): Promise<SetupR
     return null;
   }
   const report: SetupReport = {
-    core: core.result, agents: agents.result, statusLine: statusLine.result, relay: relay.result, live: live.result, login: login.result,
+    core: core.result, agents: agents.result, oldChats: oldChats.result, statusLine: statusLine.result, relay: relay.result, live: live.result, login: login.result,
     updates: updates.result,
   };
   host.log.info(`First start: ${Object.entries(report).map(([k, v]) => `${k} ${v}`).join(", ")}`);
@@ -645,7 +671,7 @@ export async function firstStart(deps: SetupDeps, again = false): Promise<SetupR
     host.log.warn(`First start: the state wasn't written (it asks again next time): ${(error as Error).message}`);
   }
   // (not waited for: the app goes on, its core tried again, while it's read)
-  const summary = host.message("info", "Setup complete", { modal: true, detail: [core, agents, statusLine, relay, live, login, updates].flatMap((s) => (s.line ? [`• ${s.line}`] : [])).join("\n") });
+  const summary = host.message("info", "Setup complete", { modal: true, detail: [core, agents, oldChats, statusLine, relay, live, login, updates].flatMap((s) => (s.line ? [`• ${s.line}`] : [])).join("\n") });
   deps.onSummary?.(summary);
   return report;
 }
