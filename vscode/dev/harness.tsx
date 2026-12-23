@@ -366,7 +366,7 @@ if (params.get("still") !== "1" && !story)
 
 if (!story) setTimeout(() => send({ type: "petEvent", kind: "done", text: "Fix the date parser is done!", key: "demo-1" }), 2000);
 
-// ?dialog=newchat: the app's New chat dialog over the dashboard (its form: dev/newChatForm.ts, which says what &folders=0,
+// ?dialog=newchat: the app's New Chat dialog over the dashboard (its form: dev/newChatForm.ts, which says what &folders=0,
 // &host=1, &accounts=1, &plan=1 and &limit=1 change; &menu=folder|account|model|effort|mode|later: that menu open). Its
 // answer goes to the console; Choose a folder… picks a made-up folder
 if (params.get("dialog") === "newchat")
@@ -388,10 +388,10 @@ if (params.get("dialog") === "1")
     const many = params.get("many") === "1";
     const input = params.get("input") === "1";
     if (input)
-      send({ type: "dialog", dialog: { kind: "input", id: 1, title: "New chat on work · Max", prompt: "What should Claude do? The chat starts with it.",
+      send({ type: "dialog", dialog: { kind: "input", id: 1, title: "New Chat on work · Max", prompt: "What should Claude do? The chat starts with it.",
         placeHolder: "e.g. Fix the flaky test in tests/test_parser.py", validates: false } });
     else
-      send({ type: "dialog", dialog: { kind: "pick", id: 1, many, live: false, version: 1, title: many ? "Show SSH Hosts" : "New chat on work · Max",
+      send({ type: "dialog", dialog: { kind: "pick", id: 1, many, live: false, version: 1, title: many ? "Show SSH Hosts" : "New Chat on work · Max",
         placeHolder: many ? "Key-based login and python3 needed there; nothing is installed" : "Where the chat runs, and in which folder",
         matchOnDescription: true, items: many ? [
           { label: "SSH hosts", separator: true },

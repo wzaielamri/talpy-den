@@ -1,4 +1,4 @@
-// A made-up New chat dialog's form (core/src/shared/newChat.ts), as the core would send the app's page one, for the dev
+// A made-up New Chat dialog's form (core/src/shared/newChat.ts), as the core would send the app's page one, for the dev
 // pages (harness.tsx's ?dialog=newchat, newChatHarness.tsx): on this computer two Claude accounts, GitHub Copilot (its
 // models and modes known) and a model server of 23 models, two starred; on gpu-lab one Claude account and Gemini CLI,
 // nothing known of it yet; build-box still checked; web on gpu-lab with nothing ready. stars=a,b: the server's starred
@@ -68,7 +68,7 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
   if (opens && params.get("checking") === "1") Object.assign(opens, { problem: `Checking ${opens.machine || "this computer"}…`, pending: true });
   if (opens && params.get("gone") === "1") opens.problem = `${opens.name} isn't installed ${opens.machine ? `on ${opens.machine}` : "on this computer"} anymore.`;
   return {
-    title: params.get("title") ?? (plan ? "Carry out “Split the parser in two”" : "New chat"), plan, task: params.get("task") ?? "",
+    title: params.get("title") ?? (plan ? "Carry out “Split the parser in two”" : "New Chat"), plan, task: params.get("task") ?? "",
     machines: [{ id: "", label: "This computer", note: "" }, ...(one ? [] : [{ id: "gpu-lab", label: "gpu-lab", note: "" }, { id: "build-box", label: "build-box", note: "Checking…" }, { id: "docker:web@gpu-lab", label: "web on gpu-lab", note: "" }])],
     entries: plan ? entries.slice(0, 1) : entries, entry: opens?.id ?? "", machine: opens?.machine ?? "", fixed: plan, place: "talpy",
   };

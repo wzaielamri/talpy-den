@@ -20,7 +20,7 @@ const MIN = 60_000;
 const HOST = "build-server";
 const CLAUDE = "claude-code";
 const COPILOT = "acp:github-copilot-cli", CODEX = "acp:codex-acp", GEMINI = "acp:gemini";
-// (in New chat's order: Claude, then the registry's featured ones, core/src/agents/acp/registry.ts)
+// (in New Chat's order: Claude, then the registry's featured ones, core/src/agents/acp/registry.ts)
 const AGENTS: [id: string, name: string, model: string][] = [
   [CLAUDE, "Claude", "Opus"], [GEMINI, "Gemini CLI", "Gemini 3 Pro"], [CODEX, "Codex", "GPT-5-Codex"], [COPILOT, "GitHub Copilot", "GPT-5"]];
 
@@ -88,7 +88,7 @@ export function storyState(at: number): ViewState {
   return state;
 }
 
-// New chat's form: those four agents, ready on this computer and on build-server (dev/newChatForm.ts's accounts, with
+// New Chat's form: those four agents, ready on this computer and on build-server (dev/newChatForm.ts's accounts, with
 // their folders)
 function form(more: Partial<NewChatForm> = {}): NewChatForm {
   const like = newChatForm(new URLSearchParams("more=1"));

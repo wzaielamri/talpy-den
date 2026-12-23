@@ -288,6 +288,7 @@
   theme's colors.
 - In a narrow side bar the counts beside big Talpy and a row's time aren't cut off, and chats, plans and memories keep
   room for their names.
+- The Talpys' lights stay inside their stage: a chat's pet that stood up straight had the top of its antenna cut off.
 - Containers go by their name everywhere (*web on lab*, *in web*), and a stopped one, or a host that waits for your
   login, says so in the status bar's tooltip.
 - Talpy Chat's ⋯ menu on an older chat has all its actions, **Rename…**, **Share or Move to Another Account…** and

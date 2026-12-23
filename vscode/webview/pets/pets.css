@@ -109,7 +109,7 @@
 }
 
 .td-stage--account {
-  min-height: calc(var(--td-gu, 16px) * 4.5);
+  min-height: calc(var(--td-gu, 16px) * 5);
   border-radius: calc(var(--td-gu, 16px) * 0.5);
   background: color-mix(in srgb, var(--vscode-foreground, #888) 3.5%, transparent);
 }

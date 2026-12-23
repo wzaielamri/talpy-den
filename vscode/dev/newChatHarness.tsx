@@ -1,4 +1,4 @@
-// The app's New chat dialog (webview/components/NewChatDialog.tsx, in the layer that draws it: DialogLayer.tsx) on its own,
+// The app's New Chat dialog (webview/components/NewChatDialog.tsx, in the layer that draws it: DialogLayer.tsx) on its own,
 // for the app's test/newChat.test.ts (and to look at: dev/newChatHarness.html, bundle first with node esbuild.mjs
 // --harness). Its form is newChatForm.ts's, by this page's query. The page keeps what it saw in window.seen: what the
 // layer posted (`posts`) and the keys that reached the page's own listener (`keys`); Choose a folder… picks
