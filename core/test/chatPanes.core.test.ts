@@ -25,7 +25,7 @@ import { Emitter } from "../src/events";
 import type { EditorPort, TerminalPort } from "../src/ports";
 import { demoState } from "../src/shared/demo";
 import { bareMenuFacts, chatMenu, chatMenuFacts } from "../src/shared/chatMenu";
-import { chatRefOf, recentRef } from "../src/shared/model";
+import { chatRefOf, openRows, recentRef } from "../src/shared/model";
 import { shownAsk, type PaneItem } from "../src/shared/pane";
 import { ACP_OPTION, type AskShown, type ChatRef, type Group, type RecentChat, type Session } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
@@ -947,17 +947,26 @@ test("PaneChat carries its row's menu facts, bare where no list shows it", async
     surfaces.opened[0].say({ type: "ready" });
     await tick();
     assert.deepEqual(menuOf(surfaces.opened[0]), chatMenuFacts({ session: row }, group, undefined, state));
-    // a chat no list shows: its colour, its star, Notify me and where it opens
-    const gone = { key: "x/gone/recent", sessionId: "gone", chatId: "gone", profileDir: ".claude", name: "Gone", kind: "chat", openCommand: "claude --resume gone" } as ChatRef;
+    // a chat no list shows, of no account shown: its colour, its star, Notify me and where it opens
+    const gone = { key: "x/gone/recent", sessionId: "gone", chatId: "gone", profileDir: ".claude-gone", name: "Gone", kind: "chat", openCommand: "claude --resume gone" } as ChatRef;
     panes.open(gone);
     surfaces.opened[1].say({ type: "ready" });
     await tick();
     assert.deepEqual(menuOf(surfaces.opened[1]), bareMenuFacts(gone, state));
-    // a new chat: nothing in it yet
-    panes.openNew(group, { path: "/home/alice/app", short: "~/app" });
+    // one of an account, past its Recent chats: as the Not running row the dashboard makes of it while it's open
+    const old = { ...gone, key: "x/old/recent", sessionId: "old", chatId: "old", profileDir: group.chatProfile, name: "Old", cwd: "/w/app" } as ChatRef;
+    panes.open(old);
     surfaces.opened[2].say({ type: "ready" });
     await tick();
-    const fresh = menuOf(surfaces.opened[2]);
+    const open = { host: "", chatId: "old", key: `${group.chatProfile}/old/open`, name: "Old", cwd: "/w/app", cwdShort: "/w/app", profileDir: group.chatProfile };
+    const [made] = openRows([open], state.status!.groups, group, undefined);
+    assert.deepEqual(menuOf(surfaces.opened[2]), chatMenuFacts({ session: made }, group, undefined, state));
+    assert.deepEqual(["rename", "continueWith", "hide"].filter((id) => !chatMenu(menuOf(surfaces.opened[2])!, "header", "app").flat().some((i) => i.id === id && !i.disabled)), []);
+    // a new chat: nothing in it yet
+    panes.openNew(group, { path: "/home/alice/app", short: "~/app" });
+    surfaces.opened[3].say({ type: "ready" });
+    await tick();
+    const fresh = menuOf(surfaces.opened[3]);
     assert.equal(fresh?.fresh, true);
     assert.deepEqual(chatMenu(fresh!, "header", "app"), []);
   } finally {
@@ -2537,6 +2546,35 @@ test("rename on an agent's chat: Talpy Den keeps the name; nothing is sent to th
     fake.answer.input = () => "Mine";
     await panes.rename(agentRef(agents, { key: "x", sessionId: "gone", chatId: "gone" }));
     assert.deepEqual([renamed.length, fake.recorded.messages.at(-1)?.text], [2, "Couldn't rename Fix it: Talpy Den has no record of this chat."]);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// Continue with… is offered on another agent's chat no list shows only while the agents' host has it open (its messages
+// are there); closed, its page's Reopen first
+test("an agent's chat open in Talpy Chat that no list shows: its header has its row's menu, Continue with… once it's open there", async () => {
+  const agents = new FakeAgents();
+  agents.closed = true;
+  const { surfaces, panes, state } = setup();
+  state.status!.groups = [...state.status!.groups, { ...state.status!.groups[0], id: "acp:gemini", agent: "acp:gemini", agentName: "Gemini CLI", chatProfile: "acp:gemini",
+                                                     profileKeys: ["acp:gemini"], sessions: [], recent: [], starred: [] } as Group];
+  panes.agents = () => agents.host;
+  const menuNow = () => {
+    surfaces.opened.at(-1)!.say({ type: "ready" });
+    return until(() => surfaces.opened.at(-1)!.of("chat").length > 0, 2000)
+      .then(() => chatMenu(surfaces.opened.at(-1)!.of("chat").at(-1)!.chat.menu, "header", "app", NOW).flat());
+  };
+  const said = (items: Awaited<ReturnType<typeof menuNow>>, id: string) => {
+    const i = items.find((x) => x.id === id);
+    return i && [!!i.disabled, i.title!.split("\n")[1]];
+  };
+  try {
+    panes.open(agentRef(agents), "chat", true, true);
+    const closed = await menuNow();
+    assert.deepEqual([said(closed, "rename")?.[0], said(closed, "continueWith")], [false, [true, "Reopen the chat first: Talpy Den reads its messages from its agent."]]);
+    agents.closed = false;
+    assert.equal(said(await menuNow(), "continueWith")?.[0], false);
   } finally {
     panes.dispose();
   }

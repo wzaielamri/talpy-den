@@ -1697,7 +1697,7 @@ export class Dashboard implements Disposable {
   // The chats Talpy Chat has open (ChatPanes, as they open, close and follow their chat to a new id): the page told, once
   // they changed
   setOpenChats(open: OpenChat[]): void {
-    const word = (o: OpenChat) => `${o.host}|${o.chatId}|${o.key}|${o.name}|${o.cwd}|${o.profileDir}|${o.openCommand ?? ""}`;
+    const word = (o: OpenChat) => `${o.host}|${o.chatId}|${o.key}|${o.name}|${o.cwd}|${o.profileDir}|${o.openCommand ?? ""}|${!!o.closed}`;
     if (open.length === this.openChats.length && open.every((o, i) => word(o) === word(this.openChats[i]))) return;
     this.openChats = open;
     this.emit();

@@ -1999,7 +1999,10 @@ function openUnlisted(open: readonly OpenChat[] | undefined, groups: readonly Gr
 // Recent or Starred line (its key, so the core knows it by that), else from what Talpy Chat knows of it (its key
 // "…/open", OpenChat's). Another agent's chat is that agent's row, as its running row is
 export function openRows(open: readonly OpenChat[] | undefined, groups: readonly Group[], group: Group, host: string | undefined): Session[] {
-  return openUnlisted(open, groups, host).filter((x) => x.g.id === group.id).map(({ o, line: c }) => ({
+  return openUnlisted(open, groups, host).filter((x) => x.g.id === group.id).map(openRow);
+}
+function openRow({ o, line: c }: { o: OpenChat; line: RecentChat | undefined }): Session {
+  return {
     key: c?.key ?? o.key, profileDir: c?.profileDir ?? o.profileDir, sessionId: o.chatId, chatId: o.chatId,
     ...(isAcp(o.profileDir as AgentId) ? { agent: o.profileDir as AgentId } : {}),
     ...(c?.starred ? { starred: true } : {}),
@@ -2007,8 +2010,14 @@ export function openRows(open: readonly OpenChat[] | undefined, groups: readonly
     profile: c?.profile ?? "", kind: "chat", entrypoint: "", state: "idle", reason: "", waitingFor: "", detail: "",
     since: c?.lastActive ?? null, startedAt: null, context: null, model: null, costUsd: null, agents: null, shared: null,
     jobId: null, jobSessionId: null, stopped: c?.stopped ?? null, changes: c?.changes ?? null, review: c?.review ?? null,
-    openCommand: c?.openCommand ?? o.openCommand ?? null, notRunning: true,
-  }));
+    openCommand: c?.openCommand ?? o.openCommand ?? null, notRunning: true, ...(o.closed ? { closed: true } : {}),
+  };
+}
+
+// The row of one of them (openRows') and its account, for its Talpy Chat's own menu; none: an account not shown
+export function openRowOf(o: OpenChat, groups: readonly Group[], host: string | undefined): { session: Session; group: Group } | null {
+  const [x] = openUnlisted([o], groups, host);
+  return x ? { session: openRow(x), group: x.g } : null;
 }
 
 // The chats of host's that Talpy Chat has open and a row of their own lists (openRows), by their chatIdKey, to leave

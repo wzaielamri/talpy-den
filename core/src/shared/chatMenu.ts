@@ -146,12 +146,13 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
 // its own, is cancelled with its turn), through Talpy Chat (chatActs.ts)
 const agentRenameTitle = (name: string) => `Rename…\nTalpy Den keeps the name and shows it in every list. ${name}'s own list doesn't change.`;
 const CONTINUE_CLOSED = "Open the chat first: Talpy Den reads its messages from its agent.";
+const CONTINUE_REOPEN = "Reopen the chat first: Talpy Den reads its messages from its agent."; // (its Talpy Chat's button)
 function agentMenuFacts(f: ChatMenuFacts, s: Session | null, group: Group): ChatMenuFacts {
   const turn = s?.state === "working" || s?.state === "waiting";
   return {
     ...f, keep: "none", kept: null, goOnAt: null, place: "", rename: true, renameTitle: agentRenameTitle(agentNameOf(s ?? group)), share: false, moveAccount: false,
     moveWhy: null, keepOnly: null, moveToClaudeCode: false, remote: null, remoteCan: false, go: [], remove: false,
-    stop: turn ? "Interrupt this chat" : null, continueWith: s ? "" : CONTINUE_CLOSED,
+    stop: turn ? "Interrupt this chat" : null, continueWith: !s ? CONTINUE_CLOSED : s.closed ? CONTINUE_REOPEN : "",
     ...(turn ? { stopTitle: agentStopTitle(agentNameOf(s ?? group), s?.state === "waiting") } : {}),
   };
 }

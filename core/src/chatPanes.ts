@@ -41,7 +41,7 @@ import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, down
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { agentChoices, rowTag } from "./shared/machine";
-import { agentUsageOf, chatRefOf, doingText, duration, findPaneRow, hostLabel, liveOf, modeSwitch, NOT_RUNNING, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
+import { agentUsageOf, chatRefOf, doingText, duration, findPaneRow, hostLabel, liveOf, machineStatus, modeSwitch, NOT_RUNNING, openRowOf, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
 import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
@@ -290,6 +290,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const known = host ? this.agentChatOf({ ...chat, chatId: chat.chatId || chat.sessionId }, host) : null;
     if (!host || !known) return null;
     const { going, opening } = this.opens().open(host, known);
+    if (opening && !going) void opening.then(() => this.openChanged()); // (open now, or not: OpenChat.closed)
     // (a read made before Talpy Den knew the chat's session, by the key of its route-safe id (no record of it, its
     // agent's list not here yet): made again for its panes, so they read the chat, being opened here or open already
     // (another window opened it); told of this window's open first, so its page goes on saying it's opening)
@@ -306,6 +307,13 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       }
     } else if (opening && !going) read?.opening?.(opening);
     return opening ?? null;
+  }
+
+  // Whether the agents' host has another agent's chat open now (at work, idle, stopped, opening): its messages are here
+  agentHas(chat: ChatRef): boolean {
+    const host = this.agents?.();
+    const known = host && this.agentChatOf({ ...chat, chatId: chat.chatId || chat.sessionId }, host);
+    return !!known && (host.chat(known.key)?.state.state ?? "closed") !== "closed";
   }
 
   // Reopen on another agent's chat its page says is closed (a kept tile's, a window's restored): opened as Recent chats
@@ -1515,13 +1523,16 @@ class Pane implements Disposable, ReadPlace {
     return group ? rowTag(group, agentChoices([...(state.status?.groups ?? []), ...state.hosts.flatMap((h) => h.result?.groups ?? [])])) : "";
   }
 
-  // What the ⋯ in its header offers: its row's menu (the account that lists it), else a chat no list shows (bare); a
-  // new chat's has nothing yet
+  // What the ⋯ in its header offers: its row's menu (the account that lists it; one no list has, the Not running row the
+  // dashboard makes of it while it's open: openRows), else bare (a chat of no account shown); a new chat's has nothing yet
   private menuOf(state: ViewState, session: Session | undefined, recent: RecentChat | undefined): PaneChat["menu"] {
     if (this.fresh) return { ...bareMenuFacts(this.chat, state), fresh: true };
     const group = session || recent ? paneGroup(state, this.host, this.chatId, this.chat.profileDir, !this.original) : undefined;
     if (group && session) return chatMenuFacts({ session }, group, this.host || undefined, state);
     if (group && recent) return chatMenuFacts({ recent }, group, this.host || undefined, state);
+    const open = this.openChat;
+    const row = open && openRowOf(open, machineStatus(state, this.host)?.groups ?? [], this.host || undefined);
+    if (row) return chatMenuFacts({ session: row.session }, this.host ? { ...row.group, host: this.host } : row.group, this.host || undefined, state);
     return bareMenuFacts(this.chat, state);
   }
 
@@ -1594,7 +1605,8 @@ class Pane implements Disposable, ReadPlace {
     // (a host's command reopens the chat it opened with: not one it moved on from)
     const reopens = this.host && this.chat.openCommand && (this.chat.chatId || this.chat.sessionId) === this.chatId ? this.chat.openCommand : null;
     return { host: this.host, chatId: this.chatId, key: `${this.chat.profileDir}/${this.chatId}/open`, name: this.chat.name, cwd,
-             cwdShort: this.host ? cwd : tildeFolder(cwd, os.homedir()), profileDir: this.chat.profileDir, ...(reopens ? { openCommand: reopens } : {}) };
+             cwdShort: this.host ? cwd : tildeFolder(cwd, os.homedir()), profileDir: this.chat.profileDir, ...(reopens ? { openCommand: reopens } : {}),
+             ...(this.agentChat && !this.owner.agentHas(this.chat) ? { closed: true } : {}) };
   }
 
   // In the side bar's view (VS Code), which holds one chat: openChanged
