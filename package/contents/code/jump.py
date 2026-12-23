@@ -2102,21 +2102,32 @@ def background_named(commands):
     return f"its background command{'s' if len(commands) > 1 else ''} {words}", "them" if len(commands) > 1 else "it"
 
 
+def background_counted(commands):
+    """The same for go-on.log: how many, never what they are (a command line
+    can hold a password, and the log stays)."""
+    if not commands:
+        return "its background work"
+    return "its background command" if len(commands) == 1 else f"its {len(commands)} background commands"
+
+
 def go_on_waits(cache_root, entry, answer, due, now_ms, out, at=None):
     """A chat's go-on waits for its background commands (td.continue_chat's
     "waits" answer): back in the queue (at: the ids of the tasks before it there), tried again in
     a minute, saying so ("waits": the queue shows it, no error). The first
     time it's said ("notify": a notification) and logged (td.log_go_on)."""
-    what, it = background_named(answer.get("commands") or [])
+    commands = answer.get("commands") or []
+    what, it = background_named(commands)
     ends = answer.get("endsAt") or due + td.GO_ON_WAIT_MS
-    note = f"Waits for {what} to finish before it goes on; {start_time(ends)} it ends {it}"
+
+    def waits(what):
+        return f"waits for {what} to finish before it goes on; {start_time(ends)} it ends {it}"
+    note, chat = "W" + waits(what)[1:], f"“{entry.get('name') or entry['chat'][:8]}”"
     first = not entry.get("waits")
     td.change_queue(cache_root, put_back=dict(entry, startAt=now_ms + 60_000, dueAt=due, waits=note, error=""), after=at)
-    message = f"“{entry.get('name') or entry['chat'][:8]}” " + note[0].lower() + note[1:]
     if first:
-        td.log_go_on(cache_root, message + (f" · {entry['host']}" if entry.get("host") else ""))
+        td.log_go_on(cache_root, f"{chat} {waits(background_counted(commands))}" + (f" · {entry['host']}" if entry.get("host") else ""))
     out.update(waits=note, notify=first)
-    return True, message
+    return True, f"{chat} {waits(what)}"
 
 
 REFUSED_AGAIN_MS = 60_000      # a reply its chat's background service refused is tried again this much later
@@ -2341,12 +2352,12 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
     elif entry.get("chat") and not message:
         return True, ""  # it went on already: nothing to start
     elif entry.get("chat") and "ended" in answer:  # (it waited for its background commands, then ended them)
-        what, _ = background_named(answer.get("ended") or [])
-        message = (f"“{entry.get('name') or entry['chat'][:8]}” "
-                   + ("started now: it ended " if now else "ended ") + what + " and "
-                   + (message[0].lower() + message[1:] if message.startswith("Went on") else "went on: " + message))
-        td.log_go_on(cache_root, message + (f" · {entry['host']}" if entry.get("host") else ""))
-        out.update(ended=answer.get("ended") or [], notify=True)
+        ended = answer.get("ended") or []
+        before = f"“{entry.get('name') or entry['chat'][:8]}” " + ("started now: it ended " if now else "ended ")
+        after = " and " + (message[0].lower() + message[1:] if message.startswith("Went on") else "went on: " + message)
+        message = before + background_named(ended)[0] + after
+        td.log_go_on(cache_root, before + background_counted(ended) + after + (f" · {entry['host']}" if entry.get("host") else ""))
+        out.update(ended=ended, notify=True)
     return ok, message or "Started"
 
 

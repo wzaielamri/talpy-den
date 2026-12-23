@@ -2157,10 +2157,10 @@ class GoOnWaitsTests(TaskFixture):
         later = int(time.time() * 1000) + td.KEEP_TAKE_MS + 60_000
         td.look_after_kept(self.home, self.cache_root(), [], [{"profileKeys": [".claude-work"], "sessions": []}], later)
         self.assertEqual([t["id"] for t in td.load_queue(self.cache_root())], [task["id"]])
-        # said and logged once
+        # said and logged once (the log never has the command: it can hold a password)
         (line,) = self.log_lines()
-        self.assertRegex(line, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  “Fix it” waits for its background command “python3 -m "
-                               r"http.server 8000” to finish before it goes on; (tomorrow )?at \d\d:\d\d it ends it$")
+        self.assertRegex(line, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  “Fix it” waits for its background command "
+                               r"to finish before it goes on; (tomorrow )?at \d\d:\d\d it ends it$")
         again = self.queue("--start-queued", task["id"])
         self.assertEqual((again["ok"], again["notify"], again["waits"]), (True, False, answer["waits"]))
         self.assertEqual(len(self.log_lines()), 1)
@@ -2183,7 +2183,15 @@ class GoOnWaitsTests(TaskFixture):
         self.assertEqual(td.load_queue(self.cache_root()), [])
         self.assertIsNotNone(td.kept_chats(self.cache_root())[0]["wentOnAt"])
         self.assertEqual(len(self.log_lines()), 2)
-        self.assertTrue(self.log_lines()[1].endswith(answer["message"]))
+        self.assertTrue(self.log_lines()[1].endswith("“Fix it” ended its background command and went on in the background on work (1a2b3c4d)"))
+
+    def test_the_log_keeps_a_month(self):
+        now = time.time()
+        for days, text in ((45, "long ago"), (29, "lately"), (0, "now")):
+            td.log_go_on(self.cache_root(), text, now - days * 86400)
+        self.assertEqual([line[21:] for line in self.log_lines()], ["lately", "now"])
+        self.assertEqual([jump.background_counted(c) for c in ([], ["a"], ["a", "b"])],
+                         ["its background work", "its background command", "its 2 background commands"])
 
     def test_start_it_now_ends_what_it_waits_for_at_once_and_says_so(self):
         # Start It Now on a go-on
@@ -2204,7 +2212,8 @@ class GoOnWaitsTests(TaskFixture):
                                                          "work (1a2b3c4d)",
                                   "ended": ["python3 -m http.server 8000"], "notify": True})
         self.assertEqual(td.load_queue(self.cache_root()), [])
-        self.assertTrue(self.log_lines()[-1].endswith(answer["message"]))
+        self.assertTrue(self.log_lines()[-1].endswith("“Fix it” started now: it ended its background command and went on in "
+                                                      "the background on work (1a2b3c4d)"))
         # an SSH host's: it asks the host to end them at once (its clock may be behind)
         self.assertTrue(self.queue("--queue-continue", self.SID, "--profile", ".claude", "--at", str(self.at), "--cwd",
                                    "/srv/app", "--host", "lab", "--name", "Lab chat")["ok"])

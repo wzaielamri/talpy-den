@@ -51,7 +51,8 @@ The folders are `$XDG_CACHE_HOME`, `$XDG_STATE_HOME`, `$XDG_DATA_HOME` and `$XDG
 | `accounts.json` | The accounts you signed out of here, and when | Until you sign in again |
 | `vscode-lookups.json` | Which account VS Code's Claude uses, and whether VS Code has it | Looked up again now and then |
 | `instances.json`, `vscode-active.json`, `vscode-notify.json`, `app-notify.json` | Which windows run, and which of them notifies | While they run |
-| `go-on.log`, `stops.json`, `cleanup-runs.json`, `pictures-tidied` | When chats that waited went on, a Stop was sent, what the cleanup's last runs did, and when the look for old pictures last ran | The last 200 lines; the latest only |
+| `go-on.log` | When chats that waited went on, and what they waited for: the chat's name, its SSH host or container, and how many background commands it had (never what they are) | The last 200 lines; one older than 30 days goes as the next is written |
+| `stops.json`, `cleanup-runs.json`, `pictures-tidied` | When a Stop was sent, what the cleanup's last runs did, and when the look for old pictures last ran | The latest only |
 | `electron/` | The app's Chromium data | Until you delete it |
 
 | In `~/.local/state/talpy-den` | What it holds | How long |

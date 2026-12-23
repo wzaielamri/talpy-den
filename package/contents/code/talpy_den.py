@@ -12750,7 +12750,8 @@ def end_for_handover(home, profiles, chat_id, claude=None):
 # after its time ends them and goes on.
 
 GO_ON_WAIT_MS = 15 * 60_000  # how long a go-on waits for a chat's background commands, then ends them
-GO_ON_LOG_LINES = 200  # cache_dir/go-on.log keeps this many lines
+GO_ON_LOG_LINES = 200  # cache_dir/go-on.log keeps this many lines,
+GO_ON_LOG_DAYS = 30    # none older than this
 
 
 def claude_shell_command(argv):
@@ -12828,12 +12829,15 @@ def end_background_work(home, entry, profile, claude=None):
 
 def log_go_on(cache_root, text, now=None):
     """A dated line in cache_dir/go-on.log, of the go-ons that waited for a
-    chat's background commands (the last GO_ON_LOG_LINES lines are kept)."""
-    stamp = datetime.fromtimestamp(time.time() if now is None else now).strftime("%Y-%m-%d %H:%M:%S")
+    chat's background commands (the last GO_ON_LOG_LINES lines of the last
+    GO_ON_LOG_DAYS days are kept)."""
+    now = time.time() if now is None else now
+    stamp, oldest = (datetime.fromtimestamp(at).strftime("%Y-%m-%d %H:%M:%S") for at in (now, now - GO_ON_LOG_DAYS * 86400))
     path = cache_root / "go-on.log"
     private_dir(cache_root)
     old = (read_plain(path, 4 << 20, link=False) or b"").decode("utf-8", "replace").splitlines()
-    keep = old[-(GO_ON_LOG_LINES - 1):] + [f"{stamp}  {' '.join(text.split())}"]
+    keep = [line for line in old[-(GO_ON_LOG_LINES - 1):] if line[:len(oldest)] >= oldest]
+    keep.append(f"{stamp}  {' '.join(text.split())}")
     try:
         write_atomic(path, ("\n".join(keep) + "\n").encode("utf-8", "replace"), 0o600)
     except OSError:
