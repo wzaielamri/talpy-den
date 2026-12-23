@@ -1,5 +1,7 @@
 # Sharing chats between Claude accounts
 
+This page is about Claude Code's chats and accounts. To go on with another agent instead, use **Continue With…**, which any agent's chat has ([Coding agents](agents.md#continue-with-another-agent)).
+
 With two or more Claude accounts on this computer (say `~/.claude` and `~/.claude-work`), a finished chat can move between them. In VS Code and the app, open its ⋯ menu (or one of your recent chats'), or click a shared chat's *Shared* tag, and choose **Share or Move to Another Account…**:
 
 - **Move to work:** shares the chat with that account, which it goes on with from then on. The quick way on when one account hits its limit. The account with the most room is first, each with the limit it has used the most of (*5h limit 40% used*); one whose limit is reached and one that isn't signed in are last.
