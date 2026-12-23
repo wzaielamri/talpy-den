@@ -1,12 +1,13 @@
 // One coding agent's chat as the core keeps it, in memory: its state built from the agent's session/update
 // notifications (version-neutral: an update is an upsert by id, as ACP v2 has them), your messages, and how each turn
 // ended. items.ts makes Talpy Chat's items of it.
-// - Bounded: the newest MAX_ENTRIES entries (once older ones are dropped, a note first says so; a dropped step leaves
-//   `tools`, and its later updates are ignored), each text cut at MAX_TEXT with "… (cut)" (a name, a path or a line
-//   at LINE_CHARS, a kind at KIND_CHARS), each list to MAX_LIST, a step's raw input kept as it came only while its
-//   JSON fits in MAX_TEXT, all of a step's changes in STEP_DIFF_CHARS, the config options in OPTIONS_CHARS and the
-//   commands in COMMANDS_CHARS. An id of the agent's longer than ID_CHARS is left out, with what it names. An update
-//   costs little: a chunk goes on the last entry or starts one, a step is found by its id, nothing walks the entries.
+// - Bounded: the newest MAX_ENTRIES entries, CHAT_CHARS of them together (once older ones are dropped, a note first
+//   says so; a dropped step leaves `tools`, and its later updates are ignored), each text cut at MAX_TEXT with
+//   "… (cut)" (a name, a path or a line at LINE_CHARS, a kind at KIND_CHARS), each list to MAX_LIST, a step's raw
+//   input kept as it came only while its JSON fits in MAX_TEXT, all of a step's changes in STEP_DIFF_CHARS, the config
+//   options in OPTIONS_CHARS and the commands in COMMANDS_CHARS. An id of the agent's longer than ID_CHARS is left
+//   out, with what it names. An update costs little: a chunk goes on the last entry or starts one, a step is found by
+//   its id, nothing walks the entries (what they hold together is counted as they change).
 // - The agent's words, titles and paths are kept as plain text, as it sent them: nothing here reads them as HTML.
 // - A chunk goes on the last entry while it's the same message: the same messageId, or none on either (thinking
 //   after a reply's text starts the next reply, so the chat reads in order). Another messageId, or anything else
@@ -59,6 +60,7 @@ export interface AcpToolCall {
   diffs: AcpDiff[];
   moreDiffs?: number; // how many more changes its content had, past MAX_LIST: not kept
   locations: { path: string; line?: number }[];
+  chars: number; // of all of it (stepChars), in its chat's
 }
 
 // messageId: the agent's id of the message the chunks came with, null when it sent none; your own message from
@@ -85,7 +87,8 @@ export interface AcpChatState {
   ended: acp.StopReason | "error" | null; // how its last turn ended (turnEnded; null: one at work, none yet, or an ask of no turn since)
   entries: AcpEntry[];
   tools: Map<string, AcpToolCall>;
-  droppedTools: Set<string>; // the steps whose entries were dropped (the newest MAX_ENTRIES): their updates are ignored
+  droppedTools: Set<string>; // the steps whose entries were dropped (makeRoom): their updates are ignored
+  chars: number; // of its entries (but the note on earlier ones) and their steps together: CHAT_CHARS at most
   plan: { content: string; status: string }[];
   commands: { name: string; description: string; hint?: string }[];
   mode: string | null;
@@ -99,6 +102,9 @@ export interface AcpChatState {
 }
 
 export const MAX_ENTRIES = 2000, MAX_TEXT = 64 * 1024;
+// Of a chat's entries and steps together: each is bounded, but 2000 of the largest would fill the core's memory, and
+// every agent's chats there would end with it
+export const CHAT_CHARS = 1024 * MAX_TEXT;
 export const CUT = "… (cut)";
 export const EARLIER = "Earlier messages aren't kept here.";
 export const CONTEXT = 3; // lines around a change
@@ -146,6 +152,7 @@ export function newChatState(sessionId: string, cwd: string, now: number): AcpCh
     entries: [],
     tools: new Map(),
     droppedTools: new Set(),
+    chars: 0,
     plan: [],
     commands: [],
     mode: null,
@@ -385,14 +392,26 @@ function append(a: string, b: string): string {
   return a.length + b.length <= MAX_TEXT ? a + b : cut(a + b);
 }
 
-// An entry at the end, the oldest dropped past MAX_ENTRIES (their steps with them, remembered), the note first
+// An entry at the end (a step's counts as its step is filled in: step)
 function push(s: AcpChatState, e: AcpEntry): void {
-  const list = s.entries;
-  list.push(e);
+  s.entries.push(e);
   s.apart = false;
-  if (list.length <= MAX_ENTRIES) return;
+  s.chars += entryChars(s, e);
+  makeRoom(s);
+}
+
+// The oldest entries dropped past MAX_ENTRIES or CHAT_CHARS (their steps with them, remembered), never the newest; the
+// note first
+function makeRoom(s: AcpChatState): void {
+  if (s.entries.length <= MAX_ENTRIES && s.chars <= CHAT_CHARS) return;
+  const list = s.entries;
   const noted = list[0].kind === "note" && list[0].id === EARLIER_ID;
-  const gone = list.splice(noted ? 1 : 0, list.length - MAX_ENTRIES + (noted ? 0 : 1));
+  const from = noted ? 1 : 0;
+  const most = MAX_ENTRIES - 1; // (beside the note)
+  let to = from;
+  while (to < list.length - 1 && (list.length - to > most || s.chars > CHAT_CHARS)) s.chars -= entryChars(s, list[to++]);
+  if (to === from) return;
+  const gone = list.splice(from, to - from);
   for (const g of gone) {
     if (g.kind !== "tool") continue;
     s.tools.delete(g.id);
@@ -400,6 +419,48 @@ function push(s: AcpChatState, e: AcpEntry): void {
     if (s.droppedTools.size > MAX_ENTRIES) s.droppedTools.delete(s.droppedTools.values().next().value!);
   }
   if (!noted) list.unshift({ kind: "note", id: EARLIER_ID, text: EARLIER, at: gone[0].at });
+}
+
+// An entry's characters, its step's too
+function entryChars(s: AcpChatState, e: AcpEntry): number {
+  switch (e.kind) {
+    case "tool":
+      return s.tools.get(e.id)?.chars ?? 0;
+    case "reply":
+      return e.text.length + e.thinking.length;
+    case "form":
+      return e.said.length + e.answer.length + valueChars(e.questions);
+    default:
+      return e.text.length;
+  }
+}
+
+function stepChars(t: AcpToolCall): number {
+  return t.title.length + t.output.length + valueChars(t.input) + valueChars(t.locations)
+    + t.diffs.reduce((n, d) => n + d.path.length + (d.oldText?.length ?? 0) + d.newText.length, 0);
+}
+
+// The characters of a JSON value's texts and names, with what an object or a list costs besides (a list of empty ones
+// takes far more memory than its JSON has characters)
+const OBJECT_CHARS = 32;
+function valueChars(value: unknown): number {
+  let n = 0;
+  const left = [value];
+  while (left.length) {
+    const v = left.pop();
+    if (typeof v === "string") n += v.length;
+    else if (Array.isArray(v)) {
+      n += OBJECT_CHARS + v.length;
+      for (const x of v) left.push(x);
+    } else if (v !== null && typeof v === "object") {
+      n += OBJECT_CHARS;
+      for (const [k, x] of Object.entries(v)) {
+        n += k.length;
+        left.push(x);
+      }
+    }
+  }
+  return n;
 }
 
 // A chunk's words: its text; a link or a resource by its address; a picture or a sound adds none
@@ -429,7 +490,7 @@ function said(s: AcpChatState, as: "you" | "reply" | "thinking", u: acp.ContentC
         return;
       }
     }
-    if (last?.kind === "you" && last.messageId === messageId) last.text = append(last.text, text);
+    if (last?.kind === "you" && last.messageId === messageId) grown(s, last, () => (last.text = append(last.text, text)));
     else push(s, { kind: "you", id: nextId(), text: cut(text), at: now, messageId });
     return;
   }
@@ -438,8 +499,16 @@ function said(s: AcpChatState, as: "you" | "reply" | "thinking", u: acp.ContentC
     r = { kind: "reply", id: nextId(), text: "", thinking: "", at: now, messageId };
     push(s, r);
   }
-  if (as === "reply") r.text = append(r.text, text);
-  else r.thinking = append(r.thinking, text);
+  const reply = r;
+  grown(s, reply, () => (as === "reply" ? (reply.text = append(reply.text, text)) : (reply.thinking = append(reply.thinking, text))));
+}
+
+// An entry that takes more words, counted in the chat's
+function grown(s: AcpChatState, e: AcpEntry, grow: () => void): void {
+  const was = entryChars(s, e);
+  grow();
+  s.chars += entryChars(s, e) - was;
+  makeRoom(s);
 }
 
 function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number): void {
@@ -447,7 +516,7 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
   let t = s.tools.get(u.toolCallId);
   if (!t) {
     if (s.droppedTools.has(u.toolCallId)) return; // (its entry was dropped: it doesn't come back nameless at the end)
-    t = { id: u.toolCallId, title: "", kind: "other", status: "pending", output: "", diffs: [], locations: [] };
+    t = { id: u.toolCallId, title: "", kind: "other", status: "pending", output: "", diffs: [], locations: [], chars: 0 };
     s.tools.set(t.id, t);
     push(s, { kind: "tool", id: t.id, at: now });
   }
@@ -484,6 +553,10 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
       else delete t.moreDiffs;
     }
   }
+  const was = t.chars;
+  t.chars = stepChars(t);
+  s.chars += t.chars - was;
+  makeRoom(s);
 }
 
 // A change as kept: whole while both its sides fit in MAX_TEXT and in what's left of the step's budget (left); else

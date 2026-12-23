@@ -22,7 +22,7 @@ import { posix } from "node:path";
 import { structuredPatch } from "diff";
 import { showLines } from "../../shared/model";
 import type { PaneItem } from "../../shared/pane";
-import { CONTEXT, cut, differing, type AcpChatState, type AcpDiff, type AcpToolCall } from "./chat";
+import { CONTEXT, cut, differing, LINE_CHARS, type AcpChatState, type AcpDiff, type AcpToolCall } from "./chat";
 import { toolKey } from "./ids";
 
 export { toolKey };
@@ -148,9 +148,10 @@ export interface ReviewedFile {
   notShown?: number;
 }
 
-// (its title, the line you read before you allow it: what reorders, hides or blanks out text written out, showLines)
+// (its title, the line you read before you allow it: what reorders, hides or blanks out text written out, showLines;
+// cut as every name is, before and after that, as each redraw makes it again: an ask about it has it whole)
 function toolItem(t: AcpToolCall, cwd: string, at: number): PaneItem {
-  const title = showLines(t.title);
+  const title = cut(showLines(cut(t.title, LINE_CHARS)), LINE_CHARS);
   const it: PaneItem = {
     kind: "tool",
     key: toolKey(t.id),

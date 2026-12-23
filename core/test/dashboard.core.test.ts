@@ -1255,7 +1255,7 @@ test("an agent's chat and one of Claude's changing the same files: both rows say
   priv.hosts.set("lab", lab(null));
   const agents = new StubAgents();
   const step = (c: AcpChatView, id: string, path: string, kind = "edit"): AcpChatView => {
-    c.state.tools.set(id, { id, title: "Edit", kind, status: "completed", output: "", diffs: [], locations: [{ path }] });
+    c.state.tools.set(id, { id, title: "Edit", kind, status: "completed", output: "", diffs: [], locations: [{ path }], chars: 0 });
     return c;
   };
   agents.list = [agentChat("g1", "working"), step(agentChat("g2", "idle"), "t0", "/work/api/src/x.ts", "read"), agentChat("l1", "working", machineOf("lab"))];
