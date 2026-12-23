@@ -20,6 +20,8 @@ spec.loader.exec_module(cleanup)
 td = cleanup.td
 
 DAY = 86400
+AGENTS_FOLDERS = ("CODEX_HOME", "CODEX_SQLITE_HOME", "GEMINI_CLI_HOME", "COPILOT_HOME", "GOOSE_PATH_ROOT", "KIMI_CODE_HOME", "VIBE_HOME",
+                  "OPENCODE_DB", "PI_CODING_AGENT_DIR", "PI_CODING_AGENT_SESSION_DIR", "QWEN_HOME", "QWEN_RUNTIME_DIR")
 A, B, S, L, Q, K, D, X = ("aaaaaaaa-0000-4000-8000-00000000000%d" % i for i in range(8))
 
 
@@ -40,8 +42,10 @@ class Home(unittest.TestCase):
         self.home = Path(self.tmp.name) / "home"
         env = {"HOME": str(self.home), "XDG_CACHE_HOME": str(self.home / ".cache"),
                "XDG_STATE_HOME": str(self.home / ".local/state"), "XDG_DATA_HOME": str(self.home / ".local/share")}
-        saved = {k: os.environ.get(k) for k in env}
+        saved = {k: os.environ.get(k) for k in [*env, *AGENTS_FOLDERS]}
         os.environ.update(env)
+        for k in AGENTS_FOLDERS:
+            os.environ.pop(k, None)
         self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
                                  for k, v in saved.items()])
         self.cache = td.cache_dir(self.home)
@@ -358,7 +362,7 @@ class ChatTests(Home):
         finally:
             os.umask(mask)
         swept.assert_not_called()
-        self.assertEqual(json.loads(out.getvalue()), {"ok": True, "mode": "talpy", "days": 12, "pending": False,
+        self.assertEqual(json.loads(out.getvalue()), {"ok": True, "mode": "talpy", "days": 12, "every": False, "pending": False,
                                                       "maxDays": cleanup.MAX_DAYS})
 
     def test_claudes_own_cleanup_deletes_nothing_of_ours(self):
@@ -672,7 +676,7 @@ class HostsTests(Home):
         self.assertEqual((host, args[:-1]), ("lab", ["--place", "21", "--keep-chats", A, "--keep-plans", "my-plan", "--cleanup-note"]))
         note = json.loads(args[-1])   # (what stays there for the other computers' runs)
         self.assertEqual((note["chats"], note["plans"]), ([A], ["my-plan"]))
-        self.assertEqual(asked.call_args[1], {"name": "cleanup.py", "also": ("accounts.py", "sharing.py"), "timeout": 600})
+        self.assertEqual(asked.call_args[1], {"name": "cleanup.py", "also": ("accounts.py", "sharing.py", "stores.py"), "timeout": 600})
 
     def test_a_hosts_deleted_chats_take_their_bookmarks_kept_here_along(self):
         import remote

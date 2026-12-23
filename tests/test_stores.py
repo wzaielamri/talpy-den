@@ -1,0 +1,489 @@
+"""The other coding agents' chats (stores.py, and cleanup.py's --stored, --others, --free, --delete-chats): made-up homes
+with each agent's files as its real program writes them."""
+import claude_guard  # noqa: F401  (first: no test runs the real claude)
+import contextlib
+import io
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+from unittest import mock
+
+from test_cleanup import DAY, Home, cleanup, td
+from test_remote import FakeSSH  # (a stand-in ssh: runs the command here, in a made-up home)
+
+stores = cleanup.stores
+OLD, NEW = 40, 2  # days
+
+
+def answer(*args):
+    """cleanup.py's answer to args."""
+    out = io.StringIO()
+    with mock.patch.object(sys, "stdout", out):
+        cleanup.main(list(args))
+    return json.loads(out.getvalue())
+
+
+def uid(n):
+    return "0a000000-0000-4000-8000-%012x" % n
+
+
+class Agents(Home):
+    """A home with each agent's chats: old ones, one that's new, and what must not be taken for a chat."""
+
+    def setUp(self):
+        super().setUp()
+        self.looks = mock.patch.object(stores, "processes", return_value=[])
+        self.processes = self.looks.start()
+        self.addCleanup(lambda: self.looks.stop())
+
+    def put(self, rel, text="{}", days=OLD):
+        path = self.home / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text if isinstance(text, str) else json.dumps(text))
+        t = self.now - days * DAY
+        os.utime(str(path), (t, t))
+        return path
+
+    def iso(self, days):
+        return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(self.now - days * DAY))
+
+    def gemini(self, n, days=OLD, project="shop", kind="main", said="hi", name="session-2026-01-01T10-00-%s.jsonl"):
+        lines = [{"sessionId": uid(n), "kind": kind, "startTime": self.iso(days), "lastUpdated": self.iso(days)},
+                 {"type": "user", "content": [{"text": "<session_context>\nThis is the Gemini CLI."}]}, {"$set": {"lastUpdated": self.iso(days)}}]
+        lines += [{"type": "user", "content": [{"text": said}]}] if said else []
+        self.put(".gemini/tmp/%s/.project_root" % project, "/w/" + (project if len(project) < 64 else "shop"))
+        # (a name has the first 8 of the id: the last ones tell these apart)
+        return self.put(".gemini/tmp/%s/chats/%s" % (project, name % uid(n)[-8:]), "\n".join(json.dumps(x) for x in lines) + "\n", days)
+
+    def codex(self, n, days=OLD, top="sessions/2026/01/01", second="", source="cli"):
+        said = {"type": "session_meta", "payload": {"id": uid(n), "cwd": "/w/shop", "source": source}}
+        return self.put(".codex/%s/rollout-2026-01-01T10-00-00-%s%s.jsonl" % (top, uid(n), second), json.dumps(said) + "\n", days)
+
+    def pi(self, n, days=OLD):
+        said = {"type": "session", "id": uid(n), "cwd": "/w/shop", "timestamp": self.iso(days)}
+        return self.put(".pi/agent/sessions/--w-shop--/2026-01-01T10-00-00-000Z_%s.jsonl" % uid(n), json.dumps(said) + "\n", days)
+
+    def qwen(self, n, days=OLD, place="chats"):
+        return self.put(".qwen/projects/-w-shop/%s/%s.jsonl" % (place, uid(n)), json.dumps({"sessionId": uid(n), "cwd": "/w/shop"}) + "\n", days)
+
+    def kimi(self, n, days=OLD, **state):
+        return self.put(".kimi-code/sessions/wd_shop/session_%s/state.json" % uid(n), dict({"cwd": "/w/shop"}, **state), days)
+
+    def vibe(self, n, days=OLD, folder=None, **meta):
+        said = dict({"session_id": uid(n), "bumped_at": self.iso(days), "environment": {"working_directory": "/w/shop"}, "loops": []}, **meta)
+        return self.put(".vibe/logs/session/%s/meta.json" % (folder or "unified/" + uid(n)), said, days)
+
+    def opencode(self, rows, table="session_v2"):
+        path = self.home / ".local/share/opencode/opencode.db"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        more = ", time_viewed integer, time_busy integer, time_idle integer" if table == "session_v2" else ""
+        with contextlib.closing(sqlite3.connect(str(path))) as db:
+            db.execute("create table %s (id text, parent_id text, directory text, time_updated integer%s)" % (table, more))
+            for r in rows:
+                db.execute("insert into %s values (%s)" % (table, ",".join("?" * len(r))), r)
+            db.commit()
+        return path
+
+    def ago(self, days):
+        return int((self.now - days * DAY) * 1000)
+
+    def store(self, agent):
+        return stores.store_of(agent, self.home)
+
+    def ids(self, agent):
+        s = self.store(agent)
+        return sorted(stores.session_of(s, c) for c in s.chats)
+
+    def old(self, agent, keep=()):
+        s = self.store(agent)
+        go, stay = stores.old(s, self.now - 30 * DAY, set(keep))
+        return sorted(stores.session_of(s, c) for c in go), {stores.session_of(s, c): why for c, why in stay}
+
+    command = staticmethod(answer)
+
+
+class CountTests(Agents):
+    def test_codex(self):
+        self.codex(1)
+        self.codex(1, days=NEW, second="_" + uid(9))  # (reverted: the same chat goes on in a second file)
+        self.codex(2, top="archived_sessions")
+        self.codex(3)
+        self.codex(4, source={"subagent": "review"})  # (no database says so)
+        self.put(".codex/sessions/2026/01/01/notes.jsonl")
+        with contextlib.closing(sqlite3.connect(str(self.home / ".codex/state_5.sqlite"))) as db:
+            db.execute("create table threads (id text, updated_at integer, source text, agent_path text)")
+            db.execute("insert into threads values (?, ?, '{\"subagent\":\"x\"}', null)", (uid(3), 1))
+            db.execute("insert into threads values (?, ?, 'cli', null)", (uid(2), int(self.now - 5 * DAY)))
+            db.commit()
+        self.assertEqual(self.ids("codex-acp"), [uid(1), uid(2), uid(4)])
+        self.assertEqual(self.old("codex-acp"), ([], {uid(4): "unread"}))  # (1 and 2 were used since: its file, its database)
+
+    def test_gemini(self):
+        a = self.gemini(1)
+        again = self.gemini(1, project="0f" * 32)  # (as an older version named the project's folder)
+        self.gemini(2, kind="subagent")
+        empty = self.gemini(3, said="")
+        self.gemini(4, name="session-2026-01-01T10-00-%s.json")
+        rest = [self.put(".gemini/tmp/shop/logs/session-%s.jsonl" % uid(1), "x" * 10),
+                self.put(".gemini/tmp/shop/tool-outputs/session-%s/out.txt" % uid(1), "x" * 20),
+                self.put(".gemini/tmp/shop/chats/%s/sub1.jsonl" % uid(1), "x" * 30),
+                self.put(".gemini/tmp/shop/logs/session-sub1.jsonl", "x" * 40)]
+        s = self.store("gemini")
+        self.assertEqual([c.id for c in s.loose], [uid(3)])
+        self.assertEqual(len(s.chats), 2)
+        one = next(c for c in s.chats if c.id == uid(1))
+        self.assertEqual(one.size, a.stat().st_size + again.stat().st_size + 100)
+        self.assertEqual(stores.folder_of(s, one), "/w/shop")
+        r = cleanup.delete_chats(self.home, self.cache, "gemini", 30, None, set(), set())
+        self.assertEqual((sorted(r["gone"]), r["chats"], r["why"]), ([uid(1), uid(4)], 2, {}))
+        self.assertFalse(any(p.exists() for p in [a, again, empty] + rest))
+
+    def test_the_folders_that_are_no_chats(self):
+        self.kimi(1)
+        self.put(".kimi-code/sessions/.index-dirty/session_x.1", "")
+        self.kimi(2, updatedAt=self.ago(NEW))  # (its own word: used since)
+        self.kimi(3)
+        self.put(".kimi-code/sessions/wd_shop/session_%s/cron/tasks/one.json" % uid(3))
+        self.assertEqual(self.old("kimi-code"), (["session_" + uid(1)], {"session_" + uid(3): "schedule"}))
+        self.vibe(1)
+        self.vibe(2, folder="session_20260101_100000_0a000000", days=OLD)
+        self.vibe(3, pinned_at=self.iso(50))
+        self.vibe(4, loops=[{"every": "1h"}])
+        self.vibe(5, bumped_at=self.iso(NEW))
+        self.put(".vibe/logs/session/unified/child-1/log.jsonl")
+        self.put(".vibe/logs/session/plugins/data/x/meta.json")
+        self.assertEqual(self.old("mistral-vibe"), ([uid(1), uid(2)], {uid(3): "pinned", uid(4): "schedule"}))
+        self.assertEqual(len(self.store("mistral-vibe").chats), 5)
+        self.qwen(1)
+        self.qwen(2, place="chats/archive")
+        self.put(".qwen/projects/-w-shop/chats/%s.title.json" % uid(1), "x" * 7)
+        self.put(".qwen/file-history/%s/a.txt" % uid(1), "x" * 5)
+        self.put(".qwen/projects/-w-shop/chats/%s.title.json" % uid(3))  # (its chat is gone)
+        s = self.store("qwen-code")
+        self.assertEqual(self.ids("qwen-code"), [uid(1), uid(2)])
+        self.assertEqual(s.size, sum(size for size in (c.size for c in s.chats)))
+        self.assertEqual(sorted(c.size - os.path.getsize(c.files[0]) for c in s.chats), [0, 12])
+        self.put(".copilot/session-state/%s/events.jsonl" % uid(1), "x")
+        self.put(".copilot/session-state/%s/plan.md" % uid(2), "x")
+        self.assertEqual(self.ids("github-copilot-cli"), [uid(1)])
+
+    def test_databases_are_read_and_left_as_they_were(self):
+        t = self.ago(OLD)
+        path = self.opencode([("ses_a", None, "/w", t, None, t, t), ("ses_sub", "ses_a", "/w", t, None, t, t),
+                              ("ses_seen", None, "/w", t, self.ago(NEW), t, t), ("ses_busy", None, "/w", t, None, t + 5, t)])
+        self.assertEqual(self.old("opencode"), (["ses_a"], {"ses_busy": "work"}))
+        self.assertEqual((len(self.store("opencode").chats), self.store("opencode").size), (3, path.stat().st_size))
+        sessions = self.home / ".local/share/goose/sessions"
+        sessions.mkdir(parents=True)
+        with contextlib.closing(sqlite3.connect(str(sessions / "sessions.db"))) as db:
+            db.execute("create table sessions (id text, session_type text)")
+            db.execute("create table messages (session_id text, created_timestamp integer)")
+            for chat, kind, days in (("1", "user", OLD), ("2", "acp", NEW), ("3", "sub_agent", OLD), ("4", "user", None)):
+                db.execute("insert into sessions values (?, ?)", (chat, kind))
+                if days:
+                    db.execute("insert into messages values (?, ?)", (chat, int(self.now - days * DAY)))
+            db.commit()
+        self.assertEqual((self.ids("goose"), self.old("goose")), (["1", "2"], (["1"], {})))
+        self.assertEqual(sorted(os.listdir(str(sessions))) + sorted(os.listdir(str(path.parent))), ["sessions.db", "opencode.db"])
+
+    def test_opencode_1_is_counted_and_cant_be_deleted_from(self):
+        self.opencode([("ses_a", None, "/w", self.ago(OLD))], table="session")
+        self.assertEqual(self.ids("opencode"), ["ses_a"])
+        row = next(r for r in self.command("--stored")["rows"] if r["agent"] == "opencode")
+        self.assertEqual((row["chats"], row["cant"], row["database"]), (1, "old", True))
+
+    def test_what_cant_be_read_is_said(self):
+        bad = self.put(".local/share/goose/sessions/sessions.db", "not a database at all, only some text")
+        self.assertIn("sessions.db", self.store("goose").unread)
+        os.unlink(str(bad))
+        self.assertIsNone(self.store("goose"))
+        self.pi(1)
+        self.put(".pi/agent/settings.json", '{"sessionDir": "sessions-here"}')
+        self.assertIn("depends on where", self.store("pi-acp").unread)
+        self.put(".pi/agent/settings.json", '{not json')
+        self.assertIn("settings.json", self.store("pi-acp").unread)
+        rows = {r["agent"]: r for r in self.command("--stored")["rows"]}
+        self.assertTrue(rows["pi-acp"]["unread"])
+        if os.getuid():  # (root may read them all)
+            self.codex(1)
+            folder = self.home / ".codex/sessions/2026"
+            os.chmod(str(folder), 0)
+            self.addCleanup(os.chmod, str(folder), 0o700)
+            self.assertTrue(self.store("codex-acp").unread)
+
+    def test_their_folders_as_their_variables_and_settings_move_them(self):
+        moved = str(self.home / "moved")
+        with mock.patch.dict(os.environ, {"CODEX_HOME": moved, "KIMI_CODE_HOME": "~/k"}):
+            self.assertEqual(stores.WHERE["codex-acp"](str(self.home), os.environ), moved)
+            self.assertEqual(stores.WHERE["kimi-code"](str(self.home), os.environ), str(self.home / "k"))
+        self.put(".vibe/config.toml", 'x = 1\n[session_logging]\nenabled = true\nsave_dir = "~/v"\n[other]\nsave_dir = "/no"\n')
+        self.put(".qwen/settings.json", '{\n  // where\n  "advanced": {"runtimeOutputDir": "/data//q",},\n}\n')
+        self.put(".pi/agent/settings.json", {"sessionDir": "/data/pi"})
+        for agent, where in (("mistral-vibe", str(self.home / "v")), ("qwen-code", "/data//q"), ("pi-acp", "/data/pi")):
+            self.assertEqual(stores.WHERE[agent](str(self.home), os.environ), where)
+
+    def test_the_pages_rows_and_what_a_limit_deletes(self):
+        self.gemini(1), self.gemini(2, days=NEW), self.gemini(3)
+        self.kimi(1), self.vibe(1, created_worktree={"path": "/w/x"})
+        self.opencode([("ses_a", None, "/w", self.ago(OLD), None, None, None)])
+        td.change_stars(self.cache, "chats", "acp:gemini|" + uid(3))
+        td.change_stars(self.cache, "chats", "acp:server-0123456789abcdef|ses_a")  # (a model server's: OpenCode's own chats)
+        r = self.command("--stored", "--days", "30")
+        rows = [x for x in r["rows"] if x["agent"] != "claude"]
+        self.assertEqual([(x["name"], x["chats"], x.get("cant")) for x in rows],
+                         [("Gemini CLI", 3, None), ("Kimi Code", 1, "ask"), ("Mistral Vibe", 1, "ask"), ("OpenCode", 1, "ask")])
+        others = {o["agent"]: o for o in r["unused"][0]["others"]}
+        self.assertEqual({a: (o["chats"], o["kept"]) for a, o in others.items()},
+                         {"gemini": (1, 1), "kimi-code": (1, 0), "mistral-vibe": (1, 0), "opencode": (0, 1)})
+        self.assertEqual(others["mistral-vibe"]["worktrees"], 1)
+        self.assertEqual(r["unused"][0]["chats"], 0)  # (Claude's own)
+
+
+class RunsTests(Agents):
+    """Which chats stay while an agent runs that Talpy Den didn't start."""
+
+    def runs(self, *words, agent="pi-acp", cwd="/w/shop", own=(), **more):
+        folder = self.home / "proc" / str(len(os.listdir(str(self.home))))
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "environ").write_text("HOME=" + more.get("home", str(self.home)))
+        for name, to in (("cwd", cwd), ("root", "/")):
+            with contextlib.suppress(FileExistsError):
+                (folder / name).symlink_to(to)
+        p = stores.Process(more.get("pid", 4242), more.get("parent", 1), more.get("group", 4242), list(words), more.get("exe", ""), str(folder))
+        self.processes.return_value = [p]
+        s = self.store(agent)
+        now = stores.Open(s, self.home, own)
+        return {stores.session_of(s, c): now.has(s, c) for c in s.chats}
+
+    def test_pi_keeps_every_chat(self):
+        self.pi(1)
+        self.assertEqual(self.runs("pi"), {uid(1): "running"})
+        self.assertEqual(self.runs("node", "--no-warnings", "/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js"), {uid(1): "running"})
+        self.assertEqual(self.runs("sh", "-c", "pi"), {uid(1): ""})
+        self.assertEqual(self.runs("pi", own=("4242",)), {uid(1): ""})  # (Talpy Den's own)
+        self.assertEqual(self.runs("pi", parent=77, own=("77",)), {uid(1): ""})  # (pi-acp starts pi)
+        self.assertEqual(self.runs("pi", home=str(self.home / "elsewhere")), {uid(1): ""})  # (its chats are others)
+        self.processes.return_value = None
+        s = self.store("pi-acp")
+        self.assertEqual(stores.Open(s, self.home).has(s, s.chats[0]), "unsure")
+
+    def test_gemini_keeps_its_folders(self):
+        self.gemini(1), self.gemini(2, project="api")
+        self.assertEqual(self.runs("node", "/usr/bin/gemini", agent="gemini"), {uid(1): "open", uid(2): ""})
+        self.assertEqual(self.runs("/usr/bin/env", "node", "/usr/bin/gemini", agent="gemini"), {uid(1): "open", uid(2): ""})
+        self.assertEqual(self.runs("node", "/usr/bin/gemini", "--acp", agent="gemini"), {uid(1): "running", uid(2): "running"})
+
+    def test_opencodes_background_server_keeps_none(self):
+        self.opencode([("ses_a", None, "/w", self.ago(OLD), None, None, None)])
+        self.assertEqual(self.runs("/usr/bin/opencode", "serve", "--service", agent="opencode"), {"ses_a": ""})
+        self.assertEqual(self.runs("/usr/bin/opencode", agent="opencode"), {"ses_a": "running"})
+
+    def test_qwen_says_which(self):
+        self.qwen(1), self.qwen(2)
+        self.put(".qwen/sessions/%d.json" % os.getpid(), {"pid": os.getpid(), "sessionId": uid(1)})
+        self.assertEqual(self.runs("node", "/usr/bin/qwen", agent="qwen-code", pid=os.getpid()), {uid(1): "open", uid(2): ""})
+        self.assertEqual(self.runs("node", "/usr/bin/qwen", "--acp", agent="qwen-code"), {uid(1): "running", uid(2): "running"})
+
+    def test_a_real_process(self):
+        self.pi(1)
+        program = self.home / "bin/pi"
+        program.parent.mkdir()
+        shutil.copy(shutil.which("sleep"), str(program))
+        self.looks.stop()
+        with subprocess.Popen([str(program), "60"], cwd=str(self.home), env=dict(os.environ)) as p:
+            try:
+                time.sleep(0.05)  # (its program is in place once it's exec'd)
+                s = self.store("pi-acp")
+                self.assertEqual(stores.Open(s, self.home).why, "running")
+                self.assertEqual(stores.Open(s, self.home, [str(p.pid)]).why, "")
+            finally:
+                p.kill()
+                self.looks.start()
+
+
+class DeleteTests(Agents):
+    def test_pis_chats(self):
+        a, b, c = self.pi(1), self.pi(2, days=NEW), self.pi(3)
+        td.change_stars(self.cache, "chats", "acp:pi-acp|" + uid(3))
+        r = self.command("--delete-chats", "pi-acp", "--days", "30")
+        self.assertEqual((r["chats"], r["gone"], r["more"], r["bytes"] > 0), (1, [uid(1)], False, True))
+        self.assertEqual([p.exists() for p in (a, b, c)], [False, True, True])
+        # (one you delete yourself: starred, its star goes too)
+        self.assertEqual(self.command("--delete-chats", "pi-acp", "--chats", uid(3))["gone"], [uid(3)])
+        self.assertEqual((c.exists(), td.load_stars(self.cache)["chats"]), (False, []))
+
+    def test_what_stays_as_it_goes(self):
+        """Looked at again right before: one opened in Talpy Den, one used since, a list of what's kept that can't be read."""
+        a, b = self.pi(1), self.pi(2)
+        self.assertEqual(self.command("--delete-chats", "pi-acp", "--days", "30", "--open", uid(1))["gone"], [uid(2)])
+        self.assertTrue(a.exists())
+        s, found, look = cleanup.chosen(self.home, self.cache, "pi-acp", 30, None, set(), set())
+        os.utime(str(a))
+        self.assertEqual(look.why(found[0]), "used")
+        os.utime(str(a), (1, 1))
+        state = td.state_dir(self.cache)
+        (state / "stars.json").write_text("{")
+        r = self.command("--delete-chats", "pi-acp", "--days", "30")
+        self.assertEqual((r["ok"], a.exists()), (False, True))
+        self.assertIn("stars.json", r["message"])
+        os.unlink(str(state / "stars.json"))
+        (state / "cleanup-kept").mkdir(parents=True)
+        (state / "cleanup-kept" / ("a" * 32 + ".json")).write_text(json.dumps({"at": 1, "chats": ["acp:pi-acp|" + uid(1)], "plans": []}))
+        self.assertEqual(self.command("--delete-chats", "pi-acp", "--days", "30")["gone"], [])  # (another computer's star)
+
+    def codex_program(self, script, version="0.180.0"):
+        path = self.home / "bin/codex"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text('#!/bin/sh\n[ "$1" = --version ] && { echo "codex-cli %s"; exit; }\n%s\n' % (version, script))
+        path.chmod(0o755)
+        patch = mock.patch.dict(os.environ, {"PATH": str(path.parent) + os.pathsep + "/usr/bin:/bin"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_codexs_own_command(self):
+        a, b, c = self.codex(1), self.codex(2), self.codex(3)
+        # (it says it did with 2, and refuses 3)
+        self.codex_program('[ "$1 $2" = "delete --force" ] || exit 9\ncase $3 in *1) rm "$HOME"/.codex/sessions/*/*/*/*"$3".jsonl;; *3) echo "it is open"; exit 1;; esac')
+        r = self.command("--delete-chats", "codex-acp", "--days", "30")
+        self.assertEqual((r["gone"], r["why"], r["errors"]), ([uid(1)], {uid(2): "refused", uid(3): "refused"}, []))
+        self.assertEqual([p.exists() for p in (a, b, c)], [False, True, True])
+        self.codex_program("rm -rf nothing", version="0.139.0")
+        self.assertEqual(set(self.command("--delete-chats", "codex-acp", "--days", "30")["why"].values()), {"older"})
+
+    def test_no_codex_here(self):
+        self.codex(1)
+        with mock.patch.object(stores, "codex_command", return_value=None):
+            self.assertEqual(self.command("--delete-chats", "codex-acp", "--days", "30")["why"], {uid(1): "missing"})
+            self.assertEqual(next(r for r in self.command("--stored")["rows"] if r["agent"] == "codex-acp")["cant"], "missing")
+
+    def test_what_the_core_asks_the_agent_for(self):
+        self.qwen(1), self.qwen(2, days=NEW), self.qwen(3)
+        td.change_stars(self.cache, "chats", "acp:qwen-code|" + uid(3))
+        r = self.command("--others", "30")
+        self.assertEqual([(a["agent"], a["ids"], a["kept"]) for a in r["agents"]], [("qwen-code", [[uid(1), "/w/shop"]], 1)])
+        asked = ",".join(uid(n) for n in (1, 2, 3, 4))
+        r = self.command("--free", "qwen-code", "--days", "30", "--chats", asked)
+        self.assertEqual((r["free"], r["gone"], r["why"]), ([uid(1)], [uid(4)], {uid(2): "used", uid(3): "kept"}))
+        self.assertFalse(self.command("--delete-chats", "qwen-code", "--days", "30")["ok"])  # (asked itself, never by its files)
+        self.assertTrue(self.qwen(1).exists())
+
+    def test_never_all_of_them_for_want_of_a_word(self):
+        self.pi(1)
+        with mock.patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit):
+            cleanup.main(["--delete-chats", "pi-acp"])
+
+    def test_what_talpy_den_kept_of_it_goes(self):
+        td.change_stars(self.cache, "chats", "acp:opencode|ses_a", "lab")
+        td.change_stars(self.cache, "chats", "acp:server-00ff|ses_a", "lab")
+        td.change_stars(self.cache, "chats", "acp:opencode|ses_a")
+        td.change_stars(self.cache, "chats", "acp:goose|ses_a", "lab")
+        td.change_dismissed(self.cache, add="acp:opencode|ses_a@lab")
+        td.change_dismissed(self.cache, add="acp:opencode|ses_b@lab")
+        cleanup.forget_others(self.cache, "opencode", ["ses_a"], "lab")
+        self.assertEqual([(i["id"], i["host"]) for i in td.load_stars(self.cache)["chats"]], [("acp:opencode|ses_a", ""), ("acp:goose|ses_a", "lab")])
+        self.assertEqual(list(td.load_dismissed(self.cache)), ["acp:opencode|ses_b@lab"])
+
+
+class ChoiceTests(Agents):
+    """Nothing of another agent changes before a choice is made for every agent."""
+
+    def setUp(self):
+        super().setUp()
+        self.settings = self.home / ".gemini/settings.json"
+        patch = mock.patch.object(td, "start_cleanup")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def said(self):
+        return json.loads(self.settings.read_text())
+
+    def test_geminis_own_cleanup(self):
+        before = {"ui": {"theme": "x"}, "general": {"vimMode": True}}
+        self.put(".gemini/settings.json", before)
+        self.command("--set", "talpy", "3649")
+        self.assertEqual(self.said(), before)
+        self.assertEqual(self.command("--set", "talpy", "3649", "--every")["every"], True)
+        self.assertEqual(self.said()["general"], {"vimMode": True, "sessionRetention": {"enabled": False}})
+        self.run_here()
+        self.command("--set", "talpy", "30")  # (another front end's choice, for Claude's chats alone)
+        self.assertEqual((self.said(), self.command("--setting")["every"]), (before, False))
+        self.settings.write_text(json.dumps({"general": {"sessionRetention": {"enabled": True, "maxAge": "14d"}}}))
+        self.command("--set", "talpy", "30", "--every")
+        self.command("--set", "claude")
+        self.assertEqual(self.said(), {"general": {"sessionRetention": {"enabled": True, "maxAge": "14d"}}})
+        self.command("--set", "talpy", "30", "--every")
+        self.settings.write_text(json.dumps({"general": {"sessionRetention": {"enabled": True, "maxAge": "7d"}}}))  # (changed since)
+        self.command("--uninstall")
+        self.assertEqual(self.said()["general"]["sessionRetention"], {"enabled": True, "maxAge": "7d"})
+
+    def test_a_file_made_for_it_goes_again(self):
+        (self.home / ".gemini").mkdir()
+        self.command("--set", "talpy", "3649", "--every")
+        self.assertEqual(self.said(), {"general": {"sessionRetention": {"enabled": False}}})
+        self.run_here()
+        self.command("--set", "claude")
+        self.assertFalse(self.settings.exists())
+
+    def test_one_with_comments_is_left_alone(self):
+        text = '{\n  // mine\n  "ui": {}\n}\n'
+        self.put(".gemini/settings.json", text)
+        r = self.command("--set", "talpy", "3649", "--every")
+        self.assertEqual((r["ok"], self.settings.read_text()), (False, text))
+        self.assertIn("Gemini CLI keeps deleting old chats", r["message"])
+        off = '{\n  // mine\n  "general": {"sessionRetention": {"enabled": false}}\n}\n'
+        self.settings.write_text(off)
+        self.assertTrue(self.command("--set", "talpy", "3649", "--every")["ok"])
+
+    def test_asking_names_who_deletes(self):
+        for name in ("work", "personal"):
+            shutil.rmtree(str(self.home / (".claude-" + name)))
+        self.assertFalse(self.command("--ask")["ask"])
+        self.put(".gemini/settings.json", {"general": {"sessionRetention": {"maxAge": "2w"}}})
+        r = self.command("--ask")
+        self.assertEqual((r["ask"], r["agents"]), (True, [{"name": "Gemini CLI", "days": 14}]))
+        self.put(".gemini/settings.json", {"general": {"sessionRetention": {"enabled": False}}})
+        self.assertFalse(self.command("--ask")["ask"])
+
+    def test_the_daily_run(self):
+        due = lambda *more: self.command("--others-due", *more)["due"]  # noqa: E731
+        self.command("--set", "talpy", "30")
+        self.assertEqual(due(), [])
+        self.command("--set", "talpy", "3649", "--every")
+        self.assertEqual(due(), [])
+        self.command("--set", "talpy", "30", "--every")
+        self.assertEqual((due(), due(), due("--hosts", "lab,web")), ([""], [], ["lab", "web"]))
+        self.command("--others-ran", json.dumps({"chats": 3, "ok": True}), "--host", "lab")
+        self.assertEqual(due("--hosts", "lab"), [])
+        self.assertEqual(cleanup.load_others(self.cache)["lab"]["chats"], 3)
+        time.sleep(0.01)
+        self.command("--set", "talpy", "90", "--every")  # (another choice: at once)
+        self.assertEqual(due("--hosts", "lab"), ["", "lab"])
+        later = time.time() + DAY + 1
+        self.assertEqual(cleanup.others_due(self.cache, ["lab"], now=later)["due"], ["", "lab"])
+
+
+class OnAHostTests(FakeSSH):
+    """stores.py on a host: loaded before cleanup.py's script, on python3's stdin there."""
+
+    def test_its_chats_are_counted_and_deleted_there(self):
+        now = time.time()
+        folder = self.fake_home / ".gemini/tmp/shop/chats"
+        folder.mkdir(parents=True)
+        (folder.parent / ".project_root").write_text("/w/shop")
+        files = [folder / ("session-2026-01-01T10-00-%08d.jsonl" % n) for n in (1, 2, 3)]
+        for n, path in enumerate(files, 1):
+            path.write_text(json.dumps({"sessionId": uid(n), "kind": "main"}) + '\n{"type": "user", "content": "hi"}\n')
+            os.utime(str(path), (now - OLD * DAY,) * 2)
+        td.change_stars(td.cache_dir(Path.home()), "chats", "acp:gemini|" + uid(1), "lab")  # (kept here, for the host's chat)
+        r = answer("--stored", "--host", "lab", "--days", "30")
+        self.assertEqual([(x["name"], x["chats"]) for x in r["rows"] if x["agent"] == "gemini"], [("Gemini CLI", 3)], r)
+        self.assertEqual([(o["chats"], o["kept"]) for o in r["unused"][0]["others"]], [(2, 1)])
+        self.assertEqual([a["chats"] for a in answer("--others", "30", "--host", "lab")["agents"]], [2])
+        r = answer("--delete-chats", "gemini", "--days", "30", "--open", uid(2), "--host", "lab")
+        self.assertEqual((r["ok"], r["gone"], r["why"]), (True, [uid(3)], {}), r)
+        self.assertEqual([p.exists() for p in files], [True, True, False])
