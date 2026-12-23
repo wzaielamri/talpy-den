@@ -552,15 +552,16 @@ test("the page knows when Talpy is still, from its start and as the level change
 
 test("Open on a file Claude made: a picture or a plan in the host's viewer, another file in its own app; why not, said", async () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-open-"));
-  const [icon, report, plan, page, video, gone] = ["icon.svg", "my report #2.pdf", "x.md", "page.html", "demo.mkv", "gone.pdf"].map((n) => path.join(at, n));
+  const [icon, report, plan, page, video, gone, other] = ["icon.svg", "my report #2.pdf", "x.md", "page.html", "demo.mkv", "gone.pdf", "other.pdf"].map((n) => path.join(at, n));
   for (const file of [icon, report, plan, video]) fs.writeFileSync(file, "x");
   fs.writeFileSync(path.join(at, "run.desktop"), "x");
   fs.symlinkSync(path.join(at, "run.desktop"), page);
+  fs.symlinkSync(video, other);
   const made = (key: string, path: string, type: string): PaneItem =>
     ({ kind: "made", key, of: key.split("/made/")[0], at: NOW, text: path, made: { type, name: path, size: null, path } }) as PaneItem;
   const { fake, surfaces, panes } = setup([made("w1/made/0", icon, "picture"), made("w2/made/0", report, "file"),
                                            made("p1/made/0", plan, "plan"), made("w3/made/0", page, "page"),
-                                           made("w4/made/0", video, "video"), made("w5/made/0", gone, "file")]);
+                                           made("w4/made/0", video, "video"), made("w5/made/0", gone, "file"), made("w6/made/0", other, "file")]);
   try {
     panes.open({ key: "m-1", chatId: "m-1", sessionId: "m-1", profileDir: ".claude", name: "x" } as ChatRef);
     const surface = surfaces.opened[0];
@@ -568,7 +569,7 @@ test("Open on a file Claude made: a picture or a plan in the host's viewer, anot
     await tick();
     fake.answer.openInApp = (file) => file === report;
     const said: string[] = [];
-    for (const file of [icon, report, plan, "/etc/passwd", page, video, gone]) {
+    for (const file of [icon, report, plan, "/etc/passwd", page, video, gone, other]) {
       const before = [surface.of("result").length, fake.recorded.files.length, fake.recorded.inApp.length].join();
       surface.say({ type: "openMade", path: file });
       await until(() => [surface.of("result").length, fake.recorded.files.length, fake.recorded.inApp.length].join() !== before, 3000);
@@ -576,8 +577,9 @@ test("Open on a file Claude made: a picture or a plan in the host's viewer, anot
       said.push(String((surface.of("result").at(-1) as { message?: string } | undefined)?.message ?? ""));
     }
     assert.deepEqual([fake.recorded.files, fake.recorded.inApp, fake.recorded.external], [[icon, plan], [report, video], []]);
-    assert.deepEqual(said, ["", "", "", "Couldn't open it: it isn't a file this chat made", "Couldn't open it: it isn't a picture, a plan, a page, a PDF or a video",
-                            "Couldn't open it: no app on this computer opened it", "Couldn't open it: it isn't there anymore"], "a link to a program never opens");
+    assert.deepEqual(said, ["", "", "", "Couldn't open it: it isn't a file this chat made", "Couldn't open it: it leads to a file of another kind",
+                            "Couldn't open it: no app on this computer opened it", "Couldn't open it: it isn't there anymore", "Couldn't open it: it leads to a file of another kind"],
+                     "a link to a program, or to a file of another kind, never opens");
   } finally {
     panes.dispose();
     fs.rmSync(at, { recursive: true, force: true });
@@ -607,7 +609,7 @@ test("Open on a picture of your message: only a picture, by its name and by the 
     await until(() => fake.recorded.files.length > 0 && surface.of("result").length > 1, 3000);
     assert.deepEqual([fake.recorded.files, fake.recorded.inApp], [[shot], []]);
     assert.deepEqual(surface.of("result").map((r) => (r as { message?: string }).message).sort(),
-      ["Couldn't open it: it isn't a picture, a plan, a page, a PDF or a video", "Couldn't open it: it isn't there anymore"]);
+      ["Couldn't open it: it isn't there anymore", "Couldn't open it: it leads to a file of another kind"]);
   } finally {
     panes.dispose();
     fs.rmSync(home, { recursive: true, force: true });

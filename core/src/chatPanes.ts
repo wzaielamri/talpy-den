@@ -1152,19 +1152,20 @@ let panesMade = 0;
 const MADE_PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
 // (a video it made, sent you or named: made.py VIDEOS)
 const MADE_VIDEO = /\.(mp4|m4v|webm|mov|mkv)$/i;
-// (what opens in the system's app for it: that, a page or a PDF, made.py PAGES and FILES; never a program or a .desktop file)
-const MADE_IN_APP = /\.(html?|pdf|mp4|m4v|webm|mov|mkv)$/i;
-// A made file here opened to look at: a picture or a plan in the host's viewer, another in the system's app for it, the
-// file a link leads to checked too. Why not, "" once it's open
+// (what's opened, by its name: these two in the host's viewer, a page, a PDF (made.py PAGES and FILES) or a video in the
+// system's app for it; never a program or a .desktop file)
+const VIEWED = [MADE_PICTURE, /\.(md|markdown)$/i];
+const OPENED = [...VIEWED, /\.html?$/i, /\.pdf$/i, MADE_VIDEO];
+// A made file here opened to look at, a link only to a file of its kind (made.py show). Why not, "" once it's open
 async function openedHere(host: HostServices, file: string): Promise<string> {
   const real = await fs.promises.realpath(file).catch(() => "");
   const st = real ? await fs.promises.stat(real).catch(() => null) : null;
   if (!st) return "it isn't there anymore";
   if (!st.isFile()) return "it isn't a plain file"; // (a viewer would wait on a pipe)
-  const viewed = /\.(png|jpe?g|gif|webp|svg|md|markdown)$/i;
-  if (viewed.test(file) && viewed.test(real)) return (await host.openFile(file)) ? "" : "no app on this computer opened it";
-  if (!MADE_IN_APP.test(file) || !MADE_IN_APP.test(real)) return "it isn't a picture, a plan, a page, a PDF or a video";
-  return (await host.openInApp(file)) ? "" : "no app on this computer opened it";
+  const kind = OPENED.find((k) => k.test(file));
+  if (!kind) return "it isn't a picture, a plan, a page, a PDF or a video";
+  if (!kind.test(real)) return "it leads to a file of another kind";
+  return (await (VIEWED.includes(kind) ? host.openFile(file) : host.openInApp(file))) ? "" : "no app on this computer opened it";
 }
 // (a host's video comes here in parts, up to 100 MB: pane.py --made)
 const VIDEO_BRING_MS = 300000;
