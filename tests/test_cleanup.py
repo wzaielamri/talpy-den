@@ -225,8 +225,11 @@ class ChatTests(Home):
             (self.home / (".claude-" + profile) / "file-history" / A).symlink_to(store / (A + ".file-history"))
         aged(first, 40, self.now)
         self.talpy()
+        size = first.stat().st_size + 2 * len(str(store / A))   # (the file once, and the two accounts' links to its folder)
+        preview = cleanup.status(self.home, self.cache, now=self.now)["preview"]
+        self.assertEqual((preview["chats"], preview["bytes"]), (1, size))   # (one chat, whoever shares it)
         r = self.run_here()
-        self.assertEqual(r["chats"], 2)  # (one per account's copy)
+        self.assertEqual((r["chats"], r["bytes"]), (1, size))
         self.assertEqual(sorted(os.listdir(str(store))) if store.exists() else [], [])
         for profile in ("work", "personal"):
             self.assertEqual(os.listdir(str(self.home / (".claude-" + profile) / "file-history")), [])
@@ -239,7 +242,7 @@ class ChatTests(Home):
         os.link(str(kept), str(self.home / ".claude-personal/projects/-w" / (A + ".jsonl")))
         td.change_stars(self.cache, "chats", A)
         self.talpy()
-        self.run_here()
+        self.assertEqual(self.run_here()["keptChats"], 1)
         self.assertTrue((store / (A + ".jsonl")).exists())
 
     def test_a_shared_chat_claude_deleted_everywhere_leaves_the_store_too(self):
@@ -371,6 +374,18 @@ class PlanTests(Home):
         self.assertFalse(half.exists())
         self.assertEqual((r["plans"], r["keptPlans"]), (1, 3))  # (kept: starred, queued, and living with its chat)
 
+    def test_a_plan_whose_chat_stays_stays_though_no_status_noted_it(self):
+        # (a status notes the chats of the newest plans alone: an older one's chat is found by its transcript)
+        entry = {"type": "user", "sessionId": B}
+        self.chat(B, 2, text="\n".join(json.dumps(dict(entry, slug=slug), separators=(",", ":")) for slug in ("", "in-use")))
+        self.chat(A, 40, text=json.dumps({"type": "user", "sessionId": A, "slug": "done-with"}, separators=(",", ":")))
+        in_use, done_with, nobodys = (self.thing("plans/%s.md" % s, 45) for s in ("in-use", "done-with", "nobodys"))
+        self.talpy()
+        preview = cleanup.status(self.home, self.cache, now=self.now)["preview"]
+        r = self.run_here()
+        self.assertEqual([p.exists() for p in (in_use, done_with, nobodys)], [True, False, False])
+        self.assertEqual([(x["plans"], x["keptPlans"], x["chats"]) for x in (preview, r)], [(2, 1, 1)] * 2)
+
 
 class ClaudeSettingTests(Home):
     def settings(self):
@@ -397,6 +412,43 @@ class ClaudeSettingTests(Home):
         self.shared_settings.write_text(json.dumps({"cleanupPeriodDays": 60}))
         cleanup.set_mode(self.home, self.cache, (), "claude", start=False)
         self.assertEqual(self.settings(), {"cleanupPeriodDays": 60})
+
+    def test_what_you_set_while_it_cleans_comes_back_not_what_was_before(self):
+        self.shared_settings.write_text(json.dumps({"cleanupPeriodDays": 14}))
+        self.talpy()
+        self.shared_settings.write_text(json.dumps({"cleanupPeriodDays": 365}))
+        self.run_here()
+        self.assertEqual(self.settings(), {"cleanupPeriodDays": 3650})
+        cleanup.set_mode(self.home, self.cache, (), "claude", start=False)
+        self.assertEqual(self.settings(), {"cleanupPeriodDays": 365})
+
+    def test_a_settings_file_that_moved_to_another_account_is_put_back_there(self):
+        # (accounts.py --remove: the accounts that share it get it, a link stays in its place till the folder goes)
+        import accounts
+        mine, theirs = self.work / "settings.json", self.home / ".claude-personal/settings.json"
+        for path in (mine, theirs):
+            path.unlink()
+        mine.write_text(json.dumps({"cleanupPeriodDays": 14}))
+        theirs.symlink_to(mine)
+        self.talpy()
+        work, personal = (next(p for p in td.discover_profiles(self.home) if p.label == n) for n in ("work", "personal"))
+        self.assertEqual(accounts.hand_over(work, [work, personal], self.home)[1], "")
+        accounts.settings_note_follows(self.home)
+        self.assertEqual(list(json.loads(cleanup.changed_path(self.cache).read_text())["files"]), [str(theirs)])
+        self.assertEqual(accounts.trash_problem(self.work, self.home), "")   # (makes the Trash)
+        accounts.move_to_trash(self.work, self.home)
+        self.run_here()
+        r = cleanup.set_mode(self.home, self.cache, (), "claude", start=False)
+        self.assertEqual((r["ok"], json.loads(theirs.read_text())), (True, {"cleanupPeriodDays": 14}))
+
+    def test_a_3650_it_may_have_left_behind_is_told(self):
+        # (an account's settings moved with no note of what they said before: an earlier version's Remove)
+        self.talpy()
+        td.write_json_atomic(cleanup.changed_path(self.cache), {"files": {str(self.home / ".claude-gone/settings.json"): {"had": False}}})
+        r = cleanup.set_mode(self.home, self.cache, (), "claude", start=False)
+        self.assertFalse(r["ok"])
+        self.assertIn("~/.claude-common/settings.json says cleanupPeriodDays 3650, and what it said before", r["message"])
+        self.assertTrue(cleanup.set_mode(self.home, self.cache, (), "claude", start=False)["ok"])   # (once)
 
     def test_a_settings_file_it_made_goes_again_and_one_that_isnt_json_is_left(self):
         for name in ("work", "personal"):
@@ -514,7 +566,9 @@ class HostsTests(Home):
         with mock.patch.object(remote, "host_answer", return_value={"ok": True}) as asked:
             cleanup.on_host("lab", self.cache, "talpy", 21)
         host, args = asked.call_args[0][:2]
-        self.assertEqual((host, args), ("lab", ["--place", "21", "--keep-chats", A, "--keep-plans", "my-plan"]))
+        self.assertEqual((host, args[:-1]), ("lab", ["--place", "21", "--keep-chats", A, "--keep-plans", "my-plan", "--cleanup-note"]))
+        note = json.loads(args[-1])   # (what stays there for the other computers' runs)
+        self.assertEqual((note["chats"], note["plans"]), ([A], ["my-plan"]))
         self.assertEqual(asked.call_args[1], {"name": "cleanup.py", "also": ("accounts.py", "sharing.py"), "timeout": 600})
 
     def test_a_hosts_deleted_chats_take_their_bookmarks_kept_here_along(self):
@@ -527,7 +581,7 @@ class HostsTests(Home):
         with mock.patch.object(cleanup, "hosts_to_visit", return_value=["lab"]), \
                 mock.patch.object(remote, "host_answer", return_value=answer) as asked:
             runs = cleanup.run(self.home, self.cache, now=self.now)["runs"]
-        self.assertEqual(asked.call_args[0][:2], ("lab", ["--place", "30", "--keep-chats", A]))   # (a bookmark keeps nothing)
+        self.assertEqual(asked.call_args[0][1][:4], ["--place", "30", "--keep-chats", A])   # (a bookmark keeps nothing)
         self.assertEqual(td.load_bookmarks(self.cache, B, "lab"), ([], 0))
         self.assertEqual([len(td.load_bookmarks(self.cache, c, h)[0]) for c, h in ((A, "lab"), (B, ""), (B, "docker:web"))],
                          [1, 1, 1])
@@ -547,9 +601,58 @@ class HostsTests(Home):
         cleanup.set_mode(self.home, self.cache, (), "claude", start=False)
         with mock.patch.object(remote, "host_answer", return_value={"ok": True, "raised": False}) as asked:
             cleanup.run(self.home, self.cache, now=self.now)
-        self.assertEqual(asked.call_args[0][:2], ("lab", ["--place", "claude"]))
+        self.assertEqual(asked.call_args[0][1][:2], ["--place", "claude"])
         self.assertEqual(cleanup.raised_hosts(self.cache), set())
         self.assertFalse(cleanup.load_setting(self.cache)["pending"])
+
+
+class OthersTests(Home):
+    """What other computers keep of this one's chats and plans (their notes, talpy_den.note_kept)."""
+
+    def note(self, by, chats=(), plans=(), at=1000):
+        return td.note_kept(self.cache, json.dumps({"by": by * 32, "at": at, "chats": list(chats), "plans": list(plans)}))
+
+    def test_what_any_computer_keeps_stays_whoever_cleans(self):
+        # (this one is another's SSH host too: its own stars, and the notes two others left)
+        own, one, other, old = self.chat(S, 40), self.chat(K, 40), self.chat(Q, 40), self.chat(A, 40)
+        plans = [self.thing("plans/%s.md" % s, 40) for s in ("own", "theirs", "old")]
+        td.change_stars(self.cache, "chats", S)
+        td.change_stars(self.cache, "plans", "own")
+        self.assertTrue(self.note("a", [K]) and self.note("b", [Q], ["theirs"]))
+        for asked in ("a computer that keeps nothing", "this one"):
+            keep = cleanup.kept_here(self.cache) if asked == "this one" else ((), ())
+            found = [cleanup.place(self.home, self.cache, td.discover_profiles(self.home), "talpy", 30, *keep, self.now, dry=dry)
+                     for dry in (True, False)]
+            gone = (1, 1) if asked != "this one" else (0, 0)
+            self.assertEqual([(r["chats"], r["plans"], r["keptChats"], r["keptPlans"]) for r in found], [gone + (3, 2)] * 2)
+        self.assertEqual([p.exists() for p in (own, one, other, old, *plans)], [True, True, True, False, True, True, False])
+
+    def test_a_note_is_replaced_goes_empty_or_after_a_year(self):
+        folder = td.state_dir(self.cache) / td.KEPT_NOTES_DIR
+        self.note("a", [K])
+        self.assertTrue(self.note("a", [Q], at=900))   # (a check that began before: what came since stays)
+        self.assertEqual(cleanup.kept_by_all(self.cache, self.now), ({K}, set()))
+        self.note("a", [Q], at=2000)
+        self.assertEqual(cleanup.kept_by_all(self.cache, self.now), ({Q}, set()))
+        self.note("b", [K])
+        self.note("a", at=3000)
+        self.assertEqual(os.listdir(str(folder)), ["b" * 32 + ".json"])
+        aged(folder / ("b" * 32 + ".json"), 366, self.now)
+        self.assertEqual(cleanup.kept_by_all(self.cache, self.now), (set(), set()))
+        self.talpy()
+        self.run_here()
+        self.assertEqual(os.listdir(str(folder)), [])
+        for bad in ("{", "[]", '{"by": "../x", "at": 1, "chats": [], "plans": []}', '{"by": "%s", "at": 1}' % ("a" * 32)):
+            self.assertFalse(td.note_kept(self.cache, bad), bad)
+
+    def test_a_note_that_cant_be_read_deletes_nothing(self):
+        old = self.chat(A, 40)
+        self.note("a", [K])
+        (td.state_dir(self.cache) / td.KEPT_NOTES_DIR / ("a" * 32 + ".json")).write_text("")
+        self.talpy()
+        r = self.run_here()
+        self.assertEqual((r["ok"], r["chats"], old.exists()), (False, 0, True))
+        self.assertIn("can't be read", r["errors"][0])
 
 
 from test_remote import FakeSSH  # noqa: E402  (a stand-in ssh: runs the command here, in a made-up home)
@@ -585,6 +688,35 @@ class OverSSHTests(FakeSSH):
         r = cleanup.on_host("lab", here, "claude", 30)
         self.assertEqual((r["ok"], r["raised"]), (True, False))
         self.assertFalse(settings.exists())  # (Talpy Den had made it: it goes again)
+
+    def test_what_one_computer_starred_there_stays_when_another_cleans(self):
+        import remote
+        now = time.time()
+        first, other = self.fake_home / ".claude/projects/-p" / (S + ".jsonl"), self.fake_home / ".claude/projects/-p" / (A + ".jsonl")
+        for path in (first, other):
+            path.write_text(json.dumps({"type": "user", "entrypoint": "cli"}) + "\n")
+            aged(path, 40, now)
+        notes = self.fake_home / ".local/state/talpy-den" / td.KEPT_NOTES_DIR
+        here = td.cache_dir(Path.home())
+        said = lambda: [a for a in [self.log.read_text().splitlines()[-1]] if a] and os.listdir(str(notes)) if notes.exists() else []
+        self.assertTrue(remote.status("lab", tokens=False)["ok"])
+        self.assertEqual(said(), [])   # (nothing kept there: nothing said)
+        td.change_stars(here, "chats", S, "lab")
+        with mock.patch.object(remote, "with_texts", wraps=remote.with_texts) as sent:
+            out = [remote.status("lab", tokens=False) for _ in range(2)]
+        self.assertEqual(["--cleanup-note" in c[0][1] for c in sent.call_args_list], [True, False])   # (once: it has it)
+        self.assertNotIn("cleanupNoted", out[0]["result"])
+        self.assertEqual(len(said()), 1)
+        self.assertNotIn("lab", said()[0] + (notes / said()[0]).read_text())
+        # another computer, which starred nothing there, cleans up
+        os.environ["XDG_CACHE_HOME"] = str(Path(self.tmp.name) / "other-computer/.cache")
+        r = cleanup.on_host("lab", td.cache_dir(Path.home()), "talpy", 30)
+        self.assertEqual((r["ok"], r["chats"], r["keptChats"], first.exists(), other.exists()), (True, 1, 1, True, False), r)
+        # not starred any more: the next check says so, and it goes
+        os.environ["XDG_CACHE_HOME"] = self.env["XDG_CACHE_HOME"]
+        td.change_stars(here, "chats", S, "lab", on=False)
+        self.assertTrue(remote.status("lab", tokens=False)["ok"])
+        self.assertEqual(said(), [])
 
 
 if __name__ == "__main__":

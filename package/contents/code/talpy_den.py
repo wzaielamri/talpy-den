@@ -12526,8 +12526,62 @@ def save_shared_settings(cache_root, by, values, now_ms, unless_default=False):
 # the check doesn't wait for it.
 
 CLEANUP_SETTING_FILE = "cleanup.json"  # (in the state folder: what's deleted is decided there, never in the cache)
+CLEANUP_CHANGED_FILE = "cleanup-claude.json"  # (there too: what each settings.json said before it, cleanup.load_changed)
 CLEANUP_STAMP = "cleanup-ran"  # (in the cache: touched as a run starts)
 CLEANUP_EVERY_S = 86400
+
+
+def kept_on(cache_root, host=""):
+    """(chat ids, plan slugs) that stay on host ("": this computer) whoever
+    cleans up, as kept on this computer: starred, keeping going, a queued
+    go-on or plan."""
+    stars = starred_of(load_stars(cache_root), host)
+    chats, plans = set(stars["chats"]), set(stars["plans"])
+    chats |= {k["chat"] for k in load_keep(cache_root)["chats"] if k["host"] == host}
+    for t in load_queue(cache_root):
+        if (t.get("host") or "") != host:
+            continue
+        if valid_id(t.get("chat") or ""):
+            chats.add(t["chat"])
+        if isinstance(t.get("plan"), str) and PLAN_SLUG.match(t["plan"]):
+            plans.add(t["plan"])
+    # (a claude-acp chat is the Claude chat of its id: chatIdKey)
+    chats |= {c[len(CLAUDE_ACP):] for c in chats if c.startswith(CLAUDE_ACP)}
+    return chats, plans
+
+
+# A machine that several computers show (an SSH host, a container) has one
+# note of each: what that computer keeps of the chats and plans there
+# (kept_on), so the cleanup one of them runs there spares what another
+# starred (cleanup.kept_by_all). A computer sends its note with its own
+# cleanup's run, and with a status check once it changed (--cleanup-note).
+CLAUDE_ACP = "acp:claude-acp|"
+KEPT_NOTES_DIR = "cleanup-kept"  # (in the state folder there)
+KEPT_NOTE_BY = re.compile(r"^[0-9a-f]{32}$")  # (a random word: which computer, and which name it has the machine under)
+KEPT_NOTE_RACE_MS = 600_000
+
+
+def note_kept(cache_root, text):
+    """Keep a computer's note ({"by", "at": its time, "chats", "plans"},
+    JSON), in place of its last one; one with nothing in it goes. Whether
+    it's kept."""
+    try:
+        note = json.loads(text)
+        by, at, chats, plans = note["by"], int(note["at"]), note["chats"], note["plans"]
+        if not KEPT_NOTE_BY.match(by) or not isinstance(chats, list) or not isinstance(plans, list):
+            return False
+        path = state_dir(cache_root) / KEPT_NOTES_DIR / (by + ".json")
+        last = read_json(path)
+        if isinstance(last, dict) and 0 < (number(last.get("at")) or 0) - at < KEPT_NOTE_RACE_MS:
+            return True  # (a check that began before that one, and got here after it)
+        if chats or plans:
+            private_dir(path.parent)
+            write_json_atomic(path, {"at": at, "chats": chats, "plans": plans}, private=True)
+        elif os.path.lexists(str(path)):
+            os.unlink(str(path))
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def cleanup_due(cache_root, now):
@@ -16500,6 +16554,7 @@ USAGE = """usage: talpy_den.py [--config-dir DIR]... [--done-hours H] [--recent 
   --ends-at MS      with --continue-chat: wait for the chat's background commands until MS, then end them
   --force           with --continue-chat: go on whatever its newest turn (a chat that keeps going: its
                     turn broke off)
+  --cleanup-note JSON  (an SSH host's status) what the computer that asks keeps of the chats there (note_kept)
   --kept-chats C/P,…  (an SSH host's status, asked from the computer that keeps them) these chats (id/
                     profile) keep going: they stay listed, and "keptTurns" says how each stands
   --no-tokens       skip transcript token totals
@@ -16559,6 +16614,7 @@ def main(argv=None):
     starred_chats, starred_plans = set(), set()
     kept_here, continue_force = [], False  # (--kept-chats: an SSH host's chats that keep going, from the computer that asks)
     history = None  # (--no-history, --history-since: the Recap's history setting, from the computer that asks)
+    cleanup_note = None  # (--cleanup-note: what the computer that asks keeps of this host's chats, note_kept)
     container_days, picked = None, []
     while args:
         arg = args.pop(0)
@@ -16671,6 +16727,8 @@ def main(argv=None):
             keep_going = True
         elif arg == "--keeper" and args:
             keeper = args.pop(0)  # (with --keep-going: which copy looks, look_after_kept)
+        elif arg == "--cleanup-note" and args:
+            cleanup_note = args.pop(0)
         elif arg == "--cleanup-check":
             cleanup_check = True
         elif arg == "--usage-cap" and args and args[0].isdigit():
@@ -16827,6 +16885,8 @@ def main(argv=None):
                     result["keptTurns"] = kept_turns(home, config_dirs, kept_here, result.get("moved") or {})
                 except Exception as exc:
                     result["errors"].append(f"chats that keep going: {exc}")
+            if remote and not local and cleanup_note is not None:
+                result["cleanupNoted"] = note_kept(cache_root, cleanup_note)
             if remote:
                 result["host"] = os.uname().nodename
                 # (none here: looked for once, by the check above)

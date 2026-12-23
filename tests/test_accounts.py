@@ -406,6 +406,19 @@ class RemoveTests(Home):
         self.assertTrue((self.trash() / "files/.claude-work.2/.profile-name").exists())
         self.assertNotIn(".claude-work", {a["key"] for a in self.listed().values()})
 
+    def test_what_claudes_cleanup_said_follows_shared_settings(self):
+        # (cleanup.py's note of cleanupPeriodDays, by the file's path: it's side's file from now on)
+        settings = self.home / ".claude-work/settings.json"
+        write(settings, {"cleanupPeriodDays": 3650})
+        self.assertTrue(self.add("side", share_from=".claude-work")[0])
+        note = td.state_dir(td.cache_dir(self.home)) / td.CLEANUP_CHANGED_FILE
+        was = {"had": True, "value": 14, "made": False}
+        td.write_json_atomic(note, {"files": {str(settings): was, str(self.home / "other.json"): {"had": False}}})
+        ok, message = accounts.remove_account(self.home, [], ".claude-work")
+        self.assertTrue(ok, message)
+        self.assertEqual(json.loads(note.read_text())["files"], {str(self.home / ".claude-side/settings.json"): was,
+                                                                 str(self.home / "other.json"): {"had": False}})
+
     def test_login_never_reaches_the_trash(self):
         os.environ["LOGOUT_FAILS"] = "1"
         ok, message = accounts.remove_account(self.home, [], ".claude-work")

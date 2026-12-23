@@ -32,8 +32,11 @@ state folder notes what it was), unless you changed it since.
 The status check of one copy starts the daily run (talpy_den.cleanup_due,
 start_cleanup): this computer first, then each SSH host and container that
 answered a check in the last day, over ssh (its starred chats and plans are
-kept here: they go with it). A chat it deletes takes its bookmarks in
-Talpy Chat along (kept here, a host's chat's too). Plans of a project's own
+kept here: they go with it). Each computer that shows a host leaves a note
+there of what it keeps of it (the state folder's cleanup-kept/, talpy_den.py
+note_kept: with its run, and with a status check once that changed), so what
+one starred stays whichever computer's cleanup runs. A chat it deletes takes
+its bookmarks in Talpy Chat along (kept here, a host's chat's too). Plans of a project's own
 folder, memories, CLAUDE.md and what Claude keeps outside an account's
 folder aren't touched.
 
@@ -44,11 +47,13 @@ folder aren't touched.
     cleanup.py --set claude | --set talpy DAYS  choose; it takes effect at once
     cleanup.py --run [--config-dir DIR]...      the run: here, then the SSH hosts and containers
     cleanup.py --place claude|DAYS [--keep-chats IDS] [--keep-plans SLUGS] [--dry-run] [--remote]
-                                                one computer's (an SSH host's: run there over ssh)
+                 [--cleanup-note NOTE]          one computer's (an SSH host's: run there over ssh;
+                                                NOTE: what the asking computer keeps of it, left there)
     cleanup.py --uninstall                      Claude Code's own cleanup again, here and on the
                                                 hosts Talpy Den changed it on (install.sh --uninstall)
 """
 
+import contextlib
 import fcntl
 import json
 import os
@@ -69,13 +74,14 @@ DEFAULT_DAYS = 30  # (Claude Code's own)
 MAX_DAYS = 3649
 CLAUDE_KEEPS = 3650  # cleanupPeriodDays while Talpy Den cleans: Claude's "3650 for ~10 years"
 SETTING_KEY = "cleanupPeriodDays"
-CHANGED_FILE = "cleanup-claude.json"  # (state folder: the settings files changed, and what they said before)
+CHANGED_FILE = td.CLEANUP_CHANGED_FILE  # (state folder: the settings files changed, and what they said before)
 RUNS_FILE = "cleanup-runs.json"  # (cache: each place's last run, "" this computer's, as the settings show it)
 HOSTS_FILE = "cleanup-hosts.json"  # (state folder: the SSH hosts and containers it kept Claude's from cleaning on)
 HOST_MODULES = ("accounts.py", "sharing.py")  # (loaded before this file on a host: the Trash, the shared chats' store)
 HOST_TIMEOUT = 600  # s a host's run may take (a first one with much to delete: not cut off halfway at the usual 60)
 LOCK_FILE = "cleanup.lock"
 HOST_FRESH_S = 86400  # a host is cleaned when it answered a check in the last day
+KEPT_NOTE_DAYS = 365  # a computer's note of what it keeps here (td.note_kept) goes when it wasn't written anew for so long
 ERRORS_KEPT = 5
 HEAD_BYTES = 16384  # read of a transcript's start, for its entrypoint
 # A chat Claude Desktop keeps is Claude's own exception (entrypoint claude-desktop…, local-agent)
@@ -94,7 +100,7 @@ SET_ASIDE = re.compile(r"^([0-9a-fA-F-]{36})\.jsonl\.superseded-")  # (a transcr
 # (on an SSH host this file comes on stdin after talpy_den.py: no __doc__ there)
 USAGE = ("usage: cleanup.py --status [--days N] | --setting | --set claude | --set talpy DAYS | --run | --uninstall\n"
          "                  [--config-dir DIR]...\n"
-         "       cleanup.py --place claude|DAYS [--keep-chats IDS] [--keep-plans SLUGS] [--dry-run] [--remote]")
+         "       cleanup.py --place claude|DAYS [--keep-chats IDS] [--keep-plans SLUGS] [--cleanup-note NOTE] [--dry-run] [--remote]")
 
 
 # ---------------------------------------------------------------- the setting
@@ -140,11 +146,16 @@ def changed_path(cache_root):
 
 
 def load_changed(cache_root):
-    """{real settings.json path: {"had", "value", "made"}}: what each said before Talpy Den changed it."""
+    """{real settings.json path: {"had", "value", "made"}}: what each said
+    before Talpy Den changed it. One that's a link by now is under the path
+    of the file it leads to (one moved to another account:
+    accounts.settings_note_follows)."""
     data = td.read_json(changed_path(cache_root))
     files = data.get("files") if isinstance(data, dict) else None
-    return {k: v for k, v in files.items() if isinstance(k, str) and k.startswith("/") and isinstance(v, dict)} \
+    files = {k: v for k, v in files.items() if isinstance(k, str) and k.startswith("/") and isinstance(v, dict)} \
         if isinstance(files, dict) else {}
+    real = {k: os.path.realpath(k) for k in files}
+    return {**{real[k]: v for k, v in files.items() if real[k] != k}, **{k: v for k, v in files.items() if real[k] == k}}
 
 
 def save_changed(cache_root, files):
@@ -184,10 +195,10 @@ def keep_claude_from_cleaning(home, cache_root, profiles):
                 continue
             if data.get(SETTING_KEY) == CLAUDE_KEEPS:
                 continue
-            key = str(path)
-            if key not in changed:
-                changed[key] = {"had": SETTING_KEY in data, "value": data.get(SETTING_KEY), "made": not there}
-                save_changed(cache_root, changed)  # (noted first: a write that half fails is still put back)
+            # (noted first: a write that half fails is still put back; one noted before was changed since, by you)
+            made = not there or (changed.get(str(path)) or {}).get("made") is True
+            changed[str(path)] = {"had": SETTING_KEY in data, "value": data.get(SETTING_KEY), "made": made}
+            save_changed(cache_root, changed)
             data[SETTING_KEY] = CLAUDE_KEEPS
             try:
                 write_settings(path, data)
@@ -196,13 +207,20 @@ def keep_claude_from_cleaning(home, cache_root, profiles):
     return problems
 
 
-def let_claude_clean(home, cache_root):
+def let_claude_clean(home, cache_root, profiles=()):
     """Put cleanupPeriodDays back where Talpy Den changed it (unless it was
-    changed since): (problems, whether some are still left to put back)."""
+    changed since): (problems, whether some are still left to put back).
+    With one of those files gone, an account's (of profiles) that says 3650
+    without a note may be that one, moved: it's told."""
     changed, left, problems = load_changed(cache_root), {}, []
     with td.claude_settings_lock(home):
+        gone = [key for key in changed if not os.path.lexists(key)]
         for key, was in changed.items():
             put_back(home, key, was, left, problems)
+        for path in settings_files(home, profiles) if gone else ():
+            if str(path) not in changed and (read_settings(path)[0] or {}).get(SETTING_KEY) == CLAUDE_KEEPS:
+                problems.append(f"{td.short_path(str(path), str(home))} says cleanupPeriodDays {CLAUDE_KEEPS}, and what it said "
+                                "before Talpy Den's cleanup isn't known: set it yourself if Claude Code is to clean up there")
     if left != changed:
         save_changed(cache_root, left)
     return problems, bool(left)
@@ -288,10 +306,28 @@ class Tally:
         self.kept_chats = self.kept_plans = 0
         self.errors = []
         self.gone = []   # (the chats deleted: their bookmarks go too; not in what the settings show)
+        self.seen = set()  # (what counted already: a chat or a file two accounts share is one)
 
     def error(self, text):
         if len(self.errors) < ERRORS_KEPT:
             self.errors.append(text)
+
+    def first(self, key):
+        """Is this chat (its id) or file (device and inode) one that hasn't counted yet?"""
+        if key in self.seen:
+            return False
+        self.seen.add(key)
+        return True
+
+    def size(self, path):
+        """size_of path, 0 for a file that counted already (another account's link to it)."""
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return 0
+        if stat.S_ISREG(st.st_mode) and st.st_nlink > 1 and not self.first((st.st_dev, st.st_ino)):
+            return 0
+        return size_of(path)
 
     def out(self):
         return {"chats": self.chats, "backgroundChats": self.jobs, "files": self.files, "plans": self.plans,
@@ -299,24 +335,37 @@ class Tally:
                 "errors": self.errors, "goneChats": sorted(self.gone)}
 
 
-CLAUDE_ACP = "acp:claude-acp|"
+kept_here = td.kept_on  # (cache_root, host): what stays on host ("": this computer), as kept on this computer
 
 
-def kept_here(cache_root, host=""):
-    """(chat ids, plan slugs) that stay on host ("": this computer), as kept
-    on this computer: starred, keeping going, a queued go-on or plan."""
-    stars = td.starred_of(td.load_stars(cache_root), host)
-    chats, plans = set(stars["chats"]), set(stars["plans"])
-    chats |= {k["chat"] for k in td.load_keep(cache_root)["chats"] if k["host"] == host}
-    for t in td.load_queue(cache_root):
-        if (t.get("host") or "") != host:
+def kept_notes(cache_root, now):
+    """[(path, its note, or None: it can't be read)] of what other computers
+    keep of this one's chats and plans (td.note_kept), and the notes' paths
+    that are too old to count (KEPT_NOTE_DAYS)."""
+    notes, old = [], []
+    for e in entries(str(td.state_dir(cache_root) / td.KEPT_NOTES_DIR)):
+        when = mtime_of(e)
+        if not e.name.endswith(".json") or when is None:
             continue
-        if td.valid_id(t.get("chat") or ""):
-            chats.add(t["chat"])
-        if isinstance(t.get("plan"), str) and td.PLAN_SLUG.match(t["plan"]):
-            plans.add(t["plan"])
-    # (a claude-acp chat is the Claude chat of its id: chatIdKey)
-    chats |= {c[len(CLAUDE_ACP):] for c in chats if c.startswith(CLAUDE_ACP)}
+        if now - when > KEPT_NOTE_DAYS * 86400:
+            old.append(e.path)
+            continue
+        note = td.read_json(Path(e.path))
+        good = isinstance(note, dict) and isinstance(note.get("chats"), list) and isinstance(note.get("plans"), list)
+        notes.append((e.path, note if good else None))
+    return notes, old
+
+
+def kept_by_all(cache_root, now):
+    """(chat ids, plan slugs) that stay on this computer, whoever keeps them:
+    kept_here, and what each computer that shows this one noted here. OSError
+    when such a note can't be read: what it says stays isn't known then."""
+    chats, plans = kept_here(cache_root)
+    for path, note in kept_notes(cache_root, now)[0]:
+        if note is None:
+            raise OSError(f"what another computer keeps here can't be read ({path}): nothing was deleted")
+        chats |= {c for c in note["chats"] if isinstance(c, str)}
+        plans |= {p for p in note["plans"] if isinstance(p, str)}
     return chats, plans
 
 
@@ -353,8 +402,8 @@ class Used:
     def now(self, chat):
         """Is it open, just starting, or moved within the days kept (not used there yet: its file is as old as it was)?"""
         if time.monotonic() - self.at > LOOK_AGAIN_S or not self.at:
-            # (or starred since, kept going or queued, here: a host's run is told once)
-            self.chats = running(self.profiles)[0] | self.moved() | kept_here(self.cache_root)[0]
+            # (or starred since, kept going or queued, here or on a computer that shows this one: its note)
+            self.chats = running(self.profiles)[0] | self.moved() | kept_by_all(self.cache_root, time.time())[0]
             self.at = time.monotonic()
         return chat in self.chats
 
@@ -437,14 +486,20 @@ def mtime_of(e):
 
 def sweep(home, cache_root, profiles, days, keep_chats, keep_plans, now, dry=False):
     """Delete (dry: count) what Claude Code's cleanup would at days, but what
-    stays (keep_chats, keep_plans: kept_here; and the module's list): a Tally.
-    The accounts you hid (accounts.py --hide) are left as they are."""
+    stays (keep_chats, keep_plans: the asking computer's; kept_by_all; and
+    the module's list): a Tally. The accounts you hid (accounts.py --hide)
+    are left as they are."""
     t = Tally()
+    try:
+        chats_kept, plans_kept = kept_by_all(cache_root, now)
+    except OSError as exc:
+        t.error(str(exc))
+        return t
     cutoff = now - days * 86400
     live_chats, live_jobs = running(profiles)  # (of every account: a chat shared with a hidden one stays too)
     everyone, profiles = profiles, td.shown_profiles(profiles, cache_root)
     used = Used(home, cache_root, everyone, cutoff)
-    keep = set(keep_chats) | live_chats | used.moved()
+    keep = set(keep_chats) | chats_kept | live_chats | used.moved()
     roots, seen = [], set()
     for p in profiles:
         real = str(p.real)
@@ -463,8 +518,8 @@ def sweep(home, cache_root, profiles, days, keep_chats, keep_plans, now, dry=Fal
         sweep_aged(root, cutoff, keep | stays, gone, t, dry)
     noted = td.load_plan_projects(cache_root)  # (the chat that made each plan, as the status noted it)
     living = keep | stays  # (a plan stays while its chat does)
-    plans = set(keep_plans) | {slug for slug, e in noted.items() if e.get("chat") in living}
-    sweep_plans(home, roots, cutoff, plans, t, dry)
+    plans = set(keep_plans) | plans_kept | {slug for slug, e in noted.items() if e.get("chat") in living}
+    sweep_plans(home, roots, cutoff, plans, t, dry, lambda wanted: made_by_living(cache_root, everyone, set(gone) - living, wanted))
     if not dry:
         # (one an account still has stays, with its bookmarks; one you hid too)
         there = stays | {c for p in everyone if p not in profiles for c in chats_of(p.real)}
@@ -493,12 +548,12 @@ def sweep_chats(root, cutoff, keep, gone, stays, t, dry, used):
                 when = mtime_of(e)
                 if when is None or when >= cutoff or chat in keep or from_desktop(e.path):
                     stays.add(chat)
-                    if when is not None and when < cutoff and chat in keep:
+                    if when is not None and when < cutoff and chat in keep and t.first(("kept", chat)):
                         t.kept_chats += 1  # (old: it stays because it's starred, open, queued or keeps going)
                     continue
                 parts = [e.path] + [os.path.join(d.path, chat + c) for c in COMPANIONS] + [os.path.join(d.path, chat)]
                 parts += [old.path for old in aside.get(chat, ())]
-                size = sum(size_of(x) for x in parts)
+                size = sum(t.size(x) for x in parts)
                 try:
                     if not dry:
                         with used.lock():
@@ -508,9 +563,9 @@ def sweep_chats(root, cutoff, keep, gone, stays, t, dry, used):
                                 continue
                             for x in parts:
                                 remove(x)
+                    t.chats += chat not in gone  # (once, however many accounts share it)
                     gone[chat] = d.name
                     went = True
-                    t.chats += 1
                     t.bytes += size
                 except OSError as exc:
                     t.error(f"chat {chat[:8]}: {exc.strerror or exc}")
@@ -662,9 +717,33 @@ def sweep_aged(root, cutoff, stays, gone, t, dry):
                 t.error(f"{name}/{e.name[:20]}: {exc.strerror or exc}")
 
 
-def sweep_plans(home, roots, cutoff, keep, t, dry):
+def made_by_living(cache_root, profiles, gone, wanted):
+    """Of the plans wanted (their names), those that a chat that stays (not
+    one of gone) made: its transcript carries the name (td.transcript_slug,
+    kept as the status keeps it). The status notes the chat of the newest
+    plans only, those it lists: an older one's may be in use all the same."""
+    slugs, found = td.SlugCache(Path(cache_root) / "plans.json"), set()
+    for p in profiles:
+        for f in p.real.glob("projects/*/*.jsonl"):
+            if found == wanted:
+                break
+            if f.stem in gone or td.side_copy(f.name):
+                continue
+            try:
+                slug = slugs.slug(f, f.stat())
+            except OSError:
+                continue
+            if slug in wanted:
+                found.add(slug)
+    slugs.save()
+    return found
+
+
+def sweep_plans(home, roots, cutoff, keep, t, dry, made_by):
     """The accounts' own plans (plans/*.md) to the Trash, once each (a plan
-    shared between accounts is one file, linked: the other links go)."""
+    shared between accounts is one file, linked: the other links go).
+    made_by: asked for those of the plans about to go that a chat that
+    stays made (made_by_living)."""
     by_file, seen = {}, set()
     for root in roots:
         folder = os.path.join(root, "plans")
@@ -688,15 +767,17 @@ def sweep_plans(home, roots, cutoff, keep, t, dry):
             slug = e.name[:-3] if e.name.endswith(".md") else ""
             if not td.PLAN_SLUG.match(slug):
                 continue
-            if slug in keep:
-                t.kept_plans += 1  # (old: it stays because it's starred, queued or its chat stays)
-                continue
             try:
                 st = e.stat(follow_symlinks=False)
             except OSError:
                 continue
             by_file.setdefault((st.st_dev, st.st_ino), []).append(Path(e.path))
+    wanted = {paths[0].stem for paths in by_file.values()} - keep
+    keep = keep | made_by(wanted) if wanted else keep
     for paths in by_file.values():
+        if paths[0].stem in keep:
+            t.kept_plans += 1  # (old: it stays because it's starred, queued or its chat stays)
+            continue
         if dry:
             t.plans += 1
             continue
@@ -728,8 +809,11 @@ def place(home, cache_root, profiles, mode, days, keep_chats, keep_plans, now, d
     """One computer's run: Talpy Den's cleanup (mode "talpy": Claude's kept
     from cleaning first), or Claude Code's own put back ("claude")."""
     out = {"ok": True, "at": int(now * 1000), "mode": mode, "days": days, "message": "", "dry": dry}
+    for path in [] if dry else kept_notes(cache_root, now)[1]:  # (of a computer that hasn't shown this one for a year)
+        with contextlib.suppress(OSError):
+            os.unlink(path)
     if mode == "claude":
-        problems, left = ([], bool(load_changed(cache_root))) if dry else let_claude_clean(home, cache_root)
+        problems, left = ([], bool(load_changed(cache_root))) if dry else let_claude_clean(home, cache_root, profiles)
         store = [] if dry else tidy_store(home, profiles, max([a["days"] for a in claude_days(home, profiles)] or [DEFAULT_DAYS]), now)
         store += [] if dry else settle_store(home, profiles)
         return dict(out, ok=not problems, raised=left, errors=problems, message="; ".join(problems), store=store)
@@ -788,7 +872,8 @@ def has_store(path):
 
 
 def on_host(host, cache_root, mode, days, dry=False):
-    """A host's run, over ssh (its starred chats and plans are kept here)."""
+    """A host's run, over ssh (its starred chats and plans are kept here:
+    they go with it, and stay noted there for the other computers' runs)."""
     import remote
     chats, plans = kept_here(cache_root, host)
     args = ["--place", "claude" if mode == "claude" else str(days)]
@@ -798,7 +883,13 @@ def on_host(host, cache_root, mode, days, dry=False):
         args += ["--keep-plans", ",".join(sorted(plans))]
     if dry:
         args.append("--dry-run")
-    return remote.host_answer(host, args, name="cleanup.py", also=HOST_MODULES, timeout=HOST_TIMEOUT)
+    note = "" if dry else remote.cleanup_note(host, always=True)
+    if note:
+        args += ["--cleanup-note", note]
+    answer = remote.host_answer(host, args, name="cleanup.py", also=HOST_MODULES, timeout=HOST_TIMEOUT)
+    if answer.pop("cleanupNoted", False):
+        remote.cleanup_noted(host, note)
+    return answer
 
 
 def forget_bookmarks(cache_root, chats, host=""):
@@ -873,7 +964,7 @@ def set_mode(home, cache_root, extra_dirs, mode, days=None, start=True):
         s["pending"] = mode == "claude"
     s = change_setting(cache_root, change)
     profiles = td.discover_profiles(home, extra_dirs)
-    problems = keep_claude_from_cleaning(home, cache_root, profiles) if mode == "talpy" else let_claude_clean(home, cache_root)[0]
+    problems = keep_claude_from_cleaning(home, cache_root, profiles) if mode == "talpy" else let_claude_clean(home, cache_root, profiles)[0]
     if start:
         td.start_cleanup(cache_root, extra_dirs)
     if mode == "talpy":
@@ -924,7 +1015,7 @@ def ids(text, check):
 def main(argv=None):
     args = sys.argv[1:] if argv is None else list(argv)
     config_dirs, action, value, days, keep_chats, keep_plans = [], None, None, None, set(), set()
-    dry, remote_run = False, False
+    dry, remote_run, note = False, False, None
     usage = USAGE
     while args:
         arg = args.pop(0)
@@ -944,6 +1035,8 @@ def main(argv=None):
             keep_chats = ids(args.pop(0), td.valid_id)
         elif arg == "--keep-plans" and args:
             keep_plans = ids(args.pop(0), lambda s: bool(td.PLAN_SLUG.match(s)))
+        elif arg == "--cleanup-note" and args:
+            note = args.pop(0)
         elif arg == "--dry-run":
             dry = True
         elif arg == "--remote":
@@ -980,8 +1073,11 @@ def main(argv=None):
             if value != "claude" and not (value.isdigit() and 1 <= int(value) <= MAX_DAYS):
                 sys.exit(usage)
             mode, n = ("claude", DEFAULT_DAYS) if value == "claude" else ("talpy", int(value))
+            noted = note is not None and not dry and td.note_kept(cache_root, note)
             result = place(home, cache_root, td.discover_profiles(home, config_dirs), mode, n, keep_chats, keep_plans,
                            time.time(), dry)
+            if noted:
+                result["cleanupNoted"] = True
     except Exception as exc:  # (the front ends and the computer that asks must get an answer)
         result = {"ok": False, "message": f"{type(exc).__name__}: {exc}"}
     text = json.dumps(result)

@@ -1710,6 +1710,59 @@ def publish_host_jobs(out):
         pass
 
 
+# What this computer keeps of a host's chats and plans (starred, queued or
+# keeping going: kept here) is noted on the host too, for the cleanup another
+# computer runs there (talpy_den.note_kept, cleanup.kept_by_all): sent with a
+# status check once it changed, or after NOTE_AGAIN_S (a note no computer
+# renews goes after a year).
+NOTE_ID_FILE = "computer-id"  # (state folder: a random word, this computer's own; it never leaves it)
+NOTE_ID = re.compile(r"^[0-9a-f]{32}$")
+NOTED_DIR = "cleanup-noted"  # (cache: what each host has noted of this computer)
+NOTE_AGAIN_S = 30 * 86400
+
+
+def note_by(host):
+    """The word this computer's note goes by on host: random, so it says
+    nothing of either, and another for each host (two of them may have one
+    home folder: neither's note takes the other's place)."""
+    path = td.state_dir(td.cache_dir(Path.home())) / NOTE_ID_FILE
+    if not NOTE_ID.match(td.read_text(path) or ""):
+        td.private_dir(path.parent)
+        td.write_atomic(path, secrets.token_hex(16).encode(), 0o600)
+    return hashlib.sha256(f"{td.read_text(path)}|{host}".encode()).hexdigest()[:32]
+
+
+def noted_file(host):
+    return td.cache_dir(Path.home()) / NOTED_DIR / (check_host(host) + ".json")
+
+
+def cleanup_note(host, always=False):
+    """The note for host (talpy_den.py's and cleanup.py's --cleanup-note);
+    "" when it has it already (always: with the cleanup's own run there, all
+    the same) or it can't be made."""
+    try:
+        chats, plans = td.kept_on(td.cache_dir(Path.home()), host)
+        note = {"chats": sorted(chats), "plans": sorted(plans)}
+        noted = td.read_json(noted_file(host))
+        noted = noted if isinstance(noted, dict) else {}
+        if not always and all(noted.get(k, []) == note[k] for k in note) \
+                and (not (chats or plans) or 0 <= time.time() - (td.number(noted.get("at")) or 0) < NOTE_AGAIN_S):
+            return ""
+        return json.dumps(dict(note, by=note_by(host), at=int(time.time() * 1000)))
+    except (OSError, ValueError):
+        return ""
+
+
+def cleanup_noted(host, note):
+    """host says that it has the note."""
+    try:
+        td.private_dir(noted_file(host).parent)
+        sent = json.loads(note)
+        td.write_json_atomic(noted_file(host), {"chats": sent["chats"], "plans": sent["plans"], "at": time.time()}, private=True)
+    except (OSError, ValueError):
+        pass  # (it goes along with the next check again)
+
+
 def host_status(host, done_hours=None, recent=None, tokens=True, usage_refresh=None, plans=None, memories=None,
                 changed_files=False):
     """The widget's status of host, as talpy_den.py --remote prints it there."""
@@ -1743,6 +1796,9 @@ def host_status(host, done_hours=None, recent=None, tokens=True, usage_refresh=N
         args.append("--no-history")
     elif since:
         args += ["--history-since", str(since)]
+    note = cleanup_note(host)
+    if note:
+        args += ["--cleanup-note", note]
     started, p = time.time(), place(host)
     try:
         r = run_script(host, args, host_script(), STATUS_TIMEOUT)
@@ -1767,6 +1823,8 @@ def host_status(host, done_hours=None, recent=None, tokens=True, usage_refresh=N
         return {"ok": False, "host": host, "error": f"{p.label} sent an answer Talpy Den can't read.", "elapsedMs": elapsed}
     if not result.get("ok"):
         return {"ok": False, "host": host, "error": f"{p.label}: {result.get('error') or 'status failed'}", "elapsedMs": elapsed}
+    if result.pop("cleanupNoted", False):
+        cleanup_noted(host, note)
     out = {"ok": True, "host": host, "result": chats_with_ids(result), "elapsedMs": elapsed,
            "loggedIn": p.host is not None and logged_in(p.host)}
     remember_answer(host, out)
@@ -1919,9 +1977,10 @@ def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT):
 # go the same way: their ids are no business of the host's process list;
 # and so do the words you search for (--find, --find-replies), and the
 # folders other agents' chats ran in (week.py --also: up to 200 of them,
-# more than one word of a command holds).
+# more than one word of a command holds), and what this computer keeps of
+# a host's chats (--cleanup-note).
 TEXT_ARGS = ("--text", "--prompt", "--note", "--answers", "--message", "--hook-source", "--history", "--chats",
-             "--find", "--find-replies", "--also")
+             "--find", "--find-replies", "--also", "--cleanup-note")
 
 
 def with_texts(script, args):

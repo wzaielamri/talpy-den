@@ -471,6 +471,23 @@ def hand_over(profile, profiles, home, preferred=None):
     return done, ""
 
 
+def settings_note_follows(home):
+    """What cleanup.py noted of a settings.json (its cleanupPeriodDays before
+    Talpy Den changed it: load_changed), by the file's path, goes along with
+    one hand_over moved: the link left in its place says where to, until the
+    folder goes to the Trash."""
+    path = td.state_dir(td.cache_dir(home)) / td.CLEANUP_CHANGED_FILE
+    if not path.exists():
+        return
+    with td.claude_settings_lock(home):
+        data = td.read_json(path)
+        files = data.get("files") if isinstance(data, dict) else None
+        moved = {k: os.path.realpath(k) for k in files if os.path.realpath(k) != k} if isinstance(files, dict) else {}
+        if moved:
+            stay = {k: v for k, v in files.items() if k not in moved}
+            td.write_json_atomic(path, {"files": {**stay, **{to: files[k] for k, to in moved.items()}}}, private=True)
+
+
 def not_removable(profile, profiles, home, vscode_on, chats):
     """Why the profile can't be removed here, or ""."""
     if profile.path.parent != home or not profile.path.name.startswith(".claude-"):
@@ -793,6 +810,10 @@ def remove_account(home, extra, key):
         return False, f"{profile.label} isn't removed: {why}"
     # what the other accounts link to in it moves to them (the default account first)
     handed, why = hand_over(profile, profiles, home, vscode_on or td.plain_profile(home, profiles))
+    try:
+        settings_note_follows(home)
+    except OSError as exc:
+        why = why or f"Talpy Den's note of its cleanupPeriodDays can't be written ({exc.strerror or exc})"
     if why:
         return False, f"{profile.label} isn't removed: {why}" + (f" ({hand_over_text(handed, True)})" if handed else "")
     claude = claude_path(home)
