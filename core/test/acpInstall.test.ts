@@ -14,7 +14,7 @@ import { after, beforeEach, test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { Backend } from "../src/agents/claudeCode/backend";
 import { COPY_ID, copyPath, findAgents, forgetFound, OPENCODE_VERSION } from "../src/agents/acp/find";
-import { DOWNLOAD_MS, downloadWith, installOpenCode, platformOf, REDIRECT_HOSTS, TarReader, type InstallDeps } from "../src/agents/acp/install";
+import { DOWNLOAD_MS, downloadWith, installOpenCode, localPlatform, platformOf, REDIRECT_HOSTS, TarReader, type InstallDeps } from "../src/agents/acp/install";
 import { HERE, machineOf } from "../src/agents/acp/machine";
 import { registryAgent } from "../src/agents/acp/registry";
 import { fakeSsh } from "./support/fakeSsh";
@@ -220,6 +220,9 @@ test("a platform OpenCode has no build for, or a folder that isn't yours alone: 
   d.platformHere = async () => null;
   assert.deepEqual(await installOpenCode(HERE, d), { ok: false, message: "OpenCode has no build Talpy Den can install on this computer." });
   assert.deepEqual(d.urls, []);
+  // (a Mac or a Windows PC, whatever its processor: never a Linux build)
+  assert.deepEqual([await localPlatform("darwin"), await localPlatform("win32")], [null, null]);
+  if (["x64", "arm64"].includes(process.arch)) assert.match((await localPlatform("linux"))!, /^linux-/);
   const e = depsOf("linked", archive());
   mkdirSync(join(e.home, ".local", "share"), { recursive: true });
   mkdirSync(join(root, "linked", "elsewhere"));

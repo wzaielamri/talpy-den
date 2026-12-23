@@ -7,6 +7,7 @@
 // editor tab (a webview panel), so the view is handed to it as one (ViewSurface).
 
 import * as vscode from "vscode";
+import { NOT_ON_WINDOWS } from "../../core/src/shared/model";
 
 export const CHAT_VIEW = "talpyDen.chatView";
 // (the view shows only while this is set: an older VS Code, which has no such bar, would list it under Explorer)
@@ -92,8 +93,9 @@ function escaped(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-// The view with no chat in it, in the theme's colours (no script: its buttons are command links)
-export function emptyHtml(starts: EmptyStarts): string {
+// The view with no chat in it, in the theme's colours (no script: its buttons are command links); on Windows, where no
+// chat can be started yet, that alone
+export function emptyHtml(starts: EmptyStarts, windows = process.platform === "win32"): string {
   const here = starts.folders.map((f) =>
     `<a class="button" href="command:${NEW_CHAT_HERE}?${escaped(encodeURIComponent(JSON.stringify([f.uri])))}" title="${escaped(f.path)}">New Chat in ${escaped(f.name)}</a>`);
   const other = `<a class="button${here.length ? " secondary" : ""}" href="command:talpyDen.newChat">${here.length ? "Other Folder or Account…" : "New Chat…"}</a>`;
@@ -120,12 +122,12 @@ export function emptyHtml(starts: EmptyStarts): string {
 </head>
 <body>
 <p><strong>No chat here yet.</strong></p>
-<div class="starts">
+${windows ? `<p>${escaped(NOT_ON_WINDOWS)}.</p>` : `<div class="starts">
 ${[...here, other].join("\n")}
 ${account}
 </div>
 <p>Or click a chat in Talpy Den's list: it opens here, one at a time. Open in Editor Tab, at the top, puts it in a tab of its own.</p>
-<p>For an editor tab for each chat instead, set <em>Talpy Den: Chat Place</em> to <em>tab</em> in the settings.</p>
+<p>For an editor tab for each chat instead, set <em>Talpy Den: Chat Place</em> to <em>tab</em> in the settings.</p>`}
 </body>
 </html>`;
 }

@@ -78,8 +78,10 @@ export function Header(props: {
         </div>
         <Summary text={props.heroShown && tab === "chats" ? "" : summary} parts={props.answered ? summaryParts(counts) : []}
           none={unavailable ? "failed" : "not-running"} title={tip.join("\n")} />
-        <IconButton icon={I.newChat} label="New Chat…" title={"New Chat…\nPick the agent, the machine and a folder. Write a task and the chat starts with it."}
-          onClick={() => post({ type: "newChat" })} />
+        {props.state.onWindows ? null : (
+          <IconButton icon={I.newChat} label="New Chat…" title={"New Chat…\nPick the agent, the machine and a folder. Write a task and the chat starts with it."}
+            onClick={() => post({ type: "newChat" })} />
+        )}
         {tab === "chats" ? (
           <IconButton
             icon={I.focus}

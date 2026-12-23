@@ -209,7 +209,7 @@ export function App() {
           <main key="chats" hidden={!chatsTab} {...tabIn}>
             <Messages state={state} />
             <FilterBar filter={filter} choices={choices} hidden={hiddenNeeds} />
-            {!hereChecked(state.status) && !state.errorText ? <Reading text="Looking for your chats…" /> : null}
+            {!hereChecked(state.status) && !state.errorText && !state.onWindows ? <Reading text="Looking for your chats…" /> : null}
             {focus && state.status ? (
               <Guarded what="the focus view">
                 <FocusView groups={groups} agents={agents} filter={filter} />

@@ -137,6 +137,9 @@ test("every APP_COMMANDS when parses with when()'s subset", () => {
     else if (group?.startsWith("navigation@")) assert.deepEqual([c.toolbar, c.menu], [Number(group.slice("navigation@".length)), undefined], c.id);
     else assert.deepEqual([c.toolbar, c.menu], [undefined, group], c.id);
   }
+  // (VS Code on Windows, where no chat can be started yet: nothing of New Chat… and the agents)
+  const windows = [...APP_COMMANDS, ...APP_SUBMENUS].filter((c) => [(c as { when?: string }).when, c.menuWhen].some((w) => w && !when(w, { isWindows: true }, none) && when(w, {}, none)));
+  assert.deepEqual(windows.map((c) => c.id), ["talpyDen.newChat", "talpyDen.agents", "talpyDen.addAgent", "talpyDen.defaultAgent", "talpyDen.agentsMenu"]);
   for (const odd of ["(talpyDen.needsYou)", "talpyDen.needsYou ||", "a =~ /b/", "a in b", "a != 'b'", ""]) {
     assert.throws(() => when(odd, {}, none), /when/, odd);
   }

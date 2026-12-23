@@ -884,6 +884,18 @@ test("the dialog's answer starts its chat, for each place, in the app and in VS 
   assert.deepEqual([panel.helpers, panel.fake.recorded.picks.length], [[["jump.py", ["--new-chat", ".claude-work", "--cwd", "/w/app", "--vscode"]]], 0]);
 });
 
+// VS Code runs on Windows, Talpy Den doesn't yet: its menus don't offer these there, and a key of yours that runs one
+// is told why
+test("on Windows New Chat… and Add Agent… only say that Talpy Den doesn't run there yet", async () => {
+  const pc = setup({ groups: [withFolders()] });
+  (pc.dash as { platform: string }).platform = "win32";
+  await pc.actions.newChat();
+  await pc.actions.newChatHere();
+  await pc.actions.addAgent();
+  assert.deepEqual(pc.fake.recorded.messages.map((m) => m.text), Array(3).fill("Talpy Den doesn't run on Windows yet."));
+  assert.deepEqual([pc.helpers, pc.terminals.runs, pc.opened], [[], [], []]);
+});
+
 // A task for later: the day and the time asked next, the folder the dialog's
 test("a task for later asks its day and time next, in the dialog's folder", async () => {
   const app = setup({ client: "app", groups: [withFolders()] });

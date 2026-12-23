@@ -1147,9 +1147,10 @@ def agent_platform(ident):
     """The SSH host's or the container's machine and C library, for an
     agent's archive: {"machine": uname -m's, "musl": whether its C library
     is musl (ldd --version says so, or, with no GNU libc's ldd, a
-    /lib/ld-musl-* is there)}."""
+    /lib/ld-musl-* is there)}; "other" for a machine that isn't Linux (a
+    Mac's is arm64 too, and the archives are Linux's)."""
     p = place(ident)
-    command = ('m=$(uname -m 2>/dev/null); l=$(ldd --version 2>&1 </dev/null); c=glibc; case $l in '
+    command = ('m=$(uname -m 2>/dev/null); [ "$(uname -s 2>/dev/null)" = Linux ] || m=other; l=$(ldd --version 2>&1 </dev/null); c=glibc; case $l in '
                '*musl*) c=musl;; *GNU*|*GLIBC*|*glibc*) ;; *) for f in /lib/ld-musl-*; do [ -e "$f" ] && c=musl; done;; '
                'esac; printf "%s platform %s %s\\n" ' + AGENT_MARK + ' "$m" "$c"')
     try:

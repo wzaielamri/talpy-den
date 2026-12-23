@@ -781,11 +781,15 @@ export function checkAnswered(status: Status | null | undefined, groups: readonl
   return hereChecked(status) || hostAnswered(groups);
 }
 
+// VS Code on Windows: no chat can be started there yet, so New Chat…, Agents… and Add Agent… aren't offered
+export const NOT_ON_WINDOWS = "Talpy Den doesn't run on Windows yet";
+
 // The hero's headline: the most important thing on the dashboard
 // hostsAnswered: SSH hosts' chats count while this computer's status is missing
-export function headlineText(state: Pick<ViewState, "status" | "errorText">, counts: Counts, hostsAnswered = false): string {
+export function headlineText(state: Pick<ViewState, "status" | "errorText" | "onWindows">, counts: Counts, hostsAnswered = false): string {
   const answered = hereChecked(state.status) || hostsAnswered;
   if (!answered && state.errorText) return "Status unavailable";
+  if (!answered && state.onWindows) return "Not on Windows yet"; // (nothing is looked for: the line under it says why)
   if (!answered) return "Looking for your chats…";
   if (counts.waiting) return plural(counts.waiting, "%1 chat needs you", "%1 chats need you");
   if (counts.working) return plural(counts.working, "%1 chat working", "%1 chats working");

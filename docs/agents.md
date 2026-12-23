@@ -397,7 +397,7 @@ These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode,
 **Settings → Agents → Model servers → OpenCode** shows OpenCode on the machine picked under Agents: your own, Talpy Den's copy, or **Install Talpy Den's Copy…** (also when your own is of a version your servers' chats can't use). This computer downloads it and sends it to a host or container, so it works where that machine has no internet access. Only your model servers' chats use it: the agent OpenCode has an **Install…** of its own, which runs its maker's script on that machine. Nothing is downloaded until you confirm.
 
 - **What it downloads:** the build that Talpy Den's snapshot of the ACP registry names for the machine. For OpenCode 2.5.1 that is `opencode-linux-x64`, `-arm64`, `-x64-musl` or `-arm64-musl` `.tar.gz`, from the GitHub release.
-  - The machine's platform comes from `uname -m`, plus musl or glibc.
+  - The machine's platform comes from `uname -m`, plus musl or glibc. The copy is for Linux machines only: on a Mac or a Windows PC, this computer or a host, Talpy Den says it has no build to install and downloads nothing.
 - **How it downloads:** one HTTPS GET.
   - Redirects are followed only to `github.com`, `objects.githubusercontent.com` and `release-assets.githubusercontent.com` (where GitHub serves release files), at most 5 times, never to another port or address with a user name in it.
   - The download is capped at 512 MiB and 30 minutes in all, and stops after 60 seconds without data.

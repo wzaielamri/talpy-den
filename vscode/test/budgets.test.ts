@@ -14,7 +14,7 @@ import { test } from "node:test";
 
 const VSCODE = path.resolve(__dirname, "..", "..");
 const BUDGETS: Record<string, number> = {
-  "dist/extension.js": 577_500, // (560,686)
+  "dist/extension.js": 594_900, // (577,583)
   "dist/extension-agents.js": 494_000, // (449,123)
   "dist/webview.js": 972_500, // (884,047)
   "dist/chat.js": 413_700, // (376,097)

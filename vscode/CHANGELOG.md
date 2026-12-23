@@ -283,8 +283,27 @@
 - Sharing and moving take more along: the checkpoints of a chat of two accounts that share one projects folder, and
   the task list and uploads of a share that was cut off. A plan Claude changed since can be shared again, and one that
   fails says why in plain words. **Move to Project…** that fails leaves the project's settings alone.
-- A link another program put in Talpy Den's folder in `~/.cache` can't make it delete your own old files anymore.
-  Pictures there go after 30 days whether or not you paste another.
+- Nothing another program puts in `~/.cache` can make Talpy Den act: containers and other programs are sometimes given
+  that folder. What Talpy Den acts on is in `~/.local/state/talpy-den` now, moved there at the first start, and
+  nothing is written or deleted through a link. Pictures in the cache go after 30 days whether or not you paste
+  another, and the earlier versions a comparison copied after a day, on hosts too.
+- A repository you cloned can't start a program through Talpy Den: Review, the changes view and the file list as you
+  type `@` read git without running anything the repository's settings name. **Commit** runs its hooks, as when you
+  type it.
+- Usage Refresh, SSH Usage, Recap Currency and Show Containers follow your user settings only, not a repository's or
+  an SSH host's.
+- A new chat's task, a queued message, a plan's comments and what goes to your phone no longer show on a helper's
+  command line, which other users of the computer can read.
+- An SSH host or container that answers in a wrong shape has the error on its own row. It emptied the whole view, and
+  kept chats elsewhere from going on. The last answer kept of a host goes once it's off your list.
+- A double click on *Allow Once* doesn't allow the chat's next prompt too.
+- The question whether you trust a folder shows its name in quotes, with line breaks and hidden characters written
+  out, so a name can't add words of its own.
+- Removing an account signed in with a Claude Console key takes the key out before its folder goes to the Trash.
+- Sharing or moving a chat takes no plan along that isn't its own, and the cleanup of old chats deletes nothing where
+  it can't read what you starred or keep going.
+- On Windows, **New Chat…** and the agents aren't offered, as they can't run there yet. The view says so; it said it
+  was looking for your chats, for good.
 - A question's text in the box Other… opens is plain text: a link the chat put in it could run a VS Code command.
 - A chat opened in the side bar after another no longer starts with the other chat's unsent words in its box.
 - Show Changes of the plan usage bars shows the change asked about, also while an earlier diff is open.

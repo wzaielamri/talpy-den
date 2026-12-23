@@ -867,6 +867,7 @@ export interface ViewState {
   settings: ViewSettings;
   demo: boolean;
   platformNote: string; // e.g. local sessions need Linux
+  onWindows?: true; // VS Code on Windows: nothing is checked, and no chat can be started yet (New Chat… isn't offered)
   claudeCode: ClaudeCodeInfo;
   actionError: string;
   actionInfo: string;

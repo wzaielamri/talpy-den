@@ -305,6 +305,17 @@ test("nothing yet: the two buttons apart, and the places named as the app has th
   assert.ok(line.height < 24, `Start is ${line.height} px high`);
 });
 
+test("VS Code on Windows: what it says, and no New Chat… to start what can't run there", skip, async () => {
+  const starts = () => page.getByRole("button", { name: /New Chat|Add Agent/ }).count();
+  const view = (query: string, ready: string) => load("harness.html", `theme=dark-2026&width=425&still=1&banner=0&${query}`, ready);
+  await view("", ".session");
+  assert.equal(await starts(), 1, "elsewhere: New Chat… in the header");
+  await view("windows=1", ".msg");
+  assert.match((await page.locator(".msg").allTextContents()).join(), /doesn't run on Windows yet/);
+  assert.equal(await starts(), 0);
+  assert.equal(await page.getByText("Looking for your chats").count(), 0, "nothing is looked for there");
+});
+
 test("Revoke's question: across the row under its rule, its two buttons together; Cancel has the keyboard, and Escape gives it back to Revoke", skip, async () => {
   for (const width of [440, 335]) {
     await dashboard("perms=1", ".week-rule", width, 760);

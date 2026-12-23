@@ -294,6 +294,9 @@ function sendState(): void {
   if (params.get("quiet") === "1")
     for (const g of [...groups, ...state.hosts.flatMap((h) => h.result?.groups ?? [])]) g.sessions = [];
   if (params.get("unavailable") === "1") Object.assign(state, { status: null, hosts: [], errorText: "Couldn't read this computer's chats." });
+  // ?windows=1: as Dashboard.state() has it there (nothing checked, no chat to start)
+  if (params.get("windows") === "1")
+    Object.assign(state, { status: null, hosts: [], onWindows: true, platformNote: "Talpy Den doesn't run on Windows yet: its checks need Linux or macOS, so nothing is checked and nothing shows here." });
   // ?empty=1: nothing yet, no chats, agents, accounts nor other machines
   if (params.get("empty") === "1") Object.assign(state, { hosts: [], usageRest: [], status: { ...state.status, groups: [] } });
   // ?container=stopped: the last machine a stopped container

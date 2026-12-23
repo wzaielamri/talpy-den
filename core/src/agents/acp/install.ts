@@ -132,8 +132,10 @@ async function sweepLeft(downloads: string, now: number): Promise<void> {
 // The archive read from its start, from the one handle it was opened with
 type ArchiveRead = () => Readable;
 
-// This computer's platform: its machine, and musl where Node's C library isn't glibc and a /lib/ld-musl-* is there
-async function localPlatform(): Promise<Platform | null> {
+// This computer's platform: its machine, and musl where Node's C library isn't glibc and a /lib/ld-musl-* is there;
+// none but on Linux (VS Code runs on macOS and Windows too, and the copy is one of OpenCode's Linux builds)
+export async function localPlatform(system: NodeJS.Platform = process.platform): Promise<Platform | null> {
+  if (system !== "linux") return null;
   const report = (process.report?.getReport() ?? {}) as { header?: { glibcVersionRuntime?: string } };
   const musl = !report.header?.glibcVersionRuntime && (await readdir("/lib").catch(() => [] as string[])).some((n) => n.startsWith("ld-musl-"));
   return platformOf(osMachine(), musl);

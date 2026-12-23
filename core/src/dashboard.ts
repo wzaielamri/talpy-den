@@ -34,7 +34,7 @@ import { Phone, phoneTexts } from "./phone";
 import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort } from "./agents/claudeCode/remoteHost";
 import { withInstructions } from "./agents/instructions";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "./shared/demo";
-import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
+import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, NOT_ON_WINDOWS, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
 import { foldersOf, withAgentChats, type ProjectChat } from "./shared/projects";
 import { chatRef, noLinks } from "./notify";
 import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
@@ -1902,8 +1902,9 @@ export class Dashboard implements Disposable {
         this.platform === "linux"
           ? ""
           : this.platform === "win32"
-            ? "Talpy Den doesn't run on Windows yet: its checks need Linux or macOS, so nothing is checked and nothing shows here."
+            ? `${NOT_ON_WINDOWS}: its checks need Linux or macOS, so nothing is checked and nothing shows here.`
             : "Running chats on this computer are only detected on Linux for now; SSH hosts still work.",
+      ...(this.platform === "win32" ? { onWindows: true as const } : {}),
       claudeCode: this.claudeCodeInfo(),
       actionError: this.actionError,
       actionInfo: this.actionInfo,

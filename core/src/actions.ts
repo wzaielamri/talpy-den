@@ -74,6 +74,7 @@ import {
   modeSwitch,
   modeText,
   nextChatIndex,
+  NOT_ON_WINDOWS,
   ofAgent,
   opensInTalpyChat,
   reopensInClaudeCode,
@@ -348,6 +349,13 @@ export class Actions {
   // (also for what the view's tabs do with a chat: its tab, an answer, a queued task)
   demoOnly(): boolean {
     return demoOnly(this.dash, this.host);
+  }
+
+  // On Windows: said, for a key of yours that runs a command its menus don't offer there
+  notHere(): boolean {
+    if (this.dash.platform !== "win32") return false;
+    void this.host.message("info", noLinks(`${NOT_ON_WINDOWS}.`));
+    return true;
   }
 
   // ---------------------------------------------------------------- open
@@ -1427,7 +1435,7 @@ export class Actions {
   // the chat's first message, with what you add); first: a project's folder on host, listed first there (with no
   // account given, a project's New Chat Here: on that machine, the default agent first)
   async newChat(groupId?: string, host?: string, plan?: PlanItem, task?: string, first?: ProjectFolder): Promise<void> {
-    if (this.demoOnly()) return;
+    if (this.demoOnly() || this.notHere()) return;
     const agent = plan ? null : groupAgent(groupId); // (only one the dashboard shows, on its machine)
     if (agent) {
       const shown = agentGroupShown(this.dash, groupId!, agent, host ?? ""); // (before its code is loaded)
@@ -1505,7 +1513,7 @@ export class Actions {
 
   // Add Agent…, on a machine (none: this computer): its window, over the Agents page (HostServices.openSettings)
   async addAgent(host = ""): Promise<void> {
-    if (this.demoOnly()) return;
+    if (this.demoOnly() || this.notHere()) return;
     return this.host.openSettings(`${ADD_AGENT_ON}${host}`);
   }
 
@@ -1902,7 +1910,7 @@ export class Actions {
   // first one without it): on the default account of the machine it's on, at once, in Talpy Chat where it can (else a
   // terminal); where neither can, New Chat… on that account
   async newChatHere(uri?: string): Promise<void> {
-    if (this.demoOnly()) return;
+    if (this.demoOnly() || this.notHere()) return;
     const host = this.dash.currentHost;
     const open = windowFolders(this.host.workspaceFolders(), host, host);
     const path = (uri ? open.find((f) => f.uri === uri) : open[0])?.path;

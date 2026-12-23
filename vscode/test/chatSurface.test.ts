@@ -106,6 +106,9 @@ test("the empty view starts a chat in each folder this window has open, or any o
   const none = emptyHtml({ folders: [], account: "work" });
   assert.match(none, /<a class="button" href="command:talpyDen.newChat">New Chat…<\/a>/, "no folder open: New Chat… only");
   assert.doesNotMatch(none, /default account/);
+  const windows = emptyHtml({ folders: [{ uri: "file:///c%3A/p", name: "p", path: "c:\\p" }] }, true);
+  assert.match(windows, /No chat here yet.*\n.*Talpy Den doesn&#39;t run on Windows yet\./);
+  assert.doesNotMatch(windows, /<a |command:/, "on Windows: nothing to start");
 
   const { view } = fakeView();
   emptyView(view as never, { folders: [{ uri: "file:///p", name: "p", path: "/p" }] });

@@ -254,6 +254,9 @@ test("on Windows no check runs, and the platform note says why", async () => {
     await settle();
     assert.deepEqual(ran, [], "no Python run: no check failing every few seconds");
     assert.match(dash.state().platformNote, /^Talpy Den doesn't run on Windows yet/);
+    assert.equal(dash.state().onWindows, true, "no New Chat… button");
+    dash.platform = "darwin";
+    assert.equal(dash.state().onWindows, undefined, "a Mac starts chats on SSH hosts");
     assert.equal(dash.state().errorText, "");
   } finally {
     dash.dispose();

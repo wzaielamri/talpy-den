@@ -145,11 +145,14 @@ const CHAT_TITLES: Record<string, string> = {
   "talpyDen.chat.keys": "Keys",
 };
 
+// (VS Code runs on Windows too, where no chat can be started yet: its isWindows; the app has no such key, so they show)
+const NOT_WINDOWS = { when: "!isWindows" };
+
 // In package.json's order, then the app's own
 export const APP_COMMANDS: readonly AppCommand[] = [
   session("talpyDen.refresh", "Refresh", { icon: "refresh", toolbar: 3 }),
   session("talpyDen.pickHosts", "Show SSH Hosts and Containers…", { icon: "server", toolbar: 2 }),
-  session("talpyDen.newChat", "New Chat…"),
+  session("talpyDen.newChat", "New Chat…", NOT_WINDOWS),
   session("talpyDen.findChat", "Find a Chat…", { icon: "search", toolbar: 1 }),
   session("talpyDen.nextChat", "Go to the Chat That Needs You", { menuWhen: "talpyDen.needsYou", menu: "1_view@7" }),
   session("talpyDen.talpyChatNeedsYou", "Talpy Chat with the Chat That Needs You"),
@@ -184,9 +187,9 @@ export const APP_COMMANDS: readonly AppCommand[] = [
   session("talpyDen.switchAccount", "Default Claude Account…"),
   session("talpyDen.forgetRecapHistory", "Delete the Recap's Saved History…"),
   session("talpyDen.oldChats", "Old Chats"),
-  session("talpyDen.agents", "Agents…"),
-  session("talpyDen.addAgent", "Add Agent…"),
-  session("talpyDen.defaultAgent", "Default Agent…"),
+  session("talpyDen.agents", "Agents…", NOT_WINDOWS),
+  session("talpyDen.addAgent", "Add Agent…", NOT_WINDOWS),
+  session("talpyDen.defaultAgent", "Default Agent…", NOT_WINDOWS),
   session("talpyDen.accounts", "Claude Accounts…"),
   session("talpyDen.addAccount", "Add Claude Account…"),
   session("talpyDen.allowOldest", "Allow the Oldest Prompt"),
@@ -211,7 +214,7 @@ export const APP_SUBMENUS: readonly AppSubmenu[] = [
     items: [{ id: "talpyDen.playPeekaboo", menu: "1_games@1" }, { id: "talpyDen.runWithTalpy", menu: "1_games@2" },
             { id: "talpyDen.digWithTalpy", menu: "1_games@3" }] },
   // (the agents' three under one, as Games)
-  { id: "talpyDen.agentsMenu", label: "Agents", menu: "3_agents@1",
+  { id: "talpyDen.agentsMenu", label: "Agents", menuWhen: NOT_WINDOWS.when, menu: "3_agents@1",
     items: [{ id: "talpyDen.agents", menu: "1_agents@1" }, { id: "talpyDen.addAgent", menu: "1_agents@2" },
             { id: "talpyDen.defaultAgent", menu: "1_agents@3" }] },
   ...(["Playful", "Quiet", "Still"] as const).map((word): AppSubmenu => ({

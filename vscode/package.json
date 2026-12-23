@@ -783,7 +783,7 @@
         },
         {
           "submenu": "talpyDen.agentsMenu",
-          "when": "view == talpyDen.view",
+          "when": "view == talpyDen.view && !isWindows",
           "group": "3_agents@1"
         }
       ],
@@ -884,6 +884,22 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "talpyDen.newChat",
+          "when": "!isWindows"
+        },
+        {
+          "command": "talpyDen.agents",
+          "when": "!isWindows"
+        },
+        {
+          "command": "talpyDen.addAgent",
+          "when": "!isWindows"
+        },
+        {
+          "command": "talpyDen.defaultAgent",
+          "when": "!isWindows"
+        },
         {
           "command": "talpyDen.chatOpenInEditor",
           "when": "talpyDen.chatViewHasChat"

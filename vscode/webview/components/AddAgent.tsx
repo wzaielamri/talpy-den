@@ -49,7 +49,8 @@ export function Modal({ title, about, onClose, children, buttons, at }: {
     }
     off.current = false;
   });
-  useEffect(() => {
+  // (from its first frame on: a key pressed as it opens is its own)
+  useLayoutEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (!box.current?.contains(document.activeElement) && document.activeElement !== document.body) return; // (a dialog or a menu over it)
       if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey && box.current) {

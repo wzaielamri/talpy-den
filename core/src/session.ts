@@ -389,11 +389,11 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
         case "addAccount":
           return accounts.add();
         case "agents":
-          return host.openSettings(AT_AGENTS);
+          return actions.notHere() ? undefined : host.openSettings(AT_AGENTS);
         case "addAgent":
           return actions.addAgent();
         case "defaultAgent":
-          return pickDefaultAgent();
+          return actions.notHere() ? undefined : pickDefaultAgent();
         case "chatKey":
           panes.key(call.key);
           return;
