@@ -7,7 +7,7 @@ import { shell } from "../util/shell";
 import { fill, words } from "../util/words";
 import { useWoken } from "../util/lazy";
 import { useView } from "./context";
-import { askDelete, DeleteAsk } from "./DeleteAsk";
+import { askDelete, DeleteAsk, deleteAskFor } from "./DeleteAsk";
 import { askMove, MoveAsk } from "./MoveAsk";
 import { moveAsk, planDrag } from "../util/stores";
 import { useStore } from "../util/store";
@@ -168,7 +168,7 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
               onClick={() => post({ type: "sharePlan", ...ref(p.key) })}
             />
           ) : null}
-          <IconButton icon={I.delete} tone={T.delete} label="Delete this plan…" title={`Delete this plan…\n${deleteHint("plan")}`}
+          <IconButton icon={I.delete} tone={T.delete} label="Delete this plan…" title={`Delete this plan…\n${deleteHint("plan")}`} askFor={deleteAskFor(askKey)}
             onClick={() => askDelete(askKey, { kind: "plan", groupId: group.id, ...(host ? { host } : {}), id: p.key })} />
           <IconButton icon={I.hide} label="Hide this plan" title={`Hide this plan\n${hideHint("plans", host)}`}
             onClick={() => post({ type: "hide", kind: "plans", groupId: group.id, ...(host ? { host } : {}), id: p.key })} />

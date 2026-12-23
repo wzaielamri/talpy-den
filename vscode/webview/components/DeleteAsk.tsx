@@ -3,12 +3,18 @@
 // backend's --describe), with Delete and Cancel; or why it can't be deleted
 // (open in a chat, gone, the account's CLAUDE.md). As Plasma's DeleteAsk.qml
 // and every other question: the question in orange, its buttons beside it.
+// Cancel, Esc or a click anywhere else lets it be, and Cancel has the
+// keyboard, so Enter never deletes it.
 
 import type { DeleteTarget } from "../../../core/src/shared/types";
 import { post } from "../env";
+import { useAsk } from "../util/ask";
 import { I, Icon, T } from "../util/icons";
 import { deleteAsk } from "../util/stores";
 import { useStore } from "../util/store";
+
+// (its line's Delete… button's askFor: not the Move… button's of the same line)
+export const deleteAskFor = (key: string): string => `delete ${key}`;
 
 // The line's Delete… button: the question under it (again: the question goes)
 export function askDelete(key: string, what: DeleteTarget): void {
@@ -28,24 +34,27 @@ export function gotDeleteAsk(key: string, ok: boolean, question: string, message
 }
 
 // li: in a list of lines (a recent chat's, a plan's, a memory's), a line of its own under it
+const close = () => deleteAsk.set(null);
+
 export function DeleteAsk({ itemKey, li }: { itemKey: string; li?: boolean }) {
   const a = useStore(deleteAsk);
-  if (!a || a.key !== itemKey) return null;
-  const close = () => deleteAsk.set(null);
+  const open = !!a && a.key === itemKey;
+  const no = useAsk(deleteAskFor(itemKey), open, open && !a.busy, close);
+  if (!open) return null;
   const body = a.busy ? (
-    <div class="delete-ask small muted" role="status">Looking at what it would delete…</div>
+    <div class="delete-ask small muted" role="status" data-ask-for={deleteAskFor(itemKey)}>Looking at what it would delete…</div>
   ) : a.question ? (
-    <div class="confirm delete-ask">
-      <span>{a.question}</span>
+    <div class="confirm delete-ask" data-ask-for={deleteAskFor(itemKey)}>
+      <span role="alert">{a.question}</span>
       <button type="button" class="btn secondary small" onClick={() => { close(); post({ type: "delete", ...a.what }); }}>
         <Icon name={I.delete} tone={T.delete} />Delete
       </button>
-      <button type="button" class="btn secondary small" onClick={close}>Cancel</button>
+      <button type="button" class="btn secondary small" ref={no} onClick={close}>Cancel</button>
     </div>
   ) : (
-    <div class="delete-ask delete-ask-no">
-      <span class="error">{a.message}</span>
-      <button type="button" class="btn secondary small" onClick={close}>OK</button>
+    <div class="delete-ask delete-ask-no" data-ask-for={deleteAskFor(itemKey)}>
+      <span class="error" role="alert">{a.message}</span>
+      <button type="button" class="btn secondary small" ref={no} onClick={close}>OK</button>
     </div>
   );
   return li ? <li class="delete-ask-item">{body}</li> : body;

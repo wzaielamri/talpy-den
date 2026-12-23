@@ -13,7 +13,7 @@ export function IconButton(props: {
   children?: ComponentChildren;
   disabled?: boolean; // (greyed out in its place, so every line's buttons stay in the same columns)
   pressed?: boolean; // a toggle that's on (drawn pressed)
-  askFor?: string; // the key of the question it opens (MoveAsk: a press on it isn't one "outside" the question)
+  askFor?: string; // the key of the question it opens (util/ask.ts: a press on it isn't one "outside" the question)
 }) {
   return (
     <button

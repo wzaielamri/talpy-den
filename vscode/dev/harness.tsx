@@ -490,6 +490,9 @@ window.addEventListener("harness-post", (event) => {
   if (m.type === "perms") sendPerms();
   if (m.type === "projects") send({ type: "projects", ...projectsOf() });
   if (m.type === "limits") send({ type: "limits", account: m.account ?? "", data: demoLimits(Date.now(), m.account ?? ""), error: "" });
+  // (Delete…: a made-up answer, as jump.py --delete --describe gives one)
+  if (m.type === "deleteDescribe")
+    send({ type: "deleteAsk", key: (m as unknown as { key: string }).key, ok: true, question: "Move this chat, its side questions and its pictures to the Trash?", message: "" });
   // (Move to project…: a made-up answer, as jump.py --move-plan --describe gives one)
   if (m.type === "moveDescribe") {
     const d = m as unknown as { key: string; folder?: string; back?: boolean };

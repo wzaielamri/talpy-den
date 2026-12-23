@@ -161,3 +161,37 @@ test("Local servers: an address you type stays till it's saved, whatever else on
   await told("agentServers", { busy: false, addresses: { ollama: "http://127.0.0.1:9998", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" } });
   assert.deepEqual([await ollama.inputValue(), await save.count()], ["http://127.0.0.1:9998", 0], "saved, as the setting has it");
 });
+
+test("Delete…'s question: Cancel has the keyboard, Escape and a press elsewhere close it, and the keyboard is back where it was asked", skip, async () => {
+  await dashboard("open=1", ".recent-item:not(.queued-line)", 440, 900);
+  const row = page.locator(".recent-item:not(.queued-line)").first();
+  const ask = page.locator(".delete-ask");
+  const at = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent?.slice(0, 40) ?? "");
+  await row.hover();
+  const more = row.getByRole("button", { name: "More Actions..." });
+  const asked = async () => {
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("menuitem", { name: /^Delete this chat/ }).click();
+    await ask.getByRole("button", { name: "Cancel" }).first().waitFor({ timeout: 5000 });
+  };
+  await asked();
+  assert.equal(await at(), "Cancel");
+  assert.ok(await ask.first().getByRole("alert").count(), "said to a screen reader");
+  await page.keyboard.press("Escape");
+  await ask.first().waitFor({ state: "detached", timeout: 5000 });
+  assert.equal(await at(), "More Actions...");
+  await asked();
+  await page.locator(".tabs, [role=tablist]").first().click({ position: { x: 2, y: 2 } });
+  await ask.first().waitFor({ state: "detached", timeout: 5000 });
+});
+
+test("a project you clicked keeps its buttons no longer than the pointer is on it; the keyboard shows them", skip, async () => {
+  await dashboard("tab=projects", ".project", 440, 900);
+  const shown = () => page.locator(".project-actions").evaluateAll((all) => all.map((e) => +getComputedStyle(e).opacity).filter((o) => o > 0).length);
+  await page.locator(".project-name").first().click();
+  await page.mouse.move(2, 890);
+  assert.equal(await shown(), 0);
+  await page.keyboard.press("Tab");
+  assert.equal(await shown(), 1);
+});

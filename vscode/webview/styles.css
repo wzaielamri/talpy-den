@@ -5883,7 +5883,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 .pane-bm-go:hover,
-.pane-bm:focus-within .pane-bm-go {
+.pane-bm:has(:focus-visible) .pane-bm-go {
   background: var(--td-hover);
 }
 
@@ -5960,12 +5960,12 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 .pane-bm:hover .pane-bm-x,
-.pane-bm:focus-within .pane-bm-x {
+.pane-bm:has(:focus-visible) .pane-bm-x {
   display: flex;
 }
 
 .pane-bm:hover .pane-bm-when,
-.pane-bm:focus-within .pane-bm-when {
+.pane-bm:has(:focus-visible) .pane-bm-when {
   visibility: hidden;
 }
 
@@ -6174,7 +6174,7 @@ html.td-side-resizing * {
 }
 
 .pane-side-item:hover .pane-side-acts,
-.pane-side-item:focus-within .pane-side-acts {
+.pane-side-item:has(:focus-visible) .pane-side-acts {
   display: flex;
 }
 
@@ -7635,7 +7635,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 }
 
 .project-head:hover .project-actions,
-.project-head:focus-within .project-actions {
+.project-head:has(:focus-visible) .project-actions {
   opacity: 1;
   pointer-events: auto;
 }

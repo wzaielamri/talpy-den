@@ -9,9 +9,9 @@
 // until Move: Cancel, Esc or a click anywhere else lets it be, and Cancel
 // has the keyboard, so Enter never moves it.
 
-import { useEffect, useRef } from "preact/hooks";
 import type { MoveAnswer, MoveTarget } from "../../../core/src/shared/types";
 import { post } from "../env";
+import { useAsk } from "../util/ask";
 import { I, Icon } from "../util/icons";
 import { useStore } from "../util/store";
 import { moveAsk } from "../util/stores";
@@ -35,35 +35,15 @@ export function gotMoveAsk(key: string, ok: boolean, answer: MoveAnswer | null, 
   moveAsk.set({ ...a, busy: false, answer: ok ? answer : null, message: ok ? "" : message || "It can't be moved." });
 }
 
+const close = () => moveAsk.set(null);
+
 export function MoveAsk({ itemKey, li }: { itemKey: string; li?: boolean }) {
   const a = useStore(moveAsk);
-  const box = useRef<HTMLDivElement>(null);
-  const cancel = useRef<HTMLButtonElement>(null);
   const open = !!a && a.key === itemKey;
-  const ready = open && !a.busy && !!a.answer;
+  const ready = open && !a.busy;
   // (Cancel has the keyboard once it shows; Esc and a click outside let it be)
-  useEffect(() => {
-    if (ready) cancel.current?.focus();
-  }, [ready]);
-  useEffect(() => {
-    if (!open) return;
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") moveAsk.set(null);
-    };
-    const press = (e: PointerEvent) => {
-      const t = e.target as Element | null;
-      if (t?.closest?.(`[data-ask-for="${CSS.escape(itemKey)}"]`)) return; // (its own Move… button: that one toggles it)
-      if (box.current && !box.current.contains(t)) moveAsk.set(null);
-    };
-    document.addEventListener("keydown", key, true);
-    document.addEventListener("pointerdown", press, true);
-    return () => {
-      document.removeEventListener("keydown", key, true);
-      document.removeEventListener("pointerdown", press, true);
-    };
-  }, [open]);
+  const no = useAsk(itemKey, open, ready, close);
   if (!open) return null;
-  const close = () => moveAsk.set(null);
   const r = a.answer;
   const move = (ifExists?: "keep" | "replace") => {
     if (!r) return;
@@ -72,14 +52,14 @@ export function MoveAsk({ itemKey, li }: { itemKey: string; li?: boolean }) {
   };
   const picked = !!r && (r.back || !!r.project);
   const body = a.busy ? (
-    <div class="move-ask small muted" role="status" ref={box}>Looking at where it would go…</div>
+    <div class="move-ask small muted" role="status" data-ask-for={itemKey}>Looking at where it would go…</div>
   ) : !r ? (
-    <div class="delete-ask-no move-ask" ref={box}>
-      <span class="error">{a.message}</span>
-      <button type="button" class="btn secondary small" onClick={close}>OK</button>
+    <div class="delete-ask-no move-ask" data-ask-for={itemKey}>
+      <span class="error" role="alert">{a.message}</span>
+      <button type="button" class="btn secondary small" ref={no} onClick={close}>OK</button>
     </div>
   ) : (
-    <div class="move-ask" ref={box}>
+    <div class="move-ask" data-ask-for={itemKey}>
       <div class="confirm">
         <span>
           {r.back ? `Move “${r.title}” back to ${r.account}?`
@@ -132,7 +112,7 @@ export function MoveAsk({ itemKey, li }: { itemKey: string; li?: boolean }) {
             <Icon name={r.back ? I.moveBack : I.moveToProject} />Move
           </button>
         )}
-        <button type="button" class="btn secondary small" ref={cancel} onClick={close}>Cancel</button>
+        <button type="button" class="btn secondary small" ref={no} onClick={close}>Cancel</button>
       </div>
     </div>
   );
