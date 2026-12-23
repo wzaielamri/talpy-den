@@ -51,6 +51,27 @@ test("a made file is opened once and checked: its copy is of that file, whatever
   await Promise.all([made.close(), again.close()]);
 });
 
+test("a made file goes by its own name as it was opened, whatever takes its name right then", async (t) => {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-made-"));
+  t.after(() => fs.rmSync(at, { recursive: true, force: true }));
+  const [link, key, other] = ["shot.png", "secret.key", "other.png"].map((n) => path.join(at, n));
+  fs.writeFileSync(key, "SECRET");
+  // (a link to a key as it's opened, a picture once it's looked at; with the system telling an opened file's name, and without)
+  const { open, readlink } = fs.promises;
+  t.mock.method(fs.promises, "open", async (...a: Parameters<typeof open>) => {
+    const handle = await open(...a);
+    fs.writeFileSync(other, "a picture");
+    fs.renameSync(other, link);
+    return handle;
+  });
+  for (const says of [true, false]) {
+    if (!says) t.mock.method(fs.promises, "readlink", async (file: string) => (file.startsWith("/proc/") ? Promise.reject(new Error("no such file")) : readlink(file)));
+    fs.rmSync(link, { force: true });
+    fs.symlinkSync(key, link);
+    assert.equal(await openMadeFile(link, [PICTURE]), "it leads to a file of another kind");
+  }
+});
+
 test("a video is one by how it begins, never a list of addresses", async (t) => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-made-"));
   t.after(() => fs.rmSync(at, { recursive: true, force: true }));

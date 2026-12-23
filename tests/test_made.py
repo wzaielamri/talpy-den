@@ -503,10 +503,42 @@ class ShowMadeTests(MadeFixture):
             self.assertNotIn("data", got)
         self.assertFalse(self.cli("--made", "not-a-chat", "--path", str(self.svg))["ok"])
 
+    def test_a_file_shown_goes_by_its_own_name_as_it_was_opened(self):
+        # (its name another file's right after it was opened: first a link to a key, then a picture put there; and a
+        # picture, then written anew, as an agent does while you look at it)
+        key, opens = self.folder / "secret.key", os.open
+        write(key, "SECRET")
+        os.unlink(self.png)
+        os.symlink(key, self.png)
+
+        def replaced(content):
+            def opening(path, *a, **kw):
+                fd = opens(path, *a, **kw)
+                if os.fspath(path) == str(self.png):
+                    (self.folder / "new").write_bytes(content)
+                    os.replace(self.folder / "new", self.png)
+                return fd
+            return mock.patch("os.open", side_effect=opening)
+        with replaced(PNG):
+            self.assertEqual(made.show(None, str(self.png)), {"ok": False, "message": "It leads to a file that isn't a picture"})
+        if os.path.exists("/proc/self/fd"):
+            with replaced(b"another"):
+                self.assertEqual(base64.b64decode(made.show(None, str(self.png))["data"]), PNG)
+
     def test_the_file_shown_is_the_one_that_was_checked(self):
-        # (another program can give its name to another file at any moment: here, right as it's looked at)
+        # (another program can give its name to another file at any moment: here, right as it's looked at, where the
+        # system doesn't say an opened file's name)
         key, named = self.folder / "secret.key", os.path.realpath
         write(key, "SECRET")
+        leads = os.readlink
+
+        def silent(path, *a, **kw):
+            if str(path).startswith("/proc/self/fd/"):
+                raise OSError
+            return leads(path, *a, **kw)
+        unsaid = mock.patch("os.readlink", side_effect=silent)
+        unsaid.start()
+        self.addCleanup(unsaid.stop)
 
         def swapped(path, *a, **kw):
             real = named(path, *a, **kw)

@@ -541,6 +541,21 @@ def opened(path):
     return None, {"ok": False, "message": "It isn't a plain file"}
 
 
+def name_of(fd, st, path):
+    """The own name of what's opened, no link's: as the system has it (Linux; one replaced or deleted since had it too),
+    else where path leads, while that's the file opened ("" once it isn't)."""
+    try:
+        own, gone = os.readlink(f"/proc/self/fd/{fd}"), " (deleted)"
+        return own[:-len(gone)] if own.endswith(gone) else own
+    except OSError:
+        pass
+    real = os.path.realpath(path)
+    try:   # (lstat: a link put there since would lead to the file opened, whatever its own name)
+        return real if os.path.samestat(os.lstat(real), st) else ""
+    except OSError:
+        return ""
+
+
 def opened_as(path, kinds, what):
     """opened() of a file of these kinds (PICTURES, VIDEOS...): a link's own name says nothing of the file it leads to
     (a project's demo.mp4 can lead to your keys), so that one's has to be one of them too. What's shown, copied or sent
@@ -548,12 +563,7 @@ def opened_as(path, kinds, what):
     fd, st = opened(path)
     if fd is None:
         return None, st
-    real = os.path.realpath(path)
-    try:   # (lstat: a link put there since would lead to the file opened, whatever its own name)
-        ours = os.path.splitext(real)[1].lower() in kinds and os.path.samestat(os.lstat(real), st)
-    except OSError:
-        ours = False
-    if ours:
+    if os.path.splitext(name_of(fd, st, path))[1].lower() in kinds:
         return fd, st
     os.close(fd)
     return None, {"ok": False, "message": f"It leads to a file that isn't {what}"}

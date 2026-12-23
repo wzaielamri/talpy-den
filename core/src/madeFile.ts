@@ -61,10 +61,10 @@ async function openAs(file: string, kind: RegExp): Promise<MadeFile | string> {
   try {
     const st = await handle.stat({ bigint: true });
     if (!st.isFile()) return await refused("it isn't a plain file");
-    const real = await fs.promises.realpath(file);
-    if (!kind.test(real)) return await refused("it leads to a file of another kind");
-    const named = await fs.promises.lstat(real, { bigint: true });
-    if (named.dev !== st.dev || named.ino !== st.ino) return await refused("another file has its name now");
+    // (its own name as the system has it, Linux's; else where file leads, while that's what was opened)
+    const own = await fs.promises.readlink(`/proc/self/fd/${handle.fd}`).catch(() => "");
+    const real = own || (await fs.promises.realpath(file));
+    if (!kind.test(real) || (!own && !same(st, await fs.promises.lstat(real, { bigint: true })))) return await refused("it leads to a file of another kind");
     return {
       real,
       isVideo: async () => {
@@ -79,6 +79,8 @@ async function openAs(file: string, kind: RegExp): Promise<MadeFile | string> {
   }
 }
 
+const same = (a: fs.BigIntStats, b: fs.BigIntStats): boolean => a.dev === b.dev && a.ino === b.ino;
+
 // How a video begins: an MP4 or a MOV with one of its boxes (its name after its size), a WebM or an MKV with EBML's mark
 const VIDEO_BOX = /^(ftyp|moov|mdat|wide|free|skip|pnot|uuid|styp)$/;
 const EBML = 0x1a45dfa3;
@@ -89,8 +91,7 @@ async function copy(from: fs.promises.FileHandle, st: fs.BigIntStats, to: string
   const out = await fs.promises.open(to, O_WRONLY | O_CREAT | O_NONBLOCK, Number(st.mode) & 0o666);
   let whole = true;
   try {
-    const there = await out.stat({ bigint: true });
-    if (there.dev === st.dev && there.ino === st.ino) return;
+    if (same(st, await out.stat({ bigint: true }))) return;
     await out.truncate(0);
     whole = false;
     const size = Number(st.size), part = Buffer.allocUnsafe(Math.min(PART, Math.max(1, size)));
