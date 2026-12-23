@@ -187,7 +187,7 @@ The Recap counts an agent's turns beside Claude's (see [Features](features.md)).
 
 An agent runs on an SSH host over your own ssh connection (`ssh -T`), and in a container through `docker exec -i`, `podman exec -i` or `nerdctl exec -i`, speaking ACP on that line. The host or container is one the dashboard shows, and nothing is installed there for the agent: the agent must be installed there itself. Talpy Den starts it with a POSIX `sh` there, which needs only `cat`, `sleep`, `rm`, `mkdir` and `chmod` besides the agent (and `base64` for a model server's chat). The agent runs with `SSH_AUTH_SOCK`, `DISPLAY` and `XAUTHORITY` unset. It still runs as you there: while any connection forwards your SSH agent or X display to that host (a terminal opened there with `ForwardAgent yes` in your `~/.ssh/config`, say), any program of yours there, an agent included, can find and use it. Don't forward your SSH agent to hosts where agents run.
 
-- **While it runs**, Talpy Den's helper there keeps a small record of it: `$XDG_RUNTIME_DIR/talpy-den/agents/<token>`, else `~/.cache/talpy-den/agents/<token>`, in folders only you can read. It holds the process ids and start times of the agent and of the helper that watches it, nothing else, and is removed when the agent ends.
+- **While it runs**, Talpy Den's helper there keeps a small record of it: `$XDG_RUNTIME_DIR/talpy-den/agents/<token>`, else `~/.local/state/talpy-den/agents/<token>`, in folders only you can read. It holds the process ids and start times of the agent and of the helper that watches it, nothing else, and is removed when the agent ends.
 - **When the line ends** (the agent idle, Talpy Den's core ending, a closed connection), that watcher ends the agent there: SIGTERM, then SIGKILL 3 seconds later.
 - **A connection that's lost without a word** (a laptop that sleeps, a network that goes) can leave the agent running there until the host notices. Talpy Den remembers such lines, and the next chat it starts there, or New chat's search there, ends them first. Talpy Den's ssh connections send keepalives, so this computer notices a dead connection within about a minute.
 
@@ -331,10 +331,10 @@ Last checked: —
   1. It reads the key from the keyring and asks the server for its models (`GET <address>/models`, with the key).
   2. It writes OpenCode a settings file for this start, with no key in it. Its name ends in a tag made at random for the start:
      - On this computer: `$XDG_STATE_HOME/talpy-den/agents/opencode-<id>-<tag>.json` (0600, in a folder only you can read).
-     - On an SSH host or in a container: `~/.cache/talpy-den/opencode-<id>-<tag>.json`. Talpy Den's helper there writes it from its input (0600). It refuses a `~/.cache/talpy-den` that is a link or isn't yours alone.
+     - On an SSH host or in a container: `~/.local/state/talpy-den/agents/opencode-<id>-<tag>.json`. Talpy Den's helper there writes it from its input (0600). It refuses a `~/.local/state/talpy-den/agents` that is a link or isn't yours alone.
   3. It starts `opencode acp` with `OPENCODE_CONFIG` set to that file, and with a project's own OpenCode config turned off (see below). The key goes in `TALPY_DEN_KEY_<TAG>`, a variable named for this start alone, in the agent's own environment only. For a host or a container, the key travels on the input of the ssh (or `exec`) line, never on a command line. The helper there exports it for the agent's process alone.
   4. Once the chat starts, it sets the chat's model through OpenCode's `model` option: the one New chat was started with, or else the server's first model.
-  5. When the agent ends, its settings file is removed: here by Talpy Den, on a host or in a container by Talpy Den's helper there (from `~/.cache/talpy-den` only while that's still a folder of yours, not a link). After a crash a settings file can stay until the server is removed (here) or removed by hand (on a host); it never holds the key.
+  5. When the agent ends, its settings file is removed: here by Talpy Den, on a host or in a container by Talpy Den's helper there (only while its folder is still yours, not a link). After a crash a settings file can stay until the server is removed (here) or removed by hand (on a host); it never holds the key.
 
 The settings file looks like this:
 

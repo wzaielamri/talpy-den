@@ -156,7 +156,7 @@ export function launch(kind: Launch["kind"], argv: string[], env: Record<string,
  * manager's folder (nodeDir) runs with that folder first on the machine's PATH (`env PATH=DIR:"$PATH" …`; runLine
  * does the same here), so a found agent's `#!/usr/bin/env node` gets the node beside it (its nvm version's), not
  * another one on PATH; any other command runs with PATH as it is. A value that's a file of Talpy Den's there
- * (~/.cache/talpy-den/…: a model server's config, opencode.ts) is under the home folder there ("$HOME"). */
+ * (~/.local/state/talpy-den/agents/…: a model server's config, opencode.ts) is under the home folder there ("$HOME"). */
 export function commandLine(argv: string[], env?: Record<string, string>): string {
   const vars = Object.entries(env ?? {}).map(([k, v]) =>
     THERE_FILE.test(v) ? `${shellQuote(`${k}=`)}"$HOME"${shellQuote(v.slice(1))}` : shellQuote(`${k}=${v}`));
@@ -167,7 +167,7 @@ export function commandLine(argv: string[], env?: Record<string, string>): strin
 }
 
 // A file of Talpy Den's in the home folder there (remote.py's AGENT_CONFIG_PATH's folder)
-const THERE_FILE = /^~\/\.cache\/talpy-den\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const THERE_FILE = /^~\/\.local\/state\/talpy-den\/agents\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 // The folders Node's version managers keep a Node in, with what was installed with it: an nvm version's, Volta's,
 // fnm's default (~/.local/share/fnm, or the older ~/.fnm), by their shape (a host's home isn't known here)

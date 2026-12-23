@@ -207,26 +207,26 @@ class AgentLineTests(AgentTests):
     def test_a_key_and_a_config_file_from_the_input(self):
         # (a key of Talpy Den's for the agent, and a file it reads: their names on the line, never their text)
         out = self.run_main("--agent-line", "lab", "opencode acp", "--stdin-env", "TALPY_DEN_MODEL_KEY",
-                            "--config-file", "~/.cache/talpy-den/opencode-1a.json")
+                            "--config-file", "~/.local/state/talpy-den/agents/opencode-1a.json")
         self.assertEqual(out["argv"][-1], remote.posix(remote.agent_script(
             "opencode acp", token=out["token"], label="lab", stdin_env="TALPY_DEN_MODEL_KEY",
-            config="~/.cache/talpy-den/opencode-1a.json")))
+            config="~/.local/state/talpy-den/agents/opencode-1a.json")))
         # (in either order, with the agent's own keys and the tokens to end)
         token = remote.agent_token()
         out = self.run_main("--agent-line", "lab", "opencode acp", "OPENAI_API_KEY", "--config-file",
-                            "~/.cache/talpy-den/opencode-1a.json", "--end", token, "--stdin-env", "TALPY_DEN_MODEL_KEY")
+                            "~/.local/state/talpy-den/agents/opencode-1a.json", "--end", token, "--stdin-env", "TALPY_DEN_MODEL_KEY")
         self.assertEqual(out["argv"][-1], remote.posix(remote.agent_script(
             "opencode acp", ["OPENAI_API_KEY"], out["token"], [token], "lab", "TALPY_DEN_MODEL_KEY",
-            "~/.cache/talpy-den/opencode-1a.json")))
+            "~/.local/state/talpy-den/agents/opencode-1a.json")))
 
     def test_odd_key_names_and_config_paths_refused(self):
         # (a key's name, the file's: pasted into sh, so each a word of its own kind only)
         for flag, odd in (("--stdin-env", "talpy_key"), ("--stdin-env", "1KEY"), ("--stdin-env", "A B"),
                           ("--stdin-env", "K;id"), ("--stdin-env", "$(id)"), ("--stdin-env", ""),
                           ("--stdin-env", "SSH_AUTH_SOCK"), ("--config-file", "/etc/passwd"),
-                          ("--config-file", "~/.cache/talpy-den/../x"), ("--config-file", "~/.cache/talpy-den/.."),
-                          ("--config-file", "~/.cache/talpy-den/a/b"), ("--config-file", "~/.cache/talpy-den/a b"),
-                          ("--config-file", "~/.cache/talpy-den/$(id)"), ("--config-file", "~/.config/opencode/x.json")):
+                          ("--config-file", "~/.local/state/talpy-den/agents/../x"), ("--config-file", "~/.local/state/talpy-den/agents/.."),
+                          ("--config-file", "~/.local/state/talpy-den/agents/a/b"), ("--config-file", "~/.local/state/talpy-den/agents/a b"),
+                          ("--config-file", "~/.local/state/talpy-den/agents/$(id)"), ("--config-file", "~/.config/opencode/x.json")):
             err = io.StringIO()
             with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(err), \
                     contextlib.redirect_stdout(io.StringIO()):
@@ -297,7 +297,7 @@ class AgentEndTests(AgentTests):
 
     def setUp(self):
         super().setUp()
-        self.agents = self.fake_home / ".cache/talpy-den/agents"  # (its records: no $XDG_RUNTIME_DIR there)
+        self.agents = self.fake_home / ".local/state/talpy-den/agents"  # (its records: no $XDG_RUNTIME_DIR there)
 
     def tearDown(self):
         # (the lines ended first, then their watchers, a second on at most, with their records, before the home goes)
@@ -504,7 +504,7 @@ class AgentEndTests(AgentTests):
 
     KEY = "sk-fake 'model' key $(touch pwned) `x` \\"
     CONFIG = '{\n  "model": "talpy-1a/qwen"\n}\n'
-    CONFIG_FILE = "~/.cache/talpy-den/opencode-1a.json"
+    CONFIG_FILE = "~/.local/state/talpy-den/agents/opencode-1a.json"
 
     def with_key(self, command="bin/pid", key=KEY, config=CONFIG):
         """An agent's line given a key and a config file, as the core starts one: the key's line, then the
@@ -540,7 +540,7 @@ class AgentEndTests(AgentTests):
         self.assertNotIn("sk-fake", self.log.read_text())
         self.assertFalse((self.fake_home / "pwned").exists())
         # the config: its own file, 0600, in a folder that's yours alone
-        config = self.fake_home / ".cache/talpy-den/opencode-1a.json"
+        config = self.fake_home / ".local/state/talpy-den/agents/opencode-1a.json"
         self.assertEqual(config.read_text(), self.CONFIG)
         self.assertEqual((stat_mode(config), stat_mode(config.parent)), (0o600, 0o700))
         self.assertEqual([f for f in config.parent.rglob("*") if f.is_file() and b"sk-fake" in f.read_bytes()], [])
@@ -566,8 +566,8 @@ class AgentEndTests(AgentTests):
         while not (record.exists() and len(record.read_text().split()) == 4):
             self.assertLess(time.monotonic(), end)
             time.sleep(0.05)
-        folder = self.fake_home / ".cache/talpy-den"
-        moved = self.fake_home / ".cache/moved"
+        folder = self.fake_home / ".local/state/talpy-den/agents"
+        moved = self.fake_home / ".local/moved"
         folder.rename(moved)
         folder.symlink_to(moved)
         ssh.stdin.close()
@@ -580,12 +580,12 @@ class AgentEndTests(AgentTests):
 
     def test_a_config_file_is_never_written_through_a_link(self):
         # (a link at its name goes, a new file in its place; the file it pointed to stays as it was)
-        folder = self.fake_home / ".cache/talpy-den"
+        folder = self.fake_home / ".local/state/talpy-den/agents"
         folder.mkdir(parents=True, mode=0o700)
         target = self.fake_home / "target"
         target.write_text("theirs\n")
         (folder / "opencode-1a.json").symlink_to(target)
-        self.installed(self.fake_home, "bin", "printer").write_text('#!/bin/sh\ncat "$HOME/.cache/talpy-den/opencode-1a.json"\n')
+        self.installed(self.fake_home, "bin", "printer").write_text('#!/bin/sh\ncat "$HOME/.local/state/talpy-den/agents/opencode-1a.json"\n')
         ssh, _ = self.with_key("bin/printer")
         out, _ = ssh.communicate(timeout=20)
         self.assertEqual((ssh.returncode, out.decode()), (0, self.CONFIG))
@@ -593,19 +593,54 @@ class AgentEndTests(AgentTests):
         self.assertFalse((folder / "opencode-1a.json").is_symlink())
 
     def test_a_config_folder_that_isnt_only_yours_isnt_used(self):
-        # (~/.cache/talpy-den a link, or another user's to change: the start fails, saying why; the agent never runs)
+        # (its folder's a link, or another user's to change: the start fails, saying why; the agent never runs)
         elsewhere = self.fake_home / "elsewhere"
         elsewhere.mkdir()
-        (self.fake_home / ".cache").mkdir()
-        (self.fake_home / ".cache/talpy-den").symlink_to(elsewhere)
+        (self.fake_home / ".local/state").mkdir(parents=True)
+        (self.fake_home / ".local/state/talpy-den").symlink_to(elsewhere)
         self.installed(self.fake_home, "bin", "printer").write_text('#!/bin/sh\necho ran\n')
         ssh, _ = self.with_key("bin/printer")
         out, _ = ssh.communicate(timeout=20)
         self.assertEqual(ssh.returncode, 1)
         self.assertEqual(out.decode(), remote.AGENT_NOTE + " no-records\n"  # (its records' folder is under it too)
                          + remote.AGENT_MARK + " Talpy Den can't write the agent's settings on lab: "
-                                               "~/.cache/talpy-den there isn't a folder only you can change.\n")
+                                               "~/.local/state/talpy-den/agents there isn't a folder only you can change.\n")
         self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_nothing_of_an_agents_is_in_a_cache_others_may_have(self):
+        # (its config and its record: where a container given ~/.cache can't write them)
+        self.installed(self.fake_home, "bin", "pid").write_text('#!/bin/sh\necho $$\nexec cat\n')
+        ssh, token = self.with_key()
+        ssh.stdout.readline()
+        self.assertFalse((self.fake_home / ".cache").exists())
+        self.assertEqual(stat_mode(self.agents), 0o700)
+
+    def test_what_an_older_version_left_in_the_cache_goes(self):
+        # (after a crash there: its config files and records, a day old or more; nothing else, nothing through a link)
+        self.have("find")
+        self.installed(self.fake_home, "bin", "pid").write_text('#!/bin/sh\necho $$\nexec cat\n')
+        old = self.fake_home / ".cache/talpy-den"
+        token = remote.agent_token()
+        left = [old / "opencode-1a-2b.json", old / "agents" / token, old / "agents" / (token + ".end")]
+        stay = [old / "opencode-new.json", old / "links.json", old / "agents/notes"]
+        (old / "agents").mkdir(parents=True)
+        for f in left + stay:
+            f.write_text("x")
+        for f in left + stay[1:]:
+            os.utime(f, (time.time() - 3 * 86400,) * 2)
+        ssh, _ = self.started("bin/pid")
+        ssh.stdout.readline()
+        self.assertEqual([f.name for f in left if f.exists()], [])
+        self.assertEqual([f.name for f in stay if not f.exists()], [])
+        theirs = self.fake_home / "theirs"
+        old.rename(theirs)
+        left[0].parent.symlink_to(theirs)
+        for f in left:
+            f.write_text("x")
+            os.utime(f, (time.time() - 3 * 86400,) * 2)
+        ssh, _ = self.started("bin/pid")
+        ssh.stdout.readline()
+        self.assertEqual([f.name for f in left if not f.exists()], [])
 
     def test_an_input_that_ends_before_its_settings(self):
         self.installed(self.fake_home, "bin", "printer").write_text('#!/bin/sh\necho ran\n')
@@ -614,7 +649,7 @@ class AgentEndTests(AgentTests):
         out, _ = ssh.communicate(b"sk-fake\n", timeout=20)  # (the key, then nothing)
         self.assertEqual((ssh.returncode, out.decode()), (1, remote.AGENT_MARK + " Talpy Den couldn't pass the agent "
                                                                                  "its settings on lab.\n"))
-        self.assertFalse((self.fake_home / ".cache/talpy-den/opencode-1a.json").exists())
+        self.assertFalse((self.fake_home / ".local/state/talpy-den/agents/opencode-1a.json").exists())
 
     def test_without_base64_there(self):
         ssh, _ = self.started("bin/anything", "--config-file", self.CONFIG_FILE)
@@ -625,8 +660,8 @@ class AgentEndTests(AgentTests):
 
     def test_a_records_folder_another_user_could_change_isnt_used(self):
         # (a $XDG_RUNTIME_DIR whose talpy-den/agents is a link, as another user could make it, here to a folder of
-        # yours: neither used nor changed. With ~/.cache a link too, no folder is only yours: the line says so
-        # first, keeps no record, and its agent still ends on its input's end. Then ~/.cache's, made.)
+        # yours: neither used nor changed. With ~/.local a link too, no folder is only yours: the line says so
+        # first, keeps no record, and its agent still ends on its input's end. Then ~/.local's, made.)
         runtime, other = Path(self.tmp.name) / "shared-runtime", Path(self.tmp.name) / "other-folder"
         (runtime / "talpy-den").mkdir(parents=True)
         other.mkdir()
@@ -634,7 +669,7 @@ class AgentEndTests(AgentTests):
         (runtime / "talpy-den/agents").symlink_to(other)
         elsewhere = Path(self.tmp.name) / "elsewhere"
         elsewhere.mkdir()
-        (self.fake_home / ".cache").symlink_to(elsewhere)
+        (self.fake_home / ".local").symlink_to(elsewhere)
         os.environ["FAKE_REMOTE_ENV"] = f"XDG_RUNTIME_DIR={runtime}"
         self.installed(self.fake_home, "bin", "pid").write_text('#!/bin/sh\necho $$\nexec cat\n')
         ssh, token = self.started("bin/pid")
@@ -644,9 +679,9 @@ class AgentEndTests(AgentTests):
         self.assertEqual(ssh.wait(10), 0)
         self.gone(agent)
         self.assertEqual((stat_mode(other), list(other.iterdir()), list(elsewhere.iterdir())), (0o755, [], []))
-        (self.fake_home / ".cache").unlink()
+        (self.fake_home / ".local").unlink()
         ssh, token = self.started("bin/pid")
-        self.assertTrue(ssh.stdout.readline().strip().isdigit())  # (no note: ~/.cache's folder)
+        self.assertTrue(ssh.stdout.readline().strip().isdigit())  # (no note: ~/.local's folder)
         self.assertEqual((stat_mode(self.agents), stat_mode(other), list(other.iterdir())), (0o700, 0o755, []))
         ssh.stdin.close()
         self.assertEqual(ssh.wait(10), 0)
@@ -671,7 +706,7 @@ class AgentEndTests(AgentTests):
         self.assertTrue(ssh.stdout.readline().strip().isdigit())
         self.assertEqual(list(runtime.iterdir()), [])
         end = time.monotonic() + 10
-        while not (self.agents / token).exists():  # (~/.cache's)
+        while not (self.agents / token).exists():  # (~/.local's)
             self.assertLess(time.monotonic(), end)
             time.sleep(0.05)
         ssh.stdin.close()
@@ -748,11 +783,11 @@ class AgentEndTests(AgentTests):
         # nothing at all at its record's name)
         elsewhere = Path(self.tmp.name) / "elsewhere"
         elsewhere.mkdir()
-        (self.fake_home / ".cache").symlink_to(elsewhere)
+        (self.fake_home / ".local").symlink_to(elsewhere)
         tokens = [remote.agent_token() for _ in range(4)]
         self.assertEqual(self.run_main("--agent-which", "lab", "gemini", "--end", *tokens)["gone"], [])
         self.assertEqual(list(elsewhere.iterdir()), [])
-        (self.fake_home / ".cache").unlink()
+        (self.fake_home / ".local").unlink()
         self.assertEqual(self.run_main("--agent-which", "lab", "gemini", "--end", *tokens)["gone"], tokens)
         (self.agents / tokens[1]).symlink_to(elsewhere / "nothing")
         (self.agents / tokens[2]).mkdir()

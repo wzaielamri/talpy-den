@@ -21,7 +21,7 @@
                                                     speaking ACP on them), with the VARs (its own keys) as
                                                     ~/.profile sets them there, and its token; the agents of the
                                                     TOKENs (lines of before whose end wasn't seen) ended there first;
-                                                    NAME (a key) and the file PATH (~/.cache/talpy-den/…) from the
+                                                    NAME (a key) and the file PATH (~/.local/state/talpy-den/agents/…) from the
                                                     first lines of its input
     python3 -I remote.py --agent-version HOST PATH [--stamp STAMP] [--copy NAME VERSION]   the version the
                                                     program at PATH there says (its --version: your own OpenCode,
@@ -1293,7 +1293,8 @@ AGENT_IDENTITY = (
     'td_up() { if [ "$2" = - ]; then kill -0 "$1" 2>/dev/null; else td_st "$1" && [ "$td_s" = "$2" ]; fi; }; '
     'td_is() { [ "$2" != - ] && td_up "$1" "$2"; }; ')
 
-# The records' folder there, td_d: $XDG_RUNTIME_DIR/talpy-den/agents, else ~/.cache/talpy-den/agents, each folder
+# The records' folder there, td_d: $XDG_RUNTIME_DIR/talpy-den/agents, else ~/.local/state/talpy-den/agents (never
+# ~/.cache: other programs, a container say, are sometimes given that, and a record says what to end), each folder
 # on the way yours and not a link ($HOME may be one: the system's), the last one 0700; none (td_d empty) when no
 # folder is only yours there (a $XDG_RUNTIME_DIR or $HOME another user could change, as an image's /tmp/runtime-…)
 AGENT_FOLDER = (
@@ -1302,9 +1303,14 @@ AGENT_FOLDER = (
     '[ -e "$td_p" ] || [ -h "$td_p" ] || (umask 077; mkdir "$td_p") 2>/dev/null; td_ok "$td_p" || return 1; done; '
     'chmod 700 "$td_p" 2>/dev/null && td_d=$td_p; }; '
     'case ${XDG_RUNTIME_DIR-} in /?*) td_ok "$XDG_RUNTIME_DIR" && td_mk "$XDG_RUNTIME_DIR" talpy-den agents;; esac; '
-    '[ -n "$td_d" ] || case ${HOME-} in /?*) [ -d "$HOME" ] && [ -O "$HOME" ] && td_mk "$HOME" .cache talpy-den agents;; esac; ')
+    '[ -n "$td_d" ] || case ${HOME-} in /?*) [ -d "$HOME" ] && [ -O "$HOME" ] && td_mk "$HOME" .local state talpy-den agents;; esac; ')
 # (an agent's line's: when there's none, it says so first)
 AGENT_NO_RECORDS = '[ -n "$td_d" ] || printf \'%s no-records\\n\' ' + AGENT_NOTE + '; '
+# (and, after AGENT_FOLDER: the config files and records an older version left in ~/.cache/talpy-den after a crash, a
+# day old or more, taken out of it while it's a folder of yours, not a link; no `find` there: left)
+AGENT_OLD_LEFT = (
+    'td_o=${HOME-}/.cache/talpy-den; td_ok "$td_o" && find "$td_o"/opencode-*.json "$td_o"/agents -type f '
+    "\\( -name 'opencode-*.json' -o -name '" + "[0-9a-f]" * 32 + "*' \\) -mtime +0 -exec rm -f {} + </dev/null 2>/dev/null; ")
 
 
 def agent_token():
@@ -1376,10 +1382,11 @@ AGENT_WATCHER = (
 
 # A key of Talpy Den's own for the agent (a model server's): its variable's name (--stdin-env NAME); the key comes as
 # the session's first line, never on a command line. A file the agent reads (OpenCode's config: --config-file PATH):
-# ~/.cache/talpy-den/NAME there, its text as the next line, base64
+# ~/.local/state/talpy-den/agents/NAME there, its text as the next line, base64. Never in ~/.cache: a program given that
+# (a container) could change the address in it, and get the key
 AGENT_STDIN_ENV = re.compile(r"[A-Z_][A-Z0-9_]*")
-AGENT_CONFIG_DIR = (".cache", "talpy-den")
-AGENT_CONFIG_PATH = re.compile(r"~/\.cache/talpy-den/([A-Za-z0-9][A-Za-z0-9._-]{0,127})")
+AGENT_CONFIG_DIR = (".local", "state", "talpy-den", "agents")
+AGENT_CONFIG_PATH = re.compile(r"~/\.local/state/talpy-den/agents/([A-Za-z0-9][A-Za-z0-9._-]{0,127})")
 
 
 def agent_input(stdin_env, config, label):
@@ -1387,8 +1394,8 @@ def agent_input(stdin_env, config, label):
     anything else reads it (the relay's cat): the key line (stdin_env: kept in
     td_key, a variable of the sh's own, never exported, so neither the cat,
     the watcher nor any command run before the agent has it), then the
-    config line (config: the file's path, ~/.cache/talpy-den/NAME), decoded
-    into that file: in ~/.cache/talpy-den, each folder yours and not a link
+    config line (config: the file's path, AGENT_CONFIG_DIR's NAME), decoded
+    into that file: in AGENT_CONFIG_DIR, each folder yours and not a link
     (as AGENT_FOLDER's), 0700; the file made anew, 0600, never written
     through a link. A name that isn't one: ValueError."""
     if stdin_env is not None and (not AGENT_STDIN_ENV.fullmatch(stdin_env) or stdin_env in AGENT_UNSET):
@@ -1407,7 +1414,7 @@ def agent_input(stdin_env, config, label):
         out += "IFS= read -r td_key || { printf '%s\\n' " + lost + "; exit 1; }; "
     if name is not None:
         nowhere = shlex.quote(AGENT_MARK + f" Talpy Den can't write the agent's settings on {label}: "
-                                           "~/.cache/talpy-den there isn't a folder only you can change.")
+                                           "~/" + "/".join(AGENT_CONFIG_DIR) + " there isn't a folder only you can change.")
         unwritten = shlex.quote(AGENT_MARK + f" Talpy Den couldn't write the agent's settings on {label}.")
         out += ("IFS= read -r td_cfg || { printf '%s\\n' " + lost + "; exit 1; }; "
                 # (td_mk sets td_d, the records' folder: kept aside)
@@ -1437,7 +1444,7 @@ def agent_exec(command, token=None, ended=(), names=(), label="the host", stdin_
       and the line exits with its status.
     - The record of the token: a file in a folder only you may change
       (AGENT_FOLDER: $XDG_RUNTIME_DIR/talpy-den/agents, else
-      ~/.cache/talpy-den/agents; each folder yours, none a link; 0700, the
+      ~/.local/state/talpy-den/agents; each folder yours, none a link; 0700, the
       file 0600), with the watcher's and the agent's pid and start time
       (AGENT_IDENTITY), no key. Where no folder is only yours there is no
       record (the core logs that: AGENT_NOTE), and the agent ends only on its
@@ -1473,7 +1480,7 @@ def agent_exec(command, token=None, ended=(), names=(), label="the host", stdin_
     missing = shlex.quote(f"wasn't found on {label}. Talpy Den needs it there to run an agent.")
     out = ('td_no() { printf \'%s The command %s %s\\n\' ' + AGENT_MARK + ' "$1" ' + missing + '; exit 1; }; '
            'for td_c in ' + " ".join(tools) + '; do command -v "$td_c" >/dev/null 2>&1 || td_no "$td_c"; done; '
-           'td_sl=$(command -v sleep); ' + AGENT_IDENTITY + AGENT_FOLDER + AGENT_NO_RECORDS
+           'td_sl=$(command -v sleep); ' + AGENT_IDENTITY + AGENT_FOLDER + AGENT_NO_RECORDS + AGENT_OLD_LEFT
            + (agent_ending(ended, label) if ended else "") + read)
     give = 'export ' + stdin_env + '="$td_key"; unset td_key; ' if stdin_env else ""
     cf = ' "$td_cf"' if config else ''

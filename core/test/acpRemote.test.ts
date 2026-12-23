@@ -444,7 +444,7 @@ test("an agent a connection that went without a word left on a host is ended by 
   process.kill(ssh, "SIGUSR2");
   await until(() => h.chat(r.key)!.process === "gone");
   assert.ok(running(first), "nothing there noticed: it runs on");
-  assert.ok(existsSync(join(s.home, ".cache/talpy-den/agents", token)), "its record there");
+  assert.ok(existsSync(join(s.home, ".local/state/talpy-den/agents", token)), "its record there");
   // New Chat… opened: lab searched again, its watcher asked to end it
   const search = new AgentSearch([GEMINI], undefined, ["lab"], { ...deps, signedOut: () => false });
   await until(() => !search.busy);
@@ -459,7 +459,7 @@ test("an agent a connection that went without a word left on a host is ended by 
   assert.equal(s.calls().length, 3, "not searched again");
   // a phantom (a line that never reached there, as a connection that failed leaves): searched once more, both said
   // gone there (no record: the watcher removed its own, a second on at most), both forgotten
-  await until(() => !existsSync(join(s.home, ".cache/talpy-den/agents", token)), 5000);
+  await until(() => !existsSync(join(s.home, ".local/state/talpy-den/agents", token)), 5000);
   const phantom = "f".repeat(32);
   left.lost("lab", phantom);
   const third = new AgentSearch([GEMINI], undefined, ["lab"], { ...deps, signedOut: () => false });
@@ -480,7 +480,7 @@ test("an agent a connection that went without a word left on a host is ended by 
 test("an agent on a host where no folder is only yours: it starts, and the log says no record of it is kept there", async () => {
   const s = fakeSsh(join(root, `place-${++places}`), "");
   mkdirSync(join(root, `elsewhere-${places}`));
-  symlinkSync(join(root, `elsewhere-${places}`), join(s.home, ".cache"));
+  symlinkSync(join(root, `elsewhere-${places}`), join(s.home, ".local"));
   const helpers = new Backend(CODE, () => "python3", s.env);
   const logged: string[] = [];
   const h = new AcpHost({ env: s.env, backendJson: (argv, ms) => helpers.helperJson(argv, ms), stateDir: join(root, `state-${places}`), log: (m) => void logged.push(m) });

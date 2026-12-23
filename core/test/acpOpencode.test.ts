@@ -164,13 +164,13 @@ test("a server's launch: OpenCode's argv as it is, a project's own OpenCode conf
   assert.equal(agentInfo(agent).name, "Lab models (OpenCode)");
   assert.equal(agentInfo(agent).icon, agentInfo("acp:opencode").icon);
   assert.equal(agentInfo(serverAgentId("f".repeat(64))).name, "Model server (OpenCode)");
-  // (here in the state folder; there under ~/.cache/talpy-den, the home folder there as the line runs it)
+  // (here in the state folder; there under ~/.local/state/talpy-den/agents, the home folder there as the line runs it)
   const name = configName(SERVER.id, TAG);
   assert.equal(name, `opencode-${SERVER.id}-${TAG}.json`);
   assert.equal(configPathOn(HERE, "/state", name), `/state/agents/${name}`);
-  assert.equal(configPathOn(machineOf("lab"), "/state", name), `~/.cache/talpy-den/${name}`);
-  assert.equal(commandLine(["opencode", "acp"], { OPENCODE_CONFIG: `~/.cache/talpy-den/${name}` }),
-    `env OPENCODE_CONFIG="$HOME"/.cache/talpy-den/${name} opencode acp`);
+  assert.equal(configPathOn(machineOf("lab"), "/state", name), `~/.local/state/talpy-den/agents/${name}`);
+  assert.equal(commandLine(["opencode", "acp"], { OPENCODE_CONFIG: `~/.local/state/talpy-den/agents/${name}` }),
+    `env OPENCODE_CONFIG="$HOME"/.local/state/talpy-den/agents/${name} opencode acp`);
   assert.equal(commandLine(["x"], { K: "~/elsewhere" }), "env 'K=~/elsewhere' x");
 });
 
@@ -183,8 +183,8 @@ test("a key on a host goes on the line's input, first, its variable named (--std
   const calls: string[][] = [];
   const d: MachineDeps = { env: { PATH: "/usr/bin" }, backendJson: async (argv) => (calls.push(argv), { argv: ["ssh", "lab", "x"] }) };
   const config = { name: configName(SERVER.id, TAG), text: "{\n  \"a\": 1\n}\n" };
-  const line = await runLine(machineOf("lab"), ["opencode", "acp"], { OPENCODE_CONFIG: `~/.cache/talpy-den/${config.name}` }, d, { secretEnv: { [VAR]: KEY }, config });
-  assert.deepEqual(calls[0].slice(-4), ["--stdin-env", VAR, "--config-file", `~/.cache/talpy-den/${config.name}`]);
+  const line = await runLine(machineOf("lab"), ["opencode", "acp"], { OPENCODE_CONFIG: `~/.local/state/talpy-den/agents/${config.name}` }, d, { secretEnv: { [VAR]: KEY }, config });
+  assert.deepEqual(calls[0].slice(-4), ["--stdin-env", VAR, "--config-file", `~/.local/state/talpy-den/agents/${config.name}`]);
   assert.ok(!JSON.stringify(calls).includes(KEY));
   assert.equal(line.input, `${KEY}\n${Buffer.from(config.text).toString("base64")}\n`);
   assert.ok(!JSON.stringify(line).includes(KEY), "not enumerable: never in a line logged whole");
@@ -432,7 +432,7 @@ test("a server's chat on a host: the key on the line's input, set in the agent's
   assert.ok(r.ok, r.ok ? "" : r.message);
   const rec = recordOf(w.record);
   const run = startOf(rec.envs[0]);
-  const there = join(s.home, ".cache", "talpy-den", configName(SERVER.id, run.tag));
+  const there = join(s.home, ".local", "state", "talpy-den", "agents", configName(SERVER.id, run.tag));
   assert.deepEqual([rec.envs[0][run.keyVar], run.config, rec.envs[0].OPENCODE_DISABLE_PROJECT_CONFIG], [KEY, there, "1"]);
   assert.equal(readFileSync(there, "utf8"), serverConfig(SERVER, ["qwen3-coder", "llama-3.3"], "qwen3-coder", run.keyVar));
   assert.equal(statSync(there).mode & 0o777, 0o600);
@@ -444,7 +444,7 @@ test("a server's chat on a host: the key on the line's input, set in the agent's
   h.dispose();
   await until(() => !holding(KEY).environ.length);
   await until(() => !existsSync(there), 15000);
-  assert.deepEqual(readdirSync(join(s.home, ".cache", "talpy-den")).filter((n) => n.startsWith("opencode-")), []);
+  assert.deepEqual(readdirSync(join(s.home, ".local", "state", "talpy-den", "agents")).filter((n) => n.startsWith("opencode-")), []);
 });
 
 // ------------------------------------------------------------------ New chat

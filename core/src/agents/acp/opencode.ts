@@ -16,8 +16,9 @@
 //   agent's environment alone (machine.ts runLine).
 // - The file is named anew at each start too: here in Talpy Den's state folder (agents/opencode-<id>-<tag>.json, 0600,
 //   its folder 0700), removed as its process ends (host.ts); there remote.py's line writes it at
-//   ~/.cache/talpy-den/opencode-<id>-<tag>.json from the line's input, after the key's line, and removes it as the
-//   agent ends.
+//   ~/.local/state/talpy-den/agents/opencode-<id>-<tag>.json from the line's input, after the key's line, and removes
+//   it as the agent ends. Never in ~/.cache, which other programs are sometimes given (a container): one could change
+//   the address in it, and be sent the key.
 // - Goose with a local Ollama (gooseOllamaEnv): Goose's own command, told the provider, the model and Ollama's address
 //   by its environment (none of them a secret).
 
@@ -44,7 +45,7 @@ export const OPENCODE_SCHEMA = "https://opencode.ai/config.json";
 // OPENCODE_CONFIG_PROJECT_DISABLE ?? OPENCODE_DISABLE_PROJECT_CONFIG, so both are set (one of yours can't turn it on)
 export const NO_PROJECT_CONFIG: Readonly<Record<string, string>> = Object.freeze({ OPENCODE_CONFIG_PROJECT_DISABLE: "1", OPENCODE_DISABLE_PROJECT_CONFIG: "1" });
 // (on a host or in a container: the folder remote.py writes the file in, from the home folder there)
-export const CONFIG_DIR_THERE = "~/.cache/talpy-den/";
+export const CONFIG_DIR_THERE = "~/.local/state/talpy-den/agents/";
 const SERVER_ID = /^[0-9a-f]{64}$/; // (servers.ts serverId)
 const TAG = /^[0-9a-f]{24}$/;
 
@@ -75,14 +76,13 @@ export function providerOf(s: Pick<ModelServer, "id">): string {
   return `talpy-${s.id}`;
 }
 
-/** A start's config file's name (here in the state folder's agents/, there in ~/.cache/talpy-den): its server's id,
- * then the start's tag */
+/** A start's config file's name (in the state folder's agents/, here and there): its server's id, then the start's tag */
 export function configName(serverId: string, tag: string): string {
   return `opencode-${serverId}-${tag}.json`;
 }
 
 /** Where the agent reads a config file of that name on m: here in Talpy Den's state folder, there under
- * ~/.cache/talpy-den */
+ * ~/.local/state/talpy-den */
 export function configPathOn(m: Machine, stateDir: string, name: string): string {
   return m.kind === "here" ? join(stateDir, "agents", name) : CONFIG_DIR_THERE + name;
 }
