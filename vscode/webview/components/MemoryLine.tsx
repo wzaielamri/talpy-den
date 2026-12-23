@@ -7,7 +7,7 @@ import { shell } from "../util/shell";
 import { fill, words } from "../util/words";
 import { useWoken } from "../util/lazy";
 import { useView } from "./context";
-import { askDelete, DeleteAsk } from "./DeleteAsk";
+import { askDelete, DeleteAsk, deleteAskFor } from "./DeleteAsk";
 import { Elided } from "./Elided";
 import { IconButton } from "./IconButton";
 import { Tag } from "./Tag";
@@ -48,7 +48,7 @@ export function MemoryLine({ memory: m, group, project, accountTag }: { memory: 
       >
         {m.description || m.name}
       </button>
-      {accountTag ? <Tag text={accountTag} /> : null}
+      {accountTag ? <Tag text={accountTag} title={accountTag} /> : null}
       {folder ? (
         <Elided text={folder} class="recent-folder small muted" title={m.folderGone ? `${m.folder} (not there any more)` : m.folder} />
       ) : (
@@ -66,7 +66,7 @@ export function MemoryLine({ memory: m, group, project, accountTag }: { memory: 
               onClick={() => post(ref(true))}
             />
           )}
-          <IconButton icon={I.delete} tone={T.delete} label="Delete this memory…" title={`Delete this memory…\n${deleteHint("memory")}`}
+          <IconButton icon={I.delete} tone={T.delete} label="Delete this memory…" title={`Delete this memory…\n${deleteHint("memory")}`} askFor={deleteAskFor(askKey)}
             onClick={() => askDelete(askKey, { kind: "memory", groupId: group.id, ...(host ? { host } : {}), id: m.key })} />
           <IconButton icon={I.hide} label="Hide this memory" title={`Hide this memory\n${hideHint("memories", host)}`}
             onClick={() => post({ type: "hide", kind: "memories", groupId: group.id, ...(host ? { host } : {}), id: m.key })} />

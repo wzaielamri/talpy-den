@@ -1,6 +1,6 @@
 // Claude in the app's Settings → Agents (AgentsPage.tsx), the first agent there: its version on the machine shown, a line
-// per account (Sign In… or Sign Out…, and a menu with Make Default, its claude-NAME command, Hide or Show, Remove…), Add
-// Account… (Add Agent…'s window, on it) and what its new chats start with. Everything it shows is the window's session's
+// per account (Sign In… or Sign Out…, and a menu with Make Default, its claude-NAME command, Hide or Show, Remove…), what
+// its new chats start with and Add Account… (Add Agent…'s window, on it). Everything it shows is the window's session's
 // (accountsPage, to the page that asked: core/src/accounts.ts), and every button is an ask of the session's, which runs
 // the quick pick's own flows (Sign Out… and Remove… ask first, in the core's modal message box). While an act runs (its
 // line says Working…), every button is off; the list comes again once it's done.
@@ -55,10 +55,12 @@ export function ClaudeCard({ host, told, claude, post, onAdd, onPick, onStar }: 
         }} />
       ))}
       {note ? <div class="agent-card-line">{note}</div> : null}
-      {told?.accounts ? (
-        <div class="agent-account"><button type="button" class="link" disabled={ctx.busy} onClick={onAdd}>{gone ? "Set Up…" : "Add Account…"}</button></div>
-      ) : null}
       {claude ? <OptionChips id="agent-claude" name="Claude" entry={{ options: CLAUDE_OPTIONS, ...claude }} onPick={onPick} onStar={onStar} /> : null}
+      {told?.accounts ? (
+        <div class="setting-item-actions">
+          <button type="button" class="btn secondary setting-item-action" disabled={ctx.busy} onClick={onAdd}>{gone ? "Set Up…" : "Add Account…"}</button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -72,10 +74,12 @@ function AccountLine({ account: a, ctx, working, onAct }: { account: AccountInfo
   const entry = (id: AccountAct): MenuEntry[] => buttons.filter((b) => b.id === id).map((b) => ({ id: b.id, label: b.label, disabled: !b.enabled, title: b.tip, run: () => onAct(b.id) }));
   return (
     <div class={"agent-account" + (a.hidden ? " hidden-account" : "")} data-account={a.key}>
-      <span class="agent-account-name">{lines.title}</span>
-      {lines.tags.map((t) => <Tag key={t} text={t} title={words(shell).defaultTip} />)}
-      <span class="agent-account-about">{lines.about}</span>
-      <button type="button" class="link" disabled={!sign.enabled} title={sign.tip} onClick={() => onAct(sign.id)}>{sign.label}</button>
+      <div class="agent-account-words">
+        <span class="agent-account-name">{lines.title}</span>
+        {lines.tags.map((t) => <Tag key={t} text={t} title={words(shell).defaultTip} />)}
+        <span class="agent-account-about">{lines.about}</span>
+      </div>
+      <button type="button" class="btn secondary small" disabled={!sign.enabled} title={sign.tip} onClick={() => onAct(sign.id)}>{sign.label}</button>
       <button type="button" class="icon-btn" title="More Actions..." aria-label={`More Actions... ${lines.title}`} aria-haspopup="menu" aria-expanded={!!menu}
         onClick={(e) => setMenu(menu ? null : e.currentTarget)}><Icon name={CODICONS.ellipsis} /></button>
       <span class="agent-account-detail" aria-live="polite">{working ? WORKING : lines.detail}</span>

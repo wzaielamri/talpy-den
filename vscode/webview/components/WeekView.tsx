@@ -314,7 +314,7 @@ function ShareCard({ recap, onClose }: { recap: WeekRecap; onClose: () => void }
   return (
     <div class="week-share" role="dialog" aria-label="Share as a picture">
       <canvas ref={canvas} class="week-share-card" />
-      <label class="small"><input type="checkbox" checked={names} onChange={(e) => setNames((e.target as HTMLInputElement).checked)} /> Name the projects on it</label>
+      <label class="check-line small"><input type="checkbox" checked={names} onChange={(e) => setNames((e.target as HTMLInputElement).checked)} />Name the projects on it</label>
       <div class="ask-buttons">
         <button type="button" class="btn" onClick={() => send("save")}>Save</button>
         <button type="button" class="btn secondary" onClick={() => send("copy")}>Copy</button>
@@ -935,9 +935,9 @@ function Tips({ recap, named, copied, onCopy }: { recap: WeekRecap; named: boole
             ) : null}
             {t.key === "waits" ? (
               // (Claude waited for your answers: the Permissions tab)
-              <button type="button" class="chip" title={"Open the Permissions tab\nThe permission prompts you answered, and the rules that would let the same go without asking."}
+              <button type="button" class="btn secondary small" title={"Open the Permissions tab\nThe permission prompts you answered, and the rules that would let the same go without asking."}
                 onClick={() => setTab("perms")}>
-                <Icon name={I.permissions} /> Permissions
+                <Icon name={I.permissions} />Permissions
               </button>
             ) : t.command ? (
               <button type="button" class="chip code" title={`Copy ${t.command}, to type it in a chat of yours`} onClick={() => onCopy(t.command)}>
@@ -967,17 +967,17 @@ function TipChat({ tip, c, offer }: { tip: WeekTip; c: WeekTipChat; offer: Retur
         <span class="week-chat-value small muted">{tipChatFigure(tip.key, c)}</span>
       </button>
       {act === "stop" && ref ? (
-        <button type="button" class="chip" title={"Stop this chat\nAsks first. It's idle: Claude quits, and the chat is kept."}
+        <button type="button" class="btn secondary small" title={"Stop this chat\nAsks first. It's idle: Claude quits, and the chat is kept."}
           onClick={() => post({ type: "stop", chat: ref })}>
-          <Icon name={I.stop} /> Stop
+          <Icon name={I.stop} />Stop
         </button>
       ) : (act === "keep" || act === "keepAtReset") && ref ? (
-        <button type="button" class="chip"
+        <button type="button" class="btn secondary small"
           title={act === "keepAtReset"
             ? "Keep going after limits\nContinues the chat in the background a minute after the limit resets, and after every later limit, until you turn this off."
             : "Keep going after limits\nWhen a usage limit stops this chat, it continues in the background a minute after the limit resets, until you turn this off."}
           onClick={() => post(act === "keepAtReset" ? { type: "queueContinue", chat: ref, keep: true } : { type: "keepGoing", chat: ref, on: true })}>
-          <Icon name={I.keepGoing} /> Keep going
+          <Icon name={I.keepGoing} />Keep going
         </button>
       ) : act === "kept" ? <span class="small muted">Keeps going</span> : null}
     </div>

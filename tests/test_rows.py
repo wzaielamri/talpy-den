@@ -287,7 +287,7 @@ class RowButtonsTests(unittest.TestCase):
         comp = repo / "vscode/webview/components"
         ask = (comp / "DeleteAsk.tsx").read_text()
         self.assertIn("Looking at what it would delete…", ask)
-        self.assertIn('<div class="confirm delete-ask">', ask)
+        self.assertIn('<div class="confirm delete-ask" data-ask-for=', ask)
         self.assertRegex(ask, r'<Icon name=\{I\.delete\} tone=\{T\.delete\} />Delete\n')
         self.assertIn('onClick={close}>Cancel</button>', ask)
         self.assertIn('onClick={close}>OK</button>', ask)
@@ -795,7 +795,7 @@ class HoverShadeTests(unittest.TestCase):
         bar = bar[:bar.index("\n    Rectangle {", bar.index("color: row.petColor"))]
         self.assertRegex(bar, r"HoverShade \{\s+z: -1\s+target: row\n")
         css = (UI.parent.parent.parent / "vscode/webview/styles.css").read_text()
-        for selector in (".session:hover", ".recent-item:hover", ".agent-head:hover", ".focus-line:hover", ".project-head:hover"):
+        for selector in (".session:hover", ".recent-item:hover", ".agent-headrow:hover > .agent-head", ".focus-line:hover", ".project-head:hover"):
             with self.subTest(selector):
                 rule = css[css.index("\n" + selector + " {"):]   # (its own rule, not high contrast's)
                 # (a chat's line in a colour: its tint, an image, stays over the shade, a colour; the shorthand would

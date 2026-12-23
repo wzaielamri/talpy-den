@@ -67,7 +67,7 @@ function QueuedLine({ task: t, tag, asking, ask }: { task: QueuedTask; tag: stri
         <span class="queued-what" tabIndex={0} title={`${what}\n\n${how}`}>
           {what.split("\n")[0]}
         </span>
-        {tag ? <Tag text={tag} /> : null}
+        {tag ? <Tag text={tag} title={tag} /> : null}
         <span class="queued-when small nowrap" title={t.error || undefined}>
           {starts ? <span class="queued-folder">{t.folderShort || "~"} · </span> : null}{when}
         </span>

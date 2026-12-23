@@ -21,6 +21,19 @@
   --td-tag-bg: var(--vscode-badge-background, #8883);
   --td-tag-fg: var(--vscode-badge-foreground, inherit);
   --td-link: var(--vscode-textLink-foreground, #3794ff);
+  --td-star: var(--vscode-charts-yellow, #e0a800);
+}
+
+/* Light themes: their testing.iconPassed is the dark ones' pale green (1.6 to 2:1 on a page or a button), charts.green
+   reads there as a dot, a bar and an icon (3.4 to 4.3:1); their charts.yellow is a line's in a chart, olive or brown,
+   where a star is golden (3.1 to 3.9:1), also in High Contrast Light */
+body.vscode-light {
+  --td-idle: var(--vscode-charts-green, #388a34);
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+  --td-star: #a87900;
 }
 
 /* High Contrast: there charts.orange is a dark orange beside an orange focus
@@ -81,7 +94,7 @@ body,
 .session:hover,
 .session .tag.clickable:hover,
 .session button.wf-phase-line:hover,
-.agent-head:hover,
+.agent-headrow:hover > .agent-head,
 .pane-chip.asked,
 .pane-replybox:focus-within,
 .cv-row.del,
@@ -110,7 +123,7 @@ body,
    colour keeps the list's level, so one that reads there stays as it is (a change's added lines too) */
 .session .tag.clickable:hover,
 .session button.wf-phase-line:hover,
-.agent-head:hover,
+.agent-headrow:hover > .agent-head,
 body.vscode-dark :is(.pane-replybox:focus-within, .td-hero-headline),
 body.vscode-light :is(.pane-chip.asked, .cv-row.del, .cv-half.del),
 body.vscode-high-contrast-light :is(.pane-chip.asked, .td-hero-headline) {
@@ -166,7 +179,6 @@ body {
   --td-fg: var(--vscode-foreground, #888);
   --td-track: color-mix(in srgb, var(--td-fg) 15%, transparent);
   --td-tag-border: color-mix(in srgb, var(--td-fg) 30%, transparent);
-  --td-positive: var(--td-idle);
 }
 
 h1,
@@ -187,6 +199,70 @@ code {
   padding: 0 3px;
   border-radius: 3px;
   background: var(--vscode-textCodeBlock-background, var(--td-hover));
+  color: inherit; /* (VS Code gives code the colour that goes with another ground, white in High Contrast Light) */
+}
+
+/* What an empty box says, in every box: the theme's colour for it, moved as far as it takes to read where it doesn't
+   (Dark 2026's #555555 is 2.3:1). High Contrast's, see-through, reads as it is */
+::placeholder {
+  color: color(from var(--vscode-input-placeholderForeground, var(--td-muted)) var(--td-ink-own));
+  opacity: 1;
+}
+
+body.vscode-high-contrast ::placeholder {
+  color: var(--vscode-input-placeholderForeground, var(--td-muted));
+}
+
+/* A checkbox and a radio button, in the theme's colours (as a list's to pick from, .quick-input-check; Settings' own are
+   VS Code's, .setting-value-checkbox); a place's own rules, its margin, win over these */
+:where(input[type="checkbox"]:not(.setting-value-checkbox), input[type="radio"]) {
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid var(--vscode-checkbox-border, var(--vscode-input-border, #6b6b6b));
+  border-radius: 3px;
+  background: var(--vscode-checkbox-background, var(--vscode-input-background, #3c3c3c));
+  color: var(--vscode-checkbox-foreground, var(--td-fg));
+  font: inherit;
+  vertical-align: -3px;
+  cursor: pointer;
+  appearance: none;
+}
+
+:where(input[type="radio"]) {
+  border-radius: 50%;
+}
+
+input[type="checkbox"]:not(.setting-value-checkbox):checked::before {
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  rotate: 45deg;
+}
+
+input[type="radio"]:checked::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+input:is([type="checkbox"], [type="radio"]):focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+  outline-offset: 1px;
+}
+
+input:is([type="checkbox"], [type="radio"]):disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .app {
@@ -241,6 +317,13 @@ code {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
 }
 
 /* A tab's first read: a spinner beside what it reads (Reading.tsx) */
@@ -421,12 +504,17 @@ code {
 }
 
 .msg.info {
-  border-left-color: var(--td-positive);
-  background: color-mix(in srgb, var(--td-positive) 8%, transparent);
+  border-left-color: var(--td-idle);
+  background: color-mix(in srgb, var(--td-idle) 8%, transparent);
 }
 
 .msg.muted {
   color: var(--td-muted);
+}
+
+/* (the last action's, in the page's top) */
+.action-lines {
+  padding: 0 var(--td-pad) 1px;
 }
 
 .msg.banner {
@@ -544,12 +632,13 @@ code {
 }
 
 .icon.tone-star {
-  color: var(--vscode-charts-yellow, #e0a800);
+  color: var(--td-star);
   fill: currentColor;
 }
 
 /* A button with its words beside its icon (Allow once, Deny…, Reviewed) */
-.btn .icon {
+.btn .icon,
+.link > .icon {
   display: inline-block;
   margin: 0 4px 0 -2px;
   vertical-align: -3px;
@@ -1141,16 +1230,29 @@ button.pane-ctx[aria-expanded="true"] {
 /* A chat's tasks and subagents in its tab, under the header (ChatView.tsx
    TaskStrip, AgentStrip), a line each, its workflows' lines between them:
    folded, a progress bar and "3/7 · what it's on", "Agents 1/3 · …";
-   unfolded, the tasks, its subagents as under its row (AgentTree.tsx) */
-.pane-tasks {
-  margin: 2px 0 0;
+   unfolded, the tasks, its subagents as under its row (AgentTree.tsx).
+   One scroller for all of them (on the ground it sits on, opaque), at most half the view; an unfolded one's line stays
+   at its top, to fold it again. 4 px apart, closer than the view's 8 px between its parts */
+.pane-strips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 50cqh;
+  margin-top: 2px;
+  overflow: hidden auto;
+  background: var(--pane-ground, transparent);
 }
 
-/* (one line under another: 4 px apart, closer than the view's 8 px between its parts) */
-.pane-tasks + .pane-tasks,
-.pane-tasks + .pane-workflows,
-.pane-workflows + .pane-tasks {
-  margin-top: -4px;
+.pane-strips:empty {
+  display: none;
+}
+
+.pane-strips .pane-tasks-line[aria-expanded="true"],
+.pane-strips .wf-line[aria-expanded="true"] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--pane-ground, transparent);
 }
 
 .pane-tasks-line {
@@ -1222,13 +1324,8 @@ button.pane-ctx[aria-expanded="true"] {
   color: var(--td-working-text);
 }
 
-/* (a long list scrolls: the conversation keeps most of the tab; its chat view's height, .chat-view) */
 .pane-tasks-list {
-  max-height: 40cqh;
   margin: 0 0 2px calc(16px + 6px);
-  overflow-x: hidden;
-  overflow-y: auto;
-  background: var(--pane-ground, transparent); /* (a scroller, on the ground it sits on: opaque in the view) */
 }
 
 /* its tasks as a row's peek shows them (.peek-tasks, .task: TaskList.tsx), smaller */
@@ -1546,10 +1643,14 @@ button.wf-phase-line:hover {
 /* What a click works on in it (a tag, an agent's lines, a phase's line) one shade over the row's, under the pointer:
    their own shade is the row's (mostly an opaque colour), so they light up as Talpy Chat's header's tags do; see-through,
    so a chat's tint stays under them */
+.session {
+  --agent-shade: color-mix(in srgb, var(--td-fg) 10%, transparent);
+}
+
 .session .tag.clickable:hover,
-.session .agent-head:hover,
+.session .agent-headrow:hover > .agent-head,
 .session button.wf-phase-line:hover {
-  background: color-mix(in srgb, var(--td-fg) 10%, transparent);
+  background: var(--agent-shade);
 }
 
 .pet-bar {
@@ -1847,6 +1948,8 @@ button.wf-phase-line:hover {
 .session:has(:focus-visible) > .row-actions,
 .recent-item:hover > .row-actions,
 .recent-item:has(:focus-visible) > .row-actions,
+.agent-headrow:hover > .row-actions,
+.agent-headrow:has(:focus-visible) > .row-actions,
 .row-actions:has([aria-expanded="true"]) {
   opacity: 1;
   pointer-events: auto;
@@ -1989,31 +2092,30 @@ button.wf-phase-line:hover {
   cursor: pointer;
 }
 
-.agent-head:hover {
+.agent-headrow:hover > .agent-head {
   background: var(--td-hover);
 }
 
-/* Its lines, and Open its chat at the end of the second, under the fold arrow (the room the figures column leaves
-   there): the figures stay in one column with the phases' and the workflow's, and the row as tall as it was */
+/* Its lines, and Open its chat over the first one's end, before the fold arrow, as a row's buttons (on hover or the
+   keyboard's focus, on the hovered line's ground): the figures stay in one column with the phases' and the workflow's */
 .agent-headrow {
   position: relative;
   min-width: 0;
 }
 
-.icon-btn.agent-open-chat {
-  position: absolute;
-  right: -3px;
-  bottom: 0;
-  min-width: 0;
-  width: 22px;
-  height: 1.4em;
-  padding: 0;
-  color: var(--td-muted);
+.agent-headrow > .row-actions {
+  top: 0;
+  right: 20px;
+  background: linear-gradient(var(--agent-shade), var(--agent-shade)),
+    linear-gradient(var(--chat-tint, transparent), var(--chat-tint, transparent)), linear-gradient(var(--td-hover), var(--td-hover)), var(--td-bg);
 }
 
-.icon-btn.agent-open-chat:hover,
-.icon-btn.agent-open-chat:focus-visible {
-  color: inherit;
+.chat-view .agent-headrow > .row-actions {
+  background: linear-gradient(var(--td-hover), var(--td-hover)), var(--pane-ground, var(--td-bg));
+}
+
+.agent-open-chat {
+  height: 1.4em;
 }
 
 .agent-open-chat .icon {
@@ -2076,7 +2178,7 @@ button.wf-phase-line:hover {
   display: flex;
   gap: 6px;
   min-width: 0;
-  min-height: 1.4em;   /* (a line even with nothing in it yet: Open its chat at its end) */
+  min-height: 1.4em;   /* (one at work: a line even with nothing in it yet) */
   margin-top: 1px;
 }
 
@@ -2467,6 +2569,27 @@ body.vscode-high-contrast .top.scrolled {
   }
 }
 
+/* (narrower still, an account's or agent's tag gives way with the name, its words in its tooltip, and an empty star's
+   room goes: the time ends the line inside the page) */
+@container cs (max-width: 380px) {
+  .recent-item > .tag:not(.with-icon):not(.clickable),
+  .focus-who > .tag {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 3.5em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .recent-item > .star-mark:empty {
+    display: none;
+  }
+
+  .recent-item.tagged > .star-mark:empty + .recent-ago {
+    margin-left: auto;
+  }
+}
+
 /* (and an account's limits under its name, not beside it) */
 @container cs (max-width: 380px) {
   .usage {
@@ -2705,6 +2828,13 @@ body.vscode-high-contrast .top.scrolled {
   margin-top: 6px;
   padding-top: 12px;
   border-top: 1px solid var(--td-border);
+}
+
+/* (the first thing in the Permissions tab: no line above it, as Projects' first machine) */
+.week > :is(.week:first-child, .filter-bar + .week) > .week-section:first-child {
+  margin-top: 0;
+  padding-top: 10px;
+  border-top: none;
 }
 
 .week-section h2 {
@@ -3057,7 +3187,7 @@ body.vscode-high-contrast .top.scrolled {
   text-align: right;
 }
 
-.week-tip > .chip {
+.week-tip > :is(.chip, .btn) {
   grid-column: 4;
   white-space: nowrap;
 }
@@ -3082,19 +3212,6 @@ body.vscode-high-contrast .top.scrolled {
 /* (a tip's share, and how it moved under it) */
 .week-tip-pct > span {
   display: block;
-}
-
-/* (an icon and its word on one line: Permissions, Stop, Keep going) */
-.week-tip .chip:has(.icon) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-
-.week-tip .chip .icon {
-  width: 14px;
-  height: 14px;
 }
 
 /* A chat a tip names: name | what the tip says of it | Stop or Keep going,
@@ -3124,17 +3241,22 @@ body.vscode-high-contrast .top.scrolled {
   font-size: calc(0.85em / 0.92);
 }
 
-.week-tip-chat > .chip,
+.week-tip-chat > .btn,
 .week-tip-chat > span {
   grid-column: 3;
 }
 
-.week-tip-chat > .chip {
+.week-tip-chat > .btn {
   box-sizing: border-box;
   height: 18px;
   padding-block: 0;
-  font-size: 0.92em;
   line-height: 16px;
+}
+
+.week-tip-chat > .btn .icon {
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
 }
 
 .week-tip-chat > span {
@@ -3156,13 +3278,13 @@ body.vscode-high-contrast .top.scrolled {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
-  .week-tip > .chip {
+  .week-tip > :is(.chip, .btn) {
     grid-column: 2 / -1;
     justify-self: start;
     margin-top: 3px;
   }
 
-  .week-tip-chat > .chip,
+  .week-tip-chat > .btn,
   .week-tip-chat > span {
     grid-column: 1 / -1;
     justify-self: end;
@@ -3702,8 +3824,9 @@ body.vscode-high-contrast .top.scrolled {
 
 .week-rule {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 8px;
+  gap: 0 8px;
   margin: 0 -4px;
   padding: 2px 4px;
   border-radius: 4px;
@@ -3716,7 +3839,7 @@ body.vscode-high-contrast .top.scrolled {
 
 .week-rule-text {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   flex-direction: column;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -3738,10 +3861,19 @@ body.vscode-high-contrast .top.scrolled {
   color: var(--td-waiting-text);
 }
 
-/* Revoke? / Allow?: as every question (.confirm), the question in orange,
-   its buttons beside it */
+/* Revoke? / Allow?: as every question (.confirm), the question in orange, across the row under its rule's words, its
+   buttons together at the right */
 .confirm.week-rule-ask {
-  margin: 4px 0 0;
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  margin: 2px 0;
+  padding-left: 24px;
+}
+
+.confirm-buttons {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
 }
 
 /* Show N more under the permissions you gave: under the lines' text, past
@@ -3796,11 +3928,22 @@ body.vscode-high-contrast .top.scrolled {
   white-space: nowrap;
 }
 
+/* (the keyboard's ring around the button, not over its own border, which can have the same colour) */
+.btn:focus-visible,
+.chip:focus-visible,
+.tag.clickable:focus-visible,
+button.pane-ctx:focus-visible {
+  outline-offset: 1px;
+}
+
 .btn:hover:not(:disabled) {
   background: var(--vscode-button-hoverBackground, #1177bb);
 }
 
 .btn.secondary {
+  /* (its own frame, not the main button's: that one is blue in VS Code's default themes. A theme that sets none gets
+     the one VS Code draws there) */
+  border-color: var(--vscode-button-secondaryBorder, color-mix(in srgb, var(--td-fg) 15%, transparent));
   background: var(--vscode-button-secondaryBackground, color-mix(in srgb, var(--td-fg) 14%, transparent));
   color: var(--vscode-button-secondaryForeground, inherit);
 }
@@ -3884,14 +4027,15 @@ body.vscode-high-contrast .top.scrolled {
 }
 
 /* Code and changes (CodeView.tsx): numbered lines, + and −, tinted rows,
-   changed words marked, syntax colors as GitHub's (light, dark) */
+   changed words marked, syntax colors as GitHub's (light, its violet and grey a little darker to read on a block's
+   ground; dark) */
 .cv {
   --cv-add: var(--vscode-diffEditor-insertedLineBackground, rgba(46, 160, 67, 0.18));
   --cv-add-word: var(--vscode-diffEditor-insertedTextBackground, rgba(46, 160, 67, 0.4));
   --cv-del: var(--vscode-diffEditor-removedLineBackground, rgba(248, 81, 73, 0.18));
   --cv-del-word: var(--vscode-diffEditor-removedTextBackground, rgba(248, 81, 73, 0.4));
   --cv-no: var(--vscode-editorLineNumber-foreground, #858585);
-  --cv-kw: #cf222e; --cv-lit: #0550ae; --cv-str: #0a3069; --cv-com: #6e7781; --cv-num: #0550ae; --cv-fn: #8250df; --cv-key: #116329;
+  --cv-kw: #cf222e; --cv-lit: #0550ae; --cv-str: #0a3069; --cv-com: #5f6873; --cv-num: #0550ae; --cv-fn: #7a47d6; --cv-key: #116329;
   position: relative;
   margin: 4px 0 0;
   padding: 4px 0;
@@ -3907,6 +4051,19 @@ body.vscode-high-contrast .top.scrolled {
 body.vscode-dark .cv,
 body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   --cv-kw: #ff7b72; --cv-lit: #79c0ff; --cv-str: #a5d6ff; --cv-com: #8b949e; --cv-num: #79c0ff; --cv-fn: #d2a8ff; --cv-key: #7ee787;
+}
+
+body.vscode-light .cv,
+body.vscode-high-contrast-light .cv {
+  --cv-no: color-mix(in srgb, var(--vscode-editorLineNumber-foreground, #858585), #000 15%);
+}
+
+/* (a light theme's added and removed lines are tinted far from white, their changed words more: the same colors, darker) */
+body.vscode-light .cv :is(.cv-row, .cv-half):is(.add, .del),
+body.vscode-high-contrast-light .cv :is(.cv-row, .cv-half):is(.add, .del) {
+  --cv-no: color-mix(in srgb, var(--vscode-editorLineNumber-foreground, #858585), #000 40%);
+  --cv-kw: #8a0e1a; --cv-lit: #0a3f8c; --cv-str: #0a3069; --cv-com: #3f464e; --cv-num: #0a3f8c; --cv-fn: #55269f; --cv-key: #0d4d20;
+  color: var(--vscode-editor-foreground, inherit);
 }
 
 .cv-row,
@@ -4123,23 +4280,6 @@ span.cv-unmarked {
   margin-top: 4px;
 }
 
-/* A permission's buttons, a question's and a held message's: framed thin, so
-   they read as buttons (the theme's button border is mostly none), the frame
-   in the focus colour while the pointer is on one, as in the Plasma pane */
-.ask-buttons .btn.secondary,
-.pane-you-queue .btn.secondary,
-.pane-working .btn.secondary,
-.pane-made-tools .btn.secondary {
-  border-color: color-mix(in srgb, var(--td-fg) 30%, transparent);
-}
-
-.ask-buttons .btn.secondary:hover:not(:disabled),
-.pane-you-queue .btn.secondary:hover:not(:disabled),
-.pane-working .btn.secondary:hover:not(:disabled),
-.pane-made-tools .btn.secondary:hover:not(:disabled) {
-  border-color: var(--vscode-focusBorder, #007fd4);
-}
-
 /* What Claude made (MadeLine.tsx): a line under its step, folded ("icon.svg · 2 KB"); unfolded,
    the picture at the tab's width, a plan or a page's source in a box of its own */
 .pane-made-line {
@@ -4316,8 +4456,9 @@ span.cv-unmarked {
   cursor: pointer;
 }
 
+/* (in the middle of its first line) */
 .ask-option > input {
-  margin: 2px 0 0;
+  margin-top: max(0px, (1lh - 16px) / 2);
 }
 
 .ask-option-desc {
@@ -4505,6 +4646,56 @@ body.vscode-high-contrast-light .pane-side {
 
 .pane > :not(.pane-list) {
   flex-shrink: 0;
+}
+
+/* Talpy Chat in a short view (a small window, a tile): the conversation gives way first, then what's unfolded over the
+   tabs (.pane-strips), then what's asked, each down to a few lines and scrolling in itself; what still doesn't fit is
+   scrolled to, so no answer and no Send is ever out of reach. (A scroller: on the view's own ground, opaque) */
+.chat-view > .pane {
+  overflow: hidden auto;
+  background: var(--pane-base);
+}
+
+.chat-view > .pane:not(.pane-card) > .pane-list {
+  min-height: 2.6em;
+}
+
+.chat-view > .pane > .pane-strips:has(.pane-tasks-list) {
+  flex-shrink: 1000;
+  min-height: 3.8em;
+}
+
+@container (max-height: 560px) {
+  .chat-view > .pane > .pane-strips:not(:has(.pane-tasks-list)) {
+    flex-shrink: 1000;
+    min-height: 1.8em;
+  }
+}
+
+.chat-view > .pane > .ask-box {
+  flex-shrink: 1;
+  min-height: 5.6em;
+}
+
+/* (its buttons at its foot, whatever is scrolled in it) */
+.chat-view > .pane > .ask-box > .ask-buttons {
+  position: sticky;
+  bottom: -6px;
+  z-index: 1;
+  margin-bottom: -6px;
+  padding: 2px 0 6px;
+  background: var(--pane-ground);
+}
+
+/* (in a narrow view its buttons take two or three lines, more than its short box has: whole there, scrolled to) */
+@container (max-width: 380px) {
+  .chat-view > .pane > .ask-box {
+    flex-shrink: 0;
+  }
+
+  .chat-view > .pane > .ask-box > .ask-buttons {
+    position: static;
+  }
 }
 
 /* A plan, a run or a memory (doc.tsx): the chat tab's look, its text alone */
@@ -4810,11 +5001,14 @@ body.vscode-light .chat-bar-state.st-waiting {
   }
 }
 
-/* Where it runs (tags), and its folder: the first line under the bar */
+/* Where it runs (tags), and its folder: the first line under the bar. Short of room its words go first (a tag's with an
+   icon, the bars': the icon, the bar and the number stay, the rest in the tooltip), sooner where it has many tags; what
+   still doesn't fit goes on in a second line, the folder first */
 .pane-folder {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 6px;
   color: var(--td-muted);
 }
 
@@ -4822,7 +5016,23 @@ body.vscode-light .chat-bar-state.st-waiting {
   font-size: 0.75em;
 }
 
+@container (max-width: 720px) {
+  .pane-folder:has(> :nth-child(7)) :is(.tag-words, .pane-ctx-word) {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+@container (max-width: 480px) {
+  .pane-folder .pane-ctx-word,
+  .pane-folder:has(> :nth-child(5)) .tag-words {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
 .pane-path {
+  flex: 1 1 7em;
   min-width: 0;
   overflow: hidden;
   font-family: var(--vscode-editor-font-family, monospace);
@@ -4837,6 +5047,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 .pane-tabs button {
+  flex: none;
   padding: 6px 14px;
   border: none;
   border-bottom: 2px solid transparent;
@@ -4894,6 +5105,25 @@ body.vscode-light .chat-bar-state.st-waiting {
   border-color: var(--td-tag-border);
   background: color-mix(in srgb, var(--td-fg) 7%, transparent);
   color: inherit;
+}
+
+/* (narrow: all of them closer together, so the side questions and bookmarks stay in the view) */
+@container (max-width: 380px) {
+  .pane-tabs {
+    flex-wrap: wrap;
+  }
+
+  .pane-tabs button {
+    padding: 6px 6px;
+  }
+
+  .pane-tabs :is(.pane-tabs-side, .pane-tabs-marks) {
+    padding: 0 4px;
+  }
+
+  .pane-tabs .pane-tabs-side + .pane-tabs-marks {
+    margin-left: 0;
+  }
 }
 
 .pane-tabs-count {
@@ -5279,7 +5509,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 .pane-tool-args {
   unicode-bidi: isolate; /* (set apart: nothing in them reorders the line) */
   margin-left: 0.6em;
-  color: var(--vscode-textPreformat-foreground, var(--td-link));
+  color: color(from var(--vscode-textPreformat-foreground, var(--td-link)) var(--td-ink-own)); /* (the theme's is for a ground of its own, white on High Contrast Light's navy) */
   font-family: var(--vscode-editor-font-family, monospace);
   font-size: 0.92em;
 }
@@ -5800,7 +6030,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 .pane-bm-go:hover,
-.pane-bm:focus-within .pane-bm-go {
+.pane-bm:has(:focus-visible) .pane-bm-go {
   background: var(--td-hover);
 }
 
@@ -5877,12 +6107,12 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 .pane-bm:hover .pane-bm-x,
-.pane-bm:focus-within .pane-bm-x {
+.pane-bm:has(:focus-visible) .pane-bm-x {
   display: flex;
 }
 
 .pane-bm:hover .pane-bm-when,
-.pane-bm:focus-within .pane-bm-when {
+.pane-bm:has(:focus-visible) .pane-bm-when {
   visibility: hidden;
 }
 
@@ -6054,12 +6284,7 @@ html.td-side-resizing * {
 
 .pane-side-error .btn.secondary {
   flex: none;
-  border-color: color-mix(in srgb, var(--td-fg) 30%, transparent);
   color: var(--vscode-button-secondaryForeground, var(--td-fg));
-}
-
-.pane-side-error .btn.secondary:hover:not(:disabled) {
-  border-color: var(--vscode-focusBorder, #007fd4);
 }
 
 .pane-side-meta {
@@ -6096,7 +6321,7 @@ html.td-side-resizing * {
 }
 
 .pane-side-item:hover .pane-side-acts,
-.pane-side-item:focus-within .pane-side-acts {
+.pane-side-item:has(:focus-visible) .pane-side-acts {
   display: flex;
 }
 
@@ -6432,10 +6657,26 @@ button.pane-side-from:hover {
   height: 1.25em;
 }
 
-/* (its words take the line; Claude's turn so far and Stop at its end, as tall as the line, so nothing moves) */
+/* (its words take the line, one line, all of them in its tooltip; Claude's turn so far and Stop at its end, as tall as
+   the line, so nothing moves; in a narrow chat its turn's steps give way first, then its time) */
 .pane-working .grow {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container (max-width: 460px) {
+  .pane-working .pane-working-steps {
+    display: none;
+  }
+}
+
+@container (max-width: 290px) {
+  .pane-working .pane-working-meta {
+    display: none;
+  }
 }
 
 .pane-working .pane-working-meta {
@@ -6936,8 +7177,13 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   white-space: nowrap;
 }
 
+.review-file {
+  margin-top: 4px;
+}
+
 .review-line .pane-tool-line {
   flex: 1 1 12em;
+  align-items: center;
   width: auto;
   min-width: 0;
 }
@@ -7042,6 +7288,13 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   cursor: pointer;
 }
 
+/* (narrow: a long name and its tag leave what it does some room) */
+@container cs (max-width: 380px) {
+  .focus-line {
+    grid-template-columns: 3px 8px fit-content(64%) minmax(0, 1fr) auto;
+  }
+}
+
 .focus-line:hover {
   background-color: var(--vscode-list-hoverBackground, color-mix(in srgb, var(--td-fg) 8%, transparent));
 }
@@ -7060,7 +7313,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 }
 
 .focus-line.finished .focus-dot {
-  background: var(--vscode-testing-iconPassed, #73c991);
+  background: var(--td-idle);
 }
 
 /* its name, then its colour's dot (ChatDot) right after it */
@@ -7122,7 +7375,8 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   outline-offset: 2px;
 }
 
-.pane-shot {
+/* (its tools at the left, whichever an agent has: the room is after the last one) */
+.pane-buttons > .icon-btn:not(:has(~ .icon-btn)) {
   margin-right: auto;
 }
 
@@ -7438,6 +7692,12 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   border-bottom: 1px solid var(--vscode-widget-border, color-mix(in srgb, var(--td-fg) 12%, transparent));
 }
 
+/* (a machine's last one: the next machine has its line above it) */
+.project:last-child,
+.project:has(+ .host) {
+  border-bottom: none;
+}
+
 /* A project's line: its name, a dot for each of its open chats at the top
    right, and under the name its folder and when an agent last worked there,
    as high as a row's buttons, which cover its end on hover (as in Plasma) */
@@ -7583,7 +7843,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 }
 
 .project-head:hover .project-actions,
-.project-head:focus-within .project-actions {
+.project-head:has(:focus-visible) .project-actions {
   opacity: 1;
   pointer-events: auto;
 }
@@ -7614,7 +7874,8 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   border: 1px solid var(--vscode-dropdown-border, transparent);
 }
 
-.move-keep {
+/* a checkbox and its words, on one line */
+.check-line {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -7622,7 +7883,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 }
 
 .move-note {
-  margin-left: 1.6em;
+  margin-left: 22px; /* (under the words) */
 }
 
 .move-warn {
@@ -7682,16 +7943,11 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border-color: color-mix(in srgb, var(--td-fg) 30%, transparent);
 }
 
 .pane-chip.btn.secondary.asked {
   color: var(--pane-you-text, var(--pane-you));
   border-color: color-mix(in srgb, var(--pane-you) 55%, transparent);
-}
-
-.pane-chip.btn.secondary:hover:not(:disabled) {
-  border-color: var(--vscode-focusBorder, #007fd4);
 }
 
 .pane-chip.recommended {
@@ -7974,10 +8230,6 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   font: inherit;
 }
 
-.quick-input-box::placeholder {
-  color: var(--vscode-input-placeholderForeground, var(--td-muted));
-}
-
 .quick-input-box:focus {
   outline: 1px solid var(--vscode-focusBorder, #0078d4);
   outline-offset: -1px;
@@ -8087,7 +8339,8 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 
 .quick-input-row.active {
   background: var(--vscode-quickInputList-focusBackground, var(--vscode-list-activeSelectionBackground, #04395e));
-  color: var(--vscode-quickInputList-focusForeground, var(--vscode-list-activeSelectionForeground, #fff));
+  /* (High Contrast sets none: there VS Code leaves the row's own) */
+  color: var(--vscode-quickInputList-focusForeground, var(--vscode-list-activeSelectionForeground, inherit));
 }
 
 /* (a heading: a line over the first row under it, its label at that row's end) */
@@ -8412,24 +8665,23 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 }
 
 /* Its buttons: VS Code's .monaco-text-button (padding 4px 8px, radius 4px, 12/16 px), 4 px apart (.dialog-buttons >
-   .monaco-button: margin 4px), as tall as the row's tallest; their border as VS Code's Button sets it (updateStyles:
-   `1px solid` and button.border, or the secondary's button.secondaryBorder: a colour the theme doesn't set leaves none,
-   as a var() with nothing to give does here); the one with the keyboard in its hover's colour (VS Code's Button shows it
+   .monaco-button: margin 4px), as tall as the row's tallest; the main one's border as VS Code's Button sets it
+   (updateStyles: `1px solid` and button.border: a colour the theme doesn't set leaves none, as a var() with nothing to
+   give does here); the one with the keyboard in its hover's colour (VS Code's Button shows it
    while focused) with a 1 px focusBorder ring outside it (outline-offset: 1px) */
 .dialog-buttons .btn {
   box-sizing: border-box;
   margin: 4px;
   padding: 4px 8px;
   overflow: hidden;
-  border: 1px solid var(--vscode-button-border);
   border-radius: 4px;
   font-size: 12px;
   line-height: 16px;
   text-overflow: ellipsis;
 }
 
-.dialog-buttons .btn.secondary {
-  border: 1px solid var(--vscode-button-secondaryBorder);
+.dialog-buttons .btn:not(.secondary) {
+  border: 1px solid var(--vscode-button-border);
 }
 
 .dialog-buttons .btn:focus {
@@ -8577,11 +8829,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   flex: 1;
   height: 26px;
   padding: 0 8px;
-}
-
-.nc-task::placeholder,
-.nc-typed::placeholder {
-  color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground));
 }
 
 .nc-task:focus,
@@ -8780,6 +9027,12 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   gap: 6px;
 }
 
+/* (words where the chips would be, nothing to pick yet: on their label's line) */
+.nc-chips > .nc-hint:only-child {
+  padding-top: 4px;
+  line-height: 18px;
+}
+
 .nc-chip {
   display: inline-flex;
   align-items: center;
@@ -8852,10 +9105,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   line-height: 16px;
 }
 
-.new-chat .btn.secondary {
-  border-color: var(--vscode-button-secondaryBorder, transparent);
-}
-
 .new-chat .nc-start.joined {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
@@ -8916,10 +9165,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   font: inherit;
 }
 
-.nc-menu-search::placeholder {
-  color: var(--vscode-input-placeholderForeground);
-}
-
 .nc-menu-search:focus {
   outline: none;
   border-color: var(--vscode-focusBorder);
@@ -8948,8 +9193,13 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
 }
 
 .nc-menu-star.on {
-  color: var(--vscode-charts-yellow, #e0a800);
+  color: var(--td-star);
   opacity: 1;
+}
+
+/* (on the picked row, a deep blue in most light themes: a pale gold where its text is white) */
+body.vscode-light .nc-menu-row.active .nc-menu-star.on {
+  color: color(from currentColor srgb max(0.66, r * 0.86) max(0.475, g * 0.77) calc(b * 0.5));
 }
 
 .nc-menu.up {
@@ -9041,6 +9291,10 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
 
   .nc-label {
     padding-top: 6px;
+  }
+
+  .nc-chips > .nc-hint:only-child {
+    padding-top: 0;
   }
 
   .nc-seg-item {
@@ -9173,10 +9427,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   font-size: 12px;
   line-height: 16px;
   text-overflow: ellipsis;
-}
-
-.dialog-toast-buttons .btn.secondary {
-  border-color: var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
 }
 
 .dialog-toast > .dialog-progress {
@@ -9327,10 +9577,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   background: transparent;
   color: var(--vscode-input-foreground, inherit);
   font: inherit;
-}
-
-.settings-search-input::placeholder {
-  color: var(--vscode-input-placeholderForeground, var(--td-muted));
 }
 
 .settings-search-widgets {
@@ -9492,22 +9738,38 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   margin-top: 8px;
 }
 
-/* (an account's line: its name, Default, its plan and folder, Sign In… or Sign Out…, its menu; its login under it) */
+/* (an account's line: its name, Default, its plan and folder, Sign In… or Sign Out…, its menu; its login under it. Where
+   it's narrow the plan and folder go under the name, and the buttons stay at the line's end) */
 .agent-account {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   column-gap: 8px;
-  min-height: 24px;
   margin-top: 6px;
+}
+
+.agent-account-words {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+  min-height: 24px;
 }
 
 .agent-account-name {
   overflow-wrap: anywhere;
 }
 
-.agent-account .link {
-  white-space: nowrap;
+/* (the small ones: an account's, Delete Keys…) */
+.agents-page .btn.small {
+  flex: none;
+  box-sizing: border-box;
+  min-height: 24px;
+  padding: 1px 8px;
+  border-radius: var(--vscode-cornerRadius-small, 4px);
+  font-size: 12px;
 }
 
 .agent-account-detail {
@@ -9521,7 +9783,10 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   opacity: 0.7;
 }
 
-.agents-page .link:disabled,
+.add-agent .link {
+  color: var(--td-link);
+}
+
 .add-agent .link:disabled {
   opacity: 0.5;
   cursor: default;
@@ -9548,13 +9813,26 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   margin: 0;
 }
 
+/* (its buttons end where its boxes and its list do, as New chat's; their focus ring isn't cut there) */
 .add-agent .dialog-buttons-row {
-  padding: 4px 0 0;
+  padding: 8px 0 0;
+  overflow: visible;
 }
 
 .add-agent .dialog-buttons {
   flex-wrap: wrap;
-  margin: 0 -4px -4px;
+  gap: 8px;
+  margin: 0;
+  overflow: visible;
+}
+
+.add-agent .dialog-buttons .btn {
+  margin: 0;
+}
+
+/* (its boxes, and what's wrong with one, as wide as it is, not a setting's 420 px) */
+.add-agent :is(.setting-text-input, .setting-textarea, .setting-item-validation-message) {
+  width: 100%;
 }
 
 .add-agent-head {
@@ -9594,8 +9872,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
 
 .add-agent-search {
   flex: none;
-  width: 100%;
-  box-sizing: border-box;
 }
 
 .add-agent-list {
@@ -9678,7 +9954,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   gap: 4px;
 }
 
-.add-agent-field .setting-text-input,
 .add-agent-field .setting-select {
   width: 100%;
   max-width: none;
@@ -9700,8 +9975,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
 }
 
 .agents-command-input {
-  width: 100%;
-  box-sizing: border-box;
   font-family: var(--vscode-editor-font-family, monospace);
 }
 
@@ -10061,11 +10334,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   appearance: none;
 }
 
-.setting-value-checkbox:focus-visible {
-  outline: 1px solid var(--vscode-focusBorder, #0078d4);
-  outline-offset: 1px;
-}
-
 .setting-checkbox .icon {
   position: absolute;
   top: 1px;
@@ -10308,6 +10576,11 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-color="bla
 body.vscode-light [data-chat-color="white"],
 body.vscode-high-contrast-light [data-chat-color="white"] {
   --chat-color-edge: var(--vscode-foreground);
+}
+
+/* (High Contrast Dark's Blue, #0000ee, is 2.2:1 on its black: its bright one, 4.4:1, for a dot and a stripe) */
+body.vscode-high-contrast:not(.vscode-high-contrast-light) :is([data-chat-color="blue"], [data-chat-stripe="blue"]) {
+  --vscode-terminal-ansiBlue: var(--vscode-terminal-ansiBrightBlue, #5c5cff);
 }
 
 /* A chat's colour by its name (ChatMenu.tsx ChatDot: its row's, its line's; Talpy Chat's bar has it as its ground): the

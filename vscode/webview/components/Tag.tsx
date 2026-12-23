@@ -24,17 +24,18 @@ export function Tag(props: {
   onClick?: () => void;
 }) {
   const cls = "tag" + (props.icon ? " with-icon" : "") + (props.active ? " active" : "") + (props.warning ? " warning" : "") + (props.caution ? " caution" : "");
+  const words = props.icon && props.text ? <span class="tag-words">{props.text}</span> : props.text; // (its icon says it alone where Talpy Chat's header is short of room)
   if (props.onClick)
     return (
       <button type="button" class={cls + " clickable"} title={props.title} aria-pressed={props.pressed} onClick={props.onClick}>
         {props.icon ? <Icon name={props.icon} tone={props.tone} /> : null}
-        {props.text}
+        {words}
       </button>
     );
   return (
     <span class={cls} title={props.title}>
       {props.icon ? <Icon name={props.icon} tone={props.tone} /> : null}
-      {props.text}
+      {words}
     </span>
   );
 }

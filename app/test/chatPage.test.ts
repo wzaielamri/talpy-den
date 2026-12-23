@@ -928,6 +928,25 @@ describe("the strip under a chat's header", () => {
   });
 });
 
+describe("a short window", () => {
+  // (which of these can be pressed: in sight as the page is drawn, or once scrolled to)
+  const reach = (scroll: boolean) => page.evaluate((scrolled) => [...document.querySelectorAll<HTMLElement>(".ask-buttons .btn, .pane-buttons .btn:last-of-type")].filter((b) => {
+    if (scrolled) b.scrollIntoView({ block: "nearest" });
+    const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && !!hit && (b === hit || b.contains(hit) || hit.contains(b));
+  }).map((b) => b.textContent!.trim()), scroll);
+  const all = ["Allow once", "Always allow", "Deny…", "Send"];
+
+  test("what's unfolded under the header never takes a prompt's answers or Send out of reach", skip, async () => {
+    await show("theme=dark&tasks=open&agents=open&ask=hook", 440, 700, ".ask-buttons");
+    assert.deepEqual(await reach(false), all, "in sight");
+    for (const [w, h] of [[440, 500], [300, 420], [280, 240]]) {
+      await show("theme=dark&tasks=open&agents=open&ask=hook", w, h, ".ask-buttons");
+      assert.deepEqual(await reach(true), all, `${w} × ${h}`);
+    }
+  });
+});
+
 describe("an agent's own chat", () => {
   // (what the page asked the core for)
   const listen = () => page.evaluate(() => {
@@ -983,20 +1002,22 @@ describe("an agent's own chat", () => {
     assert.equal((await posted("agentClose")).length, 1);
   });
 
-  // Open its chat on an agent's own line, without unfolding it: every agent's line has it, at the end of its second
-  // line
-  test("Open its chat on an agent's line: its panel at once, the agent left folded, under its fold arrow", skip, async () => {
+  // Open its chat on an agent's own line, without unfolding it: every agent's line has it, before its fold arrow
+  test("Open its chat on an agent's line: its panel at once, the agent left folded, before its fold arrow", skip, async () => {
     await show("theme=dark&agents=1&sides=1");
     await listen();
     await page.locator(".pane-agents > .pane-tasks-line").click();
     const line = page.locator(".pane-agents .agent").filter({ has: page.locator(".agent-desc", { hasText: "Find where weeks are computed" }) });
     await line.waitFor({ timeout: 3000 });
     assert.equal(await page.locator(".pane-agents .agent-open-chat").count(), await page.locator(".pane-agents .agent").count(), "one on each agent's line");
-    // (at the end of its second line, under its fold arrow: the figures column and the row's height as they were)
-    const [button, arrow, head, second] = await Promise.all([".agent-open-chat", ".agent-line .icon", ".agent-head", ".agent-line2"]
-      .map((sel) => line.locator(sel).first().boundingBox()));
-    assert.ok(Math.abs((button!.x + button!.width / 2) - (arrow!.x + arrow!.width / 2)) <= 1, `under the arrow: ${button!.x}, ${arrow!.x}`);
-    assert.ok(Math.abs((button!.y + button!.height) - (head!.y + head!.height)) <= 1 && button!.y >= second!.y - 1, "on its second line");
+    // (as a row's buttons: over the first line's end, before its fold arrow, under the pointer or with the keyboard on it)
+    const shown = () => line.locator(".row-actions").evaluate((e) => getComputedStyle(e).opacity);
+    assert.equal(await shown(), "0");
+    await line.locator(".agent-head").hover();
+    assert.equal(await shown(), "1");
+    const [button, arrow] = await Promise.all([".agent-open-chat", ".agent-line .icon"].map((sel) => line.locator(sel).first().boundingBox()));
+    assert.ok(button!.x + button!.width <= arrow!.x + 1, `before the arrow: ${button!.x + button!.width}, ${arrow!.x}`);
+    assert.ok(Math.abs((button!.y + button!.height / 2) - (arrow!.y + arrow!.height / 2)) <= 1.5, "on its first line");
     assert.equal(await line.locator(".agent-open-chat").getAttribute("aria-label"), "Open its chat: Find where weeks are computed");
     await line.locator(".agent-open-chat").click();
     await page.locator(".pane-agent .pane-agent-list [data-key]").first().waitFor();

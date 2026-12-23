@@ -14,9 +14,10 @@
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { OptionKind } from "../../../core/src/shared/agentOptions";
+import { containerOf } from "../../../core/src/shared/model";
 import type { NewChatPlace, NewChatWhen } from "../../../core/src/shared/newChat";
 import type { NewChatOpen, Shown } from "../util/dialogState";
-import { AGENT_ICON, I, Icon, TalpyChatLogo } from "../util/icons";
+import { AGENT_ICON, I, Icon, type IconName, TalpyChatLogo } from "../util/icons";
 import {
   accountOf, agentRows, answerFor, chipsOf, entryOf, folderLabel, folderPicked, followForm, initialState, laterChoices, machineLabel,
   type NewChatState, noneReady, picked, placeHint, placeShown, searchHint, startProblem, taskHint, withEntry, withMachine, WORDS,
@@ -25,6 +26,8 @@ import { ChoiceMenu, choiceRows, firstActive, keyAt, menuKey, rowAt, type MenuRo
 
 type MenuId = "agent" | "machine" | "folder" | OptionKind | "later";
 
+// (this computer, an SSH host, a container: each its icon, as in the lists)
+const machineIcon = (id: string): IconName => (!id ? I.computer : containerOf(id) ? I.container : I.host);
 const LINES_MAX = 8; // (the task box grows to this many lines, then scrolls; in a taller window to two fifths of it, REST left for the other rows)
 const REST = 440;
 
@@ -126,7 +129,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
       }
       case "machine":
         return form.machines.map((m) => ({
-          key: m.id || "-", label: m.label, detail: m.note || undefined, icon: m.id ? I.host : I.computer, checked: m.id === st.machine, pick: () => setSt((x) => withMachine(form, x, m.id)),
+          key: m.id || "-", label: m.label, detail: m.note || undefined, icon: machineIcon(m.id), checked: m.id === st.machine, pick: () => setSt((x) => withMachine(form, x, m.id)),
         }));
       case "folder": {
         const out: MenuRow[] = a.folders.map((f) => ({
@@ -282,14 +285,14 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
             {form.machines.length > 1 && !form.fixed ? (
               <span class="nc-wrap">
                 <button type="button" class="nc-account nc-ghost" title={WORDS.machine} aria-label={`${WORDS.machine}: ${machine}`} {...menuButton("machine")}>
-                  <Icon name={st.machine ? I.host : I.computer} />
+                  <Icon name={machineIcon(st.machine)} />
                   <span class="nc-text">{machine}</span>
                   <Icon name={I.unfolded} class="turned nc-chevron" />
                 </button>
                 {menuFor("machine", WORDS.machine)}
               </span>
             ) : (
-              <span class="nc-account nc-plain"><Icon name={st.machine ? I.host : I.computer} /><span class="nc-text">{machine}</span></span>
+              <span class="nc-account nc-plain"><Icon name={machineIcon(st.machine)} /><span class="nc-text">{machine}</span></span>
             )}
           </span>
           <button type="button" class="dialog-tool nc-close" title={WORDS.close} aria-label={WORDS.close} tabIndex={-1} onClick={cancel}>

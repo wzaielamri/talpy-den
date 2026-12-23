@@ -60,7 +60,7 @@ process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 // The tests that drive real Electron through Playwright (the app's smoke tests, the chat area's and its numbers'; the
 // context menu's page; the tray's badge for a chat that finishes unseen; Hide This Computer; another agent's chat):
 // every other test gets the Electron stub.
-const ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts", "contextMenu.test.ts", "newChat.test.ts", "chatPage.test.ts", "trayBadge.test.ts", "thisComputer.test.ts",
+const ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts", "contextMenu.test.ts", "newChat.test.ts", "chatPage.test.ts", "uiPages.test.ts", "trayBadge.test.ts", "thisComputer.test.ts",
                         "agents.test.ts"];
 const tests = process.argv.includes("--tests");
 const themes = process.argv.includes("--themes");

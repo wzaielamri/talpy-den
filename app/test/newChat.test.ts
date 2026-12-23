@@ -275,7 +275,7 @@ test("a machine with nothing ready: it says so, with Add Agent…", skip, async 
   assert.deepEqual(await answers(), [], "Enter starts nothing");
   await page.locator(".nc-nobody .nc-pick", { hasText: "Add Agent…" }).click();
   await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
-  assert.deepEqual((await answers()).map((a) => [a?.go, a?.add, a?.machine, a?.entry, a?.task]), [[false, true, "web", "", "Fix the flaky test"]]);
+  assert.deepEqual((await answers()).map((a) => [a?.go, a?.add, a?.machine, a?.entry, a?.task]), [[false, true, "docker:web@gpu-lab", "", "Fix the flaky test"]]);
 });
 
 // Agents that come in while it's open (a newer form): what's typed and picked stays; nothing picked yet: the default

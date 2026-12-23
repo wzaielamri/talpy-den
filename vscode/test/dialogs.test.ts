@@ -92,7 +92,8 @@ test("nextActive skips headings and wraps round", () => {
 test("iconText keeps a known codicon and drops an unknown one", () => {
   const known = (name: string) => name in CODICONS;
   assert.deepEqual(iconText("$(check) Use it", known), { icon: "check", text: "Use it" });
-  assert.deepEqual(iconText("$(sparkle) Start with a Task…", known), { text: "Start with a Task…" });
+  assert.deepEqual(iconText("$(sparkle) Start with a Task…", known), { icon: "sparkle", text: "Start with a Task…" });
+  assert.deepEqual(iconText("$(no-such-icon) Start with a Task…", known), { text: "Start with a Task…" });
   assert.deepEqual(iconText("$(folder-opened) ~/src", known), { icon: "folder-opened", text: "~/src" });
   assert.deepEqual(iconText("$(sync~spin) Reading", () => true), { icon: "sync", text: "Reading" });
   assert.deepEqual(iconText("Plain $(warning) text", known), { text: "Plain text" }, "one past the start: dropped");
@@ -103,8 +104,6 @@ test("iconText keeps a known codicon and drops an unknown one", () => {
   assert.equal(CODICONS["device-desktop"], "desktop", "This computer: an icon of its own, not the SSH hosts' server");
 });
 
-// Codicons core's texts and items carry that the page has no icon for: shown as text alone
-const DROPPED = new Set(["cloud-download", "home", "link", "sign-in", "sparkle"]);
 // Files of core/src whose $(…) is a shell's, never a text shown, by path: statusline.ts writes status-line scripts
 // (input=$(cat))
 const SHELL_TEXT = new Set([path.join(repo, "core", "src", "statusline.ts")]);
@@ -124,7 +123,7 @@ test("words that aren't Talpy Den's show and are found as they're written: $(…
   assert.equal(asWords(words[3]), words[3], "nothing that looks like one: as it was");
 });
 
-test("every $(…) in core/src is in CODICONS or listed as dropped", () => {
+test("every $(…) in core/src is in CODICONS", () => {
   const files: string[] = [];
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {
@@ -146,8 +145,7 @@ test("every $(…) in core/src is in CODICONS or listed as dropped", () => {
       for (const m of line.matchAll(/\bicon: "([a-z0-9-]+)"/g)) icons.add(m[1]);
     }
   assert.ok(marked.has("check") && marked.has("chevron-down") && icons.has("expand-all"), "the scan finds them");
-  assert.deepEqual([...marked].filter((n) => !(n in CODICONS) && !DROPPED.has(n)).sort(), [], "drawn, or listed as dropped");
-  assert.deepEqual([...DROPPED].filter((n) => n in CODICONS || !marked.has(n)), [], "a dropped one is used, and not drawn");
+  assert.deepEqual([...marked].filter((n) => !(n in CODICONS)).sort(), [], "drawn");
   assert.deepEqual([...icons].filter((n) => !(n in CODICONS)).sort(), [], "an item's or a button's icon is drawn");
 });
 

@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import * as path from "node:path";
 import { test } from "node:test";
 import * as vm from "node:vm";
+import { PALETTE, textOn } from "../webview/pets/colors";
 
 type Any = any; // (the pets' private parts are reached at run time)
 
@@ -55,6 +56,8 @@ class FakeEl {
   className = "";
   title = "";
   tabIndex = 0;
+  offsetLeft = 0;
+  offsetTop = 0;
   offsetWidth = 40;
   offsetHeight = 16;
   constructor(readonly tag: string) {}
@@ -1184,4 +1187,15 @@ test("the pets take the theme's text color, also from one dark theme to another"
   t.setDarkAll(true); // (nothing changed: its pictures stay)
   assert.equal(resets, before);
   stage.destroy();
+});
+
+test("a name tag's words read on every pet's color", () => {
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  for (const color of PALETTE) {
+    const ratio = textOn(color) === "white" ? 1.05 / (lum(color) + 0.05) : (lum(color) + 0.05) / 0.05;
+    assert.ok(ratio >= 4.5, `${textOn(color)} on ${color}: ${ratio.toFixed(2)}`);
+  }
 });

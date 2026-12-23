@@ -2909,7 +2909,7 @@ describe("the frame and the card, on a page of their own", () => {
           .map((el) => `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} on ${getComputedStyle(el).backgroundColor}`),
       };
     });
-    for (const part of ["ask-box", "md-table", "md-code", "pane-list", "pane-reply", "pane-tasks-list", "ask-command"]) assert.ok(seeThrough.classes.includes(part), `${theme}, ${part}: ${seeThrough.classes.join(" ")}`);
+    for (const part of ["ask-box", "md-table", "md-code", "pane-list", "pane-reply", "pane-strips", "ask-command"]) assert.ok(seeThrough.classes.includes(part), `${theme}, ${part}: ${seeThrough.classes.join(" ")}`);
     assert.ok(seeThrough.classes.includes("pane-bookmarks-list"), seeThrough.classes.join(" "));
     assert.ok(seeThrough.classes.includes("peek-text"), `the peek's reply: ${seeThrough.classes.join(" ")}`); // (.peek-text.peek-reply)
     assert.deepEqual(seeThrough.bad, [], `${theme}: of ${seeThrough.count} scrollers`);

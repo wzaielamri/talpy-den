@@ -69,8 +69,8 @@ test("where the usage went: each part's share, how it moved, and the tips' as th
   const recap = demoWeek(NOW);
   const mix = recap.usageMix!;
   assert.deepEqual(mix.map((p) => `${mixLabel(p.key)}: ${mixValue(p)}`), [
-    "Subagents: 31% of usage · was 24%", "Context over 150k: 41% of usage · was 52%", "Effort xhigh: 71% of usage · was 58%",
-    "Effort max: 22% of usage · was 39%", "Effort medium: 7% of usage · was 3%",
+    "Subagents: 31% of usage · was 24%", "Context over 150k: 41% of usage · was 52%", "Extra high effort: 71% of usage · was 58%",
+    "Max effort: 22% of usage · was 39%", "Medium effort: 7% of usage · was 3%",
   ]);
   assert.equal(mixValue({ key: "effort:", pct: 0.3, before: null }), "<1% of usage"); // (not compared: no "was")
   assert.equal(mixLabel("effort:"), "Effort not noted");
@@ -743,7 +743,7 @@ test("with other agents' turns the Recap says Agents, and names Claude's figures
   assert.equal(worked.delta, "");
   assert.match(worked.tip, /The 7 days before can't be compared: other agents count only since 23 Oct\./);
   assert.match(tokens.delta, /^\+/);
-  assert.equal(othersNote(recap, true), "Other agents count from 23 October.");
+  assert.equal(othersNote(recap, true), "Other agents count from 23 Oct.");
   assert.equal(othersNote({ ...recap, othersFrom: "2026-10-01" }, true), "", "all of these days count them");
   assert.equal(othersNote(demoWeek(NOW), true), "Other agents count from their next turn in Talpy Den.");
   assert.equal(othersNote(demoWeek(NOW), false), "");

@@ -9,7 +9,7 @@ import { TONES, memoryMeaning, vscode, type Meaning, type Tone } from "../../ven
 import talpyChatSvg from "../../media/talpy-chat.svg";   // (a data: URL: esbuild's dataurl loader)
 import talpyDenSvg from "../../media/icon.svg";
 
-export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "desktop" | "box" | "eye" | "external" | "play" | "film" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "add" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled" | "target" | "listFlat" | "sidebarLeft" | "sidebarLeftOff" | "viewDashboard" | "viewChats" | "screenFull" | "fold" | "unfold";
+export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "desktop" | "box" | "eye" | "external" | "play" | "film" | "back" | "search" | "login" | "logout" | "home" | "cloudDownload" | "sparkle" | "edit" | "send" | "repeat" | "star" | "add" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled" | "target" | "listFlat" | "sidebarLeft" | "sidebarLeftOff" | "viewDashboard" | "viewChats" | "screenFull" | "fold" | "unfold";
 
 const shapes: Record<IconName, JSX.Element> = {
   repeat: (
@@ -127,6 +127,23 @@ const shapes: Record<IconName, JSX.Element> = {
     <>
       <path d="M6.5 2.75H3.75c-.55 0-1 .45-1 1v8.5c0 .55.45 1 1 1H6.5" />
       <path d="M10 5l3 3-3 3M13 8H6.5" />
+    </>
+  ),
+  // (logout the other way round: into the frame)
+  login: (
+    <>
+      <path d="M9.5 2.75h2.75c.55 0 1 .45 1 1v8.5c0 .55-.45 1-1 1H9.5" />
+      <path d="M6.75 5l3 3-3 3M9.75 8h-7" />
+    </>
+  ),
+  home: <path d="M2 7.75L8 2.5l6 5.25M3.75 6.5v6.75h8.5V6.5M6.5 13V9.25h3V13" />,
+  // VS Code's cloud-download: a cloud, an arrow down out of it
+  cloudDownload: <path d="M4.75 10.75H4.5a2.75 2.75 0 0 1-.4-5.47 4 4 0 0 1 7.75.6 2.45 2.45 0 0 1-.1 4.87h-.5M8 7.25v6.25M5.75 11.25L8 13.5l2.25-2.25" />,
+  // VS Code's sparkle: a star of four points, a small one beside it
+  sparkle: (
+    <>
+      <path d="M7 3.25C7.45 6.4 8.6 7.55 11.75 8 8.6 8.45 7.45 9.6 7 12.75 6.55 9.6 5.4 8.45 2.25 8 5.4 7.55 6.55 6.4 7 3.25z" />
+      <path d="M12.25 2v3M10.75 3.5h3" />
     </>
   ),
   box: (

@@ -3,7 +3,8 @@
 
 import { isAcp, type AgentId } from "../agents";
 import { agentIdOf, filterOn, type ChatFilter, type Choice } from "./machine";
-import { agentTag, canEndChat, chatRefOf, clockText, containerOf, dayLabel, goOnAt, hostLabel, hostWhere, keptChat, plural, recentRef } from "./model";
+import { agentTag, canEndChat, chatRefOf, clockText, containerOf, dayLabel, duration, goOnAt, hostLabel, hostWhere, keptChat, plural, recentRef } from "./model";
+import { CHAT_EFFORTS } from "./pane";
 import type {
   ChatRef, Group, HostState, LimitAccount, LimitEra, LimitEvent, LimitHistory, LimitPeriod, LimitShare, LimitTokens, LimitWeek, RecentChat, Session, Status, WeekDay, WeekGrant,
   WeekBefore, WeekLane, WeekMix, WeekModel, WeekNumbers, WeekPlanUse, WeekPlanWindow, WeekRecap, WeekRule, WeekShare, WeekSpan, WeekSum, WeekTip, WeekTipChat,
@@ -108,10 +109,10 @@ export function recapFilter(f: Pick<ChatFilter, "agents" | "machines">, groups: 
 }
 
 // Since when the other agents count, where these days begin before it ("" otherwise): "Other agents count from 22
-// December."; with none of their turns kept yet, that they will
+// Dec."; with none of their turns kept yet, that they will
 export function othersNote(recap: Pick<WeekRecap, "othersFrom" | "from">, others: boolean): string {
   if (!recap.othersFrom) return others ? "Other agents count from their next turn in Talpy Den." : "";
-  return recap.from < recap.othersFrom ? `Other agents count from ${monthDay(recap.othersFrom)}.` : "";
+  return recap.from < recap.othersFrom ? `Other agents count from ${shortDay(recap.othersFrom)}.` : "";
 }
 
 // Where a moment is on its day's row, 0 to 1, by that day's own wall clock:
@@ -543,8 +544,11 @@ export function tipChatAct(key: string, c: Pick<WeekTipChat, "chatId" | "host">,
 // toward your plan's limits (week.py usage_mix); the same words as Plasma's
 // WeekView.qml
 
+// (an effort as the lists to pick one from name it: "Extra high effort")
+const effortName = (key: string): string => CHAT_EFFORTS.find(([id]) => id === key.slice(7))?.[1] ?? key.slice(7);
+
 export function mixLabel(key: string): string {
-  return key === "subagents" ? "Subagents" : key === "long_context" ? "Context over 150k" : key === "effort:" ? "Effort not noted" : `Effort ${key.slice(7)}`;
+  return key === "subagents" ? "Subagents" : key === "long_context" ? "Context over 150k" : key === "effort:" ? "Effort not noted" : `${effortName(key)} effort`;
 }
 
 // "71% of usage · was 64%"
@@ -556,7 +560,7 @@ export function mixTip(p: WeekMix, recap: Pick<WeekRecap, "span" | "sameTime" | 
   const what = p.key === "subagents" ? `Subagents' requests took ${pointsText(p.pct)} of the usage of ${theseDays(recap)}, the main chats' ${pointsText(100 - p.pct)}.`
     : p.key === "long_context" ? `Requests that carried over 150k tokens of context took ${pointsText(p.pct)} of the usage: a long chat sends all of its context with each request.`
       : p.key === "effort:" ? `${pointsText(p.pct)} of the usage has no effort level noted: chats deleted before Talpy Den kept their levels (only max effort is known of them), and models with no effort setting.`
-        : `Requests at ${p.key.slice(7)} effort took ${pointsText(p.pct)} of the usage.`;
+        : `Requests at ${effortName(p.key).toLowerCase()} effort took ${pointsText(p.pct)} of the usage.`;
   return `${what}\nWeighed as Claude Code's /usage weighs it toward your plan's limits: a request's tokens by kind, times its model's weight.` +
     beforeLine(recap, p.before === null ? null : pointsText(p.before));
 }

@@ -91,7 +91,7 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     const list = subBox.current;
     const entry = sub && menu ? [...menu.querySelectorAll<HTMLElement>("[data-sub]")].find((e) => e.dataset.sub === sub) : null;
     if (!menu || !list || !entry) return;
-    const room = { width: window.innerWidth, height: window.innerHeight };
+    const room = { width: document.documentElement.clientWidth, height: window.innerHeight }; // (not under the page's scroll bar)
     list.style.maxHeight = `${menuRoom(room.height)}px`;
     roomy(list);
     const [m, at, size] = [menu.getBoundingClientRect(), entry.getBoundingClientRect(), list.getBoundingClientRect()];
@@ -123,7 +123,7 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     const menu = box.current;
     if (!menu) return;
     const at = props.current.at;
-    const room = { width: window.innerWidth, height: window.innerHeight };
+    const room = { width: document.documentElement.clientWidth, height: window.innerHeight }; // (not under the page's scroll bar)
     menu.style.maxHeight = `${menuRoom(room.height)}px`;
     roomy(menu);
     const rect = menu.getBoundingClientRect();

@@ -7,7 +7,7 @@ import { shell } from "../util/shell";
 import { fill, words } from "../util/words";
 import { useWoken } from "../util/lazy";
 import { useView } from "./context";
-import { askDelete, DeleteAsk } from "./DeleteAsk";
+import { askDelete, DeleteAsk, deleteAskFor } from "./DeleteAsk";
 import { askMove, MoveAsk } from "./MoveAsk";
 import { moveAsk, planDrag } from "../util/stores";
 import { useStore } from "../util/store";
@@ -79,7 +79,7 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
         </span>
       ) : null}
       {/* (whose it is, first of its tags) */}
-      {accountTag ? <Tag text={accountTag} /> : null}
+      {accountTag ? <Tag text={accountTag} title={accountTag} /> : null}
       {p.edited && p.chatId && !host ? (
         <Tag
           icon={I.send}
@@ -97,7 +97,7 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
         ) : <span class="recent-folder" title={p.cwd || undefined} />}
       {/* starred: its ★ right before the time (every line keeps its room, so the times line up); hidden while its buttons show */}
       {p.starred ? (
-        <button type="button" class="star-mark" tabIndex={-1} title="A starred plan stays listed under its account's ★ Starred plans, however old it is. Click to unstar it." onClick={() => post({ type: "star", ...ref(p.key), on: false })}>
+        <button type="button" class="star-mark" tabIndex={-1} title="Starred: kept under ★ Starred plans, however old it gets. Click to unstar it." onClick={() => post({ type: "star", ...ref(p.key), on: false })}>
           <Icon name={I.starred} tone={T.starred} />
         </button>
       ) : <span class="star-mark" aria-hidden="true" />}
@@ -109,8 +109,8 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
             icon={p.starred ? I.starred : I.star}
             tone={p.starred ? T.starred : undefined}
             label={p.starred ? "Unstar this plan" : "Star this plan"}
-            title={p.starred ? "Unstar this plan\nA starred plan stays listed under its account's ★ Starred plans, however old it is. Click to unstar it."
-              : "Star this plan\nIt stays listed under its account's ★ Starred plans, however old it is."}
+            title={p.starred ? "Unstar this plan\nStarred: kept under ★ Starred plans, however old it gets. Click to unstar it."
+              : "Star this plan\nKept under ★ Starred plans, however old it gets."}
             onClick={() => post({ type: "star", ...ref(p.key), on: !p.starred })}
           />
           {copy && shell === "vscode" ? null : (
@@ -168,7 +168,7 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
               onClick={() => post({ type: "sharePlan", ...ref(p.key) })}
             />
           ) : null}
-          <IconButton icon={I.delete} tone={T.delete} label="Delete this plan…" title={`Delete this plan…\n${deleteHint("plan")}`}
+          <IconButton icon={I.delete} tone={T.delete} label="Delete this plan…" title={`Delete this plan…\n${deleteHint("plan")}`} askFor={deleteAskFor(askKey)}
             onClick={() => askDelete(askKey, { kind: "plan", groupId: group.id, ...(host ? { host } : {}), id: p.key })} />
           <IconButton icon={I.hide} label="Hide this plan" title={`Hide this plan\n${hideHint("plans", host)}`}
             onClick={() => post({ type: "hide", kind: "plans", groupId: group.id, ...(host ? { host } : {}), id: p.key })} />

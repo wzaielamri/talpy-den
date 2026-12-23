@@ -29,7 +29,8 @@ import { OpenCodeInstall } from "./ModelServers";
 export type AddAt = { step: "list" } | { step: "agent"; id: string } | { step: "server"; edit?: string } | { step: "claude" };
 
 // A box over the page, VS Code's modal look: its title, × and what's in it, its buttons at the bottom right. Tab goes
-// round it, Escape and × close it; the keyboard starts on what has data-first, and is given back by who opened it
+// round it, Escape and × close it, Enter in a one-line field presses its main button (a list's box picks its row itself);
+// the keyboard starts on what has data-first, and is given back by who opened it
 export function Modal({ title, about, onClose, children, buttons, at }: {
   title: string; about?: ComponentChildren; onClose(): void; children: ComponentChildren; buttons: ComponentChildren; at?: string;
 }) {
@@ -41,6 +42,10 @@ export function Modal({ title, about, onClose, children, buttons, at }: {
       if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey && box.current) {
         e.stopPropagation();
         return tabRound(e, box.current, "textarea, input, select, button:not([tabindex='-1'])");
+      }
+      if (e.key === "Enter" && !e.isComposing && (e.target as HTMLElement).matches?.("input:is([type='text'], [type='password']):not([role='combobox'])")) {
+        e.preventDefault();
+        return box.current?.querySelector<HTMLButtonElement>(".dialog-buttons .btn:not(.secondary)")?.click(); // (off: nothing)
       }
       if (e.key !== "Escape" || e.defaultPrevented) return;
       e.preventDefault();
@@ -117,7 +122,7 @@ function Steps({ names, at }: { names: readonly string[]; at: number }) {
 
 function PickAgent(p: AddProps) {
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  const [picked, setPicked] = useState<string | null>(null); // (the row you went to; none: the list's first)
   const list = useRef<HTMLDivElement>(null);
   const { first, more } = addRows(p.told?.agents ?? [], query);
   type Row = { key: string; label: string; detail: string; heading?: string; pick(): void };
@@ -130,12 +135,14 @@ function PickAgent(p: AddProps) {
     ...[{ ...ADD_SERVER, key: "+server", pick: () => p.go({ step: "server" }) }, { ...ADD_ACCOUNT, key: "+claude", pick: () => p.go({ step: "claude" }) }].filter((o) => addOther(o, query)),
     ...more.map((r, i) => ({ ...agent(r), ...(i || !first.length ? {} : { heading: MORE_AGENTS }) })),
   ];
+  // (by its key: the machine's agents may come in above it while you're on it)
+  const active = Math.max(0, rows.findIndex((r) => r.key === picked));
   useLayoutEffect(() => {
     list.current?.querySelector(`[data-row="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active, query]);
   const keys = (e: KeyboardEvent) => {
     const off = rows.map(() => false);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") setActive(menuStep(off, active, e.key === "ArrowDown" ? 1 : -1));
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") setPicked(rows[menuStep(off, active, e.key === "ArrowDown" ? 1 : -1)]?.key ?? null);
     else if (e.key === "Enter") rows[active]?.pick();
     else return;
     e.preventDefault();
@@ -146,14 +153,14 @@ function PickAgent(p: AddProps) {
         role="combobox" aria-expanded={true} aria-controls="add-agent-list" aria-activedescendant={rows[active] ? `add-agent-${active}` : undefined}
         onKeyDown={keys} onInput={(e) => {
           setQuery(e.currentTarget.value);
-          setActive(0);
+          setPicked(null);
         }} />
       <div class="add-agent-list" id="add-agent-list" role="listbox" aria-label="Agents" ref={list}>
         {rows.map((r, i) => (
           <>
             {r.heading ? <div key={`h-${r.key}`} class="nc-menu-heading">{r.heading}</div> : null}
             <div key={r.key} id={`add-agent-${i}`} data-row={i} data-agent={r.key} role="option" aria-selected={i === active} class={"nc-menu-row" + (i === active ? " active" : "")}
-              onMouseMove={() => i !== active && setActive(i)} onClick={r.pick}>
+              onMouseMove={() => i !== active && setPicked(r.key)} onClick={r.pick}>
               <Icon name={AGENT_ICON} class="nc-menu-icon" />
               <span class="nc-menu-lines"><span class="nc-menu-label">{r.label}</span><span class="nc-menu-detail">{r.detail}</span></span>
             </div>
@@ -223,6 +230,7 @@ function ServerForm({ edit, machine, ...p }: AddProps & { edit: string | undefin
   const [key, setKey] = useState("");
   const [added, setAdded] = useState<string | null>(null); // (the server added: its name)
   const asked = useRef<"save" | "key" | null>(null);
+  const [mine, setMine] = useState(false); // (this form asked for something: what the last answer said is about it)
   const s = p.servers;
   useEffect(() => {
     if (!s) p.post({ type: "agentServers", act: "load" }); // (the local ones found, to offer them)
@@ -236,9 +244,10 @@ function ServerForm({ edit, machine, ...p }: AddProps & { edit: string | undefin
     setAdded(name.trim() || new URL(url.trim()).host);
   }, [s]);
   const busy = !!s?.busy || p.fileBroken;
-  const failed = s?.ok ? "" : s?.said ?? "";
+  const failed = mine && !s?.ok ? s?.said ?? "" : "";
   const post = (what: "save" | "key", m: WebviewMessage) => {
     asked.current = what;
+    setMine(true);
     p.post(m);
   };
   if (added !== null) {
@@ -276,7 +285,7 @@ function ServerForm({ edit, machine, ...p }: AddProps & { edit: string | undefin
       ))}
       {field("Name", <input type="text" class="setting-text-input" value={name} placeholder="As New chat lists it" maxLength={120} spellcheck={false} disabled={busy} onInput={(e) => setName(e.currentTarget.value)} />)}
       {field("API key", <input type="password" class="setting-text-input" value={key} placeholder={edit ? KEY_KEEP : KEY_PLACEHOLDER} maxLength={8192} autocomplete="off" spellcheck={false} disabled={busy}
-        onInput={(e) => setKey(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && url.trim() && !busy && save()} />)}
+        onInput={(e) => setKey(e.currentTarget.value)} />)}
       <div class={"add-agent-said" + (failed && !busy ? " error" : "")} aria-live="polite">{s?.busy && !s.asking ? WORKING : failed}</div>
     </Modal>
   );

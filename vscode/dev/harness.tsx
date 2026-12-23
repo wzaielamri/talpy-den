@@ -51,9 +51,24 @@ function sendState(): void {
       at: Date.now(),
       first: { key: "demo-2", sessionId: "demo-2", profileDir: ".claude", name: "Release notes for 2.0" },
     };
+  // ?said=fail or done: what the last action came to
+  if (params.get("said") === "fail") state.actionError = "Couldn't delete the plan: it changed meanwhile";
+  if (params.get("said") === "done") state.actionInfo = "Moved the plan to ~/projects/webapp/.claude/plans";
   // ?reopenIn=talpyChat: where recent chats reopen (the Open in switch's half that's on)
   const reopenIn = params.get("reopenIn");
   if (reopenIn === "talpyChat" || reopenIn === "claudeCode" || reopenIn === "terminal") state.settings.reopenIn = reopenIn;
+  // ?states=2,2,1,1,1: so many chats here that need input, work, are idle, at the usage limit and done, no others
+  if (params.get("states") && state.status) {
+    const all = [...state.status.groups, ...state.hosts.flatMap((h) => h.result?.groups ?? [])];
+    const chats = all.flatMap((g) => g.sessions), at = (want: string) => chats.find((c) => (want === "limit" ? c.stopped : c.state === want && !c.stopped)) ?? chats[0];
+    const [here] = state.status.groups;
+    const made = params.get("states")!.split(",").flatMap((n, i) => Array.from({ length: Number(n) }, (_, k) => {
+      const want = ["waiting", "working", "idle", "limit", "done"][i], id = `demo-${want}-${k}`;
+      return { ...at(want), key: id, sessionId: id, chatId: id, overlaps: [], ...(want === "idle" ? { state: "idle" as const, stopped: null, detail: "", activity: "" } : {}) };
+    }));
+    for (const g of all) g.sessions = [];
+    here.sessions = made;
+  }
   // ?rules=0: the Recap tab's rule suggestions left out (the recapRules setting)
   if (params.get("rules") === "0") state.settings.recapRules = false;
   // ?loading=1: each SSH host being checked (its spinner)
@@ -279,6 +294,13 @@ function sendState(): void {
   if (params.get("quiet") === "1")
     for (const g of [...groups, ...state.hosts.flatMap((h) => h.result?.groups ?? [])]) g.sessions = [];
   if (params.get("unavailable") === "1") Object.assign(state, { status: null, hosts: [], errorText: "Couldn't read this computer's chats." });
+  // ?empty=1: nothing yet, no chats, agents, accounts nor other machines
+  if (params.get("empty") === "1") Object.assign(state, { hosts: [], usageRest: [], status: { ...state.status, groups: [] } });
+  // ?container=stopped: the last machine a stopped container
+  if (params.get("container") === "stopped" && state.hosts.length) {
+    const h = state.hosts[state.hosts.length - 1];
+    Object.assign(h, { name: "docker:api-db", ok: false, error: "", login: false, stopped: true, updatedAt: Date.now() - 7_200_000 });
+  }
   send({ type: "state", state });
 }
 
@@ -487,6 +509,9 @@ window.addEventListener("harness-post", (event) => {
   if (m.type === "perms") sendPerms();
   if (m.type === "projects") send({ type: "projects", ...projectsOf() });
   if (m.type === "limits") send({ type: "limits", account: m.account ?? "", data: demoLimits(Date.now(), m.account ?? ""), error: "" });
+  // (Delete…: a made-up answer, as jump.py --delete --describe gives one)
+  if (m.type === "deleteDescribe")
+    send({ type: "deleteAsk", key: (m as unknown as { key: string }).key, ok: true, question: "Move this chat, its side questions and its pictures to the Trash?", message: "" });
   // (Move to project…: a made-up answer, as jump.py --move-plan --describe gives one)
   if (m.type === "moveDescribe") {
     const d = m as unknown as { key: string; folder?: string; back?: boolean };

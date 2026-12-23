@@ -184,6 +184,7 @@ export class Stage implements PetStage, Animator {
   private hoverClientX = -1;
   private bubbleOwner: Pet | null = null;
   private bubbleSize = { w: 0, h: 0 };
+  private bubbleLeft = 0; // (the hero's: right of its words, where the bubble may start)
   private bubbleAt = "";
   private readonly bubbleTimer: Timer;
   private readonly firstShownTimer: Timer;
@@ -432,6 +433,7 @@ export class Stage implements PetStage, Animator {
     if (this.floorEl) this.floorEl.style.transform = `translateY(${this.chatGround}px)`;
     if (this.textEl)
       this.textEl.style.width = `${Math.max(this.gu * 8, this.slotX("") - this.bodyWidth / 2 - this.gu - this.gu * 0.8)}px`;
+    this.fitCounts();
     this.sync();
     this.applyLive();
     this.invalidate();
@@ -606,9 +608,24 @@ export class Stage implements PetStage, Animator {
       if (n <= 0) continue;
       const item = el("span", "td-count", box);
       el("span", `td-count-dot td-dot-${state}`, item);
-      el("span", "td-count-text", item).textContent = text;
+      const words = el("span", "td-count-text", item);
+      el("span", "td-count-n", words).textContent = String(n);
+      el("span", "td-count-words", words).textContent = text.slice(String(n).length);
     }
     if (!box.childElementCount) el("span", "td-count-none", box).textContent = "No chats running";
+    this.fitCounts();
+  }
+
+  // Beside big Talpy there's room for two lines of counts, then the ticker: where they'd take more (a narrow side bar,
+  // chats in many states), each is its dot and its number, its words in its tooltip (and still read out)
+  private fitCounts(): void {
+    const box = this.countsEl;
+    if (!box || this.width <= 0) return;
+    box.classList.toggle("td-short", false);
+    const items = [...box.children] as HTMLElement[];
+    const short = items.length > 2 && new Set(items.map((e) => e.offsetTop)).size > 2;
+    box.classList.toggle("td-short", short);
+    for (const e of items) e.title = short ? e.textContent ?? "" : "";
   }
 
   private openCalling(): void {
@@ -684,10 +701,20 @@ export class Stage implements PetStage, Animator {
     this.bubbleOwner = pet;
     this.bubbleEl.textContent = text;
     this.bubbleEl.hidden = false;
+    // (the hero's, off its headline and counts: as wide as the room right of them, its words on more lines there)
+    this.bubbleLeft = this.wordsEnd();
+    this.bubbleEl.style.maxWidth = this.bubbleLeft ? `${Math.max(this.gu * 5, this.width - this.bubbleLeft)}px` : "";
     this.bubbleSize = { w: this.bubbleEl.offsetWidth, h: this.bubbleEl.offsetHeight };
     this.bubbleAt = "";
     this.bubbleTimer.restart();
     this.invalidate();
+  }
+
+  // Where the hero's headline and counts end, at their right (0: none there, or gone while a game runs)
+  private wordsEnd(): number {
+    if (!this.textEl || this.root.classList.contains("td-running")) return 0;
+    const ends = [this.headlineEl!, ...(this.countsEl!.hidden ? [] : [...this.countsEl!.children] as HTMLElement[])].map((e) => e.offsetLeft + e.offsetWidth);
+    return this.textEl.offsetLeft + Math.max(...ends) + 2 * SMALL;
   }
 
   // That pet's words gone at once (a game's: as play begins, as a new go starts)
@@ -778,10 +805,12 @@ export class Stage implements PetStage, Animator {
     const headTop = o.ground - o.drawnLift - this.bodyHeight;
     const roomAbove = headTop - h - SMALL >= 0;
     const rightSide = o.px + this.bodyWidth / 2 + w + SMALL <= this.width;
-    const x = roomAbove ? Math.max(0, Math.min(this.width - w, o.px - w / 2))
+    // (beside its words the hero's starts right of them; where he walks over them, with him)
+    const least = Math.max(0, Math.min(this.bubbleLeft, o.px - this.bodyWidth / 2));
+    const x = roomAbove || this.bubbleLeft ? Math.max(least, Math.min(this.width - w, o.px - w / 2))
       : rightSide ? o.px + this.bodyWidth / 2 + SMALL
       : Math.max(0, o.px - this.bodyWidth / 2 - w - SMALL);
-    const y = roomAbove ? headTop - h - SMALL : Math.max(0, Math.min(this.height - h, headTop));
+    const y = roomAbove || this.bubbleLeft ? Math.max(0, headTop - h - SMALL) : Math.max(0, Math.min(this.height - h, headTop));
     const at = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     if (at !== this.bubbleAt) {
       this.bubbleAt = at;
