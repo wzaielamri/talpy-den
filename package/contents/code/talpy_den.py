@@ -41,7 +41,7 @@ import shlex
 import stat
 import sys
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 SNAPSHOT_MAX_AGE = 8 * 86400  # seconds a status-line snapshot is kept
@@ -6439,15 +6439,32 @@ def recent_extras(ctx, path, group, cwd="", moved_at=None):
 
 # (a reset more than a day out comes with its day: "resets Oct 30, 7pm", and
 # its year when that isn't this one: "resets Jan 2, 2027, 9am")
-RESET_IN_TEXT = re.compile(r"\bresets (?:([A-Z][a-z]{2}) (\d{1,2}),(?: (\d{4}),)? )?(\d{1,2})(?::(\d{2}))?\s*([ap]m)\b",
-                           re.IGNORECASE)
+RESET_IN_TEXT = re.compile(r"\bresets (?:([A-Z][a-z]{2}) (\d{1,2}),(?: (\d{4}),)? )?(\d{1,2})(?::(\d{2}))?\s*([ap]m)\b"
+                           r"(?:\s*\(([A-Z][\w+-]*(?:/[\w+-]+)*)\))?", re.IGNORECASE)
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+
+def named_zone(name):
+    """The time zone Claude's message names (the one it ran in), or None: this
+    computer's own, none named, or one Python can't tell (zoneinfo came with
+    3.9, and costs more to load than a check should wait: only for another)."""
+    if not name:
+        return None
+    if name.upper() in ("UTC", "ETC/UTC", "GMT"):
+        return timezone.utc
+    if name == (os.environ.get("TZ") or os.path.realpath("/etc/localtime").partition("/zoneinfo/")[2]):
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(name)
+    except (ImportError, KeyError, ValueError, OSError):
+        return None
 
 
 def reset_from_text(text, at_ms):
     """When "… · resets 7:10pm (UTC)" (or "resets Oct 30, 7pm") in
-    Claude's message is (taken as this machine's local time), after at_ms
-    when it names no day; None if it names no time of day."""
+    Claude's message is (in the zone it names, else this machine's local
+    time), after at_ms when it names no day; None if it names no time of day."""
     m = RESET_IN_TEXT.search(text or "")
     if not m or not at_ms:
         return None
@@ -6456,7 +6473,7 @@ def reset_from_text(text, at_ms):
     minute = int(m.group(5) or 0)
     if minute > 59 or (month and month.lower() not in MONTHS):
         return None
-    then = datetime.fromtimestamp(at_ms / 1000)
+    then = datetime.fromtimestamp(at_ms / 1000, named_zone(m.group(7)))
     try:
         reset = then.replace(hour=hour, minute=minute, second=0, microsecond=0)
         if month:

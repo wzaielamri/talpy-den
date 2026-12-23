@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -205,7 +205,7 @@ class LimitStopTests(unittest.TestCase):
         limits = {"windows": [{"key": "five_hour", "reset": True, "resetsAt": None, "endedAt": self.NOW - 60_000}]}
         self.assertTrue(td.limit_stop(self.stop(self.NOW - 600_000), limits, self.NOW)["over"])
         # numbers from before the chat stopped say nothing about it: the time in its message does
-        text = "You've hit your session limit · resets 7:10pm (UTC)"
+        text = "You've hit your session limit · resets 7:10pm"
         at = int(datetime(2026, 10, 20, 15, 0).timestamp() * 1000)
         limits = {"windows": [{"key": "five_hour", "reset": True, "resetsAt": None, "endedAt": at - 3600_000}]}
         s = td.limit_stop(self.stop(at, text=text), limits, at + 60_000)
@@ -213,12 +213,11 @@ class LimitStopTests(unittest.TestCase):
 
     def test_time_in_the_message(self):
         at = int(datetime(2026, 10, 20, 23, 0).timestamp() * 1000)
-        self.assertEqual(td.reset_from_text("… · resets 5:10am (UTC)", at),
-                         int(datetime(2026, 10, 21, 5, 10).timestamp() * 1000))
+        self.assertEqual(td.reset_from_text("… · resets 5:10am", at), int(datetime(2026, 10, 21, 5, 10).timestamp() * 1000))
         self.assertEqual(td.reset_from_text("resets 12am", at), int(datetime(2026, 10, 21, 0, 0).timestamp() * 1000))
         self.assertIsNone(td.reset_from_text("You've hit your monthly spend limit.", at))
         # more than a day out, Claude names the day (and the year, if it isn't this one)
-        self.assertEqual(td.reset_from_text("You've hit your Sonnet limit · resets Oct 30, 7pm (UTC)", at),
+        self.assertEqual(td.reset_from_text("You've hit your Sonnet limit · resets Oct 30, 7pm", at),
                          int(datetime(2026, 10, 30, 19, 0).timestamp() * 1000))
         self.assertEqual(td.reset_from_text("… · resets Jan 2, 2027, 9:30am", at),
                          int(datetime(2027, 1, 2, 9, 30).timestamp() * 1000))
@@ -226,6 +225,24 @@ class LimitStopTests(unittest.TestCase):
         s = td.limit_stop(self.stop(at, window=None, text="resets 5:10am"), None,
                           int(datetime(2026, 10, 21, 6, 0).timestamp() * 1000))
         self.assertTrue(s["over"])
+
+    def test_the_time_in_the_message_is_of_the_zone_it_names(self):
+        # (the zone Claude ran in: this computer's may be another by now, as you travel)
+        at = 1796112000000  # 2026-12-01 08:00 UTC
+        utc = lambda text: datetime.fromtimestamp(td.reset_from_text(text, at) / 1000, timezone.utc).strftime("%d %H:%M")
+        self.addCleanup(time.tzset)
+        for here in ("Europe/Berlin", "America/New_York", "UTC"):
+            with mock.patch.dict(os.environ, {"TZ": here}):
+                time.tzset()
+                self.assertEqual(utc("resets 5:10am (UTC)"), "02 05:10", here)
+                self.assertEqual(utc("resets Dec 3, 7pm (UTC)"), "03 19:00", here)
+                if sys.version_info >= (3, 9):
+                    self.assertEqual(utc("resets 10:40am (Europe/Berlin)"), "01 09:40", here)
+                    self.assertEqual(utc("resets 8am (America/New_York)"), "01 13:00", here)
+        with mock.patch.dict(os.environ, {"TZ": "America/New_York"}):   # (none it knows: this computer's)
+            time.tzset()
+            for text in ("resets 10:40am", "resets 10:40am (Nowhere/Else)", "resets 10:40am (../../etc/passwd)"):
+                self.assertEqual(utc(text), "01 15:40", text)
 
     def test_a_window_that_reset_early(self):
         # (2026-11-22) a weekly limit Claude noted as resetting in three days; the account's
@@ -2857,7 +2874,7 @@ class KeepGoingTests(TaskFixture):
         # a limit with no window on record whose message names the day it resets: on after that
         day = datetime.fromtimestamp(self.now + 3 * 86400)
         sonnet = {"kind": "limit", "window": "seven_day_sonnet", "at": at, "ended": True,
-                  "text": f"You've hit your Sonnet limit · resets {day:%b} {day.day}, {day.year}, 7pm (UTC)"}
+                  "text": f"You've hit your Sonnet limit · resets {day:%b} {day.day}, {day.year}, 7pm"}
         k = {"chat": self.SID, "profile": ".claude-work", "since": at - 60_000, "wentOnAt": None, "tries": 3}
         reset = int(day.replace(hour=19, minute=0, second=0, microsecond=0).timestamp() * 1000)
         self.assertEqual(td.kept_step(k, sonnet, row, False, limits, self.now_ms), ("go on", reset + 60_000, "", ""))
