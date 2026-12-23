@@ -265,7 +265,7 @@ test("with no run given, the real runner runs on the same environment available(
   assert.equal(readFileSync(join(tmp, "stdin"), "utf8"), KEY);
   assert.ok(!readFileSync(join(tmp, "args"), "utf8").includes(KEY), "never an argument");
   // (another PATH: no secret-tool there, so none runs)
-  await assert.rejects(secretToolKeyring({ env: { ...env, PATH: join(tmp, "nowhere") } }).lookup(ID), /couldn't start/);
+  await assert.rejects(secretToolKeyring({ env: { ...env, PATH: join(tmp, "nowhere") } }).lookup(ID), /couldn't start\. It's in the package libsecret-tools \(Ubuntu, Debian\) or libsecret \(Fedora\)\.$/);
 });
 
 test("the real runner: stdin written and closed, stdout read, a program that isn't there is NOT_RUN; nothing logged", async () => {

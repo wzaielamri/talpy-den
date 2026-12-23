@@ -54,9 +54,10 @@ export interface OfferSetup {
   looked?: string;
 }
 
-// Goose's models of a local Ollama offered at most (goose · <model> (Ollama), its name as the registry writes it), in
-// Ollama's order
-export const OLLAMA_MODELS_MAX = 20;
+// Goose's models of a local Ollama (goose · <model> (Ollama), its name as the registry writes it), in Ollama's order:
+// as many as an agent's own model list has at most, so the one a chat was to start with is among them however many were
+// pulled since (the menus draw the first ones, and say there are more)
+const OLLAMA_MODELS_MAX = 1000;
 
 export interface SearchDeps extends MachineDeps {
   // whether the agent said it isn't signed in there (the agents' host, if it's made: never made for this)

@@ -15,16 +15,17 @@ import { after, test } from "node:test";
 import { Backend } from "../src/agents/claudeCode/backend";
 import { agentInfo, nameServerAgents } from "../src/agents/info";
 import { AcpHost } from "../src/agents/acp/host";
-import type { Keyring } from "../src/agents/acp/keyring";
+import { KEYRING_GONE, type Keyring } from "../src/agents/acp/keyring";
 import { HERE, machineOf, runLine, type MachineDeps } from "../src/agents/acp/machine";
 import {
   CONFIG_ENV, configName, configPathOn, configText, consentIdOf, gooseOllamaEnv, KEY_ENV_PREFIX, NO_PROJECT_CONFIG, removeConfig, serverAgentId,
-  forClient, ownOpenCode, ownRefusal, serverConfig, serverIdOf, serverLaunch, serverRun, SERVER_AGENT_PREFIX, versionIn,
+  forClient, listedAgent, ownOpenCode, ownRefusal, serverConfig, serverIdOf, serverLaunch, serverRun, SERVER_AGENT_PREFIX, versionIn,
 } from "../src/agents/acp/opencode";
 import { COPY_ID, copyPath, forgetOwn, keepOwn, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, type Found } from "../src/agents/acp/find";
-import { AgentSearch, OLLAMA_MODELS_MAX } from "../src/agents/acp/offers";
+import { earlierIds, noteMoved, serverOf } from "../src/agents/acp/movedServers";
+import { AgentSearch } from "../src/agents/acp/offers";
 import { commandLine, launch, type Launch } from "../src/agents/acp/registry";
-import { addressIsLocal, listModels, serverId, type FetchJson, type ModelServer } from "../src/agents/acp/servers";
+import { addressIsLocal, HttpStatus, listModels, serverId, type FetchJson, type ModelServer } from "../src/agents/acp/servers";
 import type { FakeScenario } from "./support/fakeAcpAgent";
 import { fakeSsh } from "./support/fakeSsh";
 import { repoPath } from "./support/repo";
@@ -164,13 +165,13 @@ test("a server's launch: OpenCode's argv as it is, a project's own OpenCode conf
   assert.equal(agentInfo(agent).name, "Lab models (OpenCode)");
   assert.equal(agentInfo(agent).icon, agentInfo("acp:opencode").icon);
   assert.equal(agentInfo(serverAgentId("f".repeat(64))).name, "Model server (OpenCode)");
-  // (here in the state folder; there under ~/.cache/talpy-den, the home folder there as the line runs it)
+  // (here in the state folder; there under ~/.local/state/talpy-den/agents, the home folder there as the line runs it)
   const name = configName(SERVER.id, TAG);
   assert.equal(name, `opencode-${SERVER.id}-${TAG}.json`);
   assert.equal(configPathOn(HERE, "/state", name), `/state/agents/${name}`);
-  assert.equal(configPathOn(machineOf("lab"), "/state", name), `~/.cache/talpy-den/${name}`);
-  assert.equal(commandLine(["opencode", "acp"], { OPENCODE_CONFIG: `~/.cache/talpy-den/${name}` }),
-    `env OPENCODE_CONFIG="$HOME"/.cache/talpy-den/${name} opencode acp`);
+  assert.equal(configPathOn(machineOf("lab"), "/state", name), `~/.local/state/talpy-den/agents/${name}`);
+  assert.equal(commandLine(["opencode", "acp"], { OPENCODE_CONFIG: `~/.local/state/talpy-den/agents/${name}` }),
+    `env OPENCODE_CONFIG="$HOME"/.local/state/talpy-den/agents/${name} opencode acp`);
   assert.equal(commandLine(["x"], { K: "~/elsewhere" }), "env 'K=~/elsewhere' x");
 });
 
@@ -183,8 +184,8 @@ test("a key on a host goes on the line's input, first, its variable named (--std
   const calls: string[][] = [];
   const d: MachineDeps = { env: { PATH: "/usr/bin" }, backendJson: async (argv) => (calls.push(argv), { argv: ["ssh", "lab", "x"] }) };
   const config = { name: configName(SERVER.id, TAG), text: "{\n  \"a\": 1\n}\n" };
-  const line = await runLine(machineOf("lab"), ["opencode", "acp"], { OPENCODE_CONFIG: `~/.cache/talpy-den/${config.name}` }, d, { secretEnv: { [VAR]: KEY }, config });
-  assert.deepEqual(calls[0].slice(-4), ["--stdin-env", VAR, "--config-file", `~/.cache/talpy-den/${config.name}`]);
+  const line = await runLine(machineOf("lab"), ["opencode", "acp"], { OPENCODE_CONFIG: `~/.local/state/talpy-den/agents/${config.name}` }, d, { secretEnv: { [VAR]: KEY }, config });
+  assert.deepEqual(calls[0].slice(-4), ["--stdin-env", VAR, "--config-file", `~/.local/state/talpy-den/agents/${config.name}`]);
   assert.ok(!JSON.stringify(calls).includes(KEY));
   assert.equal(line.input, `${KEY}\n${Buffer.from(config.text).toString("base64")}\n`);
   assert.ok(!JSON.stringify(line).includes(KEY), "not enumerable: never in a line logged whole");
@@ -351,6 +352,48 @@ test("a server's key stored, cleared or removed: its agent's process retired, a 
   await until(() => !holding(KEY).environ.length);
 });
 
+// No secret-tool or no session bus at all: a server that needs no key runs without one; one that refuses says so, and why
+// there's no key. A keyring that's there and fails (locked, no answer) still ends the start: the key may be in it
+test("a server without a keyring here: started without a key; refused by the server, said with what the keyring needs; a keyring that fails is an error still", async () => {
+  const state = join(root, "state-keyless");
+  const gone = async () => { throw new Error("The desktop keyring couldn't be read: secret-tool couldn't start."); };
+  const auth: (string | undefined)[] = [];
+  const deps = (available: boolean, fetchJson: FetchJson) => ({ servers: () => [SERVER], fetchJson: () => fetchJson,
+    keyring: () => ({ available: async () => available, lookup: gone, store: gone, clear: gone, list: gone }) as unknown as Keyring });
+  const open: FetchJson = async (_url, init) => (auth.push(init.headers.Authorization), { data: [{ id: "m" }] });
+  const run = await serverRun(HERE, SERVER.id, state, deps(false, open));
+  assert.deepEqual([run.model, Object.keys(run.secretEnv), auth], [`talpy-${SERVER.id}/m`, [], [undefined]]);
+  const wants: FetchJson = async () => { throw new HttpStatus(401); };
+  await assert.rejects(serverRun(HERE, SERVER.id, state, deps(false, wants)), { name: "ServerRunError", message: `Lab models needs a key (401). ${KEYRING_GONE}` });
+  await assert.rejects(serverRun(HERE, SERVER.id, state, deps(true, open)), { name: "ServerRunError", message: "The desktop keyring couldn't be read: secret-tool couldn't start." });
+});
+
+// Its address changed (Edit…): a chat it had goes on under the agent it started with, on the server where it is now. Its
+// OpenCode session names the provider it started with, so its config offers the new address under that name; the key is
+// the one kept for the new address
+test("a server at a new address: a chat it had starts there with the key kept for that address, OpenCode's provider named as its session has it; one listed at the old address again is its own", async () => {
+  const state = join(root, "state-moved");
+  const [first, second] = ["https://first.example.org/v1", "https://second.example.org/v1"].map((url): ModelServer => ({ id: serverId(url), name: "Old", url }));
+  noteMoved(state, first.id, second.id);
+  noteMoved(state, second.id, SERVER.id);
+  const asked: string[] = [];
+  const run = await serverRun(HERE, first.id, state, serversDeps(asked));
+  assert.deepEqual([asked, Object.values(run.secretEnv), run.model], [[SERVER.id], [KEY], `talpy-${first.id}/qwen3-coder`]);
+  const config = JSON.parse(readFileSync(run.configPath!, "utf8"));
+  assert.deepEqual([config.enabled_providers, config.provider[`talpy-${first.id}`].options.baseURL, config.provider[`talpy-${first.id}`].name], [[`talpy-${first.id}`], URL_, SERVER.name]);
+  await removeConfig(state, SERVER.id);
+  assert.equal(existsSync(run.configPath!), false, "removed with the server");
+  assert.deepEqual([earlierIds(state, SERVER.id).sort(), earlierIds(state, second.id)], [[first.id, second.id].sort(), []]);
+  nameServerAgents([SERVER]);
+  assert.equal(serverOf(state, first.id, [SERVER, first]), first);
+  assert.equal(listedAgent(serverAgentId(second.id), state, [SERVER]), serverAgentId(SERVER.id));
+  assert.equal(listedAgent(serverAgentId(second.id), state, []), serverAgentId(second.id), "neither listed: as it is");
+  // (back at its first address)
+  noteMoved(state, SERVER.id, first.id);
+  assert.deepEqual([serverOf(state, SERVER.id, [first]), serverOf(state, second.id, [first]), earlierIds(state, first.id).length], [first, first, 2]);
+  assert.equal(statSync(join(state, "agent-servers.json")).mode & 0o777, 0o600);
+});
+
 // A folder you open may be a repository someone else wrote: its own OpenCode config (opencode.json, .opencode/ and its
 // plugins) would rank above Talpy Den's in OpenCode 2.5.1 and could point the server's provider elsewhere, add one of
 // its own with the key's variable, or read the environment. A server's chat runs with project config off, so OpenCode
@@ -432,7 +475,7 @@ test("a server's chat on a host: the key on the line's input, set in the agent's
   assert.ok(r.ok, r.ok ? "" : r.message);
   const rec = recordOf(w.record);
   const run = startOf(rec.envs[0]);
-  const there = join(s.home, ".cache", "talpy-den", configName(SERVER.id, run.tag));
+  const there = join(s.home, ".local", "state", "talpy-den", "agents", configName(SERVER.id, run.tag));
   assert.deepEqual([rec.envs[0][run.keyVar], run.config, rec.envs[0].OPENCODE_DISABLE_PROJECT_CONFIG], [KEY, there, "1"]);
   assert.equal(readFileSync(there, "utf8"), serverConfig(SERVER, ["qwen3-coder", "llama-3.3"], "qwen3-coder", run.keyVar));
   assert.equal(statSync(there).mode & 0o777, 0o600);
@@ -444,7 +487,7 @@ test("a server's chat on a host: the key on the line's input, set in the agent's
   h.dispose();
   await until(() => !holding(KEY).environ.length);
   await until(() => !existsSync(there), 15000);
-  assert.deepEqual(readdirSync(join(s.home, ".cache", "talpy-den")).filter((n) => n.startsWith("opencode-")), []);
+  assert.deepEqual(readdirSync(join(s.home, ".local", "state", "talpy-den", "agents")).filter((n) => n.startsWith("opencode-")), []);
 });
 
 // ------------------------------------------------------------------ New chat
@@ -495,19 +538,24 @@ test("New chat: each model server an agent of its own, \"<name> (OpenCode)\", wh
 test("New chat: Goose with each model of a local Ollama, \"goose · <model> (Ollama)\", on this computer where Goose is found: its command, and GOOSE_PROVIDER, GOOSE_MODEL and OLLAMA_HOST alone; Ollama asked only once Goose is found", async () => {
   const goose: Found = { agentId: "goose", bin: "goose", path: "/home/u/.local/bin/goose" };
   let asked = 0;
-  const models = Array.from({ length: OLLAMA_MODELS_MAX + 5 }, (_, i) => `model-${i}`);
+  const models = Array.from({ length: 25 }, (_, i) => `model-${i}`);
   models[0] = "qwen2.5-coder:7b";
   const ollama = async () => (asked++, { url: "http://127.0.0.1:11434/v1", models });
   const search = searchOf(["acp:goose"], ["", "lab"], { "": [goose], lab: [{ ...goose, path: "/home/u/.local/bin/goose" }] }, { ollama });
   await until(() => !search.busy && search.offers().length > 2);
   assert.equal(asked, 1);
   const variants = search.offers().filter((o) => o.id !== "acp:goose");
-  assert.equal(variants.length, OLLAMA_MODELS_MAX);
+  assert.equal(variants.length, models.length, "every one it listed");
   const first = variants[0];
   assert.deepEqual([first.id, first.agent, first.name, first.machine, first.ready], ["acp:goose#ollama:qwen2.5-coder:7b", "acp:goose", "goose · qwen2.5-coder:7b (Ollama)", "", true]);
   assert.deepEqual(first.launch?.argv, ["/home/u/.local/bin/goose", "acp"]);
   assert.deepEqual(first.launch?.env, { GOOSE_PROVIDER: "ollama", GOOSE_MODEL: "qwen2.5-coder:7b", OLLAMA_HOST: "http://127.0.0.1:11434" });
   assert.ok(variants.every((o) => o.machine === ""), "this computer's alone");
+  // (one you picked earlier, however far down Ollama's list it is by now)
+  const plain = search.offers().find((o) => o.id === "acp:goose" && !o.machine)!;
+  const late = await search.ollamaOffer(plain, "model-22");
+  assert.equal(typeof late === "string" ? late : late.launch?.env.GOOSE_MODEL, "model-22");
+  assert.match(String(await search.ollamaOffer(plain, "model-30")), /has no model model-30 any more/);
   assert.deepEqual(search.offers().filter((o) => o.id === "acp:goose").map((o) => [o.machine, o.launch?.env]), [["", {}], ["lab", {}]]);
   // (no Goose here: Ollama never asked; no Ollama: none offered)
   asked = 0;

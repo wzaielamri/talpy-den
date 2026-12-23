@@ -1997,7 +1997,7 @@ function openUnlisted(open: readonly OpenChat[] | undefined, groups: readonly Gr
     const key = chatIdKey(o.profileDir, o.chatId);
     if ((o.host || "") !== (host || "") || out.some((x) => chatIdKey(x.o.profileDir, x.o.chatId) === key)) continue;
     const agent = isAcp(o.profileDir as AgentId);
-    const mine = groups.filter((g) => (agent ? g.agent === o.profileDir : !isAcp(g.agent)));
+    const mine = groups.filter((g) => (agent ? ofAgent(g, o.profileDir) : !isAcp(g.agent)));
     const same = (s: Session, id: string | null | undefined) => !!id && chatIdKey(s.profileDir, id) === key;
     if (mine.some((g) => (g.sessions ?? []).some((s) => same(s, s.chatId) || same(s, s.sessionId) || same(s, s.movedFrom?.id)))) continue;
     const g = mine.find((x) => !!lineIn(x, key)) ?? mine.find((x) => x.chatProfile === o.profileDir || (x.profileKeys ?? []).includes(o.profileDir));
@@ -2515,6 +2515,11 @@ export function recapTitle(st: ChatStats, now: number): string {
 // Which coding agent a chat is of (the backend names none for Claude Code's).
 export function agentOf(chat: Pick<Session, "agent">): AgentId {
   return chat.agent ?? CLAUDE_CODE.id;
+}
+
+// Whether a chat's agent (its profile) is the group's: a model server's from before its address was changed too
+export function ofAgent(group: Pick<Group, "agent" | "earlierAgents">, agent: string): boolean {
+  return group.agent === agent || !!group.earlierAgents?.includes(agent as AgentId);
 }
 
 // What the account's agent can do, for hiding what it can't: what the core put on the group, else its kind's.

@@ -11,12 +11,14 @@ import type { AuthAction } from "../src/agents/acp/auth";
 import { Consent, CONSENT_FILE } from "../src/agents/acp/consent";
 import { COPY_ID, forgetFound, keepOwn, OPENCODE_VERSION, type Found } from "../src/agents/acp/find";
 import { machineOf } from "../src/agents/acp/machine";
-import { ownOpenCode } from "../src/agents/acp/opencode";
+import { serverOf } from "../src/agents/acp/movedServers";
+import { ownOpenCode, serverAgentId } from "../src/agents/acp/opencode";
 import type { AcpHost } from "../src/agents/acp/host";
-import { NO_KEY_FOUND, type Keyring } from "../src/agents/acp/keyring";
+import { KEYRING_GONE, NO_KEY_FOUND, type Keyring } from "../src/agents/acp/keyring";
 import { FEATURED, REGISTRY_FETCHED, REGISTRY_VERSION } from "../src/agents/acp/registry";
 import { KeptOptions } from "../src/agents/acp/options";
 import { serverId, type FetchJson } from "../src/agents/acp/servers";
+import { agentInfo } from "../src/agents/info";
 import type { HostState } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 
@@ -30,15 +32,19 @@ const KEY = "sk-test-SECRET-1234";
 function spyKeyring(o: { available?: boolean; lookupFails?: boolean; clearFails?: boolean; locked?: boolean; listed?: string[] | null } = {}) {
   const held = new Map<string, string>();
   const asked: string[] = [];
+  // (not there: each of its runs fails, as secret-tool's does)
+  const there = () => { if (o.available === false) throw new Error("The desktop keyring couldn't be read: secret-tool couldn't start."); };
   const keyring: Keyring = {
     available: async () => o.available !== false,
-    store: async (id, _label, key) => void (asked.push(`store ${id.slice(0, 8)}`), held.set(id, key)),
+    store: async (id, _label, key) => void (there(), asked.push(`store ${id.slice(0, 8)}`), held.set(id, key)),
     lookup: async (id) => {
+      there();
       asked.push(`lookup ${id.slice(0, 8)}`);
       if (o.lookupFails) throw new Error("The desktop keyring couldn't be read (secret-tool exit 3).");
       return o.locked ? null : held.get(id) ?? null;
     },
     clear: async (id) => {
+      there();
       asked.push(`clear ${id.slice(0, 8)}`);
       if (o.clearFails) throw new Error("The desktop keyring didn't remove the key (secret-tool exit 3).");
       if (o.locked || !held.has(id)) return false;
@@ -53,9 +59,9 @@ function spyKeyring(o: { available?: boolean; lookupFails?: boolean; clearFails?
 // The section's core over a FakeHost: this computer found as found says (a stand-in search; lab answers with labFound),
 // the hosts shown (lab), its own state folder, a keyring and a fetch of its own (models: each address's model list)
 function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; models?: Record<string, string[]>; acp?: Partial<AcpHost>; runners?: string[];
-                     install?: AgentsPagePorts["install"]; slow?: Record<string, Promise<void>> } = {}) {
+                     install?: AgentsPagePorts["install"]; slow?: Record<string, Promise<void>>; client?: "app" | "vscode" } = {}) {
   forgetFound();
-  const fake = new FakeHost({ client: "app" });
+  const fake = new FakeHost({ client: o.client ?? "app" });
   fake.answer.message = (_text, actions) => (actions.includes("Remove") ? "Remove" : undefined); // (a server's Remove…: yes)
   const stateDir = path.join(root, `state-${dirs}`);
   const config = path.join(root, `config-${dirs++}`); // (its XDG_CONFIG_HOME: VS Code's user settings there)
@@ -296,11 +302,32 @@ test("the page's messages are checked: an agent the registry has, a host shown, 
     { type: "agentsPage", act: "newChat", host: null, key: "gemini", account: ".claude-work" }, // (Claude's alone)
     { type: "agentsPage", act: "newChat", host: null, key: "claude-code", account: "../x" },
   ]) assert.equal(agentsAsk(m), null, JSON.stringify(m));
-  const { hear, fake } = pageOf();
+  const { hear, stateDir } = pageOf();
   const t = lastAgents(await hear({ type: "agentsPage", act: "load", host: "nowhere" }));
   assert.deepEqual([t.agents, t.problem], [[], "nowhere isn't one of the hosts shown now."]);
-  await hear({ type: "agentsPage", act: "add", host: "nowhere", agent: "gemini" });
-  assert.equal(fake.values.has("agents"), false, "nothing done for a host not shown");
+  await hear({ type: "agentsPage", act: "allow", host: "nowhere", agent: "gemini" });
+  assert.equal(fs.existsSync(path.join(stateDir, CONSENT_FILE)), false, "nothing done on a host not shown");
+});
+
+test("a host shown whose last check failed: said so, its last-known list kept, and what's set for every machine still set", async () => {
+  const { hear, page, fake } = pageOf({ labFound: [{ agentId: "goose", bin: "goose", path: "/home/me/.local/bin/goose" }] });
+  await hear({ type: "agentsPage", act: "load", host: "lab" });
+  let searched = 0;
+  const p = (page as unknown as { p: AgentsPagePorts }).p;
+  p.state = () => ({ status: null, hosts: [{ name: "lab", ok: false, error: "timed out", result: { groups: [] } } as unknown as HostState] });
+  p.find = async () => (searched++, []);
+  let t = lastAgents(await hear({ type: "agentsPage", act: "load", host: "lab" }));
+  assert.deepEqual([t.problem, t.checking, searched], ["lab didn't answer its last check.", false, 0]);
+  assert.deepEqual([row(t, "goose").found, row(t, "goose").ready], ["/home/me/.local/bin/goose", false]);
+  assert.ok(t.on.some((o) => o.host === "lab"), "still the one picked");
+  t = lastAgents(await hear({ type: "agentsPage", act: "add", host: "lab", agent: "goose" }));
+  assert.deepEqual([row(t, "goose").added, t.problem], [true, "lab didn't answer its last check."]);
+  t = lastAgents(await hear({ type: "agentsPage", act: "default", host: "lab", key: "goose" }));
+  assert.deepEqual([t.newChatAgent, t.said], ["goose", undefined]);
+  await hear({ type: "agentsPage", act: "trust", host: "lab", agent: "goose" });
+  t = lastAgents(await hear({ type: "agentsPage", act: "remove", host: "lab", agent: "goose" }));
+  assert.deepEqual([row(t, "goose").added, fake.values.get("newChatAgent") ?? ""], [false, ""]);
+  assert.ok(!page.now().agents.on.some((o) => o.host === "lab"), "not offered where it can't be picked for anything");
 });
 
 test("on a host: what it found there; your own command isn't offered there; a search that fails says why", async () => {
@@ -401,6 +428,90 @@ test("model servers: a key the keyring didn't give says so (it may be locked), n
   none.fake.values.set("modelServers", [{ name: "Work", url }]);
   const s = lastServers(await none.hear({ type: "agentServers", act: "load" }));
   assert.deepEqual([s.keyring, s.servers[0].key], [false, "The desktop keyring can't be reached."]);
+});
+
+test("model servers: a name another one has is refused, however it's spaced or capitalized; one that keeps its name is saved", async () => {
+  const [a, b] = ["https://a.example/v1", "https://b.example/v1"];
+  const { hear, fake } = pageOf();
+  await hear({ type: "agentServers", act: "add", name: "Work models", url: a, key: "" });
+  let s = lastServers(await hear({ type: "agentServers", act: "add", name: " work  Models", url: b, key: "" }));
+  assert.deepEqual([s.said, s.ok, fake.values.get("modelServers")], ["There's a server called Work models already.", undefined, [{ name: "Work models", url: a }]]);
+  await hear({ type: "agentServers", act: "add", name: "Home", url: b, key: "" });
+  s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "WorkModels", url: b, key: null }));
+  assert.deepEqual([s.said, (fake.values.get("modelServers") as unknown[])[1]], ["There's a server called Work models already.", { name: "Home", url: b }]);
+  s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "home", url: b, key: null }));
+  assert.deepEqual([s.said, (fake.values.get("modelServers") as unknown[])[1]], [undefined, { name: "home", url: b }]);
+  // (two alike in the settings file: each can still get a key or another address)
+  fake.values.set("modelServers", [{ name: "Same", url: a }, { name: "Same", url: b }]);
+  s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "Same", url: "https://c.example/v1", key: null }));
+  assert.deepEqual((fake.values.get("modelServers") as unknown[])[1], { name: "Same", url: "https://c.example/v1" });
+});
+
+// Goose with this computer's Ollama, as New chat offers it: its models are in goose's list, and can be its default
+test("goose on this computer has its local Ollama's models in its list, once Ollama answered; one of them can be its default or starred", async () => {
+  const models: Record<string, string[]> = {};
+  const { hear, page, fake } = pageOf({ found: [{ agentId: "goose", bin: "goose", path: "/home/me/.local/bin/goose" }], models });
+  fake.values.set("agents", { goose: true });
+  fake.values.set("agentStartsWith", { goose: { model: "ollama:qwen3:8b" } });
+  // (not heard from: the one set stays in the list as it is)
+  let g = row(lastAgents(await hear({ type: "agentsPage", act: "load", host: null })), "goose");
+  assert.deepEqual(g.options?.models, [{ value: "ollama:qwen3:8b", label: "qwen3:8b", detail: "Ollama" }]);
+  models["http://127.0.0.1:11434/v1"] = ["llama3", "qwen3:8b"];
+  const told = await hear({ type: "agentServers", act: "load" });
+  const goose = [{ value: "ollama:llama3", label: "llama3", detail: "Ollama" }, { value: "ollama:qwen3:8b", label: "qwen3:8b", detail: "Ollama" }];
+  assert.deepEqual(row(lastAgents(told), "goose").options?.models, goose, "told as Ollama's models come");
+  assert.equal((await hear({ type: "agentServers", act: "load" })).filter((t) => t.type === "agentsPage").length, 0, "the same ones: not told again");
+  let t = lastAgents(await hear({ type: "agentsPage", act: "startsWith", host: null, key: "goose", kind: "model", value: "ollama:llama3" }));
+  assert.deepEqual([t.said, row(t, "goose").starts?.model], [undefined, "ollama:llama3"]);
+  t = lastAgents(await hear({ type: "agentsPage", act: "star", host: null, key: "goose", model: "ollama:qwen3:8b", on: true }));
+  assert.deepEqual([t.said, row(t, "goose").starred], [undefined, ["ollama:qwen3:8b"]]);
+  t = lastAgents(await hear({ type: "agentsPage", act: "startsWith", host: null, key: "goose", kind: "model", value: "ollama:none" }));
+  assert.equal(t.said, "That request isn't valid.");
+  t = lastAgents(await hear({ type: "agentsPage", act: "load", host: "lab" }));
+  assert.deepEqual(row(t, "goose").options?.models, [], "this computer's alone");
+  // (VS Code's Agents…: Ollama alone asked, no key looked up)
+  models["http://127.0.0.1:11434/v1"] = ["gemma3"];
+  await page.askOllama();
+  assert.deepEqual(row(page.now().agents, "goose").options?.models.map((c) => c.label), ["gemma3"]);
+});
+
+test("an agent or a model server removed: what it last offered goes with it, on every machine; a server VS Code lists too keeps its models", async () => {
+  const [a, b] = ["https://a.example/v1", "https://b.example/v1"];
+  const { hear, fake, stateDir, config } = pageOf({ models: { [a]: ["m"], [b]: ["m"] } });
+  fake.values.set("agents", { gemini: true, goose: true });
+  const kept = new KeptOptions(stateDir);
+  const MODE = [{ id: "mode", name: "Mode", category: "mode", type: "select", value: "ask", options: [{ value: "ask", name: "Ask" }] }] as never;
+  for (const agent of ["acp:gemini", "acp:goose"] as const) for (const m of ["", "lab"]) kept.note(m, agent, MODE, true);
+  await hear({ type: "agentsPage", act: "remove", host: null, agent: "goose" });
+  assert.deepEqual(Object.keys(kept.all()).sort(), ["gemini\t", "gemini\tlab"]);
+  await hear({ type: "agentServers", act: "add", name: "Work", url: a, key: "" });
+  kept.note("lab", serverAgentId(serverId(a)), MODE, true);
+  await hear({ type: "agentServers", act: "edit", id: serverId(a), name: "Work", url: b, key: null });
+  const servers = () => Object.keys(kept.all()).filter((k) => k.startsWith("server-")).length;
+  assert.equal(servers(), 3, "the old address's, for its earlier chats, and the new one's");
+  fs.mkdirSync(path.join(config, "Code", "User"), { recursive: true });
+  fs.writeFileSync(path.join(config, "Code", "User", "settings.json"), JSON.stringify({ "talpyDen.modelServers": [{ name: "Work", url: b }] }));
+  await hear({ type: "agentServers", act: "remove", id: serverId(b) });
+  assert.deepEqual([fake.values.get("modelServers"), servers()], [undefined, 3], "listed in VS Code still");
+  fs.rmSync(path.join(config, "Code"), { recursive: true });
+  fake.values.set("modelServers", [{ name: "Work", url: b }]);
+  await hear({ type: "agentServers", act: "remove", id: serverId(b) });
+  assert.equal(servers(), 0);
+});
+
+// No secret-tool or session bus at all (VS Code alone on a desktop without libsecret's tools): a server that needs no
+// key works all the same; one that has a key can't be kept
+test("model servers: without a keyring, one is added, moved and removed, saying a key may be there; a key typed is refused", async () => {
+  const [a, b] = ["http://127.0.0.1:8000/v1", "http://127.0.0.1:9000/v1"];
+  const { hear, fake } = pageOf({ keyring: spyKeyring({ available: false }).keyring, models: { [a]: ["m"], [b]: ["m"] } });
+  await hear({ type: "agentServers", act: "add", name: "Work", url: a, key: "" });
+  let s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(a), name: "Work", url: b, key: null }));
+  assert.deepEqual([s.said, fake.values.get("modelServers")], [undefined, [{ name: "Work", url: b }]]);
+  s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "Work", url: a, key: KEY }));
+  assert.deepEqual([s.ok, fake.values.get("modelServers")], [undefined, [{ name: "Work", url: b }]], "a key that can't be kept: nothing changed");
+  s = lastServers(await hear({ type: "agentServers", act: "remove", id: serverId(b) }));
+  assert.deepEqual([fake.values.get("modelServers"), s.said, s.ok], [undefined, `Work is removed. Any key it has is still in the keyring. ${KEYRING_GONE}`, true]);
+  assert.equal(fake.recorded.messages.at(-1)?.options?.detail, "It's taken off the list. Any key it has stays: the desktop keyring can't be reached.");
 });
 
 test("model servers: entries written by hand that aren't servers are kept as they are through an add, an edit and a remove", async () => {
@@ -510,7 +621,7 @@ test("model servers: keys of servers no longer listed, counted as the section lo
   s = lastServers(await hear({ type: "agentServers", act: "sweep" }));
   assert.deepEqual([[...k.held.keys()].length, s.orphans], [3, 1], "Cancel: nothing deleted");
   assert.deepEqual(fake.recorded.messages.at(-1), { level: "warning", text: "Delete 1 key from the desktop keyring?", actions: ["Delete"],
-    options: { modal: true, detail: "It belongs to a model server that's no longer listed in Talpy Den's settings or VS Code's. This can't be undone." } });
+    options: { modal: true, detail: "It belongs to a model server that's no longer listed. Talpy Den looked in its own settings and in those of VS Code, VS Code Insiders, VSCodium and Code - OSS. It can't see another editor's: if you use Talpy Den in one, a server there may still need it. This can't be undone." } });
   fake.answer.message = (_text, actions) => (actions.includes("Delete") ? "Delete" : undefined);
   k.asked.length = 0;
   s = lastServers(await hear({ type: "agentServers", act: "sweep" }));
@@ -523,7 +634,7 @@ test("model servers: keys of servers no longer listed, counted as the section lo
   assert.equal(lastServers(await hear({ type: "agentServers", act: "load" })).orphans, 2);
   await hear({ type: "agentServers", act: "sweep" });
   assert.equal(fake.recorded.messages.at(-1)?.text, "Delete 2 keys from the desktop keyring?");
-  assert.equal(fake.recorded.messages.at(-1)?.options?.detail, "They belong to model servers that are no longer listed in Talpy Den's settings or VS Code's. This can't be undone.");
+  assert.equal(fake.recorded.messages.at(-1)?.options?.detail, "They belong to model servers that are no longer listed. Talpy Den looked in its own settings and in those of VS Code, VS Code Insiders, VSCodium and Code - OSS. It can't see another editor's: if you use Talpy Den in one, a server there may still need one of them. This can't be undone.");
   assert.deepEqual([...k.held.keys()], [serverId(a), serverId(c)]);
   assert.ok(!JSON.stringify([fake.recorded, [...fake.values]]).includes(KEY), "no key anywhere");
   // (a Flatpak VS Code's settings: read as well)
@@ -537,6 +648,52 @@ test("model servers: keys of servers no longer listed, counted as the section lo
   } finally {
     fs.rmSync(path.join(root, ".var"), { recursive: true, force: true });
   }
+});
+
+// The app and VS Code list their servers each in its own settings, and share a key by the server's address: one still
+// listed in the other keeps it
+test("model servers: a key stays while VS Code (from there: the app, or another edition) lists the server too, and that's said", async () => {
+  const [a, b, c] = ["a", "b", "c"].map((n) => `https://${n}.example.org/v1`);
+  const listIn = (config: string, folder: string, key: string, ...urls: string[]) => {
+    fs.mkdirSync(path.join(config, folder), { recursive: true });
+    fs.writeFileSync(path.join(config, folder, "settings.json"), JSON.stringify({ [key]: urls.map((url) => ({ name: "A", url })) }));
+  };
+  const open = (client: "app" | "vscode") => {
+    const k = spyKeyring();
+    const p = pageOf({ keyring: k.keyring, client });
+    for (const url of [a, b]) k.held.set(serverId(url), KEY);
+    p.fake.values.set("modelServers", [{ name: "A", url: a }, { name: "B", url: b }]);
+    return { ...p, held: () => [...k.held.keys()], asked: () => p.fake.recorded.messages.at(-1)?.options?.detail };
+  };
+  let p = open("app");
+  listIn(p.config, "Code/User", "talpyDen.modelServers", a);
+  fs.mkdirSync(path.join(p.config, "VSCodium", "User"), { recursive: true });
+  fs.writeFileSync(path.join(p.config, "VSCodium", "User", "settings.json"), "{ not json"); // (one that can't be read hides none of the others)
+  let s = lastServers(await p.hear({ type: "agentServers", act: "edit", id: serverId(a), name: "A", url: a, key: "" }));
+  assert.deepEqual([s.said, s.ok, p.fake.recorded.messages.length, p.held()],
+    ["The key is kept: VS Code lists this server too, with the same key. Remove the server there first.", undefined, 0, [serverId(a), serverId(b)]]);
+  s = lastServers(await p.hear({ type: "agentServers", act: "edit", id: serverId(a), name: "A", url: c, key: null }));
+  assert.deepEqual([s.said, s.ok, p.held()], ["Its key is kept for the old address too: VS Code still lists the server there.", true, [serverId(a), serverId(b), serverId(c)]]);
+  p = open("app");
+  listIn(p.config, "Code/User", "talpyDen.modelServers", a);
+  s = lastServers(await p.hear({ type: "agentServers", act: "remove", id: serverId(a) }));
+  assert.deepEqual([s.said, p.held(), p.fake.values.get("modelServers"), p.asked()], [undefined, [serverId(a), serverId(b)], [{ name: "B", url: b }],
+    "It's taken off the list. Any key it has stays in the desktop keyring: VS Code lists this server too, with the same key."]);
+  await p.hear({ type: "agentServers", act: "remove", id: serverId(b) });
+  assert.deepEqual(p.held(), [serverId(a)], "B's: listed nowhere else");
+  // (from VS Code: its own settings are among those looked at)
+  p = open("vscode");
+  listIn(p.config, "Code/User", "talpyDen.modelServers", a, b);
+  listIn(p.config, "talpy-den", "modelServers", a);
+  await p.hear({ type: "agentServers", act: "remove", id: serverId(a) });
+  assert.match(p.asked() ?? "", /: the Talpy Den app lists this server too, with the same key\.$/);
+  await p.hear({ type: "agentServers", act: "remove", id: serverId(b) });
+  assert.deepEqual(p.held(), [serverId(a)]);
+  p = open("vscode");
+  for (const folder of ["Code/User", "VSCodium/User"]) listIn(p.config, folder, "talpyDen.modelServers", b);
+  await p.hear({ type: "agentServers", act: "remove", id: serverId(b) });
+  assert.match(p.asked() ?? "", /: another VS Code edition lists this server too, with the same key\.$/);
+  assert.equal(lastServers(await p.hear({ type: "agentServers", act: "load" })).orphans, 0);
 });
 
 test("model servers: no key counted when whose keys they are can't be told; a server removed takes its OpenCode settings file with it", async () => {
@@ -632,6 +789,20 @@ test("Install OpenCode: asked first, run on the machine shown, told while it run
   assert.equal(agentsAsk({ type: "agentsPage", act: "installOpenCode", host: 3 }), null);
 });
 
+// Talpy Den's copy there of an older version than the one it installs now: said, and the same button is its update
+test("Talpy Den's copy of an older version: the page is told it can be updated; asked first as an update, its version named", async () => {
+  const older = path.join(root, ".local", "share", "talpy-den", "agents", "opencode", "2.0.0", "opencode");
+  const installs: string[] = [];
+  const { hear, fake } = pageOf({ found: [{ agentId: COPY_ID, bin: "talpy-den:opencode", path: older }], install: async () => (installs.push("here"), { ok: true, path: older }) });
+  const t = lastAgents(await hear({ type: "agentsPage", act: "load", host: null }));
+  assert.deepEqual(t.opencode, { own: "", copy: older, installing: false, update: true });
+  fake.answer.message = (_text, actions) => (actions.includes("Update") ? "Update" : undefined);
+  await hear({ type: "agentsPage", act: "installOpenCode", host: null });
+  assert.equal(fake.recorded.messages.at(-1)?.text, "Update Talpy Den's copy of OpenCode on this computer?");
+  assert.match(fake.recorded.messages.at(-1)?.options?.detail ?? "", /puts it in ~\/\.local\/share\/talpy-den\/agents\/opencode, in place of 2\.0\.0\. Only/);
+  assert.deepEqual(installs, ["here"]);
+});
+
 // Add and Remove are a setting's alone: an act that runs on the machine (a download, a sign-in) never drops one
 test("Add and Remove go through while another act runs on that machine; other acts wait their turn", async () => {
   let go!: () => void;
@@ -682,6 +853,41 @@ test("model servers: a new address keeps the default, what its new chats start w
   const told = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(a), name: "Box", url: b, key: null }));
   assert.deepEqual(chosen(), [now, { goose: { model: "g" }, [now]: { mode: "plan", model: "qwen" } }, { [now]: ["qwen"] }]);
   assert.deepEqual([told.servers[0].starts, told.servers[0].starred], [{ model: "qwen", effort: "", mode: "plan" }, ["qwen"]]);
+});
+
+// What an edit came to: a note of one that's done (ok: the page's window closes, the note on the page) or why it wasn't
+test("model servers: a new address says nothing of a key the server didn't have; one that may be locked is said as a note, a refusal without ok", async () => {
+  const [a, b, c] = ["a", "b", "c"].map((n) => `https://${n}.example/v1`);
+  const spy = spyKeyring();
+  const { hear, fake } = pageOf({ keyring: spy.keyring, models: { [a]: ["m"], [b]: ["m"], [c]: ["m"] } });
+  await hear({ type: "agentServers", act: "add", name: "Box", url: a, key: "" });
+  let s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(a), name: "Box", url: b, key: null }));
+  assert.deepEqual([s.said, s.ok, fake.values.get("modelServers")], [undefined, undefined, [{ name: "Box", url: b }]]);
+  // (it had one as the page last read it, and none is found now)
+  spy.held.set(serverId(b), KEY);
+  await hear({ type: "agentServers", act: "load" });
+  spy.held.clear();
+  s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "Box", url: c, key: null }));
+  assert.deepEqual([s.said, s.ok, fake.values.get("modelServers")],
+    ["Its key wasn't moved: no key found in the keyring (it may be locked).", true, [{ name: "Box", url: c }]]);
+  s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "Box", url: a, key: null }));
+  assert.deepEqual([s.said, s.ok], ["That server isn't listed any more.", undefined]);
+});
+
+test("model servers: a new address takes its chats along: they start on the server as it's listed now; the processes of all of them end", async () => {
+  const [a, b, c] = [8000, 9000, 9100].map((port) => `http://127.0.0.1:${port}/v1`);
+  const retired: string[] = [];
+  const { hear, stateDir } = pageOf({ keyring: spyKeyring().keyring, models: { [a]: ["qwen"], [b]: ["qwen"], [c]: ["qwen"] },
+    acp: { retireServer: (id) => void retired.push(id), authState: () => ({ signedIn: null, label: null }), canSignOut: () => false } });
+  await hear({ type: "agentServers", act: "add", name: "Box", url: a, key: KEY });
+  await hear({ type: "agentServers", act: "edit", id: serverId(a), name: "Box", url: b, key: null });
+  await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "Big box", url: c, key: null });
+  const now = { id: serverId(c), name: "Big box" };
+  assert.deepEqual([a, b, c].map((url) => serverOf(stateDir, serverId(url), [now])), [now, now, now]);
+  assert.deepEqual([a, b].map((url) => agentInfo(serverAgentId(serverId(url))).name), ["Big box (OpenCode)", "Big box (OpenCode)"]);
+  retired.length = 0;
+  await hear({ type: "agentServers", act: "edit", id: serverId(c), name: "Big box", url: c, key: "another" });
+  assert.deepEqual(new Set(retired), new Set([a, b, c].map(serverId)), "each holds the key it started with");
 });
 
 test("model servers: one added while a slow one is asked for its models is listed once it's saved, and asked for its own", async () => {

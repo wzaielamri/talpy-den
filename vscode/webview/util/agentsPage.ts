@@ -229,6 +229,8 @@ export const OPENCODE_NOTE = `Your model servers' chats run through OpenCode: yo
   `${BEFORE}), otherwise the copy Talpy Den installs.`;
 export const INSTALL_OPENCODE = { text: "Install Talpy Den's Copy…",
   tip: "Asks first, then this computer downloads OpenCode from its release on GitHub, checks it against its checksum and puts it on the machine shown. Only your model servers' chats use it." };
+export const UPDATE_OPENCODE = { text: "Update Talpy Den's Copy…",
+  tip: "Asks first, then this computer downloads the OpenCode this Talpy Den installs, checks it against its checksum and puts it in place of the older copy on the machine shown." };
 export const INSTALLING = "Installing OpenCode…";
 // Which one your model servers' chats use there, and why, and its path ("" for none), a sentence each: your own, once a
 // chat's start there read its version and it may run them, or before any did (it's checked then); else Talpy Den's
@@ -251,7 +253,14 @@ export function openCodeLine(o: OpenCodeThere | undefined, host: string | null, 
 export function canInstallOpenCode(o: OpenCodeThere | undefined): boolean {
   return !!o && !o.copy && (!o.own || o.checked?.usable === false);
 }
-export const NO_KEYRING = "The desktop keyring can't be reached, so a key can't be kept.";
+
+/** Whether Update Talpy Den's Copy… is offered there: the copy there is older than the one Talpy Den installs now, and
+ * your model servers' chats run through it */
+export function canUpdateOpenCode(o: OpenCodeThere | undefined): boolean {
+  return !!o?.copy && !!o.update && (!o.own || o.checked?.usable === false);
+}
+export const NO_KEYRING = "The desktop keyring can't be reached, so a key can't be kept. It takes a session bus and secret-tool (the package libsecret-tools on " +
+  "Ubuntu and Debian, libsecret on Fedora). Servers that need no key work without it.";
 export const KEY_PLACEHOLDER = "API key (optional)";
 export const KEY_KEEP = "Leave empty to keep the current key";
 

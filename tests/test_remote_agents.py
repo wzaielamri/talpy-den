@@ -6,6 +6,7 @@ import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import base64
 import contextlib
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -206,26 +207,26 @@ class AgentLineTests(AgentTests):
     def test_a_key_and_a_config_file_from_the_input(self):
         # (a key of Talpy Den's for the agent, and a file it reads: their names on the line, never their text)
         out = self.run_main("--agent-line", "lab", "opencode acp", "--stdin-env", "TALPY_DEN_MODEL_KEY",
-                            "--config-file", "~/.cache/talpy-den/opencode-1a.json")
+                            "--config-file", "~/.local/state/talpy-den/agents/opencode-1a.json")
         self.assertEqual(out["argv"][-1], remote.posix(remote.agent_script(
             "opencode acp", token=out["token"], label="lab", stdin_env="TALPY_DEN_MODEL_KEY",
-            config="~/.cache/talpy-den/opencode-1a.json")))
+            config="~/.local/state/talpy-den/agents/opencode-1a.json")))
         # (in either order, with the agent's own keys and the tokens to end)
         token = remote.agent_token()
         out = self.run_main("--agent-line", "lab", "opencode acp", "OPENAI_API_KEY", "--config-file",
-                            "~/.cache/talpy-den/opencode-1a.json", "--end", token, "--stdin-env", "TALPY_DEN_MODEL_KEY")
+                            "~/.local/state/talpy-den/agents/opencode-1a.json", "--end", token, "--stdin-env", "TALPY_DEN_MODEL_KEY")
         self.assertEqual(out["argv"][-1], remote.posix(remote.agent_script(
             "opencode acp", ["OPENAI_API_KEY"], out["token"], [token], "lab", "TALPY_DEN_MODEL_KEY",
-            "~/.cache/talpy-den/opencode-1a.json")))
+            "~/.local/state/talpy-den/agents/opencode-1a.json")))
 
     def test_odd_key_names_and_config_paths_refused(self):
         # (a key's name, the file's: pasted into sh, so each a word of its own kind only)
         for flag, odd in (("--stdin-env", "talpy_key"), ("--stdin-env", "1KEY"), ("--stdin-env", "A B"),
                           ("--stdin-env", "K;id"), ("--stdin-env", "$(id)"), ("--stdin-env", ""),
                           ("--stdin-env", "SSH_AUTH_SOCK"), ("--config-file", "/etc/passwd"),
-                          ("--config-file", "~/.cache/talpy-den/../x"), ("--config-file", "~/.cache/talpy-den/.."),
-                          ("--config-file", "~/.cache/talpy-den/a/b"), ("--config-file", "~/.cache/talpy-den/a b"),
-                          ("--config-file", "~/.cache/talpy-den/$(id)"), ("--config-file", "~/.config/opencode/x.json")):
+                          ("--config-file", "~/.local/state/talpy-den/agents/../x"), ("--config-file", "~/.local/state/talpy-den/agents/.."),
+                          ("--config-file", "~/.local/state/talpy-den/agents/a/b"), ("--config-file", "~/.local/state/talpy-den/agents/a b"),
+                          ("--config-file", "~/.local/state/talpy-den/agents/$(id)"), ("--config-file", "~/.config/opencode/x.json")):
             err = io.StringIO()
             with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(err), \
                     contextlib.redirect_stdout(io.StringIO()):
@@ -296,7 +297,7 @@ class AgentEndTests(AgentTests):
 
     def setUp(self):
         super().setUp()
-        self.agents = self.fake_home / ".cache/talpy-den/agents"  # (its records: no $XDG_RUNTIME_DIR there)
+        self.agents = self.fake_home / ".local/state/talpy-den/agents"  # (its records: no $XDG_RUNTIME_DIR there)
 
     def tearDown(self):
         # (the lines ended first, then their watchers, a second on at most, with their records, before the home goes)
@@ -503,7 +504,7 @@ class AgentEndTests(AgentTests):
 
     KEY = "sk-fake 'model' key $(touch pwned) `x` \\"
     CONFIG = '{\n  "model": "talpy-1a/qwen"\n}\n'
-    CONFIG_FILE = "~/.cache/talpy-den/opencode-1a.json"
+    CONFIG_FILE = "~/.local/state/talpy-den/agents/opencode-1a.json"
 
     def with_key(self, command="bin/pid", key=KEY, config=CONFIG):
         """An agent's line given a key and a config file, as the core starts one: the key's line, then the
@@ -539,7 +540,7 @@ class AgentEndTests(AgentTests):
         self.assertNotIn("sk-fake", self.log.read_text())
         self.assertFalse((self.fake_home / "pwned").exists())
         # the config: its own file, 0600, in a folder that's yours alone
-        config = self.fake_home / ".cache/talpy-den/opencode-1a.json"
+        config = self.fake_home / ".local/state/talpy-den/agents/opencode-1a.json"
         self.assertEqual(config.read_text(), self.CONFIG)
         self.assertEqual((stat_mode(config), stat_mode(config.parent)), (0o600, 0o700))
         self.assertEqual([f for f in config.parent.rglob("*") if f.is_file() and b"sk-fake" in f.read_bytes()], [])
@@ -565,8 +566,8 @@ class AgentEndTests(AgentTests):
         while not (record.exists() and len(record.read_text().split()) == 4):
             self.assertLess(time.monotonic(), end)
             time.sleep(0.05)
-        folder = self.fake_home / ".cache/talpy-den"
-        moved = self.fake_home / ".cache/moved"
+        folder = self.fake_home / ".local/state/talpy-den/agents"
+        moved = self.fake_home / ".local/moved"
         folder.rename(moved)
         folder.symlink_to(moved)
         ssh.stdin.close()
@@ -579,12 +580,12 @@ class AgentEndTests(AgentTests):
 
     def test_a_config_file_is_never_written_through_a_link(self):
         # (a link at its name goes, a new file in its place; the file it pointed to stays as it was)
-        folder = self.fake_home / ".cache/talpy-den"
+        folder = self.fake_home / ".local/state/talpy-den/agents"
         folder.mkdir(parents=True, mode=0o700)
         target = self.fake_home / "target"
         target.write_text("theirs\n")
         (folder / "opencode-1a.json").symlink_to(target)
-        self.installed(self.fake_home, "bin", "printer").write_text('#!/bin/sh\ncat "$HOME/.cache/talpy-den/opencode-1a.json"\n')
+        self.installed(self.fake_home, "bin", "printer").write_text('#!/bin/sh\ncat "$HOME/.local/state/talpy-den/agents/opencode-1a.json"\n')
         ssh, _ = self.with_key("bin/printer")
         out, _ = ssh.communicate(timeout=20)
         self.assertEqual((ssh.returncode, out.decode()), (0, self.CONFIG))
@@ -592,19 +593,54 @@ class AgentEndTests(AgentTests):
         self.assertFalse((folder / "opencode-1a.json").is_symlink())
 
     def test_a_config_folder_that_isnt_only_yours_isnt_used(self):
-        # (~/.cache/talpy-den a link, or another user's to change: the start fails, saying why; the agent never runs)
+        # (its folder's a link, or another user's to change: the start fails, saying why; the agent never runs)
         elsewhere = self.fake_home / "elsewhere"
         elsewhere.mkdir()
-        (self.fake_home / ".cache").mkdir()
-        (self.fake_home / ".cache/talpy-den").symlink_to(elsewhere)
+        (self.fake_home / ".local/state").mkdir(parents=True)
+        (self.fake_home / ".local/state/talpy-den").symlink_to(elsewhere)
         self.installed(self.fake_home, "bin", "printer").write_text('#!/bin/sh\necho ran\n')
         ssh, _ = self.with_key("bin/printer")
         out, _ = ssh.communicate(timeout=20)
         self.assertEqual(ssh.returncode, 1)
         self.assertEqual(out.decode(), remote.AGENT_NOTE + " no-records\n"  # (its records' folder is under it too)
                          + remote.AGENT_MARK + " Talpy Den can't write the agent's settings on lab: "
-                                               "~/.cache/talpy-den there isn't a folder only you can change.\n")
+                                               "~/.local/state/talpy-den/agents there isn't a folder only you can change.\n")
         self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_nothing_of_an_agents_is_in_a_cache_others_may_have(self):
+        # (its config and its record: where a container given ~/.cache can't write them)
+        self.installed(self.fake_home, "bin", "pid").write_text('#!/bin/sh\necho $$\nexec cat\n')
+        ssh, token = self.with_key()
+        ssh.stdout.readline()
+        self.assertFalse((self.fake_home / ".cache").exists())
+        self.assertEqual(stat_mode(self.agents), 0o700)
+
+    def test_what_an_older_version_left_in_the_cache_goes(self):
+        # (after a crash there: its config files and records, a day old or more; nothing else, nothing through a link)
+        self.have("find")
+        self.installed(self.fake_home, "bin", "pid").write_text('#!/bin/sh\necho $$\nexec cat\n')
+        old = self.fake_home / ".cache/talpy-den"
+        token = remote.agent_token()
+        left = [old / "opencode-1a-2b.json", old / "agents" / token, old / "agents" / (token + ".end")]
+        stay = [old / "opencode-new.json", old / "links.json", old / "agents/notes"]
+        (old / "agents").mkdir(parents=True)
+        for f in left + stay:
+            f.write_text("x")
+        for f in left + stay[1:]:
+            os.utime(f, (time.time() - 3 * 86400,) * 2)
+        ssh, _ = self.started("bin/pid")
+        ssh.stdout.readline()
+        self.assertEqual([f.name for f in left if f.exists()], [])
+        self.assertEqual([f.name for f in stay if not f.exists()], [])
+        theirs = self.fake_home / "theirs"
+        old.rename(theirs)
+        left[0].parent.symlink_to(theirs)
+        for f in left:
+            f.write_text("x")
+            os.utime(f, (time.time() - 3 * 86400,) * 2)
+        ssh, _ = self.started("bin/pid")
+        ssh.stdout.readline()
+        self.assertEqual([f.name for f in left if not f.exists()], [])
 
     def test_an_input_that_ends_before_its_settings(self):
         self.installed(self.fake_home, "bin", "printer").write_text('#!/bin/sh\necho ran\n')
@@ -613,7 +649,7 @@ class AgentEndTests(AgentTests):
         out, _ = ssh.communicate(b"sk-fake\n", timeout=20)  # (the key, then nothing)
         self.assertEqual((ssh.returncode, out.decode()), (1, remote.AGENT_MARK + " Talpy Den couldn't pass the agent "
                                                                                  "its settings on lab.\n"))
-        self.assertFalse((self.fake_home / ".cache/talpy-den/opencode-1a.json").exists())
+        self.assertFalse((self.fake_home / ".local/state/talpy-den/agents/opencode-1a.json").exists())
 
     def test_without_base64_there(self):
         ssh, _ = self.started("bin/anything", "--config-file", self.CONFIG_FILE)
@@ -624,8 +660,8 @@ class AgentEndTests(AgentTests):
 
     def test_a_records_folder_another_user_could_change_isnt_used(self):
         # (a $XDG_RUNTIME_DIR whose talpy-den/agents is a link, as another user could make it, here to a folder of
-        # yours: neither used nor changed. With ~/.cache a link too, no folder is only yours: the line says so
-        # first, keeps no record, and its agent still ends on its input's end. Then ~/.cache's, made.)
+        # yours: neither used nor changed. With ~/.local a link too, no folder is only yours: the line says so
+        # first, keeps no record, and its agent still ends on its input's end. Then ~/.local's, made.)
         runtime, other = Path(self.tmp.name) / "shared-runtime", Path(self.tmp.name) / "other-folder"
         (runtime / "talpy-den").mkdir(parents=True)
         other.mkdir()
@@ -633,7 +669,7 @@ class AgentEndTests(AgentTests):
         (runtime / "talpy-den/agents").symlink_to(other)
         elsewhere = Path(self.tmp.name) / "elsewhere"
         elsewhere.mkdir()
-        (self.fake_home / ".cache").symlink_to(elsewhere)
+        (self.fake_home / ".local").symlink_to(elsewhere)
         os.environ["FAKE_REMOTE_ENV"] = f"XDG_RUNTIME_DIR={runtime}"
         self.installed(self.fake_home, "bin", "pid").write_text('#!/bin/sh\necho $$\nexec cat\n')
         ssh, token = self.started("bin/pid")
@@ -643,9 +679,9 @@ class AgentEndTests(AgentTests):
         self.assertEqual(ssh.wait(10), 0)
         self.gone(agent)
         self.assertEqual((stat_mode(other), list(other.iterdir()), list(elsewhere.iterdir())), (0o755, [], []))
-        (self.fake_home / ".cache").unlink()
+        (self.fake_home / ".local").unlink()
         ssh, token = self.started("bin/pid")
-        self.assertTrue(ssh.stdout.readline().strip().isdigit())  # (no note: ~/.cache's folder)
+        self.assertTrue(ssh.stdout.readline().strip().isdigit())  # (no note: ~/.local's folder)
         self.assertEqual((stat_mode(self.agents), stat_mode(other), list(other.iterdir())), (0o700, 0o755, []))
         ssh.stdin.close()
         self.assertEqual(ssh.wait(10), 0)
@@ -670,7 +706,7 @@ class AgentEndTests(AgentTests):
         self.assertTrue(ssh.stdout.readline().strip().isdigit())
         self.assertEqual(list(runtime.iterdir()), [])
         end = time.monotonic() + 10
-        while not (self.agents / token).exists():  # (~/.cache's)
+        while not (self.agents / token).exists():  # (~/.local's)
             self.assertLess(time.monotonic(), end)
             time.sleep(0.05)
         ssh.stdin.close()
@@ -747,11 +783,11 @@ class AgentEndTests(AgentTests):
         # nothing at all at its record's name)
         elsewhere = Path(self.tmp.name) / "elsewhere"
         elsewhere.mkdir()
-        (self.fake_home / ".cache").symlink_to(elsewhere)
+        (self.fake_home / ".local").symlink_to(elsewhere)
         tokens = [remote.agent_token() for _ in range(4)]
         self.assertEqual(self.run_main("--agent-which", "lab", "gemini", "--end", *tokens)["gone"], [])
         self.assertEqual(list(elsewhere.iterdir()), [])
-        (self.fake_home / ".cache").unlink()
+        (self.fake_home / ".local").unlink()
         self.assertEqual(self.run_main("--agent-which", "lab", "gemini", "--end", *tokens)["gone"], tokens)
         (self.agents / tokens[1]).symlink_to(elsewhere / "nothing")
         (self.agents / tokens[2]).mkdir()
@@ -921,41 +957,47 @@ class AgentCopyTests(AgentTests):
                 tar.addfile(info, io.BytesIO(data))
         return out.getvalue()
 
-    def test_its_copy_found(self):
-        self.assertEqual(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.1"),
-                         {"found": {"opencode": None}, "copy": None})
+    def copies(self):
+        return self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode")
+
+    def test_its_copies_found(self):
+        self.assertEqual(self.copies(), {"found": {"opencode": None}, "copies": []})
         copy = self.installed(self.fake_home, str(Path(self.COPY).parent), "opencode")
-        self.assertEqual(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.1"),
-                         {"found": {"opencode": None}, "copy": str(copy)})
+        self.assertEqual(self.copies(), {"found": {"opencode": None}, "copies": [str(copy)]})
         # (never the user's own OpenCode: that one's found as before)
         own = self.installed(self.fake_home, ".opencode/bin", "opencode")
-        self.assertEqual(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.1"),
-                         {"found": {"opencode": str(own)}, "copy": str(copy)})
-        # (another version's isn't it; nor a link, nor a file that can't run)
-        self.assertIsNone(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.2")["copy"])
+        self.assertEqual(self.copies(), {"found": {"opencode": str(own)}, "copies": [str(copy)]})
+        # (each version's, which one is used the core's to say; none of an install under way, nor through a link)
+        versions = copy.parent.parent
+        newer = self.installed(versions, "2.10.0", "opencode")
+        self.installed(versions, ".install-123/c", "opencode")
+        (versions / "2.9.0").symlink_to(own.parent)
+        self.assertEqual(sorted(self.copies()["copies"]), sorted([str(copy), str(newer)]))
+        shutil.rmtree(newer.parent)
+        # (nor a link itself, nor a file that can't run)
         copy.unlink()
         copy.symlink_to(own)
-        self.assertIsNone(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.1")["copy"])
+        self.assertEqual(self.copies()["copies"], [])
         copy.unlink()
         copy.write_text("#!/bin/sh\n")
-        self.assertIsNone(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.1")["copy"])
-        # (without --copy: no word of it)
-        self.assertNotIn("copy", self.run_main("--agent-which", "lab", "opencode"))
+        self.assertEqual(self.copies()["copies"], [])
+        # (without --copy: no word of them)
+        self.assertNotIn("copies", self.run_main("--agent-which", "lab", "opencode"))
 
     def test_odd_copies_refused(self):
-        for odd in (["gemini", "1.0.0"], ["opencode", "../x"], ["opencode", "2.5.1/x"], ["opencode", "$(id)"],
-                    ["opencode", ""], ["opencode"]):
+        for odd in (["gemini"], ["../x"], ["$(id)"], [""], []):
             with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()), \
                     contextlib.redirect_stdout(io.StringIO()):
                 remote.main(["--agent-which", "lab", "opencode", "--copy", *odd])
             self.assertEqual(stop.exception.code, 2, odd)
         for odd in ("../x", "2.5.1/x", "-1", "", "$(id)"):
-            with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                remote.main(["--agent-install", "lab", odd])
-            self.assertEqual(stop.exception.code, 2, odd)
-            with self.assertRaises(ValueError):
-                remote.install_script("opencode", odd)
+            for version, checksum in ((odd, "a" * 64), ("2.5.1", odd)):
+                with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    remote.main(["--agent-install", "lab", version, checksum])
+                self.assertEqual(stop.exception.code, 2, odd)
+                with self.assertRaises(ValueError):
+                    remote.install_script("opencode", version, checksum)
         self.assertEqual(self.calls(), [])
 
     def fake_tool(self, name, text):
@@ -978,9 +1020,9 @@ class AgentCopyTests(AgentTests):
         self.assertFalse(out["ok"])
         self.assertIn("Can't reach lab", out["message"])
 
-    def install(self, data, ident="lab"):
-        self.have("tar", "gzip", "mv")
-        out = self.run_main("--agent-install", ident, "2.5.1")
+    def install(self, data, ident="lab", checksum=None):
+        self.have("tar", "gzip", "mv", "sha256sum")
+        out = self.run_main("--agent-install", ident, "2.5.1", checksum or hashlib.sha256(data).hexdigest())
         return subprocess.run(out["argv"], input=data, capture_output=True, timeout=30)
 
     def test_its_archive_unpacked_there(self):
@@ -996,6 +1038,14 @@ class AgentCopyTests(AgentTests):
         self.assertEqual(sorted(p.name for p in copy.parent.parent.iterdir()), ["2.5.1"])
         self.assertEqual(sorted(p.name for p in copy.parent.iterdir()), ["opencode"])
         self.assertEqual(subprocess.run([str(copy)], capture_output=True, text=True).stdout, "new\n")
+        # (the copies of older versions go once it's in place; a newer one, and what isn't a copy, stay)
+        for name in ("2.4.12", "2.5.0", "1.9.9", "2.5.10", "2.10.0", "notes"):
+            self.installed(copy.parent.parent, name, "opencode")
+        self.assertEqual(self.install(b"not an archive").returncode, 1)
+        self.assertEqual(len(list(copy.parent.parent.iterdir())), 7)
+        r = self.install(self.archive())
+        self.assertEqual((r.returncode, r.stdout.decode()), (0, f"{remote.AGENT_MARK} copy {copy}\n"), r.stderr)
+        self.assertEqual(sorted(p.name for p in copy.parent.parent.iterdir()), ["2.10.0", "2.5.1", "2.5.10", "notes"])
 
     def owned_archive(self):
         """An archive as one built elsewhere: its folder and its program another user's, open to everyone."""
@@ -1032,7 +1082,7 @@ class AgentCopyTests(AgentTests):
         self.assertEqual([(p.stat().st_uid, stat_mode(p)) for p in (copy, copy.parent)], [(0, 0o700), (0, 0o700)])
         # (a copy another user owns there, however it came: not Talpy Den's)
         os.chown(copy, 1001, 1001)
-        self.assertIsNone(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.1")["copy"])
+        self.assertEqual(self.copies()["copies"], [])
 
     def test_an_archive_without_it(self):
         # (no opencode in it, or one that isn't an archive: nothing kept, the copy of before as it was)
@@ -1047,6 +1097,18 @@ class AgentCopyTests(AgentTests):
         self.assertEqual(r.returncode, 1)
         self.assertTrue((self.fake_home / self.COPY).is_file())
 
+    def test_an_archive_that_isnt_the_one_checked(self):
+        # (another's, or one cut short on its way: never unpacked, the copy of before as it was)
+        copy = self.fake_home / self.COPY
+        good, other = self.archive(), self.archive((("opencode", b"#!/bin/sh\necho another\n"),))
+        self.install(good)
+        for data in (other, good[:-20], b""):
+            r = self.install(data, checksum=hashlib.sha256(good).hexdigest())
+            self.assertEqual((r.returncode, r.stdout.decode()), (1, remote.AGENT_MARK + " Talpy Den couldn't install opencode "
+                             "on lab: what came there didn't match its checksum.\n"))
+            self.assertEqual(subprocess.run([str(copy)], capture_output=True, text=True).stdout, "opencode\n")
+            self.assertEqual([p.name for p in copy.parent.parent.iterdir()], ["2.5.1"])
+
     def test_a_folder_that_isnt_only_yours(self):
         elsewhere = self.fake_home / "elsewhere"
         elsewhere.mkdir()
@@ -1059,11 +1121,11 @@ class AgentCopyTests(AgentTests):
 
     def test_without_tar_or_gzip_there(self):
         # (tar -z runs gzip: without it, the same clear line, not tar's own)
-        for missing, there in (("tar", ("gzip", "mv")), ("gzip", ("tar", "mv"))):
+        for missing, there in (("tar", ("gzip", "mv", "sha256sum")), ("gzip", ("tar", "mv", "sha256sum")), ("sha256sum", ("tar", "gzip", "mv"))):
             self.have(*there)
             with contextlib.suppress(FileNotFoundError):
                 (self.tools / missing).unlink()
-            out = self.run_main("--agent-install", "lab", "2.5.1")
+            out = self.run_main("--agent-install", "lab", "2.5.1", hashlib.sha256(self.archive()).hexdigest())
             r = subprocess.run(out["argv"], input=self.archive(), capture_output=True, timeout=30)
             self.assertEqual((r.returncode, r.stdout.decode()), (1, remote.AGENT_MARK + f" The command {missing} wasn't found on "
                              "lab. Talpy Den needs it there to install opencode.\n"), missing)
@@ -1075,10 +1137,10 @@ class AgentCopyTests(AgentTests):
         copy = self.homes / "web" / self.COPY
         self.assertEqual((r.returncode, r.stdout.decode()), (0, f"{remote.AGENT_MARK} copy {copy}\n"), r.stderr)
         self.assertTrue(copy.is_file())
-        self.assertEqual(self.run_main("--agent-which", "docker:web", "opencode", "--copy", "opencode", "2.5.1"),
-                         {"found": {"opencode": None}, "copy": str(copy)})
+        self.assertEqual(self.run_main("--agent-which", "docker:web", "opencode", "--copy", "opencode"),
+                         {"found": {"opencode": None}, "copies": [str(copy)]})
         self.put({})
-        self.assertFalse(self.run_main("--agent-install", "docker:web", "2.5.1")["ok"])
+        self.assertFalse(self.run_main("--agent-install", "docker:web", "2.5.1", "a" * 64)["ok"])
 
 
 class AgentVersionTests(AgentTests):
@@ -1109,24 +1171,24 @@ class AgentVersionTests(AgentTests):
         return f"{int(s.st_mtime)}:{s.st_size}:{s.st_ino}"
 
     def ask(self, path, *more, ident="lab"):
-        return self.run_main("--agent-version", ident, str(path), *more, "--copy", "opencode", "2.5.1")
+        return self.run_main("--agent-version", ident, str(path), *more, "--copy", "opencode")
 
     def test_its_version_said(self):
         # (OpenCode 2.5.1's own words, colour off whatever the login's FORCE_COLOR says)
         os.environ["FAKE_REMOTE_ENV"] = "FORCE_COLOR=1"
         own = self.own("opencode v2.5.1\n")
-        self.assertEqual(self.ask(own), {"stamp": self.stamp(own), "said": "opencode v2.5.1", "copy": None})
+        self.assertEqual(self.ask(own), {"stamp": self.stamp(own), "said": "opencode v2.5.1", "copies": []})
         # (in the home folder, never a project's, with a project's OpenCode config off; asked nothing else)
         self.assertEqual(self.asked.read_text(), f"{self.fake_home}|1|1|--version\n")
         self.assertEqual([host for host, _command in self.calls()], ["lab"])  # (one sh there)
         # (Talpy Den's copy there said beside it)
         copy = self.installed(self.fake_home, str(Path(self.COPY).parent), "opencode")
-        self.assertEqual(self.ask(own)["copy"], str(copy))
+        self.assertEqual(self.ask(own)["copies"], [str(copy)])
 
     def test_not_asked_again_while_the_file_is_the_same(self):
         own = self.own()
         stamp = self.ask(own)["stamp"]
-        self.assertEqual(self.ask(own, "--stamp", stamp), {"stamp": stamp, "same": True, "copy": None})
+        self.assertEqual(self.ask(own, "--stamp", stamp), {"stamp": stamp, "same": True, "copies": []})
         self.assertEqual(len(self.asked.read_text().splitlines()), 1)
         # (a file changed since, an update: asked again)
         own = self.own("2.6.10")
@@ -1162,7 +1224,7 @@ class AgentVersionTests(AgentTests):
                                    (f"{mark} stamp 1", "", f"{mark} stamp 1"), ("Error: unknown option\n", "exit 1\n", "Error: unknown option")):
             own = self.own(prints, then)
             out = self.ask(own, "--stamp", "1:2:3")
-            self.assertEqual(out, {"stamp": self.stamp(own), "said": said, "copy": None}, prints)
+            self.assertEqual(out, {"stamp": self.stamp(own), "said": said, "copies": []}, prints)
 
     def test_one_that_doesnt_answer(self):
         own = self.own("", "exec sleep 30\n")
@@ -1174,10 +1236,10 @@ class AgentVersionTests(AgentTests):
 
     def test_a_file_that_isnt_there_or_cant_run(self):
         own = self.fake_home / self.OWN / "opencode"
-        self.assertEqual(self.ask(own), {"stamp": "", "copy": None})
+        self.assertEqual(self.ask(own), {"stamp": "", "copies": []})
         own = self.own()
         own.chmod(0o644)
-        self.assertEqual(self.ask(own), {"stamp": "", "copy": None})
+        self.assertEqual(self.ask(own), {"stamp": "", "copies": []})
         self.assertFalse(self.asked.exists())
 
     def test_odd_arguments_refused(self):
@@ -1205,7 +1267,7 @@ class AgentVersionTests(AgentTests):
         own.parent.mkdir(parents=True)
         own.write_text("#!/bin/sh\necho 2.5.1\n")
         own.chmod(0o755)
-        self.assertEqual(self.ask(own, ident="docker:web"), {"stamp": self.stamp(own), "said": "2.5.1", "copy": None})
+        self.assertEqual(self.ask(own, ident="docker:web"), {"stamp": self.stamp(own), "said": "2.5.1", "copies": []})
 
 
 class CopilotTests(AgentTests):

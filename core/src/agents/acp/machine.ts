@@ -128,8 +128,8 @@ const keyName = (n: string) => VAR_NAME.test(n) && !n.startsWith("td_") && !SHEL
 /** What a line has besides argv and its overrides: profileVars, an agent's own keys there by name (a host's and a
  * container's: remote.py's --agent-line reads them from ~/.profile there, never on a command line); secretEnv, a key
  * of Talpy Den's own (a model server's): here in the agent's environment, there on the line's input; config, a file
- * the agent reads there (OpenCode's config for a model server: the line writes it in ~/.cache/talpy-den, from its
- * input; here its caller writes it) */
+ * the agent reads there (OpenCode's config for a model server: the line writes it in
+ * ~/.local/state/talpy-den/agents, from its input; here its caller writes it) */
 export interface LineMore {
   profileVars?: readonly string[];
   secretEnv?: Readonly<Record<string, string>>;
@@ -137,8 +137,8 @@ export interface LineMore {
   config?: { name: string; text: string };
 }
 
-// A key's variable remote.py --stdin-env takes (its AGENT_STDIN_ENV), and a config file's name in ~/.cache/talpy-den
-// (its AGENT_CONFIG_PATH's)
+// A key's variable remote.py --stdin-env takes (its AGENT_STDIN_ENV), and a config file's name in
+// ~/.local/state/talpy-den/agents (its AGENT_CONFIG_PATH's)
 const KEY_NAME = /^[A-Z_][A-Z0-9_]*$/;
 const CONFIG_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const NOT_FOR_STDIN: readonly string[] = ["SSH_AUTH_SOCK", "DISPLAY", "XAUTHORITY"]; // (remote.py's AGENT_UNSET)
@@ -179,7 +179,7 @@ export async function runLine(
   const input = [...secret.map(([, v]) => v), ...(more.config ? [Buffer.from(more.config.text, "utf8").toString("base64")] : [])];
   const r = (await deps.backendJson(
     ["remote.py", "--agent-line", m.ident, commandLine(argv, env), ...vars, ...(ended.length ? ["--end", ...ended] : []),
-     ...(secret.length ? ["--stdin-env", secret[0][0]] : []), ...(more.config ? ["--config-file", `~/.cache/talpy-den/${more.config.name}`] : [])],
+     ...(secret.length ? ["--stdin-env", secret[0][0]] : []), ...(more.config ? ["--config-file", `~/.local/state/talpy-den/agents/${more.config.name}`] : [])],
     AGENT_LINE_MS,
   )) as Answer;
   const line: unknown = r?.argv;

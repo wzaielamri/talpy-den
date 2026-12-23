@@ -1,5 +1,6 @@
 // Install Talpy Den's Copy (Settings → Agents, after your yes): Talpy Den's own copy of it, for your model servers' agents on a
-// machine where you have no OpenCode of your own (find.ts: never the agent OpenCode's). The archive is the registry
+// machine where you have no OpenCode of your own (find.ts: never the agent OpenCode's). An install over an older copy
+// is its update: the older versions' folders go once the new one is in place. The archive is the registry
 // snapshot's for the machine's platform (registry.json: OpenCode's release on GitHub, its sha256), nothing else.
 // - The machine's platform: here its machine (uname -m's) and C library (glibc, or musl where Node's has no glibc and a
 //   /lib/ld-musl-* is there); there remote.py --agent-platform's (uname -m; ldd --version says musl, or a
@@ -9,14 +10,16 @@
 //   STALL_MS without a byte at most. Into $XDG_CACHE_HOME/talpy-den/downloads (0700), a file made new (0600) under a
 //   name of its own (another install at the same time has another), removed once it's unpacked, or as soon as anything
 //   fails; one a core left as it ended midway, by the next install as it starts (sweepLeft).
-// - Its sha256 checked against the snapshot's: one that doesn't match is removed ("The download didn't match its
-//   checksum."), never unpacked. It's opened once: what's checked, unpacked or sent is read from that one handle.
+// - Its sha256 checked against the snapshot's, of the very bytes that are unpacked: hashed as they're read (another
+//   program given your ~/.cache could write to the file meanwhile), the copy put in place only once the sum matches.
+//   One that doesn't is removed ("The download didn't match its checksum."), and what was unpacked of it too.
 // - Its members checked as it's unpacked (TarReader): plain files and folders only (no link, device, FIFO or other
 //   kind), each a relative path without "..", ENTRIES_MAX of them, UNPACKED_MAX bytes in all; an opencode file at its
 //   top. Here they're written into a new folder beside the copy's (0700, files 0600, or 0700 where they run), which
 //   then takes the version's place: ~/.local/share/talpy-den/agents/opencode/<version>/opencode. There the archive is
-//   checked here first, then goes whole on the input of remote.py --agent-install's line, which unpacks it the same
-//   way there (a folder of its own, each folder on the way yours and not a link, 0700).
+//   checked here first (its sum and its members), then goes whole on the input of remote.py --agent-install's line,
+//   which keeps it in a new folder there, checks that sum again of what came, and unpacks it the same way (each folder
+//   on the way yours and not a link, 0700).
 // - The log says only that it was installed, and where (this computer, or the host's name).
 
 import { spawn } from "node:child_process";
@@ -34,6 +37,7 @@ import { hostLabel, hostWhere } from "../../shared/model";
 import { xdgDir } from "../../settings";
 import { COPY_DIR, copyPath, forgetFound, OPENCODE_VERSION } from "./find";
 import { AGENT_MARK, homeOf, type Machine, type MachineDeps } from "./machine";
+import { versionOrder } from "./opencode";
 import { KILL_AFTER_MS } from "./process";
 import { registryAgent, type Distribution } from "./registry";
 
@@ -94,13 +98,13 @@ export async function installOpenCode(m: Machine, deps: InstallDeps): Promise<{ 
       return { ok: false, message: error instanceof DownloadError ? `OpenCode couldn't be downloaded. ${error.message}`
         : `OpenCode couldn't be downloaded: ${error instanceof Error ? error.message : String(error)}` };
     }
-    // (opened once, not a link: what's checked is what's unpacked or sent, whatever happens to the name meanwhile)
+    // (opened once, not a link: whatever happens to the name meanwhile)
     archive = await open(file, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
     if (!(await archive.stat()).isFile()) throw new Error("The download isn't a file.");
     const opened = archive;
     const read = () => opened.createReadStream({ start: 0, autoClose: false, emitClose: false });
-    if ((await sha256Of(read())) !== entry.sha256.toLowerCase()) return { ok: false, message: MISMATCH };
-    const path = m.kind === "here" ? await unpackHere(read, homeOf(deps.env)) : await unpackThere(m.ident, read, deps);
+    const sum = entry.sha256.toLowerCase();
+    const path = m.kind === "here" ? await unpackHere(read, sum, homeOf(deps.env)) : await unpackThere(m.ident, read, sum, deps);
     forgetFound(m);
     deps.log(`OpenCode ${OPENCODE_VERSION} installed on ${m.kind === "here" ? "this computer" : m.ident}`);
     return { ok: true, path };
@@ -160,7 +164,7 @@ async function sha256Of(from: Readable): Promise<string> {
 
 // Here: the archive unpacked into a new folder beside the version's (each folder on the way yours, not a link), which
 // then takes its place
-async function unpackHere(read: ArchiveRead, home: string): Promise<string> {
+async function unpackHere(read: ArchiveRead, sum: string, home: string): Promise<string> {
   let dir = home;
   for (const part of COPY_DIR) {
     dir = join(dir, part);
@@ -175,7 +179,7 @@ async function unpackHere(read: ArchiveRead, home: string): Promise<string> {
   const temp = join(dir, `.install-${process.pid}-${randomBytes(6).toString("hex")}`);
   await mkdir(temp, { mode: 0o700 });
   try {
-    const found = await unpack(read(), temp);
+    const found = await unpack(read, sum, temp);
     if (!found.has("opencode")) throw new Error("The archive has no opencode in it.");
     await chmod(join(temp, "opencode"), 0o700); // (it runs, whatever mode the archive gave it: as remote.py's chmod there)
     const version = join(dir, OPENCODE_VERSION);
@@ -188,6 +192,7 @@ async function unpackHere(read: ArchiveRead, home: string): Promise<string> {
       if ((code !== "ENOTEMPTY" && code !== "EEXIST") || !(await lstat(join(version, "opencode")).then((s) => s.isFile(), () => false))) throw error;
       await rm(temp, { recursive: true, force: true });
     }
+    await removeOlder(dir);
     return copyPath(home);
   } catch (error) {
     await rm(temp, { recursive: true, force: true });
@@ -195,26 +200,44 @@ async function unpackHere(read: ArchiveRead, home: string): Promise<string> {
   }
 }
 
-// The archive's members checked, and written under dir (to: null, only checked): the regular files' names
-async function unpack(from: Readable, to: string | null): Promise<Set<string>> {
+// The copies of older versions here gone, once this one is in place (one that's newer, another Talpy Den's, stays)
+async function removeOlder(dir: string): Promise<void> {
+  for (const name of await readdir(dir).catch(() => [] as string[])) {
+    if (/^[0-9]/.test(name) && versionOrder(name, OPENCODE_VERSION) < 0) await rm(join(dir, name), { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+// The archive's members checked, and written under dir (to: null, only checked), its bytes hashed as they're read: the
+// regular files' names, once they were the bytes whose sha256 is sum (else MISMATCH: nothing of it is to be used)
+async function unpack(read: ArchiveRead, sum: string, to: string | null): Promise<Set<string>> {
   const reader = new TarReader(to);
+  const hash = createHash("sha256");
   try {
-    await pipeline(from, createGunzip(), reader);
+    await pipeline(read(), async function* (from: AsyncIterable<Buffer>) {
+      for await (const part of from) {
+        hash.update(part);
+        yield part;
+      }
+    }, createGunzip(), reader);
   } catch (error) {
     // (a read or gunzip error ends the pipeline at once, a write of the reader's still under way: it stops at its next
     // step, and its file is closed once it has, before the folder it writes in is removed)
     await reader.settled();
     await reader.closeOpen().catch(() => undefined);
+    // (a download that came damaged: its sum says so, whatever stopped the unpacking)
+    if ((await sha256Of(read()).catch(() => sum)) !== sum) throw new Error(MISMATCH);
     throw error instanceof TarError ? error : new Error("The archive couldn't be unpacked.");
   }
+  if (hash.digest("hex") !== sum) throw new Error(MISMATCH);
   return reader.files;
 }
 
-// There: the archive checked here, then unpacked there by remote.py --agent-install's line, on its input
-async function unpackThere(ident: string, read: ArchiveRead, deps: InstallDeps): Promise<string> {
-  const found = await unpack(read(), null);
+// There: the archive checked here, then unpacked there by remote.py --agent-install's line, on its input, once that line
+// found the same sum in what came
+async function unpackThere(ident: string, read: ArchiveRead, sum: string, deps: InstallDeps): Promise<string> {
+  const found = await unpack(read, sum, null);
   if (!found.has("opencode")) throw new Error("The archive has no opencode in it.");
-  const r = (await deps.backendJson(["remote.py", "--agent-install", ident, OPENCODE_VERSION], PLATFORM_MS)) as Record<string, unknown> | null;
+  const r = (await deps.backendJson(["remote.py", "--agent-install", ident, OPENCODE_VERSION, sum], PLATFORM_MS)) as Record<string, unknown> | null;
   const argv = r?.argv;
   if (!Array.isArray(argv) || !argv.length || !argv.every((w) => typeof w === "string")) {
     const said = r?.message || r?.error;

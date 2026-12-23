@@ -13,12 +13,11 @@
 // start. New chat offers your model servers wherever your own OpenCode is found, whatever was kept: a start decides.
 
 import { execFile } from "node:child_process";
-import { constants } from "node:fs";
-import { access, lstat, mkdir, stat } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { hostWhere } from "../../shared/model";
 import type { OwnOpenCode } from "../../shared/types";
-import { COPY_DIR, copyPath, isCopyOn, keepOwn, ownKeptAt, ownStampKept, OPENCODE_VERSION } from "./find";
-import { answerError, homeOf, HERE, runLine, type Machine, type MachineDeps } from "./machine";
+import { copyHere, copyThere, isCopyOn, keepOwn, ownKeptAt, ownStampKept } from "./find";
+import { answerError, HERE, runLine, type Machine, type MachineDeps } from "./machine";
 import { NO_PROJECT_CONFIG, ownOpenCode, ownRefusal, ServerRunError, versionIn } from "./opencode";
 
 export const VERSION_MS = 5000;
@@ -37,7 +36,8 @@ export interface OpenCodeDeps extends MachineDeps {
  * when it's Talpy Den's copy, or your own at a version that may run it (why: ""); else Talpy Den's copy there, and why
  * your own isn't used (ownOpenCode's words). Neither: a ServerRunError saying so (ownRefusal) */
 export async function openCodeFor(m: Machine, path: string, deps: OpenCodeDeps): Promise<{ path: string; why: string }> {
-  if (isCopyOn(m, path, deps.env)) return { path, why: "" };
+  // (here the copy that's there now: another window's update may have put a newer one in its place since it was found)
+  if (isCopyOn(m, path, deps.env)) return { path: (m.kind === "here" ? await copyHere(deps.env) : "") || path, why: "" };
   const { checked, copy } = m.kind === "here" ? await checkHere(path, deps) : await checkThere(m, path, deps);
   if (checked.usable) return { path, why: "" };
   if (copy) return { path: copy, why: checked.why };
@@ -58,8 +58,7 @@ async function checkHere(path: string, deps: OpenCodeDeps): Promise<{ checked: O
     keepOwn(HERE, path, checked.version ? stamp : "", checked);
   }
   if (checked.usable) return { checked, copy: "" };
-  const copy = copyPath(homeOf(deps.env));
-  return { checked, copy: (await runnableFile(copy)) ? copy : "" };
+  return { checked, copy: await copyHere(deps.env) };
 }
 
 function versionHere(path: string, env: NodeJS.ProcessEnv, cwd: string): Promise<string> {
@@ -69,23 +68,13 @@ function versionHere(path: string, env: NodeJS.ProcessEnv, cwd: string): Promise
   });
 }
 
-async function runnableFile(path: string): Promise<boolean> {
-  try {
-    await access(path, constants.X_OK);
-    const s = await lstat(path);
-    return s.isFile();
-  } catch {
-    return false;
-  }
-}
-
 // There: remote.py --agent-version's line (one): the file's stamp, its version unless the stamp kept is still the
 // file's, and Talpy Den's copy there. An answer "the same" with nothing kept any more (forgotten meanwhile: the Agents
 // page's Refresh) is asked again without a stamp. No answer: a ServerRunError saying why
 async function checkThere(m: Extract<Machine, { kind: "remote" }>, path: string, deps: OpenCodeDeps): Promise<{ checked: OwnOpenCode; copy: string }> {
   const ask = async (known: string) => {
     const r = (await deps.backendJson(["remote.py", "--agent-version", m.ident, path, ...(known ? ["--stamp", known] : []),
-      ...(OPENCODE_VERSION ? ["--copy", "opencode", OPENCODE_VERSION] : [])], THERE_MS).catch(() => null)) as Record<string, unknown> | null;
+      "--copy", "opencode"], THERE_MS).catch(() => null)) as Record<string, unknown> | null;
     if (typeof r?.stamp !== "string") throw new ServerRunError(answerError(r, m.ident));
     const stamp = STAMP.test(r.stamp) ? r.stamp : "";
     return { r, stamp, kept: r.same === true ? ownKeptAt(m, path, stamp) : undefined };
@@ -97,7 +86,5 @@ async function checkThere(m: Extract<Machine, { kind: "remote" }>, path: string,
     checked = ownOpenCode(versionIn(typeof r.said === "string" ? r.said : ""));
     keepOwn(m, path, checked.version ? stamp : "", checked);
   }
-  const tail = `/${[...COPY_DIR, OPENCODE_VERSION, "opencode"].join("/")}`;
-  const copy = typeof r.copy === "string" && r.copy.startsWith("/") && r.copy.endsWith(tail) && !/[\0-\x1f]/.test(r.copy) ? r.copy : "";
-  return { checked, copy };
+  return { checked, copy: copyThere(r.copies) };
 }

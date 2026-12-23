@@ -34,26 +34,29 @@ import { join } from "node:path";
 import { acpId, agentKeyOf, CLAUDE_CODE, type AcpAgentId, type AgentId } from "../agents";
 import { stripJsonc } from "../app/importSettings";
 import { problemWith, specOf } from "../app/schema";
+import { settingsPath } from "../app/settingsFile";
 import type { HostServices } from "../host";
 import { AGENT_KEY, settingsOf } from "../settings";
 import { type AgentOptions, CLAUDE_OPTIONS, listOf, OPTION_KINDS, type OptionKind } from "../shared/agentOptions";
 import { agentUsageOf, containerOf, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import type { AccountsOn, AgentAct, AgentRow, HostMessage, LocalAddresses, OpenCodeThere, ServerRow, ViewState, WebviewMessage } from "../shared/types";
 import { Consent, CONSENT_FILE } from "./acp/consent";
-import { askFirst, askWhy, COPY_ID, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
+import { askFirst, askWhy, COPY_ID, copyVersion, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
 import type { AcpHost } from "./acp/host";
 import { downloadWith, installOpenCode } from "./acp/install";
-import { NO_KEY_FOUND, secretToolKeyring, type Keyring } from "./acp/keyring";
+import { KEYRING_GONE, NO_KEY_FOUND, secretToolKeyring, type Keyring } from "./acp/keyring";
 import { machineOf, type Machine } from "./acp/machine";
 import { installCommandOf, installPageOf } from "./acp/installs";
-import { removeConfig, serverAgentId, serverAgentName } from "./acp/opencode";
-import { KeptOptions } from "./acp/options";
+import { earlierIds, noteMoved } from "./acp/movedServers";
+import { removeConfig, serverAgentId, serverAgentName, versionOrder } from "./acp/opencode";
+import { KeptOptions, withOllama } from "./acp/options";
 import { vsCodeDataFolders } from "./acp/vscodeCopilot";
 import { FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
 import { stateDirOf } from "./acp/recordsPath";
 import { checkUrl, fetchJsonWith, findLocalServers, isLoopback, listModels, LOCAL_NAMES, serverId, serversOf, type FetchJson, type LocalKind, type ModelServer } from "./acp/servers";
 import { moveChoices, setAdded, setDefaultAgent, setStarred, setStartsWith } from "./choices";
 import { helperEnv } from "./claudeCode/backend";
+import { nameServerAgents } from "./info";
 
 export type AgentsAsk = Extract<WebviewMessage, { type: "agentsPage" }>;
 export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
@@ -73,6 +76,13 @@ const CHOICE_MAX = 1024; // (a model's, an effort's or a mode's value)
 const ACCOUNT = /^\.claude[^/\0\r\n]{0,250}$/; // (a Claude account's folder in the home folder)
 const LOCAL_KINDS = Object.keys(LOCAL_NAMES) as LocalKind[];
 const REFUSED = "That request isn't valid.";
+const GOOSE = "goose"; // (its chats here can run on the local Ollama's models)
+
+// (a server's name as two are compared: "Work models" and "work  Models" read alike)
+const plainName = (name: string) => name.replace(/\s+/g, "").toLowerCase();
+
+// What an edit that's done has to say all the same (a key left where it was)
+interface Note { note: string }
 
 // What the section needs of the window's session: its settings and dialogs (host), the hosts and containers shown
 // (state), remote.py (backendJson: a search there), the agents' environment and state folder, the agents' host
@@ -191,7 +201,7 @@ export class AgentsPage {
   private editing = false;
   private asking = false; // (the running edit's question waits for your answer)
   private editTold?: (told: ServersTold) => void; // (the page the running edit tells)
-  private offered?: KeptOptions;
+  private keptOptions?: KeptOptions;
 
   constructor(private readonly p: AgentsPagePorts) {}
 
@@ -218,13 +228,14 @@ export class AgentsPage {
   // The section's agents on host as it tells them, with what an act came to (said) and the agent it was on (saidOn)
   private agentsTold(host: string | null, said?: string, saidOn?: string): AgentsTold {
     const machine = host ?? "";
-    const problem = this.problems.get(machine);
+    const away = this.away(host);
+    const problem = away || this.problems.get(machine);
     const settings = settingsOf(this.p.host);
     return {
-      type: "agentsPage", host, on: this.on(), agents: this.rowsOn(machine), newChatAgent: settings.newChatAgent(),
+      type: "agentsPage", host, on: this.on(host), agents: host === null || this.hostShown(host) ? this.rowsOn(machine, !!away) : [], newChatAgent: settings.newChatAgent(),
       claude: { starts: settings.startsWith(CLAUDE_CODE.id), starred: settings.starredModels(CLAUDE_CODE.id), install: installCommandOf(CLAUDE_CODE.id)!.command },
       servers: settings.modelServers().map((s) => ({ key: agentKeyOf(serverAgentId(s.id)), name: serverAgentName(s) })),
-      checking: this.searching.has(machine),
+      checking: !away && this.searching.has(machine),
       busy: this.acting.get(machine) ?? null, registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED },
       ...(said ? { said, ...(saidOn ? { saidOn } : {}) } : {}), ...(problem ? { problem } : {}), opencode: this.openCodeOn(machine),
     };
@@ -233,9 +244,8 @@ export class AgentsPage {
   private async agentsPage(ask: AgentsAsk, tell: (told: AgentsTold | ServersTold) => void): Promise<void> {
     const machine = ask.host ?? "";
     const answer = (said?: string) => this.agentsTold(ask.host, said);
-    if (ask.host !== null && !this.on().some((o) => o.host === ask.host)) {
-      return tell({ ...answer(), agents: [], checking: false, problem: `${hostLabel(ask.host)} isn't one of the hosts shown now.` });
-    }
+    // (what's set for every machine is set whichever one is picked; the rest needs the machine: the answer says why not)
+    if (!["default", "startsWith", "star", "add", "remove"].includes(ask.act) && this.away(ask.host)) return tell(answer());
     if (ask.act === "load" || ask.act === "refresh") {
       if (ask.act === "refresh" && !this.searching.has(machine)) {
         // (what a start read of your own OpenCode's version there too: the next start reads it again)
@@ -274,11 +284,24 @@ export class AgentsPage {
     tell(this.agentsTold(ask.host, said, act.agent));
   }
 
-  // The machines "On:" offers: this computer, then each host and container shown that answered
-  private on(): AccountsOn[] {
+  private hostShown(host: string) {
+    return this.p.state().hosts.find((h) => h.name === host);
+  }
+
+  // Why nothing can be done on host now: it isn't shown, or didn't answer its last check ("": it did, or this computer)
+  private away(host: string | null): string {
+    if (host === null) return "";
+    const h = this.hostShown(host);
+    return !h ? `${hostLabel(host)} isn't one of the hosts shown now.` : h.error ? `${hostLabel(host)} didn't answer its last check.`
+      : h.result ? "" : `${hostLabel(host)} hasn't answered yet.`;
+  }
+
+  // The machines "On:" offers: this computer, then each host and container shown that answered; picked: the one the page
+  // is on, which stays in the list while it doesn't answer
+  private on(picked: string | null = null): AccountsOn[] {
     return [
       { host: null, label: "This computer", container: false },
-      ...this.p.state().hosts.filter((h) => h.result && !h.error).map((h) => ({ host: h.name, label: hostLabel(h.name), container: !!containerOf(h.name) })),
+      ...this.p.state().hosts.filter((h) => (h.result && !h.error) || h.name === picked).map((h) => ({ host: h.name, label: hostLabel(h.name), container: !!containerOf(h.name) })),
     ];
   }
 
@@ -302,12 +325,12 @@ export class AgentsPage {
   }
 
   // Each agent of the registry as the section lists it on the machine, from what was last found there; none ready while
-  // its last search failed, as New chat then offers none there
-  private rowsOn(machine: string): AgentRow[] {
+  // its last search failed or it doesn't answer (away), as New chat then offers none there
+  private rowsOn(machine: string, away: boolean): AgentRow[] {
     const m = machineOf(machine);
     const all = registryAgents();
     const found = this.foundOn(machine);
-    const failed = this.problems.has(machine);
+    const failed = away || this.problems.has(machine);
     const settings = settingsOf(this.p.host);
     const choices = settings.agents();
     const custom = machine ? {} : settings.agentCommands();
@@ -340,7 +363,7 @@ export class AgentsPage {
         signedIn: acp?.authState(m, acpId(a.id)).signedIn ?? null,
         ...(acp?.canSignOut?.(m, acpId(a.id)) ? { signOut: true as const } : {}),
         ready,
-        ...(added ? { options: this.options().of(machine, acpId(a.id), kept), starts: settings.startsWith(a.id), starred: settings.starredModels(a.id) } : {}),
+        ...(added ? { options: this.offered(a.id, machine, kept), starts: settings.startsWith(a.id), starred: settings.starredModels(a.id) } : {}),
         ...(usage ? { usage } : {}),
       };
     });
@@ -348,18 +371,38 @@ export class AgentsPage {
 
   /** What an agent (by its settings' key) last said its chats can start with, on this computer */
   optionsOf(key: string): AgentOptions {
-    return this.options().of("", agentOf(key) as AcpAgentId);
+    return this.offered(key, "");
+  }
+
+  // The same on a machine: goose's on this computer with the models of its Ollama, as last found at its address
+  private offered(key: string, machine: string, kept?: ReturnType<KeptOptions["all"]>): AgentOptions {
+    const own = this.options().of(machine, agentOf(key) as AcpAgentId, kept);
+    if (key !== GOOSE || machine) return own;
+    const settings = settingsOf(this.p.host);
+    return withOllama(own, this.ollama(), [settings.startsWith(key).model, ...settings.starredModels(key)]);
+  }
+
+  private ollama(): string[] | null {
+    return this.local.find((s) => s.local === "ollama")?.models ?? null;
+  }
+
+  /** The local Ollama alone asked for its models, where goose is added (VS Code's Agents…: no server's key looked up) */
+  async askOllama(): Promise<void> {
+    const settings = settingsOf(this.p.host);
+    if (!settings.agents()[GOOSE] || this.reading) return this.reading?.catch(() => undefined);
+    const [found] = await findLocalServers({ ...settings.localModels(), lmstudio: "", llamacpp: "" }, this.p.fetchJson()).catch(() => []);
+    this.local = [...(found ? [this.shown(found, "none", found.models, "", found.left)] : []), ...this.local.filter((s) => s.local !== "ollama")];
   }
 
   private options(): KeptOptions {
-    return (this.offered ??= new KeptOptions(this.p.stateDir(), (m) => this.p.log?.(m)));
+    return (this.keptOptions ??= new KeptOptions(this.p.stateDir(), (m) => this.p.log?.(m)));
   }
 
   // The agent New chat starts with, what an agent's new chats start with (one of its choices there, its own default, or
   // the one it's set to), a model of its starred
   private async choose(ask: Extract<AgentsAsk, { act: "default" | "startsWith" | "star" }>, machine: string): Promise<void> {
     const settings = settingsOf(this.p.host);
-    const offers = (): AgentOptions => (ask.key === CLAUDE_CODE.id ? CLAUDE_OPTIONS : this.options().of(machine, agentOf(ask.key) as AcpAgentId));
+    const offers = (): AgentOptions => (ask.key === CLAUDE_CODE.id ? CLAUDE_OPTIONS : this.offered(ask.key, machine));
     if (ask.act === "default") return setDefaultAgent(this.p.host, ask.key);
     if (ask.act === "star") {
       const known = offers().models.some((c) => c.value === ask.model) || settings.starredModels(ask.key).includes(ask.model);
@@ -381,7 +424,10 @@ export class AgentsPage {
       case "add":
       case "remove":
         await setAdded(this.p.host, a.id, ask.act === "add");
-        if (ask.act === "remove") await moveChoices(this.p.host, a.id);
+        if (ask.act === "remove") {
+          await moveChoices(this.p.host, a.id);
+          this.options().forget([acpId(a.id)]);
+        }
         return "";
       case "allow": {
         const pkg = packageLaunches(a)[0];
@@ -494,7 +540,8 @@ export class AgentsPage {
   }
 
   // OpenCode for your model servers there, as last found: your own (the agent OpenCode's command), and its version as
-  // a chat's start there last checked it (none before: it's never run for the page); Talpy Den's copy
+  // a chat's start there last checked it (none before: it's never run for the page); Talpy Den's copy, and whether
+  // it's older than the one an install puts there now
   private openCodeOn(machine: string): OpenCodeThere {
     const found = this.foundOn(machine);
     const pathOf = (id: string) => showControls(found.find((f) => f.agentId === id)?.path ?? "");
@@ -502,10 +549,16 @@ export class AgentsPage {
     const checked = own && ownKept(machineOf(machine), own.path);
     const said = this.installed.get(machine);
     return { own: pathOf("opencode"), copy: pathOf(COPY_ID), installing: this.installing.has(machine), ...(said ? { said } : {}),
-             ...(checked ? { checked: { ...checked } } : {}) };
+             ...(checked ? { checked: { ...checked } } : {}), ...(this.olderCopy(machine) ? { update: true as const } : {}) };
   }
 
-  // Install Talpy Den's Copy on the machine shown: asked first (where it comes from, where it goes), then installed (one at a
+  // The version of Talpy Den's copy there when it's older than the one an install puts there now, else ""
+  private olderCopy(machine: string): string {
+    const version = copyVersion(this.foundOn(machine).find((f) => f.agentId === COPY_ID)?.path ?? "");
+    return versionOrder(version, OPENCODE_VERSION) < 0 ? version : "";
+  }
+
+  // Install Talpy Den's Copy on the machine shown (or Update, over an older one): asked first (where it comes from, where it goes), then installed (one at a
   // time there: an ask while it runs, or while it's asked about, is told the one running), then the machine searched
   // again, its copy found
   private async install(host: string | null, tell: (told: AgentsTold) => void): Promise<void> {
@@ -515,13 +568,15 @@ export class AgentsPage {
     let asked = false;
     try {
       const where = machine ? hostWhere(machine) : "on this computer";
-      const sure = await this.p.host.message("info", `Install Talpy Den's copy of OpenCode ${where}?`, {
+      const older = this.olderCopy(machine);
+      const act = older ? "Update" : "Install";
+      const sure = await this.p.host.message("info", `${act} Talpy Den's copy of OpenCode ${where}?`, {
         modal: true,
         detail: `Talpy Den downloads OpenCode ${OPENCODE_VERSION} ${machine ? "to this computer " : ""}from its release on GitHub, checks it against the checksum Talpy Den has for it, and ` +
-          `puts it in ~/.local/share/talpy-den/agents/opencode${machine ? ` ${where}` : ""}. Only your model servers' chats use it, where your own OpenCode isn't installed, ` +
+          `puts it in ~/.local/share/talpy-den/agents/opencode${machine ? ` ${where}` : ""}${older ? `, in place of ${older}` : ""}. Only your model servers' chats use it, where your own OpenCode isn't installed, ` +
           `or isn't version ${OPENCODE_FLOOR} or later (before ${OPENCODE_BEFORE.replace(/\.0$/, "")}). The agent OpenCode in New chat needs an install of its own.`,
-      }, "Install");
-      if (sure !== "Install") return;
+      }, act);
+      if (sure !== act) return;
       asked = true;
       this.installed.delete(machine);
       tell(this.agentsTold(host));
@@ -564,8 +619,9 @@ export class AgentsPage {
 
   // ---------------------------------------------------------------- the model servers
 
-  // The model servers as the section tells them, with what an edit came to (said)
-  private serversTold(said?: string): ServersTold {
+  // The model servers as the section tells them, with what an edit came to (said; a Note: done all the same)
+  private serversTold(came: string | Note = ""): ServersTold {
+    const said = typeof came === "string" ? came : came.note;
     const settings = settingsOf(this.p.host);
     const kept = this.options().all();
     const servers = this.servers.map((s) => (s.agent
@@ -573,21 +629,28 @@ export class AgentsPage {
     return {
       type: "agentServers", servers, local: this.local, addresses: settingsOf(this.p.host).localModels(), keyring: this.keyringThere,
       checking: !!this.reading, busy: this.editing, ...(this.asking ? { asking: true } : {}), kept: this.kept, orphans: this.orphans, ...(said ? { said } : {}),
+      ...(typeof came === "string" ? {} : { ok: true as const }),
     };
   }
 
   private async serversPage(ask: ServersAsk, tell: (told: AgentsTold | ServersTold) => void): Promise<void> {
-    const answer = (said?: string) => this.serversTold(said);
+    const answer = (said?: string | Note) => this.serversTold(said);
+    // (goose's list here has the local Ollama's models: told again once they're others)
+    const was = this.ollama()?.join("\n");
+    const goose = () => {
+      if (this.found.has("") && this.ollama()?.join("\n") !== was && settingsOf(this.p.host).agents()[GOOSE]) tell(this.agentsTold(null));
+    };
     if (ask.act === "load" || ask.act === "refresh") {
       const reading = this.read();
       tell(answer());
       await reading;
+      goose();
       return tell(answer());
     }
     if (this.editing) return tell(answer()); // (one edit at a time: told the one running)
     this.editing = true;
     this.editTold = tell;
-    let said = "";
+    let said: string | Note = "";
     try {
       tell(answer());
       said = await this.edit(ask as Exclude<ServersAsk, { act: "load" | "refresh" }>);
@@ -603,6 +666,7 @@ export class AgentsPage {
     const reading = this.read(true);
     tell(answer(said));
     await reading;
+    goose();
     tell(answer(said));
   }
 
@@ -658,7 +722,8 @@ export class AgentsPage {
       // (listed anew meanwhile: what was asked of those listed still)
       const got = new Map(servers.map((s) => [s.id, s]));
       this.servers = this.servers.map((s) => ({ ...s, ...got.get(s.id), name: s.name }));
-      for (const s of servers) if (s.agent && s.models?.length) this.options().noteModels(agentOf(s.agent) as AcpAgentId, s.models);
+      const listed = settingsOf(this.p.host).modelServers(); // (one removed meanwhile: nothing of it kept)
+      for (const s of servers) if (s.agent && s.models?.length && listed.some((x) => x.id === s.id)) this.options().noteModels(agentOf(s.agent) as AcpAgentId, s.models);
       this.local = local.map((s) => this.shown(s, "none", s.models, "", s.left));
     })().then(() => {
       this.reading = undefined;
@@ -694,8 +759,9 @@ export class AgentsPage {
     }
   }
 
-  // An edit of your servers (or of where the local ones answer): what it came to, in a sentence
-  private async edit(ask: Exclude<ServersAsk, { act: "load" | "refresh" }>): Promise<string> {
+  // An edit of your servers (or of where the local ones answer): why it wasn't done, in a sentence; "" done; a Note:
+  // done, with something to say of it
+  private async edit(ask: Exclude<ServersAsk, { act: "load" | "refresh" }>): Promise<string | Note> {
     const keyring = this.p.keyring();
     if (ask.act === "local") return this.localAddresses(ask.local);
     if (ask.act === "sweep") return this.sweep(keyring);
@@ -704,21 +770,26 @@ export class AgentsPage {
       const s = mine.find((x) => x.id === ask.id);
       if (!s) return "That server isn't listed any more.";
       const name = shortLine(s.name, NAME_MAX) || s.url;
+      const other = await this.listedElsewhere(s.id);
+      const reached = await keyring.available().catch(() => true);
       const sure = await this.question("warning", `Remove ${name}?`,
-        "It's taken off the list, and any key it has is deleted from the desktop keyring. This can't be undone.", "Remove");
+        !reached ? "It's taken off the list. Any key it has stays: the desktop keyring can't be reached."
+          : other ? `It's taken off the list. Any key it has stays in the desktop keyring: ${other} lists this server too, with the same key.`
+          : "It's taken off the list, and any key it has is deleted from the desktop keyring. This can't be undone.", "Remove");
       if (sure !== "Remove") return "";
-      let removed: boolean;
+      let removed = !!other;
       try {
-        removed = await keyring.clear(s.id);
+        if (!other && reached) removed = await keyring.clear(s.id);
       } catch (e) {
         return `${e instanceof Error ? e.message : String(e)} ${name} is kept.`;
       }
       await this.writeServers((items) => items.filter((item) => itemId(item) !== s.id));
       await moveChoices(this.p.host, agentKeyOf(serverAgentId(s.id)));
       // (its agent's processes hold its key: they end once nothing at work uses them)
-      this.p.agentsIfMade()?.retireServer(s.id);
+      this.retire(s.id);
       await removeConfig(this.p.stateDir(), s.id).catch(() => undefined);
-      return removed ? "" : `${name} is removed. ${NO_KEY_FOUND}`;
+      if (!other) this.options().forget([s.id, ...earlierIds(this.p.stateDir(), s.id)].map(serverAgentId));
+      return removed ? "" : { note: `${name} is removed. ${reached ? NO_KEY_FOUND : `Any key it has is still in the keyring. ${KEYRING_GONE}`}` };
     }
     if (ask.act === "edit" && ask.key === "") return this.removeKey(keyring, mine, ask.id);
     const name = ask.name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
@@ -726,8 +797,12 @@ export class AgentsPage {
     if (!checked.ok) return checked.message;
     const id = serverId(checked.url);
     const label = name || new URL(checked.url).host;
+    // (every list names a server by its name alone)
+    const alike = mine.find((x) => x.id !== (ask.act === "edit" ? ask.id : "") && plainName(x.name) === plainName(label));
+    const taken = alike ? `There's a server called ${shortLine(alike.name, NAME_MAX)} already.` : "";
     if (ask.act === "add") {
       if (mine.some((x) => x.id === id)) return "That server is listed already.";
+      if (taken) return taken;
       if (ask.key) await keyring.store(id, label, ask.key);
       try {
         await this.writeServers((items) => [...items, { name: label, url: checked.url }]);
@@ -741,8 +816,11 @@ export class AgentsPage {
     if (!was) return "That server isn't listed any more.";
     const moved = id !== was.id;
     if (moved && mine.some((x) => x.id === id)) return "That address is listed already.";
-    // (the key it has, read before anything changes: it moves with a new address)
-    const had = moved && ask.key === null ? await keyring.lookup(was.id) : null;
+    if (taken && plainName(label) !== plainName(was.name)) return taken; // (two alike in the settings file: each can still be edited)
+    // (the key it has, read before anything changes: it moves with a new address; shownKey: as the page last read it)
+    const shownKey = this.servers.find((x) => x.id === was.id)?.key;
+    const reached = await keyring.available().catch(() => true); // (not there at all: a server without a key moves all the same)
+    const had = moved && ask.key === null && reached ? await keyring.lookup(was.id) : null;
     // The setting first, then the key: a write that fails leaves the key where the server listed finds it; a key that
     // isn't kept at the new address puts the server back where its key is
     await this.writeServers((items) => items.map((item) => (itemId(item) === was.id ? { name: label, url: checked.url } : item)));
@@ -753,19 +831,42 @@ export class AgentsPage {
       if (moved) await this.writeServers((items) => items.map((item) => (itemId(item) === id ? { name: was.name, url: was.url } : item))).catch(() => undefined);
       throw e;
     }
-    if (moved) await moveChoices(this.p.host, agentKeyOf(serverAgentId(was.id)), agentKeyOf(serverAgentId(id)));
+    let left = "";
+    if (moved) {
+      await moveChoices(this.p.host, agentKeyOf(serverAgentId(was.id)), agentKeyOf(serverAgentId(id)));
+      // (its chats go by its old address: they go on at the new one, movedServers.ts)
+      try {
+        noteMoved(this.p.stateDir(), was.id, id);
+      } catch (e) {
+        this.p.log?.(`agents: a model server's new address wasn't noted for its chats (${(e as NodeJS.ErrnoException)?.code ?? "it can't be written"})`);
+        left = "Its earlier chats can't go on at the new address: Talpy Den couldn't write to its state folder.";
+      }
+    }
+    nameServerAgents([id, ...earlierIds(this.p.stateDir(), id)].map((x) => ({ id: x, name: label })));
     // (a key stored or cleared, or the address changed: its agent's processes, which hold the key and address they
     // started with, end once nothing at work uses them, and a new chat starts one with them as they are now)
-    if (ask.key !== null || moved) this.p.agentsIfMade()?.retireServer(was.id);
+    if (ask.key !== null || moved) this.retire(was.id);
+    if (moved) this.retire(id);
     if (moved && key) {
+      const other = await this.listedElsewhere(was.id);
+      if (other) return { note: `${left && `${left} `}Its key is kept for the old address too: ${other} still lists the server there.` };
       // (its old key: taken out once it's kept at the new address)
       try {
         await keyring.clear(was.id);
       } catch (e) {
-        return `Its old key is still in the keyring. ${e instanceof Error ? e.message : String(e)}`;
+        return { note: `Its old key is still in the keyring. ${e instanceof Error ? e.message : String(e)}` };
       }
     }
-    return moved && ask.key === null && !had ? `Its key wasn't moved: ${NO_KEY_FOUND[0].toLowerCase()}${NO_KEY_FOUND.slice(1)}` : "";
+    if (left) return { note: left };
+    // (none found, though it had one as last read, or that isn't known: it may be locked, and stay behind)
+    return moved && ask.key === null && !had && reached && shownKey !== NO_KEY_FOUND
+      ? { note: `Its key wasn't moved: ${NO_KEY_FOUND[0].toLowerCase()}${NO_KEY_FOUND.slice(1)}` } : "";
+  }
+
+  // A server's agent's processes retired, those of its chats from before an address change too: each holds its key
+  private retire(id: string): void {
+    const agents = this.p.agentsIfMade();
+    if (agents) for (const x of [id, ...earlierIds(this.p.stateDir(), id)]) agents.retireServer(x);
   }
 
   // Remove Key: the server's key alone deleted from the keyring, after your yes (it can't be brought back), its name and
@@ -774,14 +875,25 @@ export class AgentsPage {
   private async removeKey(keyring: Keyring, mine: ModelServer[], id: string): Promise<string> {
     const was = mine.find((x) => x.id === id);
     if (!was) return "That server isn't listed any more.";
+    const other = await this.listedElsewhere(id);
+    if (other) return `The key is kept: ${other} lists this server too, with the same key. Remove the server there first.`;
     const sure = await this.question("warning", `Remove the key for ${shortLine(was.name, NAME_MAX) || was.url}?`, "It's deleted from the keyring.", "Remove Key");
     if (sure !== "Remove Key") return "";
-    this.p.agentsIfMade()?.retireServer(was.id);
+    this.retire(was.id);
     try {
       return (await keyring.clear(was.id)) ? "" : NO_KEY_FOUND;
     } catch (e) {
       return e instanceof Error ? e.message : String(e);
     }
+  }
+
+  // Who else lists a server, by its address, so uses the same key: from the app, VS Code; from VS Code, the app, or
+  // another edition (this one's own settings are among those read). "": nobody whose settings can be read
+  private async listedElsewhere(id: string): Promise<string> {
+    const vscode = (await vscodeServers(this.p.env())).filter((ids) => ids?.includes(id)).length;
+    if (this.p.host.environment.client !== "vscode") return vscode ? "VS Code" : "";
+    if ((await serversIn(settingsPath(this.p.env()), "modelServers"))?.includes(id)) return "the Talpy Den app";
+    return vscode > 1 ? "another VS Code edition" : "";
   }
 
   // Keys the keyring holds for servers listed neither in Talpy Den's settings nor in VS Code's; none when whose they are
@@ -791,10 +903,11 @@ export class AgentsPage {
     const mine = settingsOf(this.p.host).modelServers();
     const raw = this.p.host.settings.inspect("modelServers")?.global;
     if (raw !== undefined && (!Array.isArray(raw) || raw.length !== mine.length)) return [];
-    const vscode = await vscodeServers(this.p.env());
-    const held = vscode && (await keyring.list());
-    if (!vscode || !held) return [];
-    const listed = new Set([...mine.map((s) => s.id), ...vscode]);
+    const others = await vscodeServers(this.p.env());
+    if (this.p.host.environment.client === "vscode") others.push(await serversIn(settingsPath(this.p.env()), "modelServers"));
+    const held = others.includes(null) ? null : await keyring.list();
+    if (!held) return [];
+    const listed = new Set([...mine.map((s) => s.id), ...others.flatMap((ids) => ids ?? [])]);
     return held.filter((id) => SERVER_ID.test(id) && !listed.has(id));
   }
 
@@ -805,8 +918,9 @@ export class AgentsPage {
     if (!ids.length) return "";
     const one = ids.length === 1;
     const sure = await this.question("warning", `Delete ${one ? "1 key" : `${ids.length} keys`} from the desktop keyring?`,
-      `${one ? "It belongs to a model server that's" : "They belong to model servers that are"} no longer listed in Talpy Den's settings or VS Code's. ` +
-        "This can't be undone.", "Delete");
+      `${one ? "It belongs to a model server that's" : "They belong to model servers that are"} no longer listed. ` +
+        "Talpy Den looked in its own settings and in those of VS Code, VS Code Insiders, VSCodium and Code - OSS. It can't see another editor's: " +
+        `if you use Talpy Den in one, a server there may still need ${one ? "it" : "one of them"}. This can't be undone.`, "Delete");
     if (sure !== "Delete") return "";
     const now = new Set(await this.orphanIds(keyring));
     for (const id of ids.filter((x) => now.has(x))) {
@@ -815,7 +929,7 @@ export class AgentsPage {
       } catch (e) {
         return `${e instanceof Error ? e.message : String(e)} Keys of servers no longer listed are still in the keyring.`;
       }
-      this.p.agentsIfMade()?.retireServer(id);
+      this.retire(id);
     }
     return "";
   }
@@ -845,25 +959,25 @@ export class AgentsPage {
   }
 }
 
-// The servers' ids VS Code's user settings list (talpyDen.modelServers, in each edition's settings.json, its Flatpak's
-// too: vscodeCopilot.ts vsCodeDataFolders), or null when one of those is there and can't be read
-async function vscodeServers(env: Readonly<NodeJS.ProcessEnv>): Promise<string[] | null> {
-  const ids: string[] = [];
-  for (const file of vsCodeDataFolders(env).map((d) => join(d, "User", "settings.json"))) {
-    const text = await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? "" : null));
-    if (text === null) return null;
-    if (!text) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(stripJsonc(text.replace(/^\uFEFF/, "")));
-    } catch {
-      return null;
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    const list = (parsed as Record<string, unknown>)["talpyDen.modelServers"];
-    ids.push(...serversOf(Array.isArray(list) ? list : []).map((s) => s.id));
+// The servers' ids VS Code's user settings list, edition by edition (each one's settings.json, its Flatpak's too:
+// vscodeCopilot.ts vsCodeDataFolders), as serversIn reads each
+function vscodeServers(env: Readonly<NodeJS.ProcessEnv>): Promise<(string[] | null)[]> {
+  return Promise.all(vsCodeDataFolders(env).map((d) => serversIn(join(d, "User", "settings.json"), "talpyDen.modelServers")));
+}
+
+// The servers' ids a settings file lists under key (none: there's no such file), or null when it can't be read
+async function serversIn(file: string, key: string): Promise<string[] | null> {
+  const text = await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? "" : null));
+  if (!text) return text === null ? null : [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stripJsonc(text.replace(/^\uFEFF/, "")));
+  } catch {
+    return null;
   }
-  return ids;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const list = (parsed as Record<string, unknown>)[key];
+  return serversOf(Array.isArray(list) ? list : []).map((s) => s.id);
 }
 
 // A setting's entry's server id (its address as checkUrl keeps it), or "" for one that isn't a server

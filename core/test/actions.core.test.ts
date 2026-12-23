@@ -1260,6 +1260,29 @@ test("a slow look here: New chat goes ahead without waiting, and what's found fi
     [[["Claude", ""]], [["This computer", "Checking this computer…"]], [["Claude", ""], ["Gemini CLI", ""]], [["This computer", ""]]]);
 });
 
+test("two model servers with one name (the settings file's): the list's cursor stays on the one it's on as a machine answers", async () => {
+  const hosts = held();
+  const s = setup({ groups: [withFolders()], hostGroups: [work("lab")], answering: ["lab"] });
+  s.fake.values.set("modelServers", [{ name: "Work", url: "https://a.example/v1" }, { name: "Work", url: "https://b.example/v1" }]);
+  agentsOf(s.actions);
+  s.actions.agentFind = async (m) => {
+    if (m.kind !== "here") await hosts.hold;
+    return [{ agentId: "opencode", bin: "opencode", path: "/opt/opencode/bin/opencode" }];
+  };
+  const asking = s.actions.newChat();
+  await until(() => !!s.fake.recorded.quickPicks[0]?.shown);
+  const list = s.fake.recorded.quickPicks[0];
+  const works = () => list.items.filter((i) => i.label === "Work (OpenCode)");
+  assert.equal(works().length, 2);
+  list.activeItems = [works()[1]];
+  hosts.go();
+  await pickList(s.fake, 0);
+  assert.equal(works().length, 4);
+  assert.equal(list.activeItems[0], works()[1], "the second, as before");
+  list.hide();
+  await asking;
+});
+
 test("no Claude account: New chat has the agents alone; nothing ready anywhere: Add Agent… is what's left", async () => {
   const alone = setup({ client: "app", groups: [] });
   alone.fake.values.set("agents", { gemini: true });

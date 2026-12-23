@@ -19,9 +19,11 @@ import { COPILOT, CopilotLimits } from "./copilotLimits";
 import { changedFiles } from "./items";
 import { machineKey, machineOf } from "./machine";
 import { ChatRecords, type ChatRecord } from "./records";
-import { recordsPath } from "./recordsPath";
+import { listedAgent, serverIdOf } from "./opencode";
+import { recordsPath, stateDirOf } from "./recordsPath";
 import type { Launch } from "./registry";
 import { launchThere } from "./find";
+import type { ModelServer } from "./servers";
 import { acpGroups, addedAgents, agentMarksOn, agentStarsOn, fileLabel, homeOf, lineOf, listedChats, nameServerGroups, newestListed, rowText, type ListedChat } from "./status";
 import { nameServerAgents } from "../info";
 
@@ -201,7 +203,9 @@ export class AgentRows {
                    o: { enabled: readonly AcpAgentId[]; recentMax: number }): Group[] {
     const recents = new Map<AcpAgentId, RecentChat[]>();
     for (const l of this.listed.values()) if (l.machine === m) recents.set(l.agent, l.chats);
-    return acpGroups(chats, records, recents, m, now, { ...o, stars: agentStarsOn(this.p.status(), m) });
+    let servers: ModelServer[] | undefined;
+    const of = (a: AcpAgentId) => (serverIdOf(a) ? listedAgent(a, stateDirOf(process.env), (servers ??= this.p.settings.modelServers())) : a);
+    return acpGroups(chats, records, recents, m, now, { ...o, of, stars: agentStarsOn(this.p.status(), m) });
   }
 
   // The agents' groups after Claude Code's (made: each machine's, as last made), on copies: the checks' answers stay as

@@ -15,7 +15,7 @@ const ID = serverId("https://models.example.com/v1"); // (the setting's server, 
 const MODELS = { models: [{ value: "", label: "Default model" }, { value: "m-large", label: "M Large" }], efforts: [], modes: [] };
 
 function menuOf(o: { claude?: ClaudeRow[]; opencode?: { own: string; copy: string; checked?: object }; opencodeOn?: Record<string, object>; servers?: ServerRow[]; saidOn?: Record<string, string>;
-                  auth?: Record<string, Partial<AgentRow>>; install?: ((tell: (t: unknown) => void) => Promise<void>) } = {}) {
+                  auth?: Record<string, Partial<AgentRow>>; ollama?: AgentRow["options"]; install?: ((tell: (t: unknown) => void) => Promise<void>) } = {}) {
   const fake = new FakeHost();
   fake.values.set("agents", { "codex-acp": true });
   fake.values.set("modelServers", [{ name: "Work models", url: "https://models.example.com/v1" }]);
@@ -23,13 +23,14 @@ function menuOf(o: { claude?: ClaudeRow[]; opencode?: { own: string; copy: strin
   const did: string[] = [];
   const agents = {
     on: [{ host: null, label: "This computer", container: false }, { host: "lab", label: "lab", container: false }], opencode: o.opencode ?? { own: "", copy: "" },
-    agents: [{ id: "codex-acp", name: "Codex", added: true, options: MODELS }, { id: "goose", name: "goose", added: false }] as unknown as AgentRow[],
+    agents: [{ id: "codex-acp", name: "Codex", added: true, options: MODELS }, { id: "goose", name: "goose", added: !!o.ollama }] as unknown as AgentRow[],
     servers: [{ key: `server-${ID}`, name: "Work models (OpenCode)" }],
   } as unknown as AgentsTold;
   const page = {
     // (auth: what's known of Codex's login, by machine)
     now: (host: string | null = null) => ({ agents: { ...agents, agents: agents.agents.map((r) => (r.id === "codex-acp" ? { ...r, ...o.auth?.[host ?? ""] } : r)), opencode: { ...agents.opencode, ...o.opencodeOn?.[host ?? ""] } }, servers: { servers: o.servers ?? [] } as unknown as ServersTold }),
     optionsOf: () => ({ models: [], efforts: [], modes: [] }),
+    askOllama: async () => void (o.ollama && Object.assign(agents.agents[1], { options: o.ollama })),
     hear: async (m: AgentsAsk | ServersAsk, tell: (t: unknown) => void) => (asked.push(m), m.act === "installOpenCode" && o.install ? o.install(tell) : tell({ said: o.saidOn?.[m.act] ?? "", opencode: agents.opencode })),
   } as unknown as AgentsPage;
   const menu = new AgentsMenu({
@@ -75,6 +76,13 @@ test("Agents…: Claude, the agents you added, your model servers, the default s
   choose("Add Agent");
   await menu.open();
   assert.deepEqual(did, ["starred acp:codex-acp Codex", "starts acp:codex-acp Codex 2", "claude starts", "accounts", "add"]);
+});
+
+test("Agents…: goose's model list has the local Ollama's models, asked for as the list opens", async () => {
+  const { menu, did, choose } = menuOf({ ollama: { models: [{ value: "ollama:llama3", label: "llama3", detail: "Ollama" }], efforts: [], modes: [] } });
+  choose("goose", "Start With");
+  await menu.open();
+  assert.deepEqual(did, ["starts acp:goose goose 1"]);
 });
 
 test("Agents…: Sign In… only where it isn't signed in, Sign Out… only where it is and can", async () => {

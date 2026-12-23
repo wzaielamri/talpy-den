@@ -11,25 +11,26 @@
     python3 -I remote.py --attach CONTAINER COMMAND (in a terminal) COMMAND in the container, in this terminal
     python3 -I remote.py --attach-agent CONTAINER COMMAND   the same for an agent's sign-in: an ssh to its host
                                                     forwards no SSH agent and no X11
-    python3 -I remote.py --agent-which HOST BIN... [--end TOKEN...] [--copy NAME VERSION]   where each command BIN
+    python3 -I remote.py --agent-which HOST BIN... [--end TOKEN...] [--copy NAME]   where each command BIN
                                                     (a coding agent's) is on HOST; the watchers of the TOKENs'
                                                     agents there asked to end them (no wait); Talpy Den's own
-                                                    copy of NAME at VERSION there
+                                                    copies of NAME there
     python3 -I remote.py --agent-line HOST COMMAND [VAR...] [--end TOKEN...] [--stdin-env NAME] [--config-file PATH]
                                                     the command line here that runs
                                                     COMMAND on HOST, its stdin and stdout piped (a coding agent,
                                                     speaking ACP on them), with the VARs (its own keys) as
                                                     ~/.profile sets them there, and its token; the agents of the
                                                     TOKENs (lines of before whose end wasn't seen) ended there first;
-                                                    NAME (a key) and the file PATH (~/.cache/talpy-den/…) from the
+                                                    NAME (a key) and the file PATH (~/.local/state/talpy-den/agents/…) from the
                                                     first lines of its input
-    python3 -I remote.py --agent-version HOST PATH [--stamp STAMP] [--copy NAME VERSION]   the version the
+    python3 -I remote.py --agent-version HOST PATH [--stamp STAMP] [--copy NAME]   the version the
                                                     program at PATH there says (its --version: your own OpenCode,
                                                     asked as a model server's chat starts with it), unless the
-                                                    file is as STAMP says; Talpy Den's own copy of NAME at VERSION
+                                                    file is as STAMP says; Talpy Den's own copies of NAME there
     python3 -I remote.py --agent-platform HOST      HOST's machine (uname -m) and C library (musl or glibc)
-    python3 -I remote.py --agent-install HOST VERSION   the command line here that unpacks OpenCode's archive
-                                                    (on its stdin, tar.gz) into Talpy Den's copy at VERSION there
+    python3 -I remote.py --agent-install HOST VERSION SHA256   the command line here that unpacks OpenCode's archive
+                                                    (on its stdin, tar.gz, its sha256 checked there) into Talpy Den's
+                                                    copy at VERSION there
     python3 -I remote.py --copilot-vscode HOST SESSION_ID   whether VS Code may have that Copilot CLI chat of
                                                     HOST open
     python3 -I remote.py --status HOST [--done-hours H] [--recent N] [--plans N] [--memories N] [--no-tokens]
@@ -991,9 +992,8 @@ def agent_which(ident, names, ended=(), copy=None):
     names them again, and ends what still runs). With ended, "gone" too:
     those of them whose record isn't in a folder there that's yours alone
     (their agent ended, or never started: the core forgets them, as a
-    start that named them would). With copy (NAME, VERSION): "copy", the
-    path of Talpy Den's own copy of it there (a runnable file, not a
-    link), or None."""
+    start that named them would). With copy (a NAME): "copies", the paths of
+    Talpy Den's own copies of it there (copies_script)."""
     command = which_script(names, ended, copy)
     p = place(ident)
     try:
@@ -1004,7 +1004,7 @@ def agent_which(ident, names, ended=(), copy=None):
     except OSError as exc:
         message = cant_run(p, exc)
         return {"ok": False, "error": message, "message": message}
-    found, answered, gone, copied = dict.fromkeys(names), False, [], None
+    found, answered, gone, copies = dict.fromkeys(names), False, [], []
     for line in r.stdout.splitlines():
         mark, _, rest = line.partition(" ")
         name, _, path = rest.partition(" ")
@@ -1012,12 +1012,12 @@ def agent_which(ident, names, ended=(), copy=None):
             found[name], answered = (path if path.startswith("/") else None), True
         elif mark == AGENT_NOTE and name == "gone" and path in ended and path not in gone:
             gone.append(path)
-        elif mark == AGENT_NOTE and name == "copy" and copy and path.startswith("/"):
-            copied = path
+        elif mark == AGENT_NOTE and name == "copy" and path.startswith("/"):
+            copies.append(path)
     if not answered:
         message = outcome(ident, r)[1] if r.returncode else f"{p.label} gave no answer"
         return {"ok": False, "error": message, "message": message}
-    return dict({"found": found}, **({"gone": gone} if ended else {}), **({"copy": copied} if copy else {}))
+    return dict({"found": found}, **({"gone": gone} if ended else {}), **({"copies": copies} if copy else {}))
 
 
 # Your own OpenCode's version there (agent_version), asked as a model server's chat starts with it: its path (a file
@@ -1039,15 +1039,12 @@ def version_script(path, stamp=None, copy=None):
     colour off (NO_COLOR, FORCE_COLOR unset: a coloured line isn't a
     version), its input closed, at most AGENT_VERSION_TIMEOUT s
     where `timeout` is there and takes it so (an older BusyBox's wants -t), and the first line it prints said (AGENT_MARK
-    said LINE, at most AGENT_SAID_MAX characters). copy (NAME, VERSION): Talpy
-    Den's copy of it there said too (which_script's). A path or a stamp that
+    said LINE, at most AGENT_SAID_MAX characters). copy (a NAME): Talpy
+    Den's copies of it there said too (copies_script). A path or a stamp that
     isn't one: ValueError."""
     if not AGENT_FILE.fullmatch(path or "") or (stamp is not None and not AGENT_STAMP.fullmatch(stamp)):
         raise ValueError("not a file's path, or not a stamp")
-    copied = ""
-    if copy:
-        copied = ('; p="$HOME"/' + copy_path(*copy) + '; [ -f "$p" ] && [ -x "$p" ] && [ ! -h "$p" ] && [ -O "$p" ] || p=; '
-                  'printf "%s copy %s\\n" ' + AGENT_NOTE + ' "$p"')
+    copied = '; ' + copies_script(copy) if copy else ""
     return (AGENT_PATH + 'td_p=' + shlex.quote(path) + '; td_s=; [ -f "$td_p" ] && [ -x "$td_p" ] && '
             'td_s=$(stat -L -c %Y:%s:%i "$td_p" 2>/dev/null </dev/null); printf "%s stamp %s\\n" ' + AGENT_MARK + ' "$td_s"; '
             'if [ -n "$td_s" ] && [ "$td_s" = ' + shlex.quote(stamp or "") + ' ]; then printf "%s same\\n" ' + AGENT_MARK + '; '
@@ -1062,8 +1059,8 @@ def agent_version(ident, path, stamp=None, copy=None):
     ident, as a model server's chat starts with it there (version_script:
     one sh): {"stamp": the file's ("" where it can't be told), "said": the
     first line its --version printed ("" none), or "same": True instead (the
-    file is as stamp says: not asked again)}, with copy (NAME, VERSION)
-    "copy": Talpy Den's copy of it there (a path, or None). Lines are read
+    file is as stamp says: not asked again)}, with copy (a NAME) "copies":
+    the paths of Talpy Den's copies of it there. Lines are read
     at their newlines alone (not as_text's): a carriage return the program
     prints is part of what it said, never a line of the answer's own."""
     command = version_script(path, stamp, copy)
@@ -1076,7 +1073,7 @@ def agent_version(ident, path, stamp=None, copy=None):
     except OSError as exc:
         message = cant_run(p, exc)
         return {"ok": False, "error": message, "message": message}
-    out = {}
+    out, copies = {}, []
     for line in r.stdout.decode("utf-8", "replace").split("\n"):
         mark, _, rest = line.partition(" ")
         what, _, value = rest.partition(" ")
@@ -1087,15 +1084,13 @@ def agent_version(ident, path, stamp=None, copy=None):
                 out["same"] = True
             elif what == "said":
                 out["said"] = value[:AGENT_SAID_MAX]
-        elif mark == AGENT_NOTE and what == "copy" and copy and "copy" not in out:
-            out["copy"] = value if value.startswith("/") else None
+        elif mark == AGENT_NOTE and what == "copy" and value.startswith("/"):
+            copies.append(value)
     if "stamp" not in out:
         r = subprocess.CompletedProcess(r.args, r.returncode, as_text(r.stdout), as_text(r.stderr))
         message = outcome(ident, r)[1] if r.returncode else f"{p.label} gave no answer"
         return {"ok": False, "error": message, "message": message}
-    if copy:
-        out.setdefault("copy", None)
-    return out
+    return dict(out, copies=copies) if copy else out
 
 
 def copy_path(name, version):
@@ -1107,19 +1102,25 @@ def copy_path(name, version):
     return "/".join(AGENT_COPY_DIR + (name, version, name))
 
 
+def copies_script(name):
+    """sh that says Talpy Den's own copies of an agent there, one of each
+    version (AGENT_NOTE copy PATH each: a runnable file, yours, neither it
+    nor its version's folder a link); which one to use is the core's to say."""
+    if name not in AGENT_INSTALLED:
+        raise ValueError("not an agent Talpy Den installs")
+    return ('for p in "$HOME"/' + "/".join(AGENT_COPY_DIR + (name, "[0-9]*", name)) + '; do [ -f "$p" ] && [ -x "$p" ] '
+            '&& [ ! -h "$p" ] && [ -O "$p" ] && [ ! -h "${p%/*}" ] && printf "%s copy %s\\n" ' + AGENT_NOTE + ' "$p"; done; :')
+
+
 def which_script(names, ended=(), copy=None):
     """agent_which's sh: names looked up, then the watchers of ended asked to
     end their agents, those whose record isn't there said (agent_marks);
-    copy (NAME, VERSION): Talpy Den's copy of it there said (AGENT_NOTE copy
-    PATH, "" when there's none: a runnable file, yours, not a link). A token that isn't one, or more than
-    AGENT_ENDED_MAX, a copy that isn't one (copy_path): ValueError."""
+    copy (a NAME): Talpy Den's copies of it there said (copies_script). A
+    token that isn't one, or more than AGENT_ENDED_MAX: ValueError."""
     ended = list(dict.fromkeys(ended))
     if any(not AGENT_TOKEN.fullmatch(t) for t in ended) or len(ended) > AGENT_ENDED_MAX:
         raise ValueError("not an agent's token")
-    copied = ""
-    if copy:
-        copied = ('; p="$HOME"/' + copy_path(*copy) + '; [ -f "$p" ] && [ -x "$p" ] && [ ! -h "$p" ] && [ -O "$p" ] || p=; '
-                  'printf "%s copy %s\\n" ' + AGENT_NOTE + ' "$p"')
+    copied = '; ' + copies_script(copy) if copy else ""
     past = ""
     if AGENT_SHIMMED in names:
         past = ('if [ "$n" = ' + AGENT_SHIMMED + ' ] && td_shim "$p"; then p=; td_ifs=$IFS; IFS=:; set -f; for td_dir in $PATH; do '
@@ -1157,25 +1158,33 @@ def agent_platform(ident):
     return {"ok": False, "error": message, "message": message}
 
 
-AGENT_INSTALL_TOOLS = ("mkdir", "rm", "mv", "chmod", "tar", "gzip")  # (tar -z runs gzip)
+AGENT_INSTALL_TOOLS = ("cat", "mkdir", "rm", "mv", "chmod", "sha256sum", "tar", "gzip")  # (tar -z runs gzip)
+AGENT_SUM = re.compile(r"[0-9a-f]{64}")
 
 
-def install_script(name, version, label="the host"):
+def install_script(name, version, checksum, label="the host"):
     """sh that unpacks an agent's archive (tar.gz, on its input: the core
     checked it, its checksum and its members) into Talpy Den's copy of it at
     version there (copy_path): its folders yours and not links (as
-    AGENT_FOLDER's), 0700; unpacked into a new folder beside (the archive's
+    AGENT_FOLDER's), 0700; kept in a new folder beside, and unpacked there
+    only when its sha256 is checksum (what came is what the core checked;
+    it's the file that's unpacked, so its size is needed twice for a
+    moment), into a folder of its own (the archive's
     owners never kept, its modes left to the umask where tar takes
     --no-same-permissions; that folder and the program then checked to be
-    yours), then moved in place of any copy of that version. It says the
+    yours), then moved in place of any copy of that version. The copies of
+    older versions go then (a newer one, another Talpy Den's, stays). It says the
     copy's path (AGENT_MARK copy PATH), or why it couldn't (AGENT_MARK, then
-    why, of label)."""
+    why, of label). A checksum that isn't one: ValueError."""
     path = copy_path(name, version)
+    if not AGENT_SUM.fullmatch(checksum or ""):
+        raise ValueError("not a sha256")
     folder = AGENT_COPY_DIR + (name,)
     missing = shlex.quote(f"wasn't found on {label}. Talpy Den needs it there to install {name}.")
     nowhere = shlex.quote(AGENT_MARK + f" Talpy Den can't install {name} on {label}: ~/" + "/".join(folder)
                           + " there isn't a folder only you can change.")
     broken = shlex.quote(AGENT_MARK + f" Talpy Den couldn't unpack {name} on {label}.")
+    changed = shlex.quote(AGENT_MARK + f" Talpy Den couldn't install {name} on {label}: what came there didn't match its checksum.")
     return ('td_no() { printf \'%s The command %s %s\\n\' ' + AGENT_MARK + ' "$1" ' + missing + '; exit 1; }; '
             'for td_c in ' + " ".join(AGENT_INSTALL_TOOLS) + '; do command -v "$td_c" >/dev/null 2>&1 || td_no "$td_c"; done; '
             'td_ok() { [ -d "$1" ] && [ ! -h "$1" ] && [ -O "$1" ]; }; td_d=; '
@@ -1185,26 +1194,31 @@ def install_script(name, version, label="the host"):
             'case ${HOME-} in /?*) [ -d "$HOME" ] && [ -O "$HOME" ] && td_mk "$HOME" ' + " ".join(folder) + ';; esac; '
             '[ -n "$td_d" ] || { printf \'%s\\n\' ' + nowhere + '; exit 1; }; '
             # (a folder of its own, beside: never one a link or another process put there)
-            'td_t=${td_d:?}/.install-$$; rm -rf "${td_t:?}"; (umask 077; mkdir "$td_t") 2>/dev/null '
+            'td_t=${td_d:?}/.install-$$; rm -rf "${td_t:?}"; (umask 077; mkdir "$td_t" "$td_t/c") 2>/dev/null '
             '|| { printf \'%s\\n\' ' + broken + '; exit 1; }; '
+            '(umask 077; cat >"$td_t/a") 2>/dev/null; td_s=$(sha256sum <"$td_t/a" 2>/dev/null); '
+            '[ "${td_s%% *}" = ' + checksum + ' ] || { rm -rf "${td_t:?}"; printf \'%s\\n\' ' + changed + '; exit 1; }; '
             # (as root too: the archive's owners never kept, nor its modes where tar can leave them to the umask;
             # then the folder made 0700 and it and the program checked to be yours)
             '(umask 077; td_np=; tar --help </dev/null 2>&1 | grep -q -e --no-same-permissions && td_np=--no-same-permissions; '
-            'tar -xzf - -o $td_np -C "$td_t") >/dev/null 2>&1 && chmod 700 "$td_t" && [ -O "$td_t" ] '
-            '&& [ -f "$td_t/' + name + '" ] && [ ! -h "$td_t/' + name + '" ] && [ -O "$td_t/' + name + '" ] '
-            '&& chmod 700 "$td_t/' + name + '" '
-            '&& rm -rf "${td_d:?}/' + version + '" && mv "$td_t" "${td_d:?}/' + version + '" '
-            '|| { rm -rf "${td_t:?}"; printf \'%s\\n\' ' + broken + '; exit 1; }; '
+            'tar -xzf - -o $td_np -C "$td_t/c" <"$td_t/a") >/dev/null 2>&1 && chmod 700 "$td_t/c" && [ -O "$td_t/c" ] '
+            '&& [ -f "$td_t/c/' + name + '" ] && [ ! -h "$td_t/c/' + name + '" ] && [ -O "$td_t/c/' + name + '" ] '
+            '&& chmod 700 "$td_t/c/' + name + '" '
+            '&& rm -rf "${td_d:?}/' + version + '" && mv "$td_t/c" "${td_d:?}/' + version + '" '
+            '|| { rm -rf "${td_t:?}"; printf \'%s\\n\' ' + broken + '; exit 1; }; rm -rf "${td_t:?}"; '
+            'for td_o in "${td_d:?}"/[0-9]*; do td_v=${td_o##*/}; [ -d "$td_o" ] && [ ! -h "$td_o" ] && [ "$td_v" != ' + version + ' ] '
+            '&& [ "$(printf \'%s\\n\' "$td_v" ' + version + ' | sort -t. -k1,1n -k2,2n -k3,3n 2>/dev/null | { read -r td_l; printf %s "$td_l"; })" = "$td_v" ] '
+            '&& rm -rf "$td_o"; done; '
             'printf \'%s copy %s\\n\' ' + AGENT_MARK + ' "$HOME"/' + path)
 
 
-def agent_install(ident, version, name="opencode"):
+def agent_install(ident, version, checksum, name="opencode"):
     """{"argv": the command line here that unpacks the archive on its input
-    into Talpy Den's copy of name at version on the SSH host or in the
-    container ident (install_script), as an agent's line runs there}; a
-    version that isn't one: ValueError; a container that isn't running, or
-    can't be asked: {"ok": False, "error"}."""
-    line = install_script(name, version, place(ident).label)
+    (its sha256 checksum) into Talpy Den's copy of name at version on the
+    SSH host or in the container ident (install_script), as an agent's line
+    runs there}; a version or a checksum that isn't one: ValueError; a
+    container that isn't running, or can't be asked: {"ok": False, "error"}."""
+    line = install_script(name, version, checksum, place(ident).label)
     p = place(ident)
     if not p.container:
         return {"argv": ["ssh", "-o", "ServerAliveInterval=15", *ssh_options(), "-T", p.host, posix(line)]}
@@ -1276,7 +1290,8 @@ AGENT_IDENTITY = (
     'td_up() { if [ "$2" = - ]; then kill -0 "$1" 2>/dev/null; else td_st "$1" && [ "$td_s" = "$2" ]; fi; }; '
     'td_is() { [ "$2" != - ] && td_up "$1" "$2"; }; ')
 
-# The records' folder there, td_d: $XDG_RUNTIME_DIR/talpy-den/agents, else ~/.cache/talpy-den/agents, each folder
+# The records' folder there, td_d: $XDG_RUNTIME_DIR/talpy-den/agents, else ~/.local/state/talpy-den/agents (never
+# ~/.cache: other programs, a container say, are sometimes given that, and a record says what to end), each folder
 # on the way yours and not a link ($HOME may be one: the system's), the last one 0700; none (td_d empty) when no
 # folder is only yours there (a $XDG_RUNTIME_DIR or $HOME another user could change, as an image's /tmp/runtime-…)
 AGENT_FOLDER = (
@@ -1285,9 +1300,14 @@ AGENT_FOLDER = (
     '[ -e "$td_p" ] || [ -h "$td_p" ] || (umask 077; mkdir "$td_p") 2>/dev/null; td_ok "$td_p" || return 1; done; '
     'chmod 700 "$td_p" 2>/dev/null && td_d=$td_p; }; '
     'case ${XDG_RUNTIME_DIR-} in /?*) td_ok "$XDG_RUNTIME_DIR" && td_mk "$XDG_RUNTIME_DIR" talpy-den agents;; esac; '
-    '[ -n "$td_d" ] || case ${HOME-} in /?*) [ -d "$HOME" ] && [ -O "$HOME" ] && td_mk "$HOME" .cache talpy-den agents;; esac; ')
+    '[ -n "$td_d" ] || case ${HOME-} in /?*) [ -d "$HOME" ] && [ -O "$HOME" ] && td_mk "$HOME" .local state talpy-den agents;; esac; ')
 # (an agent's line's: when there's none, it says so first)
 AGENT_NO_RECORDS = '[ -n "$td_d" ] || printf \'%s no-records\\n\' ' + AGENT_NOTE + '; '
+# (and, after AGENT_FOLDER: the config files and records an older version left in ~/.cache/talpy-den after a crash, a
+# day old or more, taken out of it while it's a folder of yours, not a link; no `find` there: left)
+AGENT_OLD_LEFT = (
+    'td_o=${HOME-}/.cache/talpy-den; td_ok "$td_o" && find "$td_o"/opencode-*.json "$td_o"/agents -type f '
+    "\\( -name 'opencode-*.json' -o -name '" + "[0-9a-f]" * 32 + "*' \\) -mtime +0 -exec rm -f {} + </dev/null 2>/dev/null; ")
 
 
 def agent_token():
@@ -1359,10 +1379,11 @@ AGENT_WATCHER = (
 
 # A key of Talpy Den's own for the agent (a model server's): its variable's name (--stdin-env NAME); the key comes as
 # the session's first line, never on a command line. A file the agent reads (OpenCode's config: --config-file PATH):
-# ~/.cache/talpy-den/NAME there, its text as the next line, base64
+# ~/.local/state/talpy-den/agents/NAME there, its text as the next line, base64. Never in ~/.cache: a program given that
+# (a container) could change the address in it, and get the key
 AGENT_STDIN_ENV = re.compile(r"[A-Z_][A-Z0-9_]*")
-AGENT_CONFIG_DIR = (".cache", "talpy-den")
-AGENT_CONFIG_PATH = re.compile(r"~/\.cache/talpy-den/([A-Za-z0-9][A-Za-z0-9._-]{0,127})")
+AGENT_CONFIG_DIR = (".local", "state", "talpy-den", "agents")
+AGENT_CONFIG_PATH = re.compile(r"~/\.local/state/talpy-den/agents/([A-Za-z0-9][A-Za-z0-9._-]{0,127})")
 
 
 def agent_input(stdin_env, config, label):
@@ -1370,8 +1391,8 @@ def agent_input(stdin_env, config, label):
     anything else reads it (the relay's cat): the key line (stdin_env: kept in
     td_key, a variable of the sh's own, never exported, so neither the cat,
     the watcher nor any command run before the agent has it), then the
-    config line (config: the file's path, ~/.cache/talpy-den/NAME), decoded
-    into that file: in ~/.cache/talpy-den, each folder yours and not a link
+    config line (config: the file's path, AGENT_CONFIG_DIR's NAME), decoded
+    into that file: in AGENT_CONFIG_DIR, each folder yours and not a link
     (as AGENT_FOLDER's), 0700; the file made anew, 0600, never written
     through a link. A name that isn't one: ValueError."""
     if stdin_env is not None and (not AGENT_STDIN_ENV.fullmatch(stdin_env) or stdin_env in AGENT_UNSET):
@@ -1390,7 +1411,7 @@ def agent_input(stdin_env, config, label):
         out += "IFS= read -r td_key || { printf '%s\\n' " + lost + "; exit 1; }; "
     if name is not None:
         nowhere = shlex.quote(AGENT_MARK + f" Talpy Den can't write the agent's settings on {label}: "
-                                           "~/.cache/talpy-den there isn't a folder only you can change.")
+                                           "~/" + "/".join(AGENT_CONFIG_DIR) + " there isn't a folder only you can change.")
         unwritten = shlex.quote(AGENT_MARK + f" Talpy Den couldn't write the agent's settings on {label}.")
         out += ("IFS= read -r td_cfg || { printf '%s\\n' " + lost + "; exit 1; }; "
                 # (td_mk sets td_d, the records' folder: kept aside)
@@ -1420,7 +1441,7 @@ def agent_exec(command, token=None, ended=(), names=(), label="the host", stdin_
       and the line exits with its status.
     - The record of the token: a file in a folder only you may change
       (AGENT_FOLDER: $XDG_RUNTIME_DIR/talpy-den/agents, else
-      ~/.cache/talpy-den/agents; each folder yours, none a link; 0700, the
+      ~/.local/state/talpy-den/agents; each folder yours, none a link; 0700, the
       file 0600), with the watcher's and the agent's pid and start time
       (AGENT_IDENTITY), no key. Where no folder is only yours there is no
       record (the core logs that: AGENT_NOTE), and the agent ends only on its
@@ -1456,7 +1477,7 @@ def agent_exec(command, token=None, ended=(), names=(), label="the host", stdin_
     missing = shlex.quote(f"wasn't found on {label}. Talpy Den needs it there to run an agent.")
     out = ('td_no() { printf \'%s The command %s %s\\n\' ' + AGENT_MARK + ' "$1" ' + missing + '; exit 1; }; '
            'for td_c in ' + " ".join(tools) + '; do command -v "$td_c" >/dev/null 2>&1 || td_no "$td_c"; done; '
-           'td_sl=$(command -v sleep); ' + AGENT_IDENTITY + AGENT_FOLDER + AGENT_NO_RECORDS
+           'td_sl=$(command -v sleep); ' + AGENT_IDENTITY + AGENT_FOLDER + AGENT_NO_RECORDS + AGENT_OLD_LEFT
            + (agent_ending(ended, label) if ended else "") + read)
     give = 'export ' + stdin_env + '="$td_key"; unset td_key; ' if stdin_env else ""
     cf = ' "$td_cf"' if config else ''
@@ -2719,10 +2740,10 @@ def main(argv=None):
             rest, copy = args[1:], None
             if "--copy" in rest:
                 at = rest.index("--copy")
-                copy = tuple(rest[at + 1:at + 3])
-                del rest[at:at + 3]
-                if len(copy) != 2 or copy[0] not in AGENT_INSTALLED or not AGENT_VERSION.fullmatch(copy[1]):
-                    sys.stderr.write(f"not a copy Talpy Den installs: {copy!r}\n")
+                copy = rest[at + 1] if at + 1 < len(rest) else ""
+                del rest[at:at + 2]
+                if copy not in AGENT_INSTALLED:
+                    sys.stderr.write(f"not an agent Talpy Den installs: {copy!r}\n")
                     sys.exit(2)
             cut = rest.index("--end") if "--end" in rest else len(rest)
             names, ended = rest[:cut], rest[cut + 1:]
@@ -2735,10 +2756,10 @@ def main(argv=None):
             rest, copy, stamp = args[2:], None, None
             if "--copy" in rest:
                 at = rest.index("--copy")
-                copy = tuple(rest[at + 1:at + 3])
-                del rest[at:at + 3]
-                if len(copy) != 2 or copy[0] not in AGENT_INSTALLED or not AGENT_VERSION.fullmatch(copy[1]):
-                    sys.stderr.write(f"not a copy Talpy Den installs: {copy!r}\n")
+                copy = rest[at + 1] if at + 1 < len(rest) else ""
+                del rest[at:at + 2]
+                if copy not in AGENT_INSTALLED:
+                    sys.stderr.write(f"not an agent Talpy Den installs: {copy!r}\n")
                     sys.exit(2)
             if "--stamp" in rest:
                 at = rest.index("--stamp")
@@ -2750,9 +2771,9 @@ def main(argv=None):
             out = agent_version(args[0], args[1], stamp, copy)
         elif action == "--agent-platform" and len(args) == 1:
             out = agent_platform(args[0])
-        elif action == "--agent-install" and len(args) == 2:
-            if not AGENT_VERSION.fullmatch(args[1]):
-                sys.stderr.write(f"not a version: {args[1]!r}\n")
+        elif action == "--agent-install" and len(args) == 3:
+            if not AGENT_VERSION.fullmatch(args[1]) or not AGENT_SUM.fullmatch(args[2]):
+                sys.stderr.write(f"not a version, or not a sha256: {args[1:]!r}\n")
                 sys.exit(2)
             out = agent_install(*args)
         elif action == "--agent-line" and len(args) >= 2:

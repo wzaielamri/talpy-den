@@ -16,8 +16,9 @@
 //   agent's environment alone (machine.ts runLine).
 // - The file is named anew at each start too: here in Talpy Den's state folder (agents/opencode-<id>-<tag>.json, 0600,
 //   its folder 0700), removed as its process ends (host.ts); there remote.py's line writes it at
-//   ~/.cache/talpy-den/opencode-<id>-<tag>.json from the line's input, after the key's line, and removes it as the
-//   agent ends.
+//   ~/.local/state/talpy-den/agents/opencode-<id>-<tag>.json from the line's input, after the key's line, and removes
+//   it as the agent ends. Never in ~/.cache, which other programs are sometimes given (a container): one could change
+//   the address in it, and be sent the key.
 // - Goose with a local Ollama (gooseOllamaEnv): Goose's own command, told the provider, the model and Ollama's address
 //   by its environment (none of them a secret).
 
@@ -28,8 +29,9 @@ import { acpId, type AcpAgentId } from "../../agents";
 import { OPENCODE_BEFORE, OPENCODE_FLOOR, type OwnOpenCode } from "../../shared/types";
 import type { ClientKind } from "../../protocol/hello";
 import { tempOf } from "../../app/stateFile";
-import type { Keyring } from "./keyring";
+import { KEYRING_GONE, type Keyring } from "./keyring";
 import { HERE, type Machine } from "./machine";
+import { serverOf } from "./movedServers";
 import { launch, type Launch } from "./registry";
 import { addressIsLocal, listModels, type FetchJson, type ModelServer } from "./servers";
 
@@ -44,7 +46,7 @@ export const OPENCODE_SCHEMA = "https://opencode.ai/config.json";
 // OPENCODE_CONFIG_PROJECT_DISABLE ?? OPENCODE_DISABLE_PROJECT_CONFIG, so both are set (one of yours can't turn it on)
 export const NO_PROJECT_CONFIG: Readonly<Record<string, string>> = Object.freeze({ OPENCODE_CONFIG_PROJECT_DISABLE: "1", OPENCODE_DISABLE_PROJECT_CONFIG: "1" });
 // (on a host or in a container: the folder remote.py writes the file in, from the home folder there)
-export const CONFIG_DIR_THERE = "~/.cache/talpy-den/";
+export const CONFIG_DIR_THERE = "~/.local/state/talpy-den/agents/";
 const SERVER_ID = /^[0-9a-f]{64}$/; // (servers.ts serverId)
 const TAG = /^[0-9a-f]{24}$/;
 
@@ -57,6 +59,14 @@ export function serverAgentId(serverId: string): AcpAgentId {
 export function serverIdOf(agent: string): string | null {
   const id = agent.startsWith(SERVER_AGENT_PREFIX) ? agent.slice(SERVER_AGENT_PREFIX.length) : "";
   return SERVER_ID.test(id) ? id : null;
+}
+
+/** A server's agent as servers list it now: the agent's own, or, where its server's address was changed since
+ * (movedServers.ts), that server's. Any other agent, and a server they don't list: as it is */
+export function listedAgent(agent: AcpAgentId, stateDir: string, servers: readonly ModelServer[]): AcpAgentId {
+  const id = serverIdOf(agent);
+  const s = id && serverOf(stateDir, id, servers);
+  return s ? serverAgentId(s.id) : agent;
 }
 
 /** The agent whose yeses (consent.ts) a server's agent's start counts: OpenCode's, as it runs OpenCode; any other
@@ -75,14 +85,13 @@ export function providerOf(s: Pick<ModelServer, "id">): string {
   return `talpy-${s.id}`;
 }
 
-/** A start's config file's name (here in the state folder's agents/, there in ~/.cache/talpy-den): its server's id,
- * then the start's tag */
+/** A start's config file's name (in the state folder's agents/, here and there): its server's id, then the start's tag */
 export function configName(serverId: string, tag: string): string {
   return `opencode-${serverId}-${tag}.json`;
 }
 
 /** Where the agent reads a config file of that name on m: here in Talpy Den's state folder, there under
- * ~/.cache/talpy-den */
+ * ~/.local/state/talpy-den */
 export function configPathOn(m: Machine, stateDir: string, name: string): string {
   return m.kind === "here" ? join(stateDir, "agents", name) : CONFIG_DIR_THERE + name;
 }
@@ -177,24 +186,28 @@ export interface ServerRunDeps {
 }
 
 /** Ready to start the server's agent on m: the server (in servers: the window's that starts it, as its settings list
- * them now; else deps.servers()), its key from the keyring (none: it starts without one), its models (asked of the
+ * them now; else deps.servers(); at a new address since: there, OpenCode's provider still named by serverId, as the
+ * agent's chats' sessions name it), its key from the keyring (none: it starts without one), its models (asked of the
  * server now: OpenCode lists only those its config names), its config (here written in stateDir), under a name and
- * with a key variable of this start's own. A server that isn't in those settings, a keyring that can't be read, a
- * model list that didn't come: rejects, saying so */
+ * with a key variable of this start's own. A server that isn't in those settings, a keyring that's there but can't be
+ * read, a model list that didn't come: rejects, saying so */
 export async function serverRun(m: Machine, serverId: string, stateDir: string, deps: ServerRunDeps, servers?: readonly ModelServer[]): Promise<ServerRun> {
-  const s = (servers ?? deps.servers()).find((x) => x.id === serverId);
+  const s = serverOf(stateDir, serverId, servers ?? deps.servers());
   if (!s) throw new ServerRunError("This model server isn't in your settings any more. Add it again in the app's Settings → Agents.");
   // (its address there would be that machine's own: its key and the chat would go to whatever answers there)
   if (m.kind !== "here" && addressIsLocal(s.url)) throw new ServerRunError(LOCAL_ADDRESS);
-  let key: string | null;
+  // (no secret-tool or session bus at all: no key, which many servers don't need; a keyring that's there and fails may
+  // have one)
+  let key: string | null = null;
+  const reached = await deps.keyring().available().catch(() => true);
   try {
-    key = await deps.keyring().lookup(s.id);
+    if (reached) key = await deps.keyring().lookup(s.id);
   } catch (error) {
     throw new ServerRunError(error instanceof Error ? error.message : "The desktop keyring couldn't be read.");
   }
   if (key !== null && /[\0\r\n]/.test(key)) throw new ServerRunError(`The key kept for ${s.name} isn't one line of text. Enter it again in the app's Settings → Agents.`);
   const list = await listModels(s, key, deps.fetchJson());
-  if (!list.ok) throw new ServerRunError(list.message);
+  if (!list.ok) throw new ServerRunError(list.needsKey && !reached ? `${list.message} ${KEYRING_GONE}` : list.message);
   if (!list.models.length) {
     throw new ServerRunError(list.left ? `${s.name} lists only models with { or } in their names, which Talpy Den doesn't offer.` : `${s.name} lists no models.`);
   }
@@ -202,10 +215,10 @@ export async function serverRun(m: Machine, serverId: string, stateDir: string, 
   const tag = randomBytes(12).toString("hex");
   const keyVar = KEY_ENV_PREFIX + tag.toUpperCase();
   const name = configName(s.id, tag);
-  const text = serverConfig(s, list.models, model, keyVar);
+  const text = serverConfig({ ...s, id: serverId }, list.models, model, keyVar);
   const secretEnv: Record<string, string> = key ? { [keyVar]: key } : {};
   const path = configPathOn(m, stateDir, name);
-  const run: ServerRun = { secretEnv, env: { [CONFIG_ENV]: path }, model: `${providerOf(s)}/${model}` };
+  const run: ServerRun = { secretEnv, env: { [CONFIG_ENV]: path }, model: `${providerOf({ id: serverId })}/${model}` };
   if (m.kind === "here") {
     await writeConfig(path, text).catch((error: unknown) => {
       throw new ServerRunError(`Talpy Den couldn't write OpenCode's settings for ${s.name}: ${error instanceof Error ? error.message : String(error)}`);
@@ -276,6 +289,13 @@ function numbers(v: string): number[] {
 function compared(a: number[], b: number[]): number {
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i];
   return 0;
+}
+/** Two versions in order (below 0: a before b), a pre-release before its version; one that isn't a version: 0 */
+export function versionOrder(a: string, b: string): number {
+  const [x, y] = [versionIn(a), versionIn(b)];
+  if (!x || !y) return 0;
+  const pre = (v: string) => (v.split("+")[0].includes("-") ? 0 : 1);
+  return compared(numbers(x), numbers(y)) || pre(x) - pre(y);
 }
 const BEFORE_SHORT = OPENCODE_BEFORE.replace(/\.0$/, ""); // ("3.0")
 

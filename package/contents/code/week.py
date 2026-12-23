@@ -3588,7 +3588,7 @@ def own_pids(words, home):
     """The process ids --own names: as numbers, and by the token of an agent Talpy Den runs on this
     host (remote.py's record of it: "WPID WSTART APID ASTART"; none any more once it ended)."""
     out = {int(w) for w in words if w.isdigit() and int(w) > 1}
-    folders = [Path(d) / "talpy-den/agents" for d in (os.environ.get("XDG_RUNTIME_DIR"), str(home) + "/.cache") if d]
+    folders = [Path(d) / "talpy-den/agents" for d in (os.environ.get("XDG_RUNTIME_DIR"), str(home) + "/.local/state") if d]
     for word in words:
         if not AGENT_TOKEN.match(word):
             continue

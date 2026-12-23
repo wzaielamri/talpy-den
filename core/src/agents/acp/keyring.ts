@@ -33,6 +33,9 @@ export const SERVICE = "talpy-den";
 // What a caller says when lookup or clear found no key: none found isn't proof there's none (a locked keyring whose
 // unlock prompt was dismissed finds none too), so never that none is stored, nor that one was removed
 export const NO_KEY_FOUND = "No key found in the keyring (it may be locked).";
+// What a caller says where there's no keyring to reach at all (available() false): a server's key isn't known, nor kept
+export const KEYRING_GONE = "The desktop keyring can't be reached: it takes a session bus and secret-tool (the package libsecret-tools on Ubuntu and " +
+  "Debian, libsecret on Fedora).";
 export const SECRET_TOOL = "secret-tool";
 export const GDBUS = "gdbus";
 export const NOT_RUN = 127; // run's code for a program that couldn't start (the shell's)
@@ -130,7 +133,7 @@ export function secretToolKeyring(deps: KeyringDeps = {}): Keyring {
 
 // What went wrong, by secret-tool's exit code alone (what it printed may hold the key)
 function failed(what: string, code: number): string {
-  if (code === NOT_RUN) return `The desktop keyring ${what}: secret-tool couldn't start.`;
+  if (code === NOT_RUN) return `The desktop keyring ${what}: secret-tool couldn't start. It's in the package libsecret-tools (Ubuntu, Debian) or libsecret (Fedora).`;
   if (code === TIMED_OUT) return `The desktop keyring ${what}: it didn't answer in time.`;
   if (code > 128) return `The desktop keyring ${what}: secret-tool was stopped (signal ${code - 128}).`;
   return `The desktop keyring ${what} (secret-tool exit ${code}).`;

@@ -103,6 +103,7 @@ export const CUT = "… (cut)";
 export const EARLIER = "Earlier messages aren't kept here.";
 export const CONTEXT = 3; // lines around a change
 export const MAX_LIST = 200; // of a step's diffs and locations, the plan, the commands, the config options and choices
+export const MODELS_MAX = 1000; // of a model setting's choices (a model server may list hundreds)
 export const LINE_CHARS = 4096; // of a path, a name, a command's description or hint, a plan's task
 export const KIND_CHARS = 64; // of a step's kind
 export const STEP_DIFF_CHARS = 4 * MAX_TEXT; // of all of a step's changes' sides together
@@ -281,7 +282,7 @@ export function configOptionsOf(list: unknown): ChatConfigOption[] {
       const choices = o.options.flatMap((c: unknown) => {
         const group = objectOf(c);
         return group && Array.isArray(group.options) ? group.options : [c];
-      }).slice(0, MAX_LIST);
+      }).slice(0, category === "model" || o.id === "model" ? MODELS_MAX : MAX_LIST);
       if (!choices.every((c: unknown) => typeof objectOf(c)?.value === "string")) continue;
       const all = (choices as Record<string, any>[]).filter((c) => isId(c.value)).map((c) => {
         const choice = { value: c.value as string, name: (typeof c.name === "string" && shownLine(c.name, NAME_CHARS)) || shownLine(c.value, NAME_CHARS) };

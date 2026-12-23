@@ -390,7 +390,7 @@ class RunningTests(CopilotFile):
 
     def test_an_agents_token_names_its_process_there(self):
         token = "ab" * 16
-        folder = self.home / ".cache/talpy-den/agents"
+        folder = self.home / ".local/state/talpy-den/agents"
         folder.mkdir(parents=True)
         (folder / token).write_text("50 7 100 9\n")
         os.environ.pop("XDG_RUNTIME_DIR", None)

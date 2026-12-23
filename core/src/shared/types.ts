@@ -631,6 +631,7 @@ export interface SharedPointer {
 export interface Group {
   id: string;
   agent?: AgentId; // which coding agent this account is of; absent means "claude-code"
+  earlierAgents?: AgentId[]; // a model server's whose address you changed: the agents its chats from before go by (ofAgent)
   agentName?: string; // its name, as the core has it (absent: agentNameOf's)
   agentIcon?: string | null; // its icon's data URL (drawn only as an <img>); null or absent: none, or Talpy's for Claude
   capabilities?: Readonly<Capabilities>; // what it can do, as the core has it (absent: capabilitiesOf's)
@@ -1628,8 +1629,9 @@ export interface OwnOpenCode { version: string; usable: boolean; why: string }
 
 // OpenCode on a machine, as the Agents section's Model servers part shows it: your own OpenCode's path (shown as found),
 // Talpy Den's copy's ("" for none), Install Talpy Den's Copy running there, and what it last came to; checked: your own's
-// version, once a chat's start there checked it (none before)
-export interface OpenCodeThere { own: string; copy: string; installing: boolean; said?: string; checked?: OwnOpenCode }
+// version, once a chat's start there checked it (none before); update: the copy there is older than the one Talpy Den
+// installs now
+export interface OpenCodeThere { own: string; copy: string; installing: boolean; said?: string; checked?: OwnOpenCode; update?: true }
 
 // A model server as the Agents section lists it: yours (talpyDen.modelServers: its id, the sha256 of its address) or
 // a local one found (local: which; no id). key: "stored" once the keyring gave one, "none" for a local one, else what
@@ -1690,7 +1692,8 @@ export type HostMessage =
   // (its model servers: yours, then the local ones found; where those are looked for; keyring: the desktop keyring
   // can be reached; checking: their models are asked for; busy: an edit runs; asking: its question waits for your
   // answer (nothing runs meanwhile); kept: entries of the setting that aren't servers, kept as they are; orphans: keys
-  // in the keyring of servers no longer listed, as last counted; said: what the last edit came to)
+  // in the keyring of servers no longer listed, as last counted; said: what the last edit came to; ok: it's done, said
+  // a note about it, not why it wasn't)
   | { type: "agentServers"; servers: ServerRow[]; local: ServerRow[]; addresses: LocalAddresses; keyring: boolean; checking: boolean;
-      busy: boolean; asking?: boolean; kept: number; orphans: number; said?: string }
+      busy: boolean; asking?: boolean; kept: number; orphans: number; said?: string; ok?: true }
   | DialogHostMessage; // (a dialog to draw, for a host with none of its own: shared/dialogs.ts)

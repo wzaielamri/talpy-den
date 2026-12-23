@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AccountInfo, AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
-  ADD_ACCOUNT, ADD_SERVER, addOther, addRows, agentButtons, agentsMatch, agentState, buttonAsk, canInstallOpenCode, commandWords, defaultAsk, keptNote, localEdited, localNote,
+  ADD_ACCOUNT, ADD_SERVER, addOther, addRows, agentButtons, agentsMatch, agentState, buttonAsk, canInstallOpenCode, canUpdateOpenCode, commandWords, defaultAsk, keptNote, localEdited, localNote,
   machines, openCodeLine, OPENCODE_NOTE, orphanNote, serverLines, startChoices, stepAt, stepButtons, stepOf, stepWords, toldShown, type AgentsTold, usageLine,
 } from "../webview/util/agentsPage";
 
@@ -142,6 +142,9 @@ test("model servers: OpenCode on the machine shown, which one its chats use and 
   for (const o of [{ ...none, own }, { ...none, own, checked: usable }, { ...none, copy }, none]) assert.match(openCodeLine(o, "lab", false).text, /\.$/);
   assert.deepEqual([canInstallOpenCode(none), canInstallOpenCode(undefined), canInstallOpenCode({ ...none, own }), canInstallOpenCode({ ...none, own, checked: usable }),
     canInstallOpenCode({ ...none, copy })], [true, false, false, false, false]);
+  // (Update…: an older copy your servers' chats run through)
+  assert.deepEqual([{ copy }, { copy, update: true as const }, { own, copy, update: true as const }, { own, copy, update: true as const, checked: usable }, { own, copy, update: true as const, checked: { ...usable, usable: false } }]
+    .map((o) => canUpdateOpenCode({ ...none, ...o })), [false, true, false, false, true]);
   assert.equal(OPENCODE_NOTE, "Your model servers' chats run through OpenCode: your own where it's installed and version 2.5.1 or later " +
     "(before 3.0), otherwise the copy Talpy Den installs.");
   assert.equal(orphanNote(0), "");

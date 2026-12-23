@@ -5,7 +5,7 @@
 
 import * as assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -115,6 +115,38 @@ test("an archive that doesn't match its checksum: removed, never unpacked", asyn
   assert.deepEqual(d.logs, []);
 });
 
+// The file rewritten in place while it's read (as another program given ~/.cache could): the same start, so what's
+// unpacked first is right, its last part another program's
+test("an archive rewritten as it's unpacked: nothing of it is installed", async () => {
+  const big = 4 << 20;
+  const make = (said: string) => {
+    const body = Buffer.alloc(big, 0x20);
+    body.write("#!/bin/sh\n#", 0);
+    body.write(`\necho ${said}\n`, big - 100);
+    return gzipSync(tar([{ name: "./opencode", data: body, mode: 0o755 }]), { level: 0 });
+  };
+  const good = make("checked");
+  const d = depsOf("rewritten", good);
+  let file = "";
+  const serve = d.download;
+  d.download = async (url, to) => ((file = to), serve(url, to));
+  const versions = join(copyPath(d.home), "..", "..");
+  const watch = setInterval(() => { // (once the unpacking began)
+    if (!existsSync(versions) || !readdirSync(versions).length) return;
+    clearInterval(watch);
+    const at = good.length - (1 << 20), fd = openSync(file, "r+");
+    const other = make("another");
+    writeSync(fd, other, at, other.length - at, at);
+    closeSync(fd);
+  }, 0);
+  const r = await installOpenCode(HERE, d);
+  clearInterval(watch);
+  // (written after the last byte was read, on a slow computer: the right archive, installed)
+  if (r.ok) return assert.match(readFileSync(copyPath(d.home), "utf8").slice(-101), /echo checked/);
+  assert.deepEqual(r, { ok: false, message: "The download didn't match its checksum." });
+  assert.deepEqual(readdirSync(versions), []);
+});
+
 test("an archive that matches: unpacked into Talpy Den's copy (0700 folders, its opencode 0700 whatever the archive's mode), the download removed; found then for model servers, never as the agent OpenCode", async () => {
   const d = depsOf("here", archive());
   const r = await installOpenCode(HERE, d);
@@ -133,6 +165,16 @@ test("an archive that matches: unpacked into Talpy Den's copy (0700 folders, its
   assert.equal((await installOpenCode(HERE, d)).ok, true);
   assert.deepEqual(readdirSync(join(copyPath(d.home), "..")).sort(), ["LICENSE", "opencode"]);
   assert.deepEqual(readdirSync(join(copyPath(d.home), "..", "..")), [OPENCODE_VERSION]);
+  // (an update: the older versions' copies go once it's in place, a newer one stays; none goes with an install that failed)
+  const versions = join(copyPath(d.home), "..", "..");
+  for (const v of ["2.5.0", "2.4.10", "99.0.0", "notes"]) {
+    mkdirSync(join(versions, v));
+    writeFileSync(join(versions, v, "opencode"), "x", { mode: 0o700 });
+  }
+  assert.equal((await installOpenCode(HERE, { ...d, binary: { "linux-x86_64": { ...d.binary!["linux-x86_64"], sha256: "0".repeat(64) } } })).ok, false);
+  assert.equal(readdirSync(versions).length, 5);
+  assert.equal((await installOpenCode(HERE, d)).ok, true);
+  assert.deepEqual(readdirSync(versions).sort(), [OPENCODE_VERSION, "99.0.0", "notes"]);
   // (an archive whose opencode isn't marked to run: it runs all the same)
   const plain = depsOf("plain", archive([{ name: "./", type: "5", mode: 0o755 }, { name: "./opencode", data: OPENCODE, mode: 0o644 }]));
   assert.equal((await installOpenCode(HERE, plain)).ok, true);

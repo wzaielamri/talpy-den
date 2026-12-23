@@ -295,7 +295,7 @@ export class Accounts {
     };
     if (this.dash.demo) return tell(answer({ problem: DEMO_ONLY }, false)); // (nothing is listed or done, here or on a host)
     if (ask.host !== null && !on.some((o) => o.host === ask.host))
-      return tell(answer({ problem: `${hostLabel(ask.host)} isn't one of the hosts shown now` }, false));
+      return tell(answer({ problem: `${hostLabel(ask.host)} ${this.dash.state().hosts.some((h) => h.name === ask.host) ? "didn't answer its last check" : "isn't one of the hosts shown now"}` }, false));
     if (ask.act === "load") {
       const listed = await this.listingOn(host, false);
       return tell(answer(listed, this.acting.has(id)));

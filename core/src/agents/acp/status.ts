@@ -370,34 +370,50 @@ function rowOrder(a: Session, b: Session): number {
  * isn't listed), a record, chats in recents (by agent: the agent's own list, AcpHost.listSessions) or one of enabled;
  * each with its rows, and its recent chats (the agent's list and the records, each chat once by its session, newest
  * first, the open ones left out: at most recentMax, and how many in all), and of those every one starred (stars: by
- * chatIdKey, agentStarsOn), however far down, under ★ Starred chats as Claude's accounts list theirs */
+ * chatIdKey, agentStarsOn), however far down, under ★ Starred chats as Claude's accounts list theirs. of: the agent
+ * whose group an agent's chats are in (a model server's at a new address: opencode.ts listedAgent), each its own agent's
+ * all the same */
 export function acpGroups(
   chats: readonly AcpChatView[],
   records: readonly ChatRecord[],
   recents: ReadonlyMap<AcpAgentId, readonly RecentChat[]>,
   machine: string,
   now: number,
-  o: { enabled?: readonly AcpAgentId[]; recentMax?: number; stars?: ReadonlySet<string> } = {},
+  o: { enabled?: readonly AcpAgentId[]; recentMax?: number; stars?: ReadonlySet<string>; of?: (agent: AcpAgentId) => AcpAgentId } = {},
 ): Group[] {
+  const ofs = new Map<AcpAgentId, AcpAgentId>(); // (each asked once: there may be thousands of records)
+  const of = (agent: AcpAgentId): AcpAgentId => {
+    if (!o.of) return agent;
+    let to = ofs.get(agent);
+    if (to === undefined) ofs.set(agent, (to = o.of(agent)));
+    return to;
+  };
   const open = chats.filter((c) => machineKey(c.machine) === machine && c.state.state !== "closed");
   const kept = records.filter((r) => r.machine === machine && isAcp(r.agent));
-  const agents = new Set<AcpAgentId>([...open.map((c) => c.agent), ...kept.map((r) => r.agent), ...o.enabled ?? []]);
-  for (const [agent, list] of recents) if (list.length) agents.add(agent);
+  const agents = new Set<AcpAgentId>([...open.map((c) => of(c.agent)), ...kept.map((r) => of(r.agent)), ...o.enabled ?? []]);
+  for (const [agent, list] of recents) if (list.length) agents.add(of(agent));
   const max = Math.max(0, o.recentMax ?? RECENT_MAX);
   return [...agents].sort(agentOrder).map((agent): Group => {
     const info = agentInfo(agent);
-    const mine = open.filter((c) => c.agent === agent);
+    const mine = open.filter((c) => of(c.agent) === agent);
+    const known = kept.filter((r) => of(r.agent) === agent);
+    const earlier = [...ofs].filter(([was, now]) => now === agent && was !== agent).map(([was]) => was);
     const rows = mine.map((c) => sessionOf(c, now)).sort(rowOrder);
     const live = new Set(rows.map((s) => s.chatId));
     const recent = new Map<string, RecentChat>();
     // (copies: what the agent listed is kept for a while, its lines' marks are this group's)
-    for (const r of recents.get(agent) ?? []) if (!live.has(r.sessionId) && !recent.has(r.sessionId)) recent.set(r.sessionId, { ...r });
-    for (const r of kept)
-      if (r.agent === agent && !live.has(r.chatId) && !recent.has(r.chatId))
-        recent.set(r.chatId, recentOf(machine, agent, info.name, r.sessionId, r.cwd, r.title, r.lastAt));
+    for (const a of [agent, ...earlier])
+      for (const r of recents.get(a) ?? []) if (!live.has(r.sessionId) && !recent.has(r.sessionId)) recent.set(r.sessionId, { ...r });
+    const theirs = new Set(recent.keys());
+    for (const r of known) {
+      const line = recent.get(r.chatId);
+      if (!line && !live.has(r.chatId)) recent.set(r.chatId, recentOf(machine, r.agent, info.name, r.sessionId, r.cwd, r.title, r.lastAt));
+      // (listed by the server's agent now, started under the one before: that one's)
+      else if (line && theirs.delete(r.chatId) && line.profileDir !== profileDirOf(r.agent)) Object.assign(line, { key: chatKeyOf(machineOf(machine), r.agent, r.sessionId), profileDir: profileDirOf(r.agent) });
+    }
     // (the name you gave one, before the one its agent lists)
-    for (const r of kept) {
-      const line = r.agent === agent && r.yours ? recent.get(r.chatId) : undefined;
+    for (const r of known) {
+      const line = r.yours ? recent.get(r.chatId) : undefined;
       if (line) line.name = rowText(r.yours) || line.name;
     }
     const all = [...recent.values()].sort((a, b) => b.lastActive - a.lastActive);
@@ -412,6 +428,7 @@ export function acpGroups(
     return {
       id: `${agent}@${machine}`,
       agent,
+      ...(earlier.length ? { earlierAgents: earlier } : {}),
       agentName: info.name,
       agentIcon: info.icon,
       capabilities: pictures ? Object.freeze({ ...ACP_CAPABILITIES, pictures: true }) : ACP_CAPABILITIES,

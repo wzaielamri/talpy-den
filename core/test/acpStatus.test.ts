@@ -15,6 +15,9 @@ import { HERE, machineOf, type Machine } from "../src/agents/acp/machine";
 import type { ChatRecord } from "../src/agents/acp/records";
 import type { Launch } from "../src/agents/acp/registry";
 import { acpGroups, agentMarksOn, keptName, LISTED_MAX, listedChats, permissionOf, sessionOf } from "../src/agents/acp/status";
+import { chatIdKey, openRows } from "../src/shared/model";
+import { groupOfLine } from "../src/shared/projects";
+import type { OpenChat } from "../src/shared/types";
 import { TransitionTracker } from "../src/transitions";
 import type { FakeScenario } from "./support/fakeAcpAgent";
 
@@ -203,6 +206,25 @@ test("an agent's recent chats: its own list and Talpy Den's records, the open on
   // an agent you added, with nothing yet: its group, empty
   assert.deepEqual(acpGroups([], [], new Map(), "", NOW, { enabled: ["acp:opencode"] }).map((g) => [g.id, g.name, g.sessions.length, g.recent.length]),
                    [["acp:opencode@", "OpenCode", 0, 0]]);
+});
+
+// A model server whose address you changed: its chats so far keep the agent they started with (their stars, marks and
+// OpenCode sessions go by it), and are listed in the server's one group, whose agent is the server as it's listed now
+test("a model server at a new address: one group, its earlier chats in it with the agent they have, stars too; found again by that agent", () => {
+  const [was, now] = ["a", "b"].map((c) => `acp:server-${c.repeat(64)}` as AcpAgentId);
+  const record = (sessionId: string, agent: AcpAgentId, lastAt: number): ChatRecord =>
+    ({ machine: "", agent, sessionId, chatId: chatIdOf(sessionId), cwd: "/work/api", title: sessionId, startedAt: lastAt, lastAt });
+  const listed = listedChats("", now, [{ sessionId: "r1", cwd: "/work/api", title: "Listed", updatedAt: NOW - 3000 }]);
+  const of = (agent: AcpAgentId) => (agent === was ? now : agent);
+  const groups = acpGroups([chatOf({ agent: was, sessionId: "open", state: "idle" })], [record("r1", was, NOW - 4000), record("r2", now, NOW - 1000)],
+    new Map([[now, listed]]), "", NOW, { of, stars: new Set([chatIdKey(was, "r1")]) });
+  assert.deepEqual(groups.map((g) => [g.id, g.agent, g.earlierAgents]), [[`${now}@`, now, [was]]]);
+  const [g] = groups;
+  assert.deepEqual(g.sessions.map((x) => [x.chatId, x.profileDir]), [["open", was]]);
+  assert.deepEqual(g.recent.map((r) => [r.sessionId, r.name, r.profileDir, !!r.starred]), [["r2", "r2", now, false], ["r1", "Listed", was, true]]);
+  assert.equal(groupOfLine(groups, { profileDir: was, account: "" }), g);
+  assert.equal(openRows([{ profileDir: was, chatId: "r1", name: "", cwd: "", cwdShort: "", key: "k" } as OpenChat], groups, g, undefined).length, 1);
+  assert.ok(!("earlierAgents" in acpGroups([], [record("r2", now, NOW)], new Map(), "", NOW, { of })[0]), "none: not said");
 });
 
 // The fake agent's own list of its chats (session/list): one started in its own terminal, one Talpy Den started (its

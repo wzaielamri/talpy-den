@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { CLAUDE_CODE, isAcp, registryIdOf, type AcpAgentId, type AgentId } from "./agents";
 import { AwayWatch } from "./away";
 import type { AcpHost, HostEvent } from "./agents/acp/host";
-import { CONSENT_FILE, recordsPath, stateDirOf } from "./agents/acp/recordsPath";
+import { CONSENT_FILE, OPTIONS_FILE, recordsPath, stateDirOf } from "./agents/acp/recordsPath";
 import type { AgentRules } from "./agents/acp/rules";
 import type { Launch } from "./agents/acp/registry";
 import type { AgentRows, KnownChat } from "./agents/acp/rows";
@@ -646,6 +646,7 @@ export class Dashboard implements Disposable {
         const home = was?.result?.homeId;
         if (was?.ok && !this.demo && this.notifier.isLeader() && !this.settings.sshHosts().includes(name) && !(home && home === this.status?.homeId))
           void this.forgetHook(name);
+        if (!this.demo && !this.settings.sshHosts().includes(name)) this.forgetOffered(name);
       }
     }
     for (const name of shown) {
@@ -659,6 +660,18 @@ export class Dashboard implements Disposable {
     this.updateWatches(); // (a host taken off the list isn't watched any more)
     this.acpUpdate(false); // (the agents' chats on the hosts shown; an agent added or taken off)
     this.emit();
+  }
+
+  // What the agents said they offer on a host taken off the list (acp/options.ts: the file has its name) goes
+  private forgetOffered(host: string): void {
+    const dir = stateDirOf(process.env);
+    if (!fs.existsSync(join(dir, OPTIONS_FILE))) return;
+    try {
+      const { KeptOptions } = require("./agents/acp/options") as typeof import("./agents/acp/options");
+      new KeptOptions(dir, (m) => this.host.log.warn(m)).forgetMachine(host);
+    } catch {
+      // (the agents' code of another build: said as loadedRows tries it)
+    }
   }
 
   private scheduleLocal(delay?: number): void {
