@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
 import { ACP_CAPABILITIES, type AcpAgentId } from "../src/agents";
+import { AWAY_CAPS, awayOf } from "../src/agents/acp/away";
 import { addNote, applyUpdate, MAX_LIST, newChatState, turnEnded, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
 import type { AcpAsk, AcpChatView, AcpHost, HostEvent } from "../src/agents/acp/host";
 import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
@@ -19,7 +20,7 @@ import { AcpRead, acpReadOf, PANE_CAPS, REVIEW_CAPS, TICK_MS } from "../src/agen
 import { permissionOf, sessionOf } from "../src/agents/acp/status";
 import { LIMIT, LIMIT_MAX, PAST_ABOVE, PAST_PAGE, type ReadPlace } from "../src/chatRead";
 import { Emitter } from "../src/events";
-import { contextUsed, LINK_CHARS, linkParts, linkShown, type PaneItem } from "../src/shared/pane";
+import { type Away, contextUsed, LINK_CHARS, linkParts, linkShown, type PaneItem } from "../src/shared/pane";
 import { askHead } from "../src/transitions";
 
 const T0 = 1_765_000_000_000;
@@ -73,7 +74,10 @@ class Place implements ReadPlace {
   show(answer: Record<string, any>): void {
     this.shown.push(answer);
   }
-  away(): void {}
+  readonly aways: Away[] = [];
+  away(a: unknown): void {
+    this.aways.push(a as Away);
+  }
   get last(): Record<string, any> {
     return this.shown[this.shown.length - 1];
   }
@@ -247,6 +251,78 @@ test("nothing new: nothing sent; nobody looking: nothing made, till a place show
   read.viewChanged(place);
   assert.equal(place.shown.length, 4, "shown again: at once");
   assert.equal(place.last.items.at(-1).text, "while hidden");
+  read.dispose();
+});
+
+const MIN = 60_000;
+function edits(id: string, paths: string[], status: acp.ToolCallStatus = "completed"): acp.SessionUpdate {
+  return { sessionUpdate: "tool_call", toolCallId: id, title: `Edit ${id}`, kind: "edit", status, content: paths.map((path) => ({ type: "diff" as const, path, oldText: "a", newText: "b" })) };
+}
+
+test("Since you last looked: what it did from when a window last showed it, told as one does again; nothing within a minute, nor to a second window", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  const { view, read } = setup(viewOf((s) => {
+    turnStarted(s, "Fix the parser", T0 - 1000);
+    applyUpdate(s, said("Reading", "m1"), T0 - 500);
+  }));
+  const place = new Place(), other = new Place();
+  const shows = (p: Place, on: boolean, at: number) => {
+    t.mock.timers.setTime(at);
+    p.visible = on;
+    read.viewChanged(p);
+  };
+  const s = view.state;
+  read.join(place);
+  shows(place, false, T0);
+  applyUpdate(s, edits("e0", ["/home/u/proj/early.ts"]), T0 + 1000);
+  shows(place, true, T0 + 30_000);
+  assert.deepEqual(place.aways, [], "less than a minute after: nothing to tell");
+  applyUpdate(s, said("Now the parser", "m2"), T0 + 31_000);
+  shows(place, false, T0 + MIN);
+  applyUpdate(s, said(", and its tests.", "m2"), T0 + MIN + 1000);
+  applyUpdate(s, edits("e1", ["src/parse.ts", "/etc/lab.conf"]), T0 + MIN + 2000);
+  applyUpdate(s, edits("e2", ["/home/u/proj/no.ts"], "failed"), T0 + MIN + 3000);
+  applyUpdate(s, edits("e3", ["/home/u/proj/src/parse.ts"]), T0 + MIN + 4000);
+  applyUpdate(s, said("Fixed.\n\nShall I **commit it?**", "m3"), T0 + MIN + 5000);
+  turnEnded(s, "end_turn", null, T0 + MIN + 6000);
+  shows(place, true, T0 + 3 * MIN);
+  const keys = place.last.items.map((it: PaneItem) => it.key);
+  assert.deepEqual(place.aways, [{ from: "seen", since: T0 + MIN, key: keys[3], stepKey: keys[3], steps: 3, replies: 2, test: null,
+    files: ["/etc/lab.conf", "src/parse.ts"], fileCount: 2, asks: "question", partial: false }], "the reply it was writing went on: from it on");
+  read.join(other);
+  assert.deepEqual(other.aways, [], "shown while another window shows it");
+  read.leave(other);
+  shows(place, false, T0 + 4 * MIN);
+  shows(place, true, T0 + 9 * MIN);
+  assert.equal(place.aways.length, 1, "nothing done meanwhile");
+  read.dispose();
+});
+
+test("since your last message, where no window showed it: three steps or a file changed, not its reply alone; never what a reopened chat replays", () => {
+  const ago = T0 + 5 * MIN;
+  const reply = viewOf((s) => {
+    turnStarted(s, "Fix it", T0);
+    applyUpdate(s, said("Fixed", "m1"), T0 + 1);
+  }).state;
+  assert.equal(awayOf(reply, null, ago), null);
+  applyUpdate(reply, edits("e1", ["src/a.ts"]), T0 + 2);
+  assert.deepEqual([awayOf(reply, null, ago)?.from, awayOf(reply, null, ago)?.steps], ["you", 1]);
+  const opened = viewOf((s) => {
+    applyUpdate(s, { sessionUpdate: "user_message_chunk", content: { type: "text", text: "Fix it" } }, T0);
+    for (let i = 0; i < 5; i++) applyUpdate(s, edits(`e${i}`, ["src/a.ts"]), T0 + 1 + i);
+  }).state;
+  assert.equal(awayOf(opened, null, ago), null);
+});
+
+test("where you left a long chat, further back than a page: read back to it", () => {
+  const { read, view } = setup(viewOf((s) => {
+    turnStarted(s, "Fix them all", T0);
+    for (let i = 0; i < LIMIT + 20; i++) applyUpdate(s, edits(`e${i}`, [`src/${i}.ts`]), T0 + 1 + i);
+  }));
+  const place = new Place();
+  read.join(place);
+  assert.deepEqual([place.aways[0].steps, place.aways[0].fileCount, place.aways[0].files.length], [LIMIT + 20, LIMIT + 20, AWAY_CAPS.AWAY_FILES]);
+  assert.ok(place.last.items.some((it: PaneItem) => it.key === place.aways[0].stepKey), view.key);
   read.dispose();
 });
 
@@ -506,6 +582,9 @@ test("each cap is pane.py's", () => {
   const { DIFF_LINE_CHARS, ...named } = PANE_CAPS;
   for (const [name, value] of Object.entries(named)) assert.equal(value, valueIn("pane.py", name), name);
   for (const [name, value] of Object.entries(REVIEW_CAPS)) assert.equal(value, valueIn("talpy_den.py", name), name);
+  const { AWAY_MIN_MS, ...away } = AWAY_CAPS;
+  for (const [name, value] of Object.entries(away)) assert.equal(value, valueIn("turns.py", name), name);
+  assert.match(readFileSync(join(code, "turns.py"), "utf8"), new RegExp(`^AWAY_MIN_MS = ${AWAY_MIN_MS / 1000} \\* 1000 `, "m"));
   // (a diff line's characters: written in place there)
   assert.match(readFileSync(join(code, "pane.py"), "utf8"), new RegExp(`shown = \\[l\\[:${DIFF_LINE_CHARS}\\] for l in lines\\[:EDIT_DIFF_LINES\\]\\]`));
   // (an agent's ask is cut as Claude's: talpy_den.py's DIFF_LINES, each line as the chat's)

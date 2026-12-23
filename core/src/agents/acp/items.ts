@@ -147,12 +147,13 @@ function partsOf(s: AcpChatState): { files: Map<string, Changed>; more: { paths:
  * says it worked when it names no change */
 export function changedFiles(s: AcpChatState): Set<string> {
   const files = new Set<string>();
-  for (const t of s.tools.values()) {
-    if (t.status !== "completed") continue;
-    const named = t.diffs.length ? t.diffs : CHANGES.has(t.kind) ? t.locations : [];
-    for (const f of named) files.add(posix.resolve(s.cwd || "/", f.path));
-  }
+  for (const t of s.tools.values()) for (const f of filesOf(t, s.cwd)) files.add(f);
   return files;
+}
+/** A step's, as changedFiles has them; one that isn't finished, or failed: none */
+export function filesOf(t: AcpToolCall, cwd: string): string[] {
+  if (t.status !== "completed") return [];
+  return (t.diffs.length ? t.diffs : CHANGES.has(t.kind) ? t.locations : []).map((f) => posix.resolve(cwd || "/", f.path));
 }
 const CHANGES: ReadonlySet<string> = new Set(["edit", "delete", "move"]); // (ACP's kinds of a step that changes files)
 

@@ -1245,6 +1245,20 @@ describe("another coding agent's chat", () => {
     assert.equal(await send.count(), 0);
   });
 
+  test("Since you last looked's Recap: from the chat's own messages, at once, with words in the box too: nothing sent", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&ask=none&away=seen");
+    await listen();
+    const recap = page.getByRole("button", { name: "Recap", exact: true });
+    await recap.waitFor({ timeout: 10000 });
+    assert.equal(await recap.getAttribute("title"), "From the chat's own messages: no agent is asked.");
+    await page.locator("textarea.pane-reply").first().fill("And then");
+    await recap.click();
+    const lines = await page.locator(".pane-away-recap-text > div").allInnerTexts();
+    assert.deepEqual(lines.map((l) => l.split(":")[0]), ["You asked", "Tasks", "Files changed", "Its last reply"]);
+    assert.equal(lines[2], "Files changed: src/parse.ts, tests/parser.test.ts, docs/dates.md");
+    assert.deepEqual([await recap.count(), (await posted("send")).length], [0, 0]);
+  });
+
   test("Suggest replies: chips for the question its reply ends with, in its name, none of your usual replies; a click sends one, Alt+2 the second", skip, async () => {
     const chip = page.locator(".pane-chip");
     await show("theme=dark&agent=acp:gemini&ask=none&chips=options");

@@ -9,6 +9,7 @@
 //   a chat's items can hold megabytes (a step's output, its changes).
 // - Sent again as the host says the chat changed: once per TICK_MS at most (a reply streams in many small updates),
 //   only while a place shows it (shown again: at once), and nothing when what it would send is what it sent.
+// - Shown again after nobody saw it: what it did meanwhile (away.ts), read back to where you left it.
 // - The host is told a window shows the chat (AcpHost.showing) from the first place's join till the last one leaves:
 //   its agent's process doesn't end for being idle meanwhile.
 // - A chat that closed (it left the host's list) keeps its conversation as it was then, closed, with nothing asked.
@@ -29,7 +30,8 @@ import { shortLine } from "../../shared/model";
 import { CLOSED_CHAT, compactBy, linkShown, madeOf, type Asks, type ContextLeft, type Conversation, type PaneItem, type ReviewAnswer, type ReviewFile } from "../../shared/pane";
 import type { PermissionAsk } from "../../shared/types";
 import { agentInfo } from "../info";
-import { modelOption, shownOptions, type AcpChatState, type AcpEntry } from "./chat";
+import { awayOf, lastReplyOf, lookedAway } from "./away";
+import { modelOption, shownOptions, type AcpChatState } from "./chat";
 import type { AcpAsk, AcpChatView, AcpHost } from "./host";
 import { chatKeyOf, profileDirOf } from "./ids";
 import { moreChanges, reviewOf, toPaneItems, type ReviewedFile } from "./items";
@@ -266,12 +268,27 @@ export class AcpRead implements ChatReader {
     this.pasts.clear();
   }
 
-  // (whether a place shows it now; shown again: made and sent, if it changed. Whether it was sent)
+  // (whether a place shows it now; shown again: what it did meanwhile told, then made and sent, if it changed. Whether
+  // it was sent)
   private see(): boolean {
-    const now = [...this.places].some((p) => p.reading && p.visible);
-    if (now === this.seen) return false;
-    this.seen = now;
-    return now && this.send();
+    const shows = [...this.places].filter((p) => p.reading && p.visible);
+    if (!!shows.length === this.seen) return false;
+    this.seen = !!shows.length;
+    const v = this.chatNow()?.view;
+    if (!this.seen) {
+      if (v) lookedAway(v.state, Date.now());
+      return false;
+    }
+    const away = v && awayOf(v.state, machineKey(v.machine) ? null : homedir(), Date.now());
+    if (away) {
+      const at = v.state.entries.length > this.limit / 2 ? this.itemsNow() : []; // (an entry makes two items at most)
+      const need = at.length - at.findIndex((it) => it.key === away.stepKey) + REACH_ABOVE;
+      for (const p of shows) {
+        if (need <= LIMIT_MAX && need > this.wants.get(p)! && !this.pasts.has(p)) this.wants.set(p, reachLimit(LIMIT, need));
+        p.away(away);
+      }
+    }
+    return this.send();
   }
 
   private letGo(): void {
@@ -430,16 +447,6 @@ export function acpReadOf(host: AcpHost | undefined, place: { host: string; prof
   const info = agentInfo(agent);
   return new AcpRead(host, key, { agentName: info.name, agentIcon: info.icon, capabilities: info.capabilities, ...(place.title ? { title: place.title } : {}),
                                    ...(place.suggest ? { suggest: place.suggest } : {}), ...(place.asks ? { asks: place.asks } : {}) });
-}
-
-// The agent's last reply since your last message (or your answer to its form), its steps and notes after it left out
-function lastReplyOf(st: AcpChatState): Extract<AcpEntry, { kind: "reply" }> | null {
-  for (let i = st.entries.length - 1; i >= 0; i--) {
-    const e = st.entries[i];
-    if (e.kind === "you" || e.kind === "form") return null;
-    if (e.kind === "reply" && e.text.trim()) return e;
-  }
-  return null;
 }
 
 // A read where there's no agents' host: each place told why there's nothing to show

@@ -28,6 +28,7 @@ import { TaskList } from "../components/TaskList";
 import { AgentPanel } from "./AgentPanel";
 import { AgentOptions, NewChatOptions } from "./ChatOptions";
 import { cameIn, type Incoming, putIn } from "./incoming";
+import { OWN_RECAP_HEAD, OWN_RECAP_TIP, recapOf, type RecapLine } from "../../../core/src/shared/continueWith";
 import { agentContextHint, agentOf, CLOSED_CHAT, type CompactBy, compactByTip, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
 import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, askEnter, boxAfterAnswer, boxAfterSend, boxWith, chatAgentOf, picksAnswered, picksSaid,
          type ChatConfigOption, type OptionPicks } from "../../../core/src/shared/pane";
@@ -909,6 +910,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // (its Recap: the /recap items there when you clicked, so the one it ran is told apart; Claude's own recap)
   const [recapBefore, setRecapBefore] = useState<ReadonlySet<string> | null>(null);
   const [claudeRecap, setClaudeRecap] = useState<{ text: string; at: number } | null>(null);
+  // (another agent's chat's: made from its own messages as you click, and it stays so)
+  const [ownRecap, setOwnRecap] = useState<RecapLine[] | null>(null);
   // Today, for the lines between days ("Today", "Yesterday"): moved on at midnight, only while
   // the tab shows (one timer, once a day), and when it shows again on another day
   const [today, setToday] = useState(() => Date.now());
@@ -2631,6 +2634,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   };
   useEffect(() => {
     if (!away) setRecapBefore(null);
+    setOwnRecap(null);
   }, [away]);
   const goAway = () => {
     const key = away ? awayTarget(away, tab === "steps") : "";
@@ -4152,6 +4156,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               <button type="button" class="pane-away-go" title={awayTip(away, timeText(away.since, Date.now()))} onClick={goAway}>
                 <strong>{awayHead(away)}:</strong> {awayParts(away, !!chat?.permission).join(" · ")}
               </button>
+              {acp && !ownRecap ? (
+                <button type="button" class="pane-away-recap" title={OWN_RECAP_TIP}
+                  onClick={() => { setOwnRecap(recapOf(items, chat?.tasks ?? null, away)); reply.current?.focus(); }}>
+                  {RECAP_BUTTON}
+                </button>
+              ) : null}
               {!acp && !awayRecap(away, claudeRecap, items, recapBefore) ? (
                 <button type="button" class="pane-away-recap" disabled={!!text.trim() || !!recapBefore}
                   title={text.trim() ? BOX_IN_USE : RECAP_TIP} onClick={askRecap}>
@@ -4165,6 +4175,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           ) : null}
           {away && awayRecap(away, claudeRecap, items, recapBefore) ? (
             <div class="pane-away-recap-text"><strong>{RECAP_HEAD}</strong> {awayRecap(away, claudeRecap, items, recapBefore)}</div>
+          ) : null}
+          {away && ownRecap ? (
+            <div class="pane-away-recap-text" role="region" aria-label={OWN_RECAP_HEAD}>
+              {ownRecap.map((l) => <div key={l.head}><strong>{l.head}:</strong> {l.text}</div>)}
+            </div>
           ) : null}
           {chat?.permission ? <AskBox chat={chat.chatId} ask={(acp && soFar.asks.find((p) => p.request === chat.permission!.request)) || chat.permission} onAnswer={answer} busy={answering > 0} pressed={askKey} keyed={keyed} who={who} answered={answered}
             onTerminal={chat.where === "background" && !acp ? () => post({ type: "openWindow" }) : undefined}

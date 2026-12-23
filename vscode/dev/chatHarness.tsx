@@ -542,7 +542,7 @@ window.addEventListener("harness-post", (e: Event) => {
     if (awayOf) send({ type: "away", away: {
       from: awayOf === "you" ? "you" : "seen", since: now - 2 * 3600_000, key: "m1", stepKey: "t1", steps: awayOf === "long" ? 128 : 12,
       replies: 3, files: ["src/parse.ts", "tests/parser.test.ts", "docs/dates.md"], fileCount: awayOf === "long" ? 14 : 3,
-      test: { command: "npm test -- parser", ok: awayOf !== "long" }, asks: awayOf === "long" ? "" : "question", partial: awayOf === "long" } });
+      test: agentId ? null : { command: "npm test -- parser", ok: awayOf !== "long" }, asks: awayOf === "long" ? "" : "question", partial: awayOf === "long" } });
     const tab = params.get("tab");   // ?tab=steps
     if (tab) send({ type: "result", kind: "tab:" + tab, ok: true, message: "" });
     settleMarks();

@@ -129,7 +129,7 @@ export const NAME_CHARS = OPTION_NAME_CHARS;
 export const ABOUT_CHARS = 200;
 export const COMMANDS_CHARS = MAX_TEXT; // of the commands' names, descriptions and hints together
 const INPUT_FIELD = 4096; // of a field of a raw input whose JSON doesn't fit in MAX_TEXT
-const EARLIER_ID = "acp-earlier";
+export const EARLIER_ID = "acp-earlier";
 const TURN_FAILED = "The agent's turn ended with an error.";
 
 // The notes a turn's end adds (end_turn: none; "error": the error's message)

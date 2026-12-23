@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { continueBrief, editedFiles, type ContinuedChat } from "../src/shared/continueWith";
+import { continueBrief, editedFiles, recapOf, type ContinuedChat } from "../src/shared/continueWith";
 import type { PaneItem } from "../src/shared/pane";
 
 let n = 0;
@@ -61,6 +61,18 @@ test("its first line is the old chat's name, which the new one is listed under; 
 
 test("nothing said in it yet: no summary", () => {
   assert.equal(continueBrief(chat({ items: [it("note", "Started"), it("you", "/model", { command: {} }), it("you", "  ")] })), "");
+});
+
+test("Since you last looked's Recap: what you asked last, its tasks, the files and its last reply to that, as plain words", () => {
+  const items = [it("you", "Read it"), it("claude", "Read."), it("you", "Fix the\nparser"), it("claude", "Hm", { thinking: true }),
+    it("claude", "## Done\n\nThe **parser** keeps `\\n` now, see [the docs](https://example.com/a).\n```ts\nparse()\n```"), it("you", "Go", { queued: true })];
+  const line = (r: ReturnType<typeof recapOf>) => r.map((l) => `${l.head}: ${l.text}`);
+  assert.deepEqual(line(recapOf(items, { done: 1, total: 3, current: "Test it" }, { files: ["a.ts", "b.ts"], fileCount: 5 })), [
+    "You asked: Fix the parser", "Tasks: 1 of 3 done, now: Test it", "Files changed: a.ts, b.ts and 3 more",
+    "Its last reply: Done The parser keeps \\n now, see the docs. parse()"]);
+  assert.deepEqual(line(recapOf([...items, it("you", "And the docs"), it("tool", "")], null, { files: [], fileCount: 0 })),
+    ["You asked: And the docs", "Its last reply: none yet: what it did is on the Steps tab"]);
+  assert.ok(recapOf([it("claude", "word ".repeat(1000))], null, { files: [], fileCount: 0 })[0].text.length <= 402);
 });
 
 test("the files a Claude chat changed: each once, from its folder on; not one it only read, or whose edit failed", () => {

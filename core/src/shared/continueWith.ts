@@ -1,6 +1,7 @@
 // Continue With… (the chat menu, every agent's chats): what a new chat, with any agent, is told of the chat it goes on
 // from. Talpy Den puts it together from the chat's own messages, with no agent asked: it works at a usage limit and with
-// an agent that's gone, and the old chat stays as it is. You read it, and can change it, before it's sent
+// an agent that's gone, and the old chat stays as it is. You read it, and can change it, before it's sent. Since you
+// last looked's Recap in a chat with any agent but Claude Code, which has its own, is made the same way (recapOf)
 
 import type { PaneItem } from "./pane";
 import { shortLine } from "./model";
@@ -25,10 +26,13 @@ function clip(text: string, max: number): string {
   return `${cut.slice(0, Math.max(cut.search(/\s\S*$/), max - 80)).trimEnd()} …`;
 }
 
+const isAsk = (it: PaneItem) => it.kind === "you" && !it.command && !it.answered && !it.queued && !!(it.text ?? "").trim();
+const isReply = (it: PaneItem) => it.kind === "claude" && !it.thinking && !!(it.text ?? "").trim();
+
 // The new chat's first message; "" for a chat with nothing said in it yet
 export function continueBrief(c: ContinuedChat): string {
-  const asks = c.items.filter((it) => it.kind === "you" && !it.command && !it.answered && !it.queued && (it.text ?? "").trim()).map((it) => it.text!);
-  const reply = c.items.filter((it) => it.kind === "claude" && !it.thinking && (it.text ?? "").trim()).at(-1)?.text ?? "";
+  const asks = c.items.filter(isAsk).map((it) => it.text!);
+  const reply = c.items.filter(isReply).at(-1)?.text ?? "";
   if (!asks.length && !reply) return "";
   // (its name first, alone: a chat is listed under its first message's first line till its agent names it. Without the
   // signs before it, which could make the message a command: "/review…", "!ls")
@@ -49,6 +53,30 @@ export function continueBrief(c: ContinuedChat): string {
   parts.push((c.state === "working" ? "That chat was still at work then. " : c.state === "stopped" ? "Its last turn was broken off. " : "")
     + "First look at the files as they are now and at the changes that aren't committed, then go on with what's left.");
   return parts.join("\n\n");
+}
+
+// Since you last looked's Recap, a line each: what you asked last, how far its task list is, the files it changed since,
+// and its last reply to that, as plain words
+export const OWN_RECAP_HEAD = "Recap";
+export const OWN_RECAP_TIP = "From the chat's own messages: no agent is asked.";
+const RECAP_ASK = 200, RECAP_REPLY = 400;
+export interface RecapLine { head: string; text: string }
+export function recapOf(items: readonly PaneItem[], tasks: { done: number; total: number; current: string } | null,
+                        away: { files: readonly string[]; fileCount: number }): RecapLine[] {
+  const ask = items.filter(isAsk).at(-1);
+  const reply = items.slice(ask ? items.indexOf(ask) + 1 : 0).filter(isReply).at(-1)?.text;
+  const more = away.fileCount - away.files.length;
+  return [
+    ...(ask ? [{ head: "You asked", text: clip(ask.text!.replace(/\s+/g, " "), RECAP_ASK) }] : []),
+    ...(tasks?.total ? [{ head: "Tasks", text: `${tasks.done} of ${tasks.total} done${tasks.current ? `, now: ${tasks.current}` : ""}` }] : []),
+    ...(away.files.length ? [{ head: "Files changed", text: `${away.files.join(", ")}${more > 0 ? ` and ${more} more` : ""}` }] : []),
+    { head: "Its last reply", text: reply ? clip(plain(reply), RECAP_REPLY) : "none yet: what it did is on the Steps tab" },
+  ];
+}
+// (Markdown's marks left out, its lines as one)
+function plain(md: string): string {
+  return md.slice(0, 4 * RECAP_REPLY).replace(/^\s*```.*$/gm, " ").replace(/^\s*(?:#{1,6}|>)\s+/gm, "").replace(/\*\*|__|`/g, "")
+    .replace(/\[([^\]\n]+)\]\([^)\n]*\)/g, "$1").replace(/\s+/g, " ");
 }
 
 // The files a Claude chat's edits changed, each once, from its folder on (an edit's step has its file first: pane.py
