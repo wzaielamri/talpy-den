@@ -658,7 +658,6 @@ export class Notifier implements Disposable {
         key: n.key, kind: n.kind, level, title: title ?? "", text, actions: titles, icon: this.poseIcon(n.kind, n.session),
         ...(open >= 0 ? { open } : {}),
         ...(replies ? { reply: { placeholder: `Reply to ${n.session!.name}…`, submit: "Send", instead } } : {}),
-        ...(n.session?.entrypoint === "acp" ? { agent: true as const } : {}),
       });
       if (this.waitingShown.get(n.key) === shown) this.waitingShown.delete(n.key);
       if (answer && "reply" in answer) {

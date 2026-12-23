@@ -207,7 +207,7 @@ test("withdrawn: a waiting chat's notice in a window closes too, the desktop's o
   const { shell, notices, host, dispose } = setup();
   try {
     const ask = (key: string) => host.notice({ key, kind: "waiting", level: "warning", title: `${key} asks for a permission`, text: `${key} asks — rm -rf build/`,
-                                               actions: ["Allow once", "Always allow", "Reject…", "Open"], icon: null, agent: true });
+                                               actions: ["Allow once", "Always allow", "Reject…", "Open"], icon: null });
     shell.focus(shell.chat);
     const first = ask("gemini/a");
     const other = ask("gemini/b");
@@ -266,7 +266,7 @@ test("withdrawn: a waiting chat's notice on the dashboard in the desktop's place
   const { shell, notices, host, dispose } = setup();
   try {
     const ask = (key: string) => host.notice({ key, kind: "waiting", level: "warning", title: `${key} asks for a permission`, text: `${key} asks — rm -rf build/`,
-                                               actions: ["Allow once", "Always allow", "Reject…", "Open"], icon: null, agent: true });
+                                               actions: ["Allow once", "Always allow", "Reject…", "Open"], icon: null });
     const within = <T>(p: Promise<T>) => Promise.race([p, new Promise<string>((done) => setTimeout(() => done("still open"), 2000))]);
     notices.answer = () => "unshown";
     const asked = ask("gemini/a");
@@ -298,7 +298,7 @@ test("replaced in a window while the desktop was still being tried: only the new
   const { shell, notices, host, dispose } = setup();
   try {
     const ask = (key: string, text: string) => host.notice({ key, kind: "waiting", level: "warning", title: `${key} asks for a permission`, text,
-                                                             actions: ["Allow once", "Reject…", "Open"], icon: null, agent: true });
+                                                             actions: ["Allow once", "Reject…", "Open"], icon: null });
     const within = <T>(p: Promise<T>) => Promise.race([p, new Promise<string>((done) => setTimeout(() => done("still open"), 2000))]);
     let unshown = (_: "unshown") => undefined as void;
     notices.answer = () => new Promise((done) => void (unshown = done));
@@ -321,28 +321,29 @@ test("replaced in a window while the desktop was still being tried: only the new
   }
 });
 
-// Another agent's chat's waiting notification still open on the desktop as the app quits: closed then, by a close that
-// outlives the app (its buttons would answer nothing; the core tells of that chat itself from then on,
-// service/agentNotices.ts). Claude's chat's, and an agent's one answered or withdrawn, are left as they are
-test("as the app quits, another agent's waiting notification still open is closed; Claude's isn't", async () => {
+// A chat's waiting notification still open on the desktop as the app quits, whatever its agent: closed then, by a close
+// that outlives the app (its buttons would answer nothing). One answered or withdrawn, and one that asks nothing, are
+// left as they are
+test("as the app quits, each waiting notification still open is closed", async () => {
   const { shell, notices, host, dispose } = setup();
   const answers = new Map<string, (a: NoticeShown) => void>();
   notices.answer = (n) => new Promise((done) => void answers.set(n.key!, done)); // (open till answered)
   shell.focus(undefined);
-  const ask = (key: string, agent: boolean) => void host.notice({
-    key, kind: "waiting", level: "warning", title: `${key} asks for a permission`, text: `${key} asks for a permission — Run it?`, actions: ["Allow", "Deny"],
-    icon: null, ...(agent ? { agent: true as const } : {}),
+  const ask = (key: string, kind: "waiting" | "done" = "waiting") => void host.notice({
+    key, kind, level: "warning", title: `${key} asks for a permission`, text: `${key} asks for a permission — Run it?`, actions: ["Allow", "Deny"],
+    icon: null,
   });
-  ask("gemini/open", true);
-  ask("claude/open", false);
-  ask("gemini/answered", true);
-  ask("gemini/withdrawn", true);
+  ask("gemini/open");
+  ask("claude/open");
+  ask("claude/done", "done");
+  ask("gemini/answered");
+  ask("gemini/withdrawn");
   await turns();
   answers.get("gemini/answered")!(0);
   host.withdraw("gemini/withdrawn");
   await turns();
   dispose();
-  assert.deepEqual(notices.closed, ["gemini/withdrawn", "gemini/open (at exit)"]);
+  assert.deepEqual(notices.closed, ["gemini/withdrawn", "gemini/open (at exit)", "claude/open (at exit)"]);
 });
 
 test("a window of the app focused with no page (one still loading): the toast goes to the dashboard, not brought up", async () => {

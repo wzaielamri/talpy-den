@@ -161,7 +161,7 @@ When agent chats are working or waiting for you, quitting the app asks first (*2
 
 With the core service off, the app runs its agents itself, and they end when it quits: it asks *2 agent chats are working. Stop them and quit?*, with **Stop and Quit** and **Cancel**. On a desktop with no tray, closing the app's last window asks the same, and so does **Restart Talpy Den**, offered after an update (*Stop them and restart?*). When the first start (or **Set Up Talpy Den Again…**) turns the core service on while the app's own agent chats work or wait for you, the app moves to the service once none of them does; those chats end then, and open again from Recent chats.
 
-When you quit the app while a VS Code window stays connected to the core, the notification of an agent chat waiting for you closes with the app, and the VS Code window doesn't show it again. The chat's row in that window still shows what it waits for.
+When you quit the app while a VS Code window stays connected to the core, the notification of a chat waiting for you closes with the app, and the VS Code window doesn't show it again. The chat's row in that window still shows what it waits for.
 
 ### Turns for the Recap
 

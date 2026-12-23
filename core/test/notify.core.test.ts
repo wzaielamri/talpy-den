@@ -945,10 +945,6 @@ test("a waiting notification is closed once its chat stops waiting", async () =>
     notifier.settle(waitingNow());
     assert.deepEqual(fake.withdrawn, ["fix-auth"], "once");
     assert.equal(asked, 2, "nothing waiting shown: the rows aren't asked for");
-    // (another agent's chat's: marked so, the app closes it as it quits, AppHost)
-    notifier.handle(noticed({ ...waiting("agent"), session: chatOf({ state: "waiting", name: "agent", entrypoint: "acp" }) }));
-    assert.ok(await waitFor(() => fake.notices.length === 5));
-    assert.deepEqual(fake.notices.map((n) => n.agent ?? false), [false, false, false, false, true]);
   } finally {
     notifier.dispose();
   }
