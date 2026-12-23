@@ -45,7 +45,7 @@ export interface FakeScenario {
   loadAsk?: { toolCallId: string; options: { optionId: string; name: string; kind: string }[] }; // a permission ask session/load sends before it answers (not waited for), its answer recorded as {answered}
   resume?: boolean;
   close?: boolean; // offers session/close
-  titles?: string; // offers session/set_title: the title it answers ("" : an error)
+  titles?: string; // offers session/set_title: the title it answers ("" : an error; "*": as given, and said to be the chat's; "never": no answer)
   delete?: string; // offers session/delete; not empty: it answers with this error
   image?: boolean; // takes pictures (promptCapabilities.image)
   list?: { sessionId: string; cwd: string; title?: string; updatedAt?: string }[];
@@ -221,9 +221,13 @@ function main(): void {
       return (scenario.loadAnswer ?? {}) as acp.LoadSessionResponse;
     });
   if (scenario.close) app.onRequest(acp.methods.agent.session.close, () => ({}));
-  if (scenario.titles !== undefined) app.onRequest(acp.methods.agent.session.setTitle, () => {
+  if (scenario.titles !== undefined) app.onRequest(acp.methods.agent.session.setTitle, async ({ params, client }) => {
     if (!scenario.titles) throw new acp.RequestError(-32602, "No");
-    return { title: scenario.titles };
+    if (scenario.titles === "never") await new Promise(() => undefined);
+    if (scenario.titles !== "*") return { title: scenario.titles };
+    const title = params.title.replace(/!+$/, "");
+    await client.notify(acp.methods.client.session.update, { sessionId: params.sessionId, update: { sessionUpdate: "session_info_update", title } });
+    return { title };
   });
   if (scenario.delete !== undefined) app.onRequest(acp.methods.agent.session.delete, () => {
     if (scenario.delete) throw new acp.RequestError(-32603, scenario.delete);

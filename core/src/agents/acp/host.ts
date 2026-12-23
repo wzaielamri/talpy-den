@@ -1393,13 +1393,14 @@ export class AcpHost implements Disposable {
     this.idleCheck(proc);
   }
 
-  // A chat's start's or open's request (session/new, load, resume) or a list's page (session/list), answered within
-  // SESSION_TIMEOUT_MS (an npx or uvx launch's: FIRST_RUN_TIMEOUT_MS), else LATE (its answer, when it comes, dropped)
-  private within<T>(request: Promise<T>, launch: Launch): Promise<T | typeof LATE> {
+  // A chat's start's or open's request (session/new, load, resume), a list's page (session/list) or a name told
+  // (session/set_title), answered within SESSION_TIMEOUT_MS (an npx or uvx launch's: FIRST_RUN_TIMEOUT_MS), else LATE (its
+  // answer, when it comes, dropped)
+  private within<T>(request: Promise<T>, launch?: Launch): Promise<T | typeof LATE> {
     request.catch(() => undefined);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<typeof LATE>((done) => {
-      timer = setTimeout(() => done(LATE), this.deps.sessionTimeoutMs ?? (launch.needsYes ? FIRST_RUN_TIMEOUT_MS : SESSION_TIMEOUT_MS));
+      timer = setTimeout(() => done(LATE), this.deps.sessionTimeoutMs ?? (launch?.needsYes ? FIRST_RUN_TIMEOUT_MS : SESSION_TIMEOUT_MS));
       timer.unref?.();
     });
     return Promise.race([request, late]).finally(() => clearTimeout(timer));
@@ -1801,19 +1802,20 @@ export class AcpHost implements Disposable {
 
   // The name you give a chat (Rename…), open here or not: kept in its record, for every window (one only its agent lists
   // gets a record for it), and said before the agent's own; "": the agent's again. An agent that keeps names is told
-  // (tellName)
+  // (tellName), its own again too where it had one: it holds on to a name it was told
   rename(chat: { machine: string; agent: AcpAgentId; sessionId: string; cwd: string; title: string | null; lastAt: number }, name: string, told = false): void {
     const key = chatKeyOf(machineOf(chat.machine), chat.agent, chat.sessionId);
     const open = this.chatList.get(key);
     if (open) this.record(open, true); // (its record as it is now)
-    const { yours: _, ...record } = this.records().bySessionId(chat.machine, chat.agent, chat.sessionId) ?? {
+    const { yours: before, ...record } = this.records().bySessionId(chat.machine, chat.agent, chat.sessionId) ?? {
       machine: chat.machine, agent: chat.agent, sessionId: chat.sessionId, chatId: chatIdOf(chat.sessionId), cwd: chat.cwd,
       title: chat.title, startedAt: 0, lastAt: chat.lastAt, yours: undefined,
     };
     this.records().put({ ...record, ...(name ? { yours: name } : {}) });
     if (open) open.state.yourName = name || null;
     this.emitter.fire({ type: "changed", chatKey: key });
-    if (name && !told) void this.tellName(chat, name);
+    const tell = name || (before && record.title);
+    if (tell && !told) void this.tellName(chat, tell);
   }
 
   /** Whether an agent there is told the name you give one of its chats, so its own list has it too: it runs, and takes
@@ -1826,16 +1828,21 @@ export class AcpHost implements Disposable {
     return this.procsThere(machineOf(machine), agent).find((p) => p.status === "running" && p.offers?.title);
   }
 
-  // The name as the agent keeps it (it may cut or tidy it) is the chat's then, unless you named it again meanwhile. Where
-  // it refuses, yours stays as you gave it
+  // The name as the agent keeps it (it may cut or tidy it) is the chat's then, unless you named it again meanwhile, and
+  // isn't taken for its own title, which it may say it as. Where it refuses, or doesn't answer (within), yours stays as
+  // you gave it
   private async tellName(chat: Parameters<AcpHost["rename"]>[0], name: string): Promise<void> {
     const proc = this.namer(chat.machine, chat.agent);
     if (!proc?.process) return;
+    const open = this.chatList.get(chatKeyOf(machineOf(chat.machine), chat.agent, chat.sessionId)), own = open?.state.title ?? null;
     proc.users++;
     try {
-      const answer = objectOf(await proc.process.agent.request(acp.methods.agent.session.setTitle, { sessionId: chat.sessionId, title: name }));
+      const answer = objectOf(await this.within(proc.process.agent.request(acp.methods.agent.session.setTitle, { sessionId: chat.sessionId, title: name })));
       const kept = typeof answer?.title === "string" ? shortLine(answer.title, LINE_CHARS) : "";
-      if (kept && kept !== name && this.records().bySessionId(chat.machine, chat.agent, chat.sessionId)?.yours === name) this.rename(chat, kept, true);
+      if (kept && kept !== name && this.records().bySessionId(chat.machine, chat.agent, chat.sessionId)?.yours === name) {
+        if (open?.state.title === kept) open.state.title = own;
+        this.rename(chat, kept, true);
+      }
     } catch {
       // (yours stays)
     } finally {
@@ -2087,7 +2094,10 @@ export class AcpHost implements Disposable {
     if (chat.proc !== proc || chat.closed) return;
     const now = this.now();
     if (chat.turn) this.heard(chat, chat.turn, now);
+    const own = chat.state.title;
     applyUpdate(chat.state, n.update, now);
+    // (the name you gave the chat, said back: its own title stays, for when you take yours away)
+    if (chat.state.yourName && chat.state.title === chat.state.yourName) chat.state.title = own;
     // (its agent works on after its turn: only the time is kept, the idle end looks at it as it comes)
     if (!chat.prompting && !chat.opening && !chat.unanswered && WORK.has(n.update.sessionUpdate)) {
       const first = this.leftOf(chat) <= 0;

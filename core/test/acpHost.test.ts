@@ -1358,7 +1358,7 @@ test("a name you give a chat goes to an agent that keeps names, and is as it ans
   h.rename({ ...chat, sessionId: "listed" }, "Parser");
   h.rename(chat, "");
   await until(() => told(w).length === 2);
-  assert.deepEqual(told(w), [{ sessionId: id, title: "Parser (the whole of it)" }, { sessionId: "listed", title: "Parser" }], "no name: nothing to tell");
+  assert.deepEqual(told(w), [{ sessionId: id, title: "Parser (the whole of it)" }, { sessionId: "listed", title: "Parser" }], "no title of its own: nothing to tell");
 
   for (const titles of ["", undefined]) {
     const no = scenario({ ...(titles === undefined ? {} : { titles }), turns: [[{ say: "Done" }]] });
@@ -1369,6 +1369,45 @@ test("a name you give a chat goes to an agent that keeps names, and is as it ans
     await until(() => stateOf(other, k) === "idle");
     assert.deepEqual([chatOf(other, k).state.yourName, told(no).length], ["Mine", titles === undefined ? 0 : 1]);
   }
+});
+
+test("an empty name brings the agent's own title back, here and at the agent, which was told yours", async () => {
+  const own = { update: { sessionUpdate: "session_info_update" as const, title: "Its own title" } };
+  const w = scenario({ titles: "*", loadSession: true, turns: [[own, { say: "Done" }]] });
+  const { h, stateDir } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "go");
+  await until(() => stateOf(h, key) === "idle" && chatOf(h, key).state.title === "Its own title");
+  const id = chatOf(h, key).state.sessionId, chat = { machine: "", agent: GEMINI, sessionId: id, cwd: root, title: null, lastAt: 1 };
+  const named = () => [chatOf(h, key).state.yourName, chatOf(h, key).state.title], told = () => recordOf(w.record).got.filter((m) => m.method === "session/set_title").map((m) => (m.params as { title: string }).title);
+  for (const [name, kept] of [["Parser", "Parser"], ["Parser!!", "Parser"]]) { // (as given; as the agent tidies it)
+    const before = told().length;
+    h.rename(chat, name);
+    await until(() => told().length === before + 1 && chatOf(h, key).state.yourName === kept);
+    await sleep(50);
+    assert.deepEqual(named(), [kept, "Its own title"], name);
+    h.rename(chat, "");
+    await until(() => told().length === before + 2);
+    assert.deepEqual([...named(), told().at(-1)], [null, "Its own title", "Its own title"], name);
+  }
+  const kept = new ChatRecords(join(stateDir, RECORDS_FILE)).bySessionId("", GEMINI, id)!;
+  assert.deepEqual([kept.title, kept.yours], ["Its own title", undefined]);
+  h.rename(chat, "");
+  await sleep(50);
+  assert.equal(told().length, 4, "yours gone already: nothing to tell");
+});
+
+test("a name an agent never answers doesn't keep its process: that ends as idle, yours stays", async () => {
+  const w = scenario({ titles: "never", loadSession: true, turns: [[{ say: "ok" }]] });
+  const { h } = hostOf({ idleMs: 100, sessionTimeoutMs: 1500 });
+  const key = await started(h, w);
+  await h.send(key, "hi");
+  await until(() => stateOf(h, key) === "idle");
+  h.rename({ machine: "", agent: GEMINI, sessionId: chatOf(h, key).state.sessionId, cwd: root, title: null, lastAt: 1 }, "Parser");
+  assert.equal(h.usedThere(HERE, GEMINI), true);
+  const [pid] = recordOf(w.record).pids;
+  await until(() => !alive(pid));
+  assert.deepEqual([h.usedThere(HERE, GEMINI), chatOf(h, key).state.yourName], [false, "Parser"]);
 });
 
 test("opening a chat: loaded (its history replayed), else resumed (a note), else refused", async () => {
