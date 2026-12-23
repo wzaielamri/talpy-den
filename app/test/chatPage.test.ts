@@ -438,6 +438,18 @@ describe("the chat's own menus are the dashboard's: their keys, the keyboard bac
   });
 });
 
+describe("a long reply that comes while you read", () => {
+  test("stays open on a host whose clock is behind or ahead; those that were there fold, but the last", skip, async () => {
+    for (const minutes of [-5, 5]) {
+      await show(`idle=1&where=background&host=lab&fold=1&more=1&clock=${minutes}`);
+      await page.locator('.pane-list > [data-key="f6"]').waitFor({ timeout: 5000 });
+      const open = await page.locator(".pane-list > [data-key] .pane-fold-more").evaluateAll((all) =>
+        Object.fromEntries(all.map((b) => [(b as HTMLElement).dataset.fold, b.getAttribute("aria-expanded")])));
+      assert.deepEqual([open.f1, open.f2, open.f5, open.f6], ["false", "false", "true", "true"], `${minutes} minutes: ${JSON.stringify(open)}`);
+    }
+  });
+});
+
 describe("dictating", () => {
   test("at the five minutes the recorder keeps, it stops by itself, writes down what there is and says so", skip, async () => {
     // (the recorder's own limit, and the page's)

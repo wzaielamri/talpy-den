@@ -879,12 +879,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // step's output). Unsaid, a long text folds if it was there when the tab first read the chat (but
   // Claude's last reply then); one that comes in while it's open doesn't (you watch it come). Only
   // a click, a search's step into it and Ctrl+O change one: Ctrl+O unfolds every long text and
-  // answered question or plan (not a step's details), again: back to how each one was
+  // answered question or plan (not a step's details), again: back to how each one was.
+  // Which came in later goes by the newest item's own time at that read (at; a view further back: none known till the
+  // newest part is read): an SSH host's clock may be minutes off this computer's. Yours on their way are new
   const [allOpen, setAllOpen] = useState(false);
   const beforeAll = useRef<Record<string, boolean>>({});
   const firstRead = useRef<{ at: number; last: string } | null>(null);
   const whole = (key: string, at: number | null | undefined) =>
-    open[key] ?? (allOpen || !firstRead.current || key === firstRead.current.last || (at ?? 0) > firstRead.current.at);
+    open[key] ?? (allOpen || !firstRead.current || key === firstRead.current.last || (at ?? 0) > firstRead.current.at || key.startsWith("pending-"));
   const [text, setText] = useState(kept?.draft ?? "");
   const [askHow, setAskHow] = useState<boolean | "panel">(false);   // (asked how it goes: true, a terminal that takes no text; "panel", a chat that isn't open, last open in VS Code's Claude panel)
   // (warn: it went, but something didn't: the caution colour)
@@ -1663,7 +1665,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           laterFrom.current = null;
         }
         else if (!a.unchanged) {
-          if (!firstRead.current && a.items?.length) firstRead.current = { at: Date.now(), last: lastReply(a.items)?.key ?? "" };
+          if (a.items?.length && (!firstRead.current || (firstRead.current.at === Infinity && !a.past)))
+            firstRead.current = { at: a.past ? Infinity : Math.max(...a.items.map((it) => it.at ?? 0)),
+                                  last: firstRead.current?.last ?? lastReply(a.items)?.key ?? "" };
           const el = list.current;
           if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; // (on another tab: as when you left)
           // (Show earlier asked: what you read now stays where it is as this answer is drawn, the older part above it;

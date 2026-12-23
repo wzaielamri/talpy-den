@@ -27,7 +27,11 @@ const questions = [
               { label: "End-to-end", description: "Slow: about 4 minutes" }] },
 ];
 
+// ?clock=-5: the chat's host is so many minutes off this computer's clock (its items' times)
+const clockOff = Number(params.get("clock") ?? 0) * 60_000;
 function send(message: PaneHostMessage): void {
+  if (clockOff && message.type === "conversation" && message.answer.items)
+    message = { ...message, answer: { ...message.answer, items: message.answer.items.map((it) => (it.at ? { ...it, at: it.at + clockOff } : it)) } };
   window.postMessage(message, "*");
 }
 
