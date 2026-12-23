@@ -231,11 +231,12 @@ function ServerForm({ edit, machine, ...p }: AddProps & { edit: string | undefin
     if (!s || s.busy || !asked.current) return;
     const what = asked.current;
     asked.current = null;
-    if (s.said || what === "key") return;
-    if (edit) return p.onClose();
+    if ((s.said && !s.ok) || what === "key") return;
+    if (edit) return p.onClose(); // (its note, if any, is on the page)
     setAdded(name.trim() || new URL(url.trim()).host);
   }, [s]);
   const busy = !!s?.busy || p.fileBroken;
+  const failed = s?.ok ? "" : s?.said ?? "";
   const post = (what: "save" | "key", m: WebviewMessage) => {
     asked.current = what;
     p.post(m);
@@ -276,7 +277,7 @@ function ServerForm({ edit, machine, ...p }: AddProps & { edit: string | undefin
       {field("Name", <input type="text" class="setting-text-input" value={name} placeholder="As New chat lists it" maxLength={120} spellcheck={false} disabled={busy} onInput={(e) => setName(e.currentTarget.value)} />)}
       {field("API key", <input type="password" class="setting-text-input" value={key} placeholder={edit ? KEY_KEEP : KEY_PLACEHOLDER} maxLength={8192} autocomplete="off" spellcheck={false} disabled={busy}
         onInput={(e) => setKey(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && url.trim() && !busy && save()} />)}
-      <div class={"add-agent-said" + (s?.said && !busy ? " error" : "")} aria-live="polite">{s?.busy && !s.asking ? WORKING : s?.said ?? ""}</div>
+      <div class={"add-agent-said" + (failed && !busy ? " error" : "")} aria-live="polite">{s?.busy && !s.asking ? WORKING : failed}</div>
     </Modal>
   );
 }

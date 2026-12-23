@@ -76,6 +76,9 @@ const ACCOUNT = /^\.claude[^/\0\r\n]{0,250}$/; // (a Claude account's folder in 
 const LOCAL_KINDS = Object.keys(LOCAL_NAMES) as LocalKind[];
 const REFUSED = "That request isn't valid.";
 
+// What an edit that's done has to say all the same (a key left where it was)
+interface Note { note: string }
+
 // What the section needs of the window's session: its settings and dialogs (host), the hosts and containers shown
 // (state), remote.py (backendJson: a search there), the agents' environment and state folder, the agents' host
 // (agents: made for a sign-in; agentsIfMade: read, never made), an agent's sign-in run as New chat's runs it
@@ -575,8 +578,9 @@ export class AgentsPage {
 
   // ---------------------------------------------------------------- the model servers
 
-  // The model servers as the section tells them, with what an edit came to (said)
-  private serversTold(said?: string): ServersTold {
+  // The model servers as the section tells them, with what an edit came to (said; a Note: done all the same)
+  private serversTold(came: string | Note = ""): ServersTold {
+    const said = typeof came === "string" ? came : came.note;
     const settings = settingsOf(this.p.host);
     const kept = this.options().all();
     const servers = this.servers.map((s) => (s.agent
@@ -584,11 +588,12 @@ export class AgentsPage {
     return {
       type: "agentServers", servers, local: this.local, addresses: settingsOf(this.p.host).localModels(), keyring: this.keyringThere,
       checking: !!this.reading, busy: this.editing, ...(this.asking ? { asking: true } : {}), kept: this.kept, orphans: this.orphans, ...(said ? { said } : {}),
+      ...(typeof came === "string" ? {} : { ok: true as const }),
     };
   }
 
   private async serversPage(ask: ServersAsk, tell: (told: AgentsTold | ServersTold) => void): Promise<void> {
-    const answer = (said?: string) => this.serversTold(said);
+    const answer = (said?: string | Note) => this.serversTold(said);
     if (ask.act === "load" || ask.act === "refresh") {
       const reading = this.read();
       tell(answer());
@@ -598,7 +603,7 @@ export class AgentsPage {
     if (this.editing) return tell(answer()); // (one edit at a time: told the one running)
     this.editing = true;
     this.editTold = tell;
-    let said = "";
+    let said: string | Note = "";
     try {
       tell(answer());
       said = await this.edit(ask as Exclude<ServersAsk, { act: "load" | "refresh" }>);
@@ -705,8 +710,9 @@ export class AgentsPage {
     }
   }
 
-  // An edit of your servers (or of where the local ones answer): what it came to, in a sentence
-  private async edit(ask: Exclude<ServersAsk, { act: "load" | "refresh" }>): Promise<string> {
+  // An edit of your servers (or of where the local ones answer): why it wasn't done, in a sentence; "" done; a Note:
+  // done, with something to say of it
+  private async edit(ask: Exclude<ServersAsk, { act: "load" | "refresh" }>): Promise<string | Note> {
     const keyring = this.p.keyring();
     if (ask.act === "local") return this.localAddresses(ask.local);
     if (ask.act === "sweep") return this.sweep(keyring);
@@ -729,7 +735,7 @@ export class AgentsPage {
       // (its agent's processes hold its key: they end once nothing at work uses them)
       this.retire(s.id);
       await removeConfig(this.p.stateDir(), s.id).catch(() => undefined);
-      return removed ? "" : `${name} is removed. ${NO_KEY_FOUND}`;
+      return removed ? "" : { note: `${name} is removed. ${NO_KEY_FOUND}` };
     }
     if (ask.act === "edit" && ask.key === "") return this.removeKey(keyring, mine, ask.id);
     const name = ask.name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
@@ -752,7 +758,8 @@ export class AgentsPage {
     if (!was) return "That server isn't listed any more.";
     const moved = id !== was.id;
     if (moved && mine.some((x) => x.id === id)) return "That address is listed already.";
-    // (the key it has, read before anything changes: it moves with a new address)
+    // (the key it has, read before anything changes: it moves with a new address; shownKey: as the page last read it)
+    const shownKey = this.servers.find((x) => x.id === was.id)?.key;
     const had = moved && ask.key === null ? await keyring.lookup(was.id) : null;
     // The setting first, then the key: a write that fails leaves the key where the server listed finds it; a key that
     // isn't kept at the new address puts the server back where its key is
@@ -785,10 +792,13 @@ export class AgentsPage {
       try {
         await keyring.clear(was.id);
       } catch (e) {
-        return `Its old key is still in the keyring. ${e instanceof Error ? e.message : String(e)}`;
+        return { note: `Its old key is still in the keyring. ${e instanceof Error ? e.message : String(e)}` };
       }
     }
-    return left || (moved && ask.key === null && !had ? `Its key wasn't moved: ${NO_KEY_FOUND[0].toLowerCase()}${NO_KEY_FOUND.slice(1)}` : "");
+    if (left) return { note: left };
+    // (none found, though it had one as last read, or that isn't known: it may be locked, and stay behind)
+    return moved && ask.key === null && !had && shownKey !== NO_KEY_FOUND
+      ? { note: `Its key wasn't moved: ${NO_KEY_FOUND[0].toLowerCase()}${NO_KEY_FOUND.slice(1)}` } : "";
   }
 
   // A server's agent's processes retired, those of its chats from before an address change too: each holds its key

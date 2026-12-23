@@ -700,6 +700,25 @@ test("model servers: a new address keeps the default, what its new chats start w
   assert.deepEqual([told.servers[0].starts, told.servers[0].starred], [{ model: "qwen", effort: "", mode: "plan" }, ["qwen"]]);
 });
 
+// What an edit came to: a note of one that's done (ok: the page's window closes, the note on the page) or why it wasn't
+test("model servers: a new address says nothing of a key the server didn't have; one that may be locked is said as a note, a refusal without ok", async () => {
+  const [a, b, c] = ["a", "b", "c"].map((n) => `https://${n}.example/v1`);
+  const spy = spyKeyring();
+  const { hear, fake } = pageOf({ keyring: spy.keyring, models: { [a]: ["m"], [b]: ["m"], [c]: ["m"] } });
+  await hear({ type: "agentServers", act: "add", name: "Box", url: a, key: "" });
+  let s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(a), name: "Box", url: b, key: null }));
+  assert.deepEqual([s.said, s.ok, fake.values.get("modelServers")], [undefined, undefined, [{ name: "Box", url: b }]]);
+  // (it had one as the page last read it, and none is found now)
+  spy.held.set(serverId(b), KEY);
+  await hear({ type: "agentServers", act: "load" });
+  spy.held.clear();
+  s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "Box", url: c, key: null }));
+  assert.deepEqual([s.said, s.ok, fake.values.get("modelServers")],
+    ["Its key wasn't moved: no key found in the keyring (it may be locked).", true, [{ name: "Box", url: c }]]);
+  s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "Box", url: a, key: null }));
+  assert.deepEqual([s.said, s.ok], ["That server isn't listed any more.", undefined]);
+});
+
 test("model servers: a new address takes its chats along: they start on the server as it's listed now; the processes of all of them end", async () => {
   const [a, b, c] = [8000, 9000, 9100].map((port) => `http://127.0.0.1:${port}/v1`);
   const retired: string[] = [];

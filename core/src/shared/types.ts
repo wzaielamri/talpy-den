@@ -1690,7 +1690,8 @@ export type HostMessage =
   // (its model servers: yours, then the local ones found; where those are looked for; keyring: the desktop keyring
   // can be reached; checking: their models are asked for; busy: an edit runs; asking: its question waits for your
   // answer (nothing runs meanwhile); kept: entries of the setting that aren't servers, kept as they are; orphans: keys
-  // in the keyring of servers no longer listed, as last counted; said: what the last edit came to)
+  // in the keyring of servers no longer listed, as last counted; said: what the last edit came to; ok: it's done, said
+  // a note about it, not why it wasn't)
   | { type: "agentServers"; servers: ServerRow[]; local: ServerRow[]; addresses: LocalAddresses; keyring: boolean; checking: boolean;
-      busy: boolean; asking?: boolean; kept: number; orphans: number; said?: string }
+      busy: boolean; asking?: boolean; kept: number; orphans: number; said?: string; ok?: true }
   | DialogHostMessage; // (a dialog to draw, for a host with none of its own: shared/dialogs.ts)
