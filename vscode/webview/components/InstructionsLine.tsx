@@ -52,7 +52,7 @@ export function InstructionsLine({ memory: m, group, groups, tag }: { memory: Me
       <span class="recent-ago small muted nowrap">{ago(view.now - m.updatedAt)}</span>
       {woken && !elsewhere ? (
         <div class="row-actions">
-          <IconButton icon={I.edit} label={`Edit ${m.name}`} title={`Edit ${m.name}\nOpens it ${edits}.`} onClick={() => open(true)} />
+          <IconButton icon={I.edit} label={`Edit ${m.name}`} title={`Edit ${m.name}\nIt ${edits}.`} onClick={() => open(true)} />
         </div>
       ) : null}
     </li>

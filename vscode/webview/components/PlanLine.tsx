@@ -97,7 +97,7 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
         ) : <span class="recent-folder" title={p.cwd || undefined} />}
       {/* starred: its ★ right before the time (every line keeps its room, so the times line up); hidden while its buttons show */}
       {p.starred ? (
-        <button type="button" class="star-mark" tabIndex={-1} title="A starred plan stays listed under its account's ★ Starred plans, however old it is. Click to unstar it." onClick={() => post({ type: "star", ...ref(p.key), on: false })}>
+        <button type="button" class="star-mark" tabIndex={-1} title="Starred: kept under ★ Starred plans, however old it gets. Click to unstar it." onClick={() => post({ type: "star", ...ref(p.key), on: false })}>
           <Icon name={I.starred} tone={T.starred} />
         </button>
       ) : <span class="star-mark" aria-hidden="true" />}
@@ -109,8 +109,8 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
             icon={p.starred ? I.starred : I.star}
             tone={p.starred ? T.starred : undefined}
             label={p.starred ? "Unstar this plan" : "Star this plan"}
-            title={p.starred ? "Unstar this plan\nA starred plan stays listed under its account's ★ Starred plans, however old it is. Click to unstar it."
-              : "Star this plan\nIt stays listed under its account's ★ Starred plans, however old it is."}
+            title={p.starred ? "Unstar this plan\nStarred: kept under ★ Starred plans, however old it gets. Click to unstar it."
+              : "Star this plan\nKept under ★ Starred plans, however old it gets."}
             onClick={() => post({ type: "star", ...ref(p.key), on: !p.starred })}
           />
           {copy && shell === "vscode" ? null : (

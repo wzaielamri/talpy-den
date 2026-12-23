@@ -137,7 +137,7 @@ export function ChatMenuButton(p: Props): JSX.Element | null {
 // without a colour: a chat you never coloured looks as before
 export function ChatDot({ color }: { color: ChatColor | null }): JSX.Element | null {
   if (!color) return null;
-  const title = `${colorName(color)}: the colour you gave this chat`;
+  const title = `${colorName(color)}: the color you gave this chat`;
   return (
     <span class="chat-dot" data-chat-color={color} style={{ color: colorVar(color) }} role="img" aria-label={title} title={title}>
       <Icon name={CODICONS["circle-filled"]} />

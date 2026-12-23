@@ -1253,10 +1253,10 @@ test("the demo's coloured chats: their stripe, tint and dot, a host's too; filte
     const parser = now.find((r) => r.name === "Fix the date parser")!, ranking = now.find((r) => r.name === "Train the ranking model")!;
     assert.equal(parser.stripe, `${blue} 3px 0px 0px 0px inset`, "a 3 px stripe on its left edge, in the theme's blue");
     assert.ok(parser.barFrom >= 3, `its pet's bar stays, right of the stripe (${parser.barFrom} px in)`);
-    assert.deepEqual(parser.dot, { color: "blue", title: "Blue: the colour you gave this chat", rgb: blue, after: "link session-name", size: [8, 8] });
+    assert.deepEqual(parser.dot, { color: "blue", title: "Blue: the color you gave this chat", rgb: blue, after: "link session-name", size: [8, 8] });
     assert.equal(ranking.host, "SSH host build-server", "an SSH host's chat");
     assert.equal(ranking.stripe, `${green} 3px 0px 0px 0px inset`);
-    assert.equal(ranking.dot?.title, "Green: the colour you gave this chat");
+    assert.equal(ranking.dot?.title, "Green: the color you gave this chat");
     // and the row's ground: the colour mixed in, as much as keeps its texts readable
     const pc = await rowTint(page, "blue");
     assert.equal(parser.tint, await tintOf(page, "--vscode-terminal-ansiBlue", pc), "its row tinted in its colour");
@@ -1296,7 +1296,7 @@ test("the demo's coloured chats: their stripe, tint and dot, a host's too; filte
     assert.equal(await page.locator(".filter-hidden").innerText(), "1 other chat needs you · Show");
     assert.equal(await line.evaluate((e) => getComputedStyle(e).boxShadow), `${blue} 3px 0px 0px 0px inset`);
     assert.equal(await line.evaluate((e) => getComputedStyle(e).backgroundImage), await tintOf(page, "--vscode-terminal-ansiBlue", pc), "tinted too");
-    assert.equal(await line.locator(".chat-dot").getAttribute("title"), "Blue: the colour you gave this chat");
+    assert.equal(await line.locator(".chat-dot").getAttribute("title"), "Blue: the color you gave this chat");
     await page.getByRole("button", { name: "Show Everything", exact: true }).first().click();
     await pickColors(page, "Clear Filters");
     assert.equal(await button.getAttribute("aria-pressed"), "false");
@@ -2232,7 +2232,7 @@ describe("Talpy Chat's windows", skip, () => {
     const dot = line().locator(".chat-dot");
     await dot.waitFor({ timeout: 30000 }); // (the line follows once the status says so)
     assert.equal(await line().evaluate((e) => getComputedStyle(e).boxShadow), `${red} 3px 0px 0px 0px inset`, "a 3 px stripe on its very left edge");
-    assert.equal(await dot.getAttribute("title"), "Red: the colour you gave this chat");
+    assert.equal(await dot.getAttribute("title"), "Red: the color you gave this chat");
     assert.equal(await dot.evaluate((e) => getComputedStyle(e).color), red);
     assert.deepEqual(await dot.evaluate((e) => [e.previousElementSibling?.className, Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)]),
       ["link recent-name", 8, 8], "8 px, right after its name");

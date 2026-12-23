@@ -1,4 +1,4 @@
-import { containerOf, duration, hiddenCount, hostLabel } from "../../../core/src/shared/model";
+import { ago, containerOf, duration, hiddenCount, hostLabel } from "../../../core/src/shared/model";
 import type { ChatFilter, Choice } from "../../../core/src/shared/machine";
 import type { Group, HostState } from "../../../core/src/shared/types";
 import { post } from "../env";
@@ -57,7 +57,7 @@ export function HostSection({ host: h, groups, agents, filter }: { host: HostSta
           <IconButton
             icon={I.showHidden}
             label="Show hidden ones again…"
-            title={`Show hidden ones again…\nThe chats, plans or memories of ${name} you hid (${hidden})`}
+            title={`Show hidden ones again…\nThe chats, plans, memories or projects of ${name} you hid (${hidden})`}
             onClick={() => post({ type: "showHidden", host: h.name })}
           />
         ) : null}
@@ -90,7 +90,7 @@ export function HostSection({ host: h, groups, agents, filter }: { host: HostSta
       {stopped ? (
         <div class="msg host-stopped">
           {`${name} is stopped.`}
-          {stale && h.updatedAt ? ` Showing what it said ${duration(now - h.updatedAt)} ago.` : ""}{" "}
+          {stale && h.updatedAt ? ` Showing what it said ${ago(now - h.updatedAt)}.` : ""}{" "}
           <button
             type="button"
             class="link"
@@ -103,7 +103,7 @@ export function HostSection({ host: h, groups, agents, filter }: { host: HostSta
       ) : h.error ? (
         <div class="msg error">
           {stale && h.updatedAt
-            ? `${h.error}${/[.!?]$/.test(h.error) ? "" : "."} Showing what it said ${duration(now - h.updatedAt)} ago.`
+            ? `${h.error}${/[.!?]$/.test(h.error) ? "" : "."} Showing what it said ${ago(now - h.updatedAt)}.`
             : h.error}
           {h.login ? (
             <>
