@@ -16,6 +16,7 @@ export const OPTIONS_FILE = "agent-options.json";
 const ENTRIES_MAX = 200; // (machines × agents: the oldest go)
 const maxOf = (kind: OptionKind) => (kind === "model" ? MODELS_MAX : 200); // (its choices)
 const TEXT_MAX = 1024;
+const OLLAMA = "ollama:"; // (goose's choice of a model of the local Ollama: this, then its name)
 const KEPT_NEW_MS = 24 * 3600_000; // (an entry said again after that is written again: the oldest go first)
 
 // The config option kinds agents name (the ACP's categories), as New chat's three
@@ -36,6 +37,13 @@ function plainModel(agent: AcpAgentId, value: string): string {
   const id = serverIdOf(agent);
   const prefix = id ? `${providerOf({ id })}/` : "";
   return prefix && value.startsWith(prefix) ? value.slice(prefix.length) : value;
+}
+
+/** Goose's list on this computer with its local Ollama's models, as New chat offers them (newChat.ts optionsOf); models
+ * null: Ollama isn't heard from, so those of yours (picked) that run there stay as they are */
+export function withOllama(o: AgentOptions, models: readonly string[] | null, picked: readonly string[]): AgentOptions {
+  const names = models ?? [...new Set(picked)].filter((v) => v.startsWith(OLLAMA)).map((v) => v.slice(OLLAMA.length));
+  return names.length ? { ...o, models: [...o.models, ...names.map((m) => ({ value: `${OLLAMA}${m}`, label: m, detail: "Ollama" }))] } : o;
 }
 
 const entryKey = (machine: string, agent: AcpAgentId) => `${agentKeyOf(agent)}\t${machine}`;

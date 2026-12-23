@@ -215,7 +215,7 @@ These are read only from your own user settings. **Agents…**, **Add Agent…**
 | `talpyDen.starredModels` | `{}` | The models you starred, by agent (`"goose": ["…"]`): listed first where you pick a model |
 | `talpyDen.agentCommands` | `{}` | Your own command for an agent, by registry id: the program and each argument as a list (`"gemini": ["/opt/gemini/bin/gemini", "--acp"]`), run without a shell, on this computer only, in place of the agent's own command. Not synced to your other computers |
 | `talpyDen.modelServers` | `[]` | Your own OpenAI-compatible model servers, each a name and its base address (`https://…/v1`, or `http://` for one on this computer); **New chat** offers each as an agent that runs through OpenCode. Their keys are kept in your desktop keyring, never in this setting. Not synced |
-| `talpyDen.localModels` | `http://127.0.0.1:` `11434` (Ollama), `1234` (LM Studio), `8080` (llama.cpp) | Where the model servers on this computer answer; the app's Settings → Agents looks for them there, and **New chat** asks Ollama there for its models when it finds goose on this computer. Not synced |
+| `talpyDen.localModels` | `http://127.0.0.1:` `11434` (Ollama), `1234` (LM Studio), `8080` (llama.cpp) | Where the model servers on this computer answer; the app's Settings → Agents looks for them there, **New chat** asks Ollama there for its models when it finds goose on this computer, and **Agents…** does when goose is added. Not synced |
 
 ### Advanced
 

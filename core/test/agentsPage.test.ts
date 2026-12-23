@@ -447,6 +447,34 @@ test("model servers: a name another one has is refused, however it's spaced or c
   assert.deepEqual((fake.values.get("modelServers") as unknown[])[1], { name: "Same", url: "https://c.example/v1" });
 });
 
+// Goose with this computer's Ollama, as New chat offers it: its models are in goose's list, and can be its default
+test("goose on this computer has its local Ollama's models in its list, once Ollama answered; one of them can be its default or starred", async () => {
+  const models: Record<string, string[]> = {};
+  const { hear, page, fake } = pageOf({ found: [{ agentId: "goose", bin: "goose", path: "/home/me/.local/bin/goose" }], models });
+  fake.values.set("agents", { goose: true });
+  fake.values.set("agentStartsWith", { goose: { model: "ollama:qwen3:8b" } });
+  // (not heard from: the one set stays in the list as it is)
+  let g = row(lastAgents(await hear({ type: "agentsPage", act: "load", host: null })), "goose");
+  assert.deepEqual(g.options?.models, [{ value: "ollama:qwen3:8b", label: "qwen3:8b", detail: "Ollama" }]);
+  models["http://127.0.0.1:11434/v1"] = ["llama3", "qwen3:8b"];
+  const told = await hear({ type: "agentServers", act: "load" });
+  const goose = [{ value: "ollama:llama3", label: "llama3", detail: "Ollama" }, { value: "ollama:qwen3:8b", label: "qwen3:8b", detail: "Ollama" }];
+  assert.deepEqual(row(lastAgents(told), "goose").options?.models, goose, "told as Ollama's models come");
+  assert.equal((await hear({ type: "agentServers", act: "load" })).filter((t) => t.type === "agentsPage").length, 0, "the same ones: not told again");
+  let t = lastAgents(await hear({ type: "agentsPage", act: "startsWith", host: null, key: "goose", kind: "model", value: "ollama:llama3" }));
+  assert.deepEqual([t.said, row(t, "goose").starts?.model], [undefined, "ollama:llama3"]);
+  t = lastAgents(await hear({ type: "agentsPage", act: "star", host: null, key: "goose", model: "ollama:qwen3:8b", on: true }));
+  assert.deepEqual([t.said, row(t, "goose").starred], [undefined, ["ollama:qwen3:8b"]]);
+  t = lastAgents(await hear({ type: "agentsPage", act: "startsWith", host: null, key: "goose", kind: "model", value: "ollama:none" }));
+  assert.equal(t.said, "That request isn't valid.");
+  t = lastAgents(await hear({ type: "agentsPage", act: "load", host: "lab" }));
+  assert.deepEqual(row(t, "goose").options?.models, [], "this computer's alone");
+  // (VS Code's Agents…: Ollama alone asked, no key looked up)
+  models["http://127.0.0.1:11434/v1"] = ["gemma3"];
+  await page.askOllama();
+  assert.deepEqual(row(page.now().agents, "goose").options?.models.map((c) => c.label), ["gemma3"]);
+});
+
 // No secret-tool or session bus at all (VS Code alone on a desktop without libsecret's tools): a server that needs no
 // key works all the same; one that has a key can't be kept
 test("model servers: without a keyring, one is added, moved and removed, saying a key may be there; a key typed is refused", async () => {

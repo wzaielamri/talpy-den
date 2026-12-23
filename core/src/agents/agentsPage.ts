@@ -49,7 +49,7 @@ import { machineOf, type Machine } from "./acp/machine";
 import { installCommandOf, installPageOf } from "./acp/installs";
 import { earlierIds, noteMoved } from "./acp/movedServers";
 import { removeConfig, serverAgentId, serverAgentName, versionOrder } from "./acp/opencode";
-import { KeptOptions } from "./acp/options";
+import { KeptOptions, withOllama } from "./acp/options";
 import { vsCodeDataFolders } from "./acp/vscodeCopilot";
 import { FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
 import { stateDirOf } from "./acp/recordsPath";
@@ -76,6 +76,7 @@ const CHOICE_MAX = 1024; // (a model's, an effort's or a mode's value)
 const ACCOUNT = /^\.claude[^/\0\r\n]{0,250}$/; // (a Claude account's folder in the home folder)
 const LOCAL_KINDS = Object.keys(LOCAL_NAMES) as LocalKind[];
 const REFUSED = "That request isn't valid.";
+const GOOSE = "goose"; // (its chats here can run on the local Ollama's models)
 
 // (a server's name as two are compared: "Work models" and "work  Models" read alike)
 const plainName = (name: string) => name.replace(/\s+/g, "").toLowerCase();
@@ -200,7 +201,7 @@ export class AgentsPage {
   private editing = false;
   private asking = false; // (the running edit's question waits for your answer)
   private editTold?: (told: ServersTold) => void; // (the page the running edit tells)
-  private offered?: KeptOptions;
+  private keptOptions?: KeptOptions;
 
   constructor(private readonly p: AgentsPagePorts) {}
 
@@ -362,7 +363,7 @@ export class AgentsPage {
         signedIn: acp?.authState(m, acpId(a.id)).signedIn ?? null,
         ...(acp?.canSignOut?.(m, acpId(a.id)) ? { signOut: true as const } : {}),
         ready,
-        ...(added ? { options: this.options().of(machine, acpId(a.id), kept), starts: settings.startsWith(a.id), starred: settings.starredModels(a.id) } : {}),
+        ...(added ? { options: this.offered(a.id, machine, kept), starts: settings.startsWith(a.id), starred: settings.starredModels(a.id) } : {}),
         ...(usage ? { usage } : {}),
       };
     });
@@ -370,18 +371,38 @@ export class AgentsPage {
 
   /** What an agent (by its settings' key) last said its chats can start with, on this computer */
   optionsOf(key: string): AgentOptions {
-    return this.options().of("", agentOf(key) as AcpAgentId);
+    return this.offered(key, "");
+  }
+
+  // The same on a machine: goose's on this computer with the models of its Ollama, as last found at its address
+  private offered(key: string, machine: string, kept?: ReturnType<KeptOptions["all"]>): AgentOptions {
+    const own = this.options().of(machine, agentOf(key) as AcpAgentId, kept);
+    if (key !== GOOSE || machine) return own;
+    const settings = settingsOf(this.p.host);
+    return withOllama(own, this.ollama(), [settings.startsWith(key).model, ...settings.starredModels(key)]);
+  }
+
+  private ollama(): string[] | null {
+    return this.local.find((s) => s.local === "ollama")?.models ?? null;
+  }
+
+  /** The local Ollama alone asked for its models, where goose is added (VS Code's Agents…: no server's key looked up) */
+  async askOllama(): Promise<void> {
+    const settings = settingsOf(this.p.host);
+    if (!settings.agents()[GOOSE] || this.reading) return this.reading?.catch(() => undefined);
+    const [found] = await findLocalServers({ ...settings.localModels(), lmstudio: "", llamacpp: "" }, this.p.fetchJson()).catch(() => []);
+    this.local = [...(found ? [this.shown(found, "none", found.models, "", found.left)] : []), ...this.local.filter((s) => s.local !== "ollama")];
   }
 
   private options(): KeptOptions {
-    return (this.offered ??= new KeptOptions(this.p.stateDir(), (m) => this.p.log?.(m)));
+    return (this.keptOptions ??= new KeptOptions(this.p.stateDir(), (m) => this.p.log?.(m)));
   }
 
   // The agent New chat starts with, what an agent's new chats start with (one of its choices there, its own default, or
   // the one it's set to), a model of its starred
   private async choose(ask: Extract<AgentsAsk, { act: "default" | "startsWith" | "star" }>, machine: string): Promise<void> {
     const settings = settingsOf(this.p.host);
-    const offers = (): AgentOptions => (ask.key === CLAUDE_CODE.id ? CLAUDE_OPTIONS : this.options().of(machine, agentOf(ask.key) as AcpAgentId));
+    const offers = (): AgentOptions => (ask.key === CLAUDE_CODE.id ? CLAUDE_OPTIONS : this.offered(ask.key, machine));
     if (ask.act === "default") return setDefaultAgent(this.p.host, ask.key);
     if (ask.act === "star") {
       const known = offers().models.some((c) => c.value === ask.model) || settings.starredModels(ask.key).includes(ask.model);
@@ -611,10 +632,16 @@ export class AgentsPage {
 
   private async serversPage(ask: ServersAsk, tell: (told: AgentsTold | ServersTold) => void): Promise<void> {
     const answer = (said?: string | Note) => this.serversTold(said);
+    // (goose's list here has the local Ollama's models: told again once they're others)
+    const was = this.ollama()?.join("\n");
+    const goose = () => {
+      if (this.found.has("") && this.ollama()?.join("\n") !== was && settingsOf(this.p.host).agents()[GOOSE]) tell(this.agentsTold(null));
+    };
     if (ask.act === "load" || ask.act === "refresh") {
       const reading = this.read();
       tell(answer());
       await reading;
+      goose();
       return tell(answer());
     }
     if (this.editing) return tell(answer()); // (one edit at a time: told the one running)
@@ -636,6 +663,7 @@ export class AgentsPage {
     const reading = this.read(true);
     tell(answer(said));
     await reading;
+    goose();
     tell(answer(said));
   }
 

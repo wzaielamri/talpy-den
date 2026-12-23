@@ -52,12 +52,15 @@ export class AgentsMenu {
   async open(): Promise<void> {
     const settings = settingsOf(this.p.host);
     const chosen = settings.newChatAgent();
+    // (goose added: its models here are its local Ollama's too, asked for meanwhile; a pick of goose waits for them)
+    const ollama = this.p.page.askOllama();
     const list = this.listed();
+    const now = async (l: Listed) => (l.agent === "acp:goose" ? (await ollama, this.listed().find((x) => x.agent === l.agent) ?? l) : l);
     const isDefault = (l: Listed) => keyOf(l.agent) === (chosen || CLAUDE_CODE.id);
     const pick = await this.p.host.pick<Item>([
       ...list.map((l) => ({
         label: l.name, description: [isDefault(l) ? "Default" : "", startsText(l.options, settings.startsWith(keyOf(l.agent)))].filter(Boolean).join(" · "),
-        go: () => this.one(l, isDefault(l)),
+        go: async () => this.one(await now(l), isDefault(l)),
       })),
       { label: "", separator: true },
       { label: `$(add) ${ADD_AGENT}`, go: () => this.p.addAgent() },
