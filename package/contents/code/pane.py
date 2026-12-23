@@ -2530,17 +2530,18 @@ def job_chat(profile, job, wait=None):
 COMMAND_TEXT = re.compile(r"/[A-Za-z][\w:-]*(?:\s|$)")   # a message that's one of Claude's commands (/compact …), not a path
 
 
-def send_later(home, extra_dirs, profile_key, chat_id, text, session_id=None, how="auto", host="", name=""):
+def send_later(home, extra_dirs, profile_key, chat_id, text, session_id=None, how="auto", host="", name="", predict=False):
     """Queue a message for when the chat's turn ends (the widget sends it
     then: jump.py --start-queued), after those of the chat that wait already:
-    they go in their order, and none takes another's place."""
+    they go in their order, and none takes another's place. predict: as
+    send's."""
     text = (text or "").strip()
     if not text:
         return False, "Write your message first"
     if how not in HOWS:
         return False, f"Not a way to send: {how}"
     entry = td.queue_entry(profile_key, "", text, int(time.time() * 1000), host, chat=chat_id, name=name)
-    entry.update(afterTurn=True, how=how, session=session_id if td.valid_id(session_id or "") else None)
+    entry.update(afterTurn=True, how=how, session=session_id if td.valid_id(session_id or "") else None, **({"suggest": True} if predict else {}))
 
     def join(tasks):
         # (a command that waits already, /compact picked twice: once, the way picked last. One that failed, and
@@ -3585,19 +3586,33 @@ ACTION_MODULES = {
 # after asking the login shell for claude: longer than other actions
 HOST_START_TIMEOUT = 110
 HOST_SIDE_TIMEOUT = td.SIDE_WAIT_S + 60   # (a side question there: its wait, and claude found there)
-MAY_HAVE_STARTED = "{where} didn't answer in time: the chat may have started there, so look for it in the list before you send it again"
+MAY_HAVE_STARTED = "{what}: the chat may have started there, so look for it in the list before you send it again"
+MAY_HAVE_GONE = "{what}: your message may have been sent there, so look at the chat before you send it again"
+
+
+def hook_code(kind):
+    """A hook's code for its copy on a host, as arguments (place_hook there)."""
+    path = Path(__file__).resolve().parent / HOOKS[kind]["source"]
+    return ["--hook-source", base64.b64encode(path.read_bytes()).decode()]
 
 
 def forward(host, args, action=None):
-    """Run this file on an SSH host (or in a container) with args: its answer."""
+    """Run this file on an SSH host (or in a container) with args: its answer. A chat started or woken there gets the
+    permission hook's code along, on stdin, for its copy there (a copy there that's newer stays)."""
     import remote
+    if action in ("--start", "--send") and "--hook-source" not in args:
+        args = [*args, *hook_code("relay")]
     also = ACTION_MODULES.get(action, ("reply_words.py", "replies.py", "commands.py", "turns.py", "chatpick.py", "made.py", "shells.py"))
     long = action in ("--start", "--send")
     answer = remote.host_answer(host, args, name="pane.py", also=also,
                                 timeout=HOST_START_TIMEOUT if long else HOST_SIDE_TIMEOUT
                                 if action == "--side-question" else remote.RUN_TIMEOUT)
-    if long and answer.get("timedOut"):   # (it got there and took too long: sent again, it could start a second chat)
-        answer = dict(answer, maybe=True, message=MAY_HAVE_STARTED.format(where=remote.place(host).label))
+    if long and (answer.get("timedOut") or answer.get("lost")):
+        # (it got there and took too long, or the connection went meanwhile: sent again, it could start a second chat)
+        answer = {k: v for k, v in answer.items() if k != "reached"}
+        where = remote.place(host).label
+        what = f"The connection to {where} was lost" if answer.get("lost") else f"{where} didn't answer in time"
+        answer.update(maybe=True, message=(MAY_HAVE_GONE if action == "--send" else MAY_HAVE_STARTED).format(what=what))
     return answer
 
 
@@ -3851,16 +3866,13 @@ def main(argv=None):
         if host and action == "--send" and how == "copy":  # (the clipboard is this computer's)
             return emit(copy_answer((text or "").strip()))
         if host and action == "--send" and after:  # (queued here: the widget here sends it then)
-            ok, said = send_later(home, config_dirs, profile, target, text, session, how, host, name)
+            ok, said = send_later(home, config_dirs, profile, target, text, session, how, host, name, suggest)
             return emit({"ok": ok, "message": said})
         if host:
-            # (the hook's code goes along, on stdin: its copy there, for the chats Talpy Chat starts or
-            # wakes there, or for every chat; a copy there that's newer stays)
-            hook_kind = action[2:] if action in ("--relay", "--live") and target == "on" else \
-                "relay" if action in ("--start", "--send") else None
-            if hook_kind and source is None:
-                path = Path(__file__).resolve().parent / HOOKS[hook_kind]["source"]
-                rest += ["--hook-source", base64.b64encode(path.read_bytes()).decode()]
+            # (a hook for every chat there: its code goes along, on stdin; for the chats Talpy Chat starts or
+            # wakes there: forward)
+            if action in ("--relay", "--live") and target == "on" and source is None:
+                rest += hook_code(action[2:])
             if action == "--conversation" and away and since is None:   # (how far a window here last showed it)
                 rest += ["--since", str(td.seen_mark(cache_root, target, host))]
             if action == "--conversation" and seen:   # (the host's times, kept here)
@@ -3925,7 +3937,7 @@ def main(argv=None):
             if unready:
                 result = unready
             elif after:
-                ok, said = send_later(home, config_dirs, profile, target, text, session, how, "", name)
+                ok, said = send_later(home, config_dirs, profile, target, text, session, how, "", name, suggest)
                 result = {"ok": ok, "message": said}
             else:
                 result = send(home, config_dirs, profile, target, text, session, how, scoped=not remote,

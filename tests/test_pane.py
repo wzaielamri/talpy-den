@@ -1374,7 +1374,8 @@ class ToolUseTests(PaneFixture):
                     with open(self.path, "a") as f:
                         f.write(lines(*meanwhile))
                 return True, SCREEN
-            sent.append(argv[-1])
+            if argv[0] == "send-keys":
+                sent.append(argv[-1])
             return True, ""
         with mock.patch.object(pane, "tmux_base", return_value=(["tmux"], "%3")), \
                 mock.patch.object(pane, "tmux_run", side_effect=run), mock.patch.object(pane.time, "sleep"):
@@ -2564,6 +2565,45 @@ class SendTests(SendFixture):
             self.assertEqual(jump.unqueue(self.home, [], first, out), (True, "It isn't queued any more"))
             self.assertEqual(jump.unqueue(self.home, [], task["id"], out), (True, "Cancelled the queued task"))
             self.assertEqual((out, td.load_queue(self.cache)), ({}, []))
+
+    def test_a_reply_or_a_task_ended_as_it_starts_is_back_in_the_queue(self):
+        # (its helper is stopped, you log out: jump.py's own handler raises SystemExit, and the text was gone)
+        import jump
+        self.cli("--send", SID, "--profile", ".claude-work", "--text", "and the docs", "--after-turn")
+        td.change_queue(self.cache, add=td.queue_entry(".claude-work", str(self.folder), "write the report", 5))
+        with mock.patch.object(pane, "send", side_effect=SystemExit(143)), \
+                mock.patch.object(jump, "new_chat_background", side_effect=KeyboardInterrupt), \
+                mock.patch.object(jump.td, "cache_dir", return_value=self.cache), \
+                mock.patch.object(jump, "claude_path", return_value="claude"):
+            for task, ends in zip(td.load_queue(self.cache), (SystemExit, KeyboardInterrupt)):
+                with self.assertRaises(ends):
+                    jump.start_queued(self.home, [], task["id"])
+        self.assertEqual([(t["prompt"], t["error"]) for t in td.load_queue(self.cache)],
+                         [("and the docs", jump.ENDED_SENDING), ("write the report", jump.ENDED_STARTING)])
+
+    def test_a_reply_after_the_turn_goes_to_a_host_as_one_sent_now(self):
+        # (with the permission hook's code for its copy there, Suggest replies' prediction, and the time a wake there
+        # takes; one that got there and gave no answer may have gone: it never goes again by itself)
+        import jump
+        for answer, said in (({"ok": True, "how": "background", "message": "Went on in the background"}, None),
+                             ({"ok": False, "timedOut": True, "message": "lab didn't answer within 110 s"}, "didn't answer in time"),
+                             ({"ok": False, "reached": False, "lost": True, "message": "Connection reset"}, "The connection to lab was lost"),
+                             ({"ok": False, "reached": False, "message": "No route to lab"}, "It starts once lab answers again")):
+            self.cli("--send", SID, "--profile", ".claude-work", "--text", "and the docs", "--after-turn", "--suggest", "--host", "lab")
+            (task,) = td.load_queue(self.cache)
+            with mock.patch("remote.host_answer", return_value=answer) as there, \
+                    mock.patch.object(jump.td, "cache_dir", return_value=self.cache):
+                jump.start_queued(self.home, [], task["id"])
+            args = there.call_args[0][1]
+            self.assertEqual(base64.b64decode(args[args.index("--hook-source") + 1]), (CODE / "permission_hook.py").read_bytes())
+            self.assertIn("--suggest", args)
+            self.assertEqual(there.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT})
+            left = td.load_queue(self.cache)
+            self.assertEqual(len(left), 0 if said is None else 1)
+            for t in left:
+                self.assertIn(said, t["error"])
+                self.assertEqual("may have been sent" in t["error"], "unreachable" not in t)
+                td.change_queue(self.cache, take=t["id"])
 
     def test_a_reply_after_the_turn_waits_on_while_claudes_turn_goes_on(self):
         # Sent only once Claude's own turn is over (pane.send's if_turn_over, on a host --if-turn-over):

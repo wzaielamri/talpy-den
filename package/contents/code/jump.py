@@ -2195,6 +2195,10 @@ def to_panel(home, extra_dirs, cache_root, entry, answer, now):
     return (answer.get("message") or "") + (" Then cancel it here." if opened else f" (Couldn't open the chat: {why})")
 
 
+ENDED_SENDING = "It was interrupted as it was sent, so it may have gone all the same: look at the chat before you send it again"
+ENDED_STARTING = "It was interrupted as it started, so it may have started all the same: look for it in the list before you start it again"
+
+
 def start_queued(home, extra_dirs, task_id, out=None, now=False):
     """Start a queued task now, in the background: (ok, message). It's taken
     out of the queue first, so of several copies of the widget only one
@@ -2247,12 +2251,11 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
                 args.append("--if-turn-over")
             import pane
             if entry.get("host"):
-                import remote
-                answer = pane.host_vscode_link(remote.host_answer(entry["host"], args, name="pane.py"),
+                answer = pane.host_vscode_link(pane.forward(entry["host"], args + (["--suggest"] if entry.get("suggest") else []), "--send"),
                                                (entry.get("session"), entry["chat"]), task.text)
             else:
                 answer = pane.send(home, extra_dirs, entry["profile"], entry["chat"], task.text, entry.get("session"),
-                                   how, claude_path(home), if_turn_over=not now)
+                                   how, claude_path(home), predict=entry.get("suggest") is True, if_turn_over=not now)
             if answer.get("turnRuns"):  # (its turn goes on after all, or it asks you: it waits on, as it was, but no
                 # "Tries again at" from a refusal before: not what happened now; the count stays, for the backoff)
                 td.change_queue(cache_root, put_back={k: v for k, v in entry.items() if k != "refused"}, after=at)
@@ -2316,6 +2319,10 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
             ok, message = new_chat_background(home, extra_dirs, entry["profile"], entry.get("folder"), task)
     except Exception as exc:  # (it goes back to the queue, saying why)
         ok, message = False, f"{type(exc).__name__}: {exc}"
+    except BaseException:  # (ended as it started: stop_on_term, as you log out or a front end gives up on it)
+        td.change_queue(cache_root, put_back=dict({k: v for k, v in entry.items() if k not in td.REFUSED_KEYS},
+                                                  error=ENDED_SENDING if entry.get("afterTurn") else ENDED_STARTING), after=at)
+        raise
     if not ok and entry.get("host") and answer.get("reached") is False:
         # (the host or the container couldn't be reached: it starts by itself once that answers again,
         # td.requeue_reached; anything else waits for you to start it again or cancel it)
