@@ -21,6 +21,7 @@ export interface FakeScenario {
   needsAuth?: boolean; // session/new fails -32000 until authenticate
   authEnv?: string; // with needsAuth: signed in from its start when this variable of its environment is set (its key)
   authHangs?: boolean; // authenticate never answers
+  crashOn?: string; // its process ends as this request comes (session/new, authenticate…)
   newDelayMs?: number; // how long session/new takes (whether it's signed in is read as it comes, before)
   sessionId?: string; // the id session/new answers with (unset: one of its own, distinct between processes)
   // updates session/new sends before it answers, in order: count steps (tool_call, each its own id) with a title of
@@ -37,7 +38,10 @@ export interface FakeScenario {
   loadSession?: boolean;
   history?: FakeStep[]; // what session/load replays, as updates, before it answers
   loadDelayMs?: number; // how long session/load takes
-  loadFails?: string; // session/load answers with this error (after loadDelayMs): an open that fails, the agent still running
+  loadFails?: string; // session/load answers with this error (after loadDelayMs, its history and its ask): an open that fails, the agent still running
+  loadUntil?: string; // session/load, its history and its ask sent, waits till the test writes this file
+  loadEnds?: "never" | "crash"; // instead of an answer to session/load (after its history and its ask): none, or its process ends
+  loadAnswer?: { modes?: unknown; configOptions?: unknown[] }; // what session/load, and session/resume, answer with (unset: nothing in it)
   loadAsk?: { toolCallId: string; options: { optionId: string; name: string; kind: string }[] }; // a permission ask session/load sends before it answers (not waited for), its answer recorded as {answered}
   resume?: boolean;
   close?: boolean; // offers session/close
@@ -75,7 +79,8 @@ export type FakeStep =
   | { waitCancel: true }
   | { untilCancel: true } // waits for session/cancel, then goes on with the turn's steps
   | { untilFile: string } // waits till the test writes this file (a reply held back while the test does something first)
-  | { askWhen: { file: string; toolCallId: string; options: { optionId: string; name: string; kind: string }[] } } // doesn't wait: once the test writes file, a permission ask (the turn over by then: none in flight), its answer recorded as {answered}
+  | { askWhen: { file: string; toolCallId: string; options: { optionId: string; name: string; kind: string }[]; until?: string } } // doesn't wait: once the test writes file, a permission ask (the turn over by then: none in flight), its answer recorded as {answered}; taken back ($/cancel_request) once it writes until
+  | { works: { id: string; every: number; until: string } } // doesn't wait: this step again every so many ms, the turn over meanwhile, till the test writes until
   | { crash: true }
   | { fail: string } // the prompt answered with an error (a turn that failed)
   | { stop: string }; // (one of ACP's stop reasons, or anything else an agent may answer with)
@@ -189,7 +194,6 @@ function main(): void {
   if (scenario.loadSession)
     app.onRequest(acp.methods.agent.session.load, async ({ params, client }) => {
       await new Promise((done) => setTimeout(done, scenario.loadDelayMs ?? 0));
-      if (scenario.loadFails) throw new acp.RequestError(-32603, scenario.loadFails);
       open(params.sessionId);
       for (const step of scenario.history ?? []) {
         const u = updateOf(step);
@@ -200,10 +204,14 @@ function main(): void {
         void client.request(acp.methods.client.session.requestPermission, { sessionId: params.sessionId, toolCall: { toolCallId }, options: options as acp.PermissionOption[] })
           .then((r) => record({ answered: r.outcome }));
       }
-      return {};
+      while (scenario.loadUntil && !existsSync(scenario.loadUntil)) await new Promise((done) => setTimeout(done, 20));
+      if (scenario.loadFails) throw new acp.RequestError(-32603, scenario.loadFails);
+      if (scenario.loadEnds === "crash") setTimeout(() => process.exit(1), 50); // (what it sent, on its way out)
+      if (scenario.loadEnds) await new Promise(() => undefined);
+      return (scenario.loadAnswer ?? {}) as acp.LoadSessionResponse;
     });
   if (scenario.close) app.onRequest(acp.methods.agent.session.close, () => ({}));
-  if (scenario.resume) app.onRequest(acp.methods.agent.session.resume, ({ params }) => (open(params.sessionId), {}));
+  if (scenario.resume) app.onRequest(acp.methods.agent.session.resume, ({ params }) => (open(params.sessionId), (scenario.loadAnswer ?? {}) as acp.ResumeSessionResponse));
   if (scenario.list) app.onRequest(acp.methods.agent.session.list, async () => {
     await new Promise((done) => setTimeout(done, scenario.listDelayMs ?? 0));
     if (scenario.listFails) throw new acp.RequestError(-32603, scenario.listFails);
@@ -218,7 +226,10 @@ function main(): void {
 
   const input = Readable.toWeb(process.stdin) as unknown as ReadableStream<Uint8Array>;
   const output = Writable.toWeb(process.stdout) as unknown as WritableStream<Uint8Array>;
-  app.connect(acp.ndJsonStream(output, scenario.record ? recorded(input, record) : input));
+  app.connect(acp.ndJsonStream(output, scenario.record ? recorded(input, (what) => {
+    record(what);
+    if (scenario.crashOn && (what as { got?: { method?: string } }).got?.method === scenario.crashOn) process.exit(1);
+  }) : input));
 
   // One prompt's turn: its steps (the turns' next list, the last one again once they're used up), as updates, asks,
   // waits and an end
@@ -253,12 +264,23 @@ function main(): void {
         s.wake = undefined;
         if ("waitCancel" in step) return { stopReason: "cancelled" };
       } else if ("askWhen" in step) {
-        const { file, toolCallId, options } = step.askWhen;
-        void (async () => {
-          while (!existsSync(file)) await new Promise((done) => setTimeout(done, 20));
-          const r = await client.request(acp.methods.client.session.requestPermission, { sessionId, toolCall: { toolCallId }, options: options as acp.PermissionOption[] });
-          record({ answered: r.outcome });
-        })();
+        const { file, toolCallId, options, until } = step.askWhen;
+        const taken = new AbortController();
+        const written = async (name: string) => {
+          while (!existsSync(name)) await new Promise((done) => setTimeout(done, 20));
+        };
+        void written(file)
+          .then(() => {
+            if (until) void written(until).then(() => taken.abort());
+            return client.request(acp.methods.client.session.requestPermission, { sessionId, toolCall: { toolCallId }, options: options as acp.PermissionOption[] }, { cancellationSignal: taken.signal });
+          })
+          .then((r) => record({ answered: r.outcome }));
+      } else if ("works" in step) {
+        const { id, every, until } = step.works;
+        const timer = setInterval(() => {
+          if (existsSync(until)) clearInterval(timer);
+          else void update({ sessionUpdate: "tool_call_update", toolCallId: id, status: "in_progress" });
+        }, every);
       } else if ("untilFile" in step) {
         while (!existsSync(step.untilFile)) await new Promise((done) => setTimeout(done, 20));
       } else if ("crash" in step) {

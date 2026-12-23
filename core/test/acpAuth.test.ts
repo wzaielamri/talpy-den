@@ -136,7 +136,7 @@ test("on a host the agent's own sign-in (its browser would open there) is its co
   // a package runner's: its package, without the ACP arguments; in a container, said so
   const npx: Launch = { kind: "npx", argv: ["npx", "-y", "@google/gemini-cli@0.73.0", "--acp"], env: {}, needsYes: true, shown: "" };
   assert.deepEqual(authActions(init([OAUTH]), npx, { kind: "remote", ident: "docker:web" })[0], {
-    kind: "terminal", methodId: "oauth", label: "Sign in on web in a terminal", argv: ["npx", "-y", "@google/gemini-cli@0.73.0"], env: {}, shown: "npx -y @google/gemini-cli@0.73.0",
+    kind: "terminal", methodId: "oauth", label: "Sign in in web in a terminal", argv: ["npx", "-y", "@google/gemini-cli@0.73.0"], env: {}, shown: "npx -y @google/gemini-cli@0.73.0",
   });
   // an ACP adapter (nothing to take off its command) or your own command: a login shell there, to sign in by hand
   const shell = ["sh", "-c", 'exec "${SHELL:-/bin/sh}" -l'];
@@ -237,7 +237,7 @@ test("signInWays: an agent not run yet is started for its ways; one that ran giv
 
 test("Run with npx's check starts the agent once and says its version, or why it didn't start; Sign Out where the agent offers it, not while a chat of it works", async () => {
   const go = join(root, "sign-out-go");
-  const w = scenario({ logout: true, authStatus: { state: "authenticated" }, turns: [[{ untilFile: go }, { say: "Done" }]] });
+  const w = scenario({ loadSession: true, logout: true, authStatus: { state: "authenticated" }, turns: [[{ untilFile: go }, { say: "Done" }]] });
   const { h } = hostOf();
   assert.equal(h.canSignOut(HERE, GEMINI), false, "not started yet: not known");
   assert.deepEqual(await h.signOut(HERE, GEMINI), { ok: false, message: "Gemini CLI doesn't offer to sign out." });
@@ -399,7 +399,7 @@ test("a sign-in the agent never answers: over after its time limit, its process 
 
 test("a sign-in that times out while a chat works on its process: kept, its link declined, a retry signs in there", async () => {
   const url = "https://example.com/device";
-  const w = scenario({ authMethods: [OAUTH], authAsk: { message: "Enter the code", url }, turns: [[{ waitCancel: true }]] });
+  const w = scenario({ loadSession: true, authMethods: [OAUTH], authAsk: { message: "Enter the code", url }, turns: [[{ waitCancel: true }]] });
   const { h } = hostOf({ signInTimeoutMs: 300 });
   const started = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w), text: "go" });
   assert.ok(started.ok);
@@ -486,14 +486,14 @@ test("a terminal's sign-in, or a variable set on a host: the agent's idle proces
   assert.deepEqual(await h.signIn(LAB, GEMINI, { kind: "env", methodId: "k", label: "", vars: ["A_KEY", "B_KEY"] }),
     { ok: true, message: "Set A_KEY and B_KEY in ~/.profile on lab, then start a chat again." });
   assert.deepEqual(await h.signIn({ kind: "remote", ident: "docker:web" }, GEMINI, { kind: "env", methodId: "k", label: "", vars: ["A_KEY"] }),
-    { ok: true, message: "Set A_KEY in ~/.profile on web, then start a chat again." });
+    { ok: true, message: "Set A_KEY in ~/.profile in web, then start a chat again." });
   assert.equal(authenticates(w).length, 0, "never authenticate: a terminal's method isn't the agent's");
 });
 
 test("a terminal's sign-in spares a process a chat works or asks on till it's done; a chat only shown keeps none", async () => {
   const ask = { toolCallId: "t1", options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }] };
-  const wShown = scenario({ authMethods: METHODS, turns: [[{ say: "hi" }]] });
-  const wAsking = scenario({ authMethods: METHODS, turns: [[{ ask }, { say: "done" }]] });
+  const wShown = scenario({ loadSession: true, authMethods: METHODS, turns: [[{ say: "hi" }]] });
+  const wAsking = scenario({ loadSession: true, authMethods: METHODS, turns: [[{ ask }, { say: "done" }]] });
   const { h, events } = hostOf();
   const shown = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(wShown), text: "hello" });
   assert.ok(shown.ok);
@@ -673,11 +673,11 @@ test("a terminal's sign-in on a host: ssh's line there (on the PATH a start find
   // a container: remote.py's attach line for an agent's sign-in (an ssh to a container's host forwards nothing
   // either), in a terminal here
   const shown = "npx -y @google/gemini-cli@0.73.0";
-  const onWeb: AuthAction = { kind: "terminal", methodId: "oauth", label: "Sign in on web in a terminal", argv: shown.split(" "), env: {}, shown };
+  const onWeb: AuthAction = { kind: "terminal", methodId: "oauth", label: "Sign in in web in a terminal", argv: shown.split(" "), env: {}, shown };
   const c = actionsOf({ ways: { "docker:web": [onWeb] } });
   c.fake.answer.message = () => "Run";
   assert.equal((await c.actions.agentSignIn(GEMINI, "oauth", "docker:web")).ok, true);
-  assert.equal(c.fake.recorded.messages[0].text, "Sign in to Gemini CLI in a terminal on web?");
+  assert.equal(c.fake.recorded.messages[0].text, "Sign in to Gemini CLI in a terminal in web?");
   assert.deepEqual(c.terminals.runs.map((r) => [r.command, r.place]),
     [[`python3 -I /opt/talpy/code/remote.py --attach-agent docker:web ${shellQuote(AGENT_PATH + shown)} && exit`, { kind: "local" }]]);
   assert.deepEqual(c.signIns.map((s) => s.machine), [{ kind: "remote", ident: "docker:web" }]);

@@ -3,7 +3,7 @@
 // login: each agent keeps its own, as it would in a terminal; nor a key: an env action only says what to set.
 // - An agent's own method (authenticate {methodId}: the agent signs in itself, its browser opening) here; on a host or
 //   in a container its browser would open there, so it's the agent's own command in a terminal there instead, one
-//   for all of them ("Sign in on lab in a terminal"; a container's: "on web"): its command without its ACP arguments
+//   for all of them ("Sign in on lab in a terminal"; a container's: "in web"): its command without its ACP arguments
 //   (its sign-in asks there), or, where nothing comes off (an ACP adapter, your own command), a login shell there to
 //   sign in by hand.
 // - A terminal method: the agent's command with the method's arguments, the launch's environment and the method's
@@ -15,7 +15,7 @@
 // An agent's strings (a method's name, an account's) are made one line and cut.
 
 import type * as acp from "@agentclientprotocol/sdk";
-import { hostLabel, UNSEEN_CHARS } from "../../shared/model";
+import { hostWhere, UNSEEN_CHARS } from "../../shared/model";
 import { cut, isId, LINE_CHARS, MAX_LIST } from "./chat";
 import type { Machine } from "./machine";
 import { commandLine, type Launch } from "./registry";
@@ -69,7 +69,7 @@ export function authActions(init: acp.InitializeResponse, launch: Launch, machin
       if (machine.kind === "here") out.push({ kind: "agent", methodId: id, label });
       else if (!there) {
         there = true;
-        out.push(terminalOf(id, `Sign in on ${hostLabel(machine.ident)} in a terminal`, ownCli(launch) ?? [...LOGIN_SHELL], { ...launch.env }));
+        out.push(terminalOf(id, `Sign in ${hostWhere(machine.ident)} in a terminal`, ownCli(launch) ?? [...LOGIN_SHELL], { ...launch.env }));
       }
     } else if (type === "terminal") {
       const args = method.args === undefined ? [] : wordsOf(method.args);

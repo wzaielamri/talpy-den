@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { acpId } from "../src/agents";
+import type { AuthAction } from "../src/agents/acp/auth";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "../src/agents/acp/consent";
 import { ID_CHARS, LINE_CHARS, MODE_OPTION, shownOptions } from "../src/agents/acp/chat";
 import { AcpDriver } from "../src/agents/acp/driver";
@@ -134,6 +135,7 @@ async function started(h: AcpHost, w: Written, more: Partial<Parameters<AcpHost[
   return r.key;
 }
 
+const TERMINAL: AuthAction = { kind: "terminal", methodId: "login", label: "Sign in", argv: ["fake", "login"], env: {}, shown: "fake login" };
 const ALLOW = { optionId: "allow", name: "Allow", kind: "allow_once" };
 const ALWAYS = { optionId: "always", name: "Always allow", kind: "allow_always" };
 const REJECT = { optionId: "reject", name: "Reject", kind: "reject_once" };
@@ -166,12 +168,32 @@ test("a chat starts, takes a message and its reply; a second chat of the agent s
   assert.deepEqual(log, ["acp:gemini on this computer: started"]);
 });
 
-test("one process per machine, agent and environment; the environment's values never in its key", () => {
-  const a = processKeyOf(HERE, GEMINI, { MODEL_KEY: "sk-very-secret", OLLAMA_HOST: "127.0.0.1" });
-  assert.equal(a, processKeyOf(HERE, GEMINI, { OLLAMA_HOST: "127.0.0.1", MODEL_KEY: "sk-very-secret" }));
-  assert.notEqual(a, processKeyOf(HERE, GEMINI, { MODEL_KEY: "sk-other", OLLAMA_HOST: "127.0.0.1" }));
-  assert.notEqual(a, processKeyOf(machineOf("lab"), GEMINI, { MODEL_KEY: "sk-very-secret", OLLAMA_HOST: "127.0.0.1" }));
-  assert.notEqual(a, processKeyOf(HERE, acpId("goose"), { MODEL_KEY: "sk-very-secret", OLLAMA_HOST: "127.0.0.1" }));
+// The command an agent starts with was changed: a new chat starts with it, in a process of its own; one open stays with
+// the old command's till that ends. A sign-in reaches both
+test("a new chat starts with its agent's command as it is now, a chat open before stays with its own", async () => {
+  const w = scenario({ loadSession: true, turns: [[{ say: "ok" }]] });
+  const { h } = hostOf();
+  const old = await started(h, w);
+  const launch = launchOf(w);
+  const mine = await started(h, w, { launch: { ...launch, argv: [...launch.argv, "--excluded-tools", "shell"] } });
+  const { pids } = recordOf(w.record);
+  assert.equal(pids.length, 2);
+  assert.deepEqual(pids.map((pid) => readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("--excluded-tools")), [false, true]);
+  for (const key of [old, mine]) await h.send(key, "go");
+  await until(() => [old, mine].every((key) => replies(h, key).length === 1 && stateOf(h, key) === "idle"));
+  assert.equal(recordOf(w.record).pids.length, 2, "each in its own");
+  assert.equal(h.namesThere(HERE, GEMINI).length, 2);
+  await h.signIn(HERE, GEMINI, TERMINAL);
+  await until(() => !pids.some(alive));
+});
+
+test("one process per machine, agent, command and environment; the environment's values never in its key", () => {
+  const a = processKeyOf(HERE, GEMINI, ["gemini", "--acp"], { MODEL_KEY: "sk-very-secret", OLLAMA_HOST: "127.0.0.1" });
+  assert.equal(a, processKeyOf(HERE, GEMINI, ["gemini", "--acp"], { OLLAMA_HOST: "127.0.0.1", MODEL_KEY: "sk-very-secret" }));
+  assert.notEqual(a, processKeyOf(HERE, GEMINI, ["gemini", "--acp"], { MODEL_KEY: "sk-other", OLLAMA_HOST: "127.0.0.1" }));
+  assert.notEqual(a, processKeyOf(machineOf("lab"), GEMINI, ["gemini", "--acp"], { MODEL_KEY: "sk-very-secret", OLLAMA_HOST: "127.0.0.1" }));
+  assert.notEqual(a, processKeyOf(HERE, acpId("goose"), ["gemini", "--acp"], { MODEL_KEY: "sk-very-secret", OLLAMA_HOST: "127.0.0.1" }));
+  assert.notEqual(a, processKeyOf(HERE, GEMINI, ["gemini", "--acp", "--debug"], { MODEL_KEY: "sk-very-secret", OLLAMA_HOST: "127.0.0.1" }));
   assert.ok(!a.includes("sk-very-secret") && !a.includes("127.0.0.1"), a);
 });
 
@@ -228,6 +250,35 @@ test("an ask about a step: its title, kind, change and command from the step", a
 // An ask goes to every window with every push, and through the page's diff: its change is cut as Claude's ask is, at
 // ASK_DIFF_LINES lines of ASK_LINE_CHARS, saying how many more of each (what's past a line's cut is part of what you
 // allow: never cut unsaid; the step's own item keeps the chat's caps)
+// An agent takes a request back ($/cancel_request: answered elsewhere, or timed out): the ask goes, answered as
+// cancelled, and the chat works on; one of no turn lets go what was queued behind it
+test("an ask the agent takes back goes: the chat works on, or takes what was queued", async () => {
+  const [ask, taken, end, ask2, taken2] = ["ask", "taken", "end", "ask2", "taken2"].map((n) => join(root, `back-${n}`));
+  writeFileSync(ask, "");
+  const w = scenario({ turns: [[{ askWhen: { file: ask, toolCallId: "t1", options: [ALLOW, REJECT], until: taken } }, { untilFile: end }],
+                               [{ askWhen: { file: ask2, toolCallId: "t2", options: [ALLOW, REJECT], until: taken2 } }], [{ say: "three" }]] });
+  const { h, events } = hostOf();
+  const key = await started(h, w, { text: "one" });
+  const gone = () => events.flatMap((e) => (e.type === "askGone" ? [e.why] : []));
+  await until(() => stateOf(h, key) === "waiting");
+  writeFileSync(taken, "");
+  await until(() => stateOf(h, key) === "working");
+  assert.deepEqual([chatOf(h, key).asks, gone()], [[], ["cancelled"]]);
+  assert.deepEqual(h.answer(asksOf(events)[0].id, "allow"), { ok: false, message: "Already answered" });
+  await until(() => recordOf(w.record).answered.length === 1);
+  assert.deepEqual(recordOf(w.record).answered, [{ outcome: "cancelled" }]);
+  writeFileSync(end, "");
+  await until(() => stateOf(h, key) === "idle");
+  await h.send(key, "two");
+  await until(() => prompts(w).length === 2 && stateOf(h, key) === "idle");
+  writeFileSync(ask2, "");
+  await until(() => stateOf(h, key) === "waiting");
+  assert.deepEqual([(await h.send(key, "three")).ok, chatOf(h, key).queued.length], [true, 1]);
+  writeFileSync(taken2, "");
+  await until(() => stateOf(h, key) === "idle" && replies(h, key).includes("three"));
+  assert.deepEqual([prompts(w), gone(), h.busy()], [["one", "two", "three"], ["cancelled", "cancelled"], false]);
+});
+
 test("an ask's change is cut at ASK_DIFF_LINES lines of ASK_LINE_CHARS, saying how many more lines, and characters of a line", async () => {
   // (the second line's 😀 straddles the cut: never half of it, its two units counted past the cut)
   const lines = (i: number) => (i === 0 ? "x".repeat(2000) : i === 1 ? `${"y".repeat(ASK_LINE_CHARS - 2)}😀tail` : `line ${i}`);
@@ -807,6 +858,114 @@ test("Stop and Quit while a send opens the chat: the send says it was stopped, o
   assert.deepEqual(h.takeBack(key), ["meanwhile"]);
 });
 
+// A chat with a turn done whose agent's process ended (killed here), its agent as next says when it starts again; starts:
+// the same once more
+async function endedChat(next: Partial<FakeScenario>, over: Partial<ConstructorParameters<typeof AcpHost>[0]> = {}, first: Partial<FakeScenario> = {}) {
+  const w = scenario({ loadSession: true, turns: [[{ say: "one" }]], ...first });
+  const made = hostOf(over);
+  const key = await started(made.h, w);
+  await made.h.send(key, "first");
+  await until(() => stateOf(made.h, key) === "idle" && replies(made.h, key).length === 1);
+  const starts = async (s: Partial<FakeScenario>) => {
+    writeFileSync(w.file, JSON.stringify({ record: w.record, loadSession: true, turns: [[{ say: "two" }]], ...s }));
+    for (const pid of recordOf(w.record).pids) if (alive(pid)) process.kill(pid, "SIGKILL");
+    await until(() => !made.h.runs(HERE, GEMINI));
+  };
+  await starts(next);
+  return { ...made, w, key, starts };
+}
+
+// An open that fails (refused, not answered, its agent crashed) after the agent began to replay the chat's history and
+// asked something: the chat is as it was, its messages there, and what the agent asked is gone with that open. Your
+// next message opens it again and goes
+test("an open that fails leaves the chat as it was: its messages, nothing asked; the next message opens it again and goes", async () => {
+  for (const [how, why] of [["refused", "Gemini CLI couldn't open this chat: Signed out"], ["late", "Gemini CLI didn't answer."], ["crash", "The agent crashed."]] as const) {
+    const ends: Partial<FakeScenario> = how === "refused" ? { loadFails: "Signed out" } : { loadEnds: how === "late" ? "never" : "crash" };
+    const { h, w, key, events, starts } = await endedChat({ history: [{ say: "replayed" }], loadAsk: { toolCallId: "t1", options: [ALLOW, REJECT] }, ...ends }, { sessionTimeoutMs: 1000 });
+    assert.deepEqual(await h.send(key, "second"), { ok: false, queued: false, message: why });
+    assert.deepEqual([yours(h, key), replies(h, key), notes(h, key)], [["first"], ["one"], how === "crash" ? [why] : []], how);
+    assert.deepEqual([stateOf(h, key), chatOf(h, key).asks, h.busy()], ["stopped", [], false], how);
+    const [ask] = asksOf(events);
+    assert.ok(ask, how);
+    assert.deepEqual(h.answer(ask.id, "allow"), { ok: false, message: "Already answered" }, how);
+    assert.deepEqual(events.flatMap((e) => (e.type === "askGone" ? [e.askId] : [])), [ask.id], how);
+    await starts({});
+    assert.deepEqual(await h.send(key, "third"), { ok: true, queued: false, message: "" }, how);
+    await until(() => replies(h, key).includes("two") && stateOf(h, key) === "idle");
+    assert.deepEqual(prompts(w), ["first", "third"], how);
+  }
+});
+
+// An agent that asks as it opens the chat for your message, and Stop and Quit then: that message doesn't go once the
+// open is done
+test("Stop and Quit while a chat opens with an ask of its agent's open: the ask is cancelled, no turn starts", async () => {
+  const go = join(root, `go-${made + 1}`);
+  const { h, w, key, events } = await endedChat({ loadAsk: { toolCallId: "t1", options: [ALLOW, REJECT] }, loadUntil: go });
+  const sending = h.send(key, "second");
+  await until(() => asksOf(events).length === 1);
+  await stopAgentsOf(h);
+  writeFileSync(go, "");
+  assert.deepEqual(await sending, { ok: false, queued: false, message: "Stopped before it was sent." });
+  await until(() => recordOf(w.record).answered.length === 1);
+  await sleep(100);
+  assert.deepEqual([prompts(w), recordOf(w.record).answered, stateOf(h, key), h.busy()], [["first"], [{ outcome: "cancelled" }], "idle", false]);
+  assert.ok(!recordOf(w.record).got.some((m) => m.method === "session/cancel"), "no turn to cancel");
+});
+
+// What you set in a chat, once its agent's process ended (idle, a crash) and it opens again for your next message: an
+// agent that keeps it only in its process answers with its own (or says none), so it's set again before that message
+// goes. Where it can't be, the message waits for you, the chat showing what it has now; for the effort alone it goes. What
+// you didn't set, or the agent changed since, isn't set
+test("a chat opened again has the mode, model and effort you set before your message goes; without one, the message waits", async () => {
+  const modes = (now: string, ...ids: string[]) => ({ currentModeId: now, availableModes: ids.map((id) => ({ id, name: id[0].toUpperCase() + id.slice(1) })) });
+  const select = (id: string, category: string, currentValue: string, ...values: string[]) =>
+    ({ id, name: id, type: "select", category, currentValue, options: values.map((value) => ({ value, name: value })) });
+  const model = (now: string, ...ids: string[]) => select("Model", "model", now, ...ids);
+  const effort = (now: string, ...ids: string[]) => select("Effort", "thought_level", now, ...ids);
+  const ALL = modes("default", "default", "plan", "yolo");
+  const again = async (next: Partial<FakeScenario>, turn: FakeScenario["turns"][0] = [{ say: "one" }]) => {
+    const w = scenario({ modes: ALL, configOptions: [model("large", "large", "small"), effort("low", "low", "high")], turns: [turn] });
+    const { h } = hostOf();
+    const key = await started(h, w);
+    await h.setMode(key, "plan");
+    await h.setConfig(key, "Model", "small");
+    await h.setConfig(key, "Effort", "high");
+    await h.send(key, "first");
+    await until(() => stateOf(h, key) === "idle");
+    writeFileSync(w.file, JSON.stringify({ record: w.record, loadSession: true, configOptions: [model("large", "large", "small"), effort("low", "low", "high")], turns: [[{ say: "two" }]], ...next }));
+    process.kill(recordOf(w.record).pids[0], "SIGKILL");
+    await until(() => chatOf(h, key).process === "gone");
+    const was = recordOf(w.record).got.length;
+    const r = await h.send(key, "next");
+    await until(() => stateOf(h, key) === "idle");
+    const sent = () => recordOf(w.record).got.slice(was).flatMap((m) => m.params?.modeId ?? m.params?.value ?? m.params?.prompt?.[0].text ?? []);
+    return { h, key, r, sent, shown: shownOptions(chatOf(h, key).state).map((o) => o.value), said: notes(h, key).filter((n) => !n.startsWith("Earlier")) };
+  };
+  const OK = { ok: true, queued: false, message: "" };
+  const OWN = { modes: ALL, configOptions: [model("large", "large", "small"), effort("low", "low", "high")] };
+  for (const [how, next] of [["load", { loadAnswer: OWN }], ["resume", { loadSession: false, resume: true, loadAnswer: OWN }], ["said none", {}]] as const) {
+    const { r, sent, shown, said } = await again(next);
+    assert.deepEqual([r, sent(), shown, said], [OK, ["small", "high", "plan", "next"], ["small", "high", "plan"], []], how);
+  }
+  // (come back as you had it, or changed by the agent since: nothing set)
+  const same = await again({ loadAnswer: { modes: modes("plan", "default", "plan"), configOptions: [model("small", "small"), effort("high", "high")] } });
+  assert.deepEqual([same.r, same.sent()], [OK, ["next"]]);
+  const its = await again({ loadAnswer: { ...OWN, modes: modes("yolo", "plan", "yolo") } }, [{ mode: "default" }]);
+  assert.deepEqual([its.r, its.sent()], [OK, ["small", "high", "next"]]);
+  // (one it hasn't any more, or refuses: the message waits, back in its caller's box; sent again, it goes)
+  const held = (without: string) => ({ ok: false, queued: false, message: `Gemini CLI started again without ${without}. Your message wasn't sent: check the chat's settings, then send it again.` });
+  const none = await again({ loadAnswer: { ...OWN, modes: modes("yolo", "default", "yolo") } });
+  assert.deepEqual([none.r, none.sent(), none.shown, none.said], [held("Mode: Plan"), ["small", "high"], ["small", "high", "yolo"], ["Gemini CLI started again without Mode: Plan."]]);
+  assert.deepEqual([none.h.busy(), chatOf(none.h, none.key).queued], [false, []]);
+  assert.deepEqual(await none.h.send(none.key, "next"), OK);
+  await until(() => replies(none.h, none.key).includes("two"));
+  const refused = await again({ setFails: "no", loadAnswer: OWN });
+  assert.deepEqual([refused.r, refused.shown], [held("Model: small, Effort: high and Mode: Plan"), ["large", "low", "default"]]);
+  // (its effort alone: it goes)
+  const less = await again({ loadAnswer: { ...OWN, configOptions: [model("small", "small"), effort("low", "low")] } });
+  assert.deepEqual([less.r, less.sent(), less.said], [OK, ["plan", "next"], ["Gemini CLI started again without Effort: high."]]);
+});
+
 // The send's own message goes back to its caller; one whose window went meanwhile (the app quit) can't put it back,
 // so it gives it to the host to keep for the box (keep): handed back as the others are, a closed chat's till taken
 test("a send's message its window can't put back is kept for the box: handed back, and a closed chat's kept till taken", async () => {
@@ -1039,6 +1198,61 @@ test("opening a chat: loaded (its history replayed), else resumed (a note), else
   assert.equal(h.chats().length, 2);
 });
 
+// A chat opened to be read is as last used as before, in its row, its record and the lists that sort by it: as its record
+// says, or the window (a chat only its agent lists); your next message uses it
+test("a chat opened to be read keeps when it was last used, till your next message", async () => {
+  const DAY = 86400000;
+  let now = Date.now() - 30 * DAY;
+  const w = scenario({ loadSession: true, history: [{ you: "earlier" }, { say: "answer" }, { title: "Its title" }], turns: [[{ say: "one" }]] });
+  const first = hostOf({ now: () => now });
+  const key = await started(first.h, w, { text: "go" });
+  await until(() => stateOf(first.h, key) === "idle" && replies(first.h, key).length === 1);
+  const { sessionId, lastAt } = chatOf(first.h, key).state;
+  first.h.dispose();
+  now += 30 * DAY;
+  const { h } = hostOf({ now: () => now, stateDir: first.stateDir });
+  const kept = () => new ChatRecords(join(first.stateDir, RECORDS_FILE)).bySessionId("", GEMINI, sessionId)?.lastAt;
+  assert.equal((await h.open(HERE, GEMINI, sessionId, root, launchOf(w))).ok, true);
+  const { state } = chatOf(h, key);
+  assert.deepEqual([state.lastAt, state.restAt, kept()], [lastAt, lastAt, lastAt]);
+  await h.send(key, "again");
+  await until(() => stateOf(h, key) === "idle" && replies(h, key).includes("one"));
+  assert.deepEqual([chatOf(h, key).state.lastAt, chatOf(h, key).state.restAt], [now, now]);
+  // (one with no record: as the window has it, its agent's list)
+  const listed = now - 3 * DAY;
+  const r = await h.open(HERE, GEMINI, "sess-listed", root, launchOf(w), { lastAt: listed });
+  assert.deepEqual([chatOf(h, r.key!).state.lastAt, chatOf(h, r.key!).state.restAt], [listed, listed]);
+});
+
+// A turn cut off (its agent crashed, the host ended) is a use of its chat, as one that ended is: recorded so
+test("a chat whose turn was cut off by its agent's crash or the host's end is recorded as used then", async () => {
+  for (const how of ["crash", "dispose"] as const) {
+    const HOUR = 3600000;
+    let now = Date.now() - 9 * HOUR;
+    const go = join(root, `go-${made + 1}`);
+    const w = scenario({ turns: [[{ say: "one" }], [{ say: "two" }], [{ say: "three" }, { untilFile: go }, { crash: true }]] });
+    const { h, stateDir } = hostOf({ now: () => now });
+    const key = await started(h, w);
+    for (const n of [1, 2]) {
+      now += 120000; // (a turn's end is recorded at most once a minute)
+      await h.send(key, "go on");
+      await until(() => stateOf(h, key) === "idle" && replies(h, key).length === n);
+    }
+    now += 3 * HOUR;
+    await h.send(key, "again");
+    await until(() => replies(h, key).includes("three"));
+    now += 1000;
+    if (how === "dispose") h.dispose();
+    else {
+      writeFileSync(go, "");
+      await until(() => stateOf(h, key) === "stopped");
+      h.dispose();
+    }
+    const at = JSON.parse(readFileSync(join(stateDir, RECORDS_FILE), "utf8"))[0].lastAt;
+    assert.ok(now - at <= 1000, `${how}: recorded as used ${now - at} ms before its end`);
+  }
+});
+
 // A Copilot CLI chat VS Code started (its vscode.metadata.json in Copilot's store), opened while a VS Code agent host
 // runs (an entry whose pid runs): both would write to it, so you're asked first, before its agent starts; no (or no way
 // to ask) opens nothing. Only that: another chat of Copilot's, another agent's chat, or VS Code closed, isn't asked
@@ -1170,6 +1384,44 @@ test("an idle process ends a while after its last chat went idle; not while a wi
   await h.send(key, "again");
   await until(() => replies(h, key).length === 1 && stateOf(h, key) === "idle");
   assert.equal(recordOf(w.record).pids.length, 2);
+});
+
+// An agent may go on after its turn (a build, a subagent in the background), its updates coming: it's no idle one, and the
+// core keeps it with no window (busy), till an idle time after the last of them
+test("an agent that works on after its turn isn't ended as idle: its idle time starts at its last step, and it's busy till then", async () => {
+  const done = join(root, `done-${made + 1}`);
+  const w = scenario({ loadSession: true, turns: [[{ works: { id: "build", every: 20, until: done } }, { say: "It runs." }]] });
+  const { h, events } = hostOf({ idleMs: 300 });
+  const key = await started(h, w);
+  await h.send(key, "build it");
+  await until(() => stateOf(h, key) === "idle" && chatOf(h, key).state.ended !== null);
+  await sleep(900);
+  const [pid] = recordOf(w.record).pids;
+  assert.deepEqual([alive(pid), chatOf(h, key).process, stateOf(h, key), h.busy()], [true, "running", "idle", true]);
+  const at = events.length;
+  writeFileSync(done, "");
+  await until(() => !alive(pid));
+  assert.equal(h.busy(), false);
+  assert.ok(events.slice(at).some((e) => e.type === "agents"), "told, so a core with no window looks again");
+});
+
+// An agent that can neither load a chat nor resume one: a chat with a turn is over with its process, so that stays,
+// whatever else is retired with it (a sign-in), till you hide the chat
+test("a chat its agent can't bring back keeps its process past the idle time, till you hide it", async () => {
+  const w = scenario({ turns: [[{ say: "one" }], [{ say: "two" }]] });
+  const { h } = hostOf({ idleMs: 100 });
+  const key = await started(h, w, { text: "go" });
+  await until(() => stateOf(h, key) === "idle" && replies(h, key).length === 1);
+  await sleep(400);
+  assert.deepEqual([chatOf(h, key).process, h.busy()], ["running", false]);
+  await h.signIn(HERE, GEMINI, TERMINAL);
+  await sleep(200);
+  assert.deepEqual(await h.send(key, "again"), { ok: true, queued: false, message: "" });
+  await until(() => replies(h, key).includes("two") && stateOf(h, key) === "idle");
+  const { pids: [pid, ...more] } = recordOf(w.record);
+  assert.deepEqual([alive(pid), more], [true, []]);
+  h.hide("", [key]);
+  await until(() => !alive(pid));
 });
 
 // An idle end is told as it's made (the chat's process gone), not when the process exits: one that ignores SIGTERM
@@ -1517,6 +1769,28 @@ test("pictures go to an agent that takes them; one that doesn't is told so", asy
   assert.deepEqual(await h.send(key2, "look", [{ mime: "image/png", data: "iVBORw0KGgo=" }]), { ok: false, queued: false, message: "Gemini CLI doesn't take pictures." });
 });
 
+// Pictures sent before the agent said whether it takes them (its chat opening, or its next version starting): they don't
+// go to one that takes none, nor what was sent after them; all of it is back in the box
+test("pictures sent while a chat opens don't go to an agent that takes none: handed back, saying so", async () => {
+  const picture = [{ mime: "image/png", data: "iVBORw0KGgo=" }];
+  const go = join(root, `go-${made + 1}`);
+  const w = scenario({ loadSession: true, loadUntil: go, turns: [[{ say: "one" }]] });
+  const { h } = hostOf();
+  const opening = h.open(HERE, GEMINI, "sess-picture", root, launchOf(w));
+  const { key } = h.chats()[0];
+  assert.equal((await h.send(key, "look", picture, "[Image: a.png] look")).queued, true);
+  assert.equal((await h.send(key, "and then this")).queued, true);
+  writeFileSync(go, "");
+  assert.equal((await opening).ok, true);
+  assert.deepEqual([notes(h, key), chatOf(h, key).queued, stateOf(h, key), h.busy()], [["Gemini CLI doesn't take pictures."], [], "idle", false]);
+  assert.deepEqual(h.takeBack(key), ["[Image: a.png] look", "and then this"]);
+  // (the message that opens it: its send says so, and its caller has it back)
+  const again = await endedChat({}, {}, { image: true });
+  assert.deepEqual(await again.h.send(again.key, "look", picture), { ok: false, queued: false, message: "Gemini CLI doesn't take pictures." });
+  assert.deepEqual([again.h.takeBack(again.key), notes(again.h, again.key), again.h.busy()], [[], [], false]);
+  assert.deepEqual([prompts(w), prompts(again.w)], [[], ["first"]]);
+});
+
 test("dispose ends every agent process and lets go of its chats", async () => {
   const w = scenario({ turns: [[{ waitCancel: true }]] });
   const { h } = hostOf();
@@ -1830,6 +2104,23 @@ test("an agent that crashes mid-turn: the chat says so; what it printed on stder
   assert.equal(chatOf(h, key).state.stoppedWhy, "The agent crashed.");
   assert.deepEqual(log, ["acp:gemini on this computer: started", "acp:gemini on this computer: ended (crashed)"]);
   assert.ok(!log.join("\n").includes("SECRET"));
+});
+
+// Its process ending under a request says how it ended, as mid-turn, never the SDK's words for a connection gone
+test("an agent that crashes as it starts a chat, signs in or out, or takes a setting: said so", async () => {
+  const crashes = async (on: string, act: (h: AcpHost, key: string) => Promise<{ ok: boolean; message?: string }>) => {
+    const w = scenario({ crashOn: on, logout: true, authMethods: [{ id: "browser", name: "Browser" }], turns: [[]] });
+    const { h } = hostOf();
+    const key = on === "session/new" ? "" : await started(h, w);
+    const r = key ? await act(h, key) : await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w) });
+    return [r.ok, r.ok ? "" : r.message];
+  };
+  const none = async () => ({ ok: true });
+  assert.deepEqual(await crashes("session/new", none), [false, "Gemini CLI couldn't start a chat: The agent crashed."]);
+  assert.deepEqual(await crashes("authenticate", (h) => h.signIn(HERE, GEMINI, { kind: "agent", methodId: "browser", label: "Browser" })), [false, "Gemini CLI didn't sign in: The agent crashed."]);
+  assert.deepEqual(await crashes("logout", (h) => h.signOut(HERE, GEMINI)), [false, "Gemini CLI didn't sign out: The agent crashed."]);
+  assert.deepEqual(await crashes("session/set_mode", (h, key) => h.setMode(key, "plan")), [false, "Gemini CLI didn't take it: The agent crashed."]);
+  assert.deepEqual(await crashes("session/set_config_option", (h, key) => h.setConfig(key, "model", "small")), [false, "Gemini CLI didn't take it: The agent crashed."]);
 });
 
 // A message past the SDK's limit closes the connection: the host doesn't wait on a process nothing reads any more. It's

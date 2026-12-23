@@ -532,7 +532,8 @@ test("an agent's own keys on a host come from the login's ~/.profile there, by n
   // a process of its own after the last one ended for being idle: named from its start, no second one
   const { h: h3, s: s3 } = hostOn("", 300);
   writeFileSync(join(s3.home, ".profile"), `GEMINI_API_KEY='${key.replace(/'/g, "'\\''")}'\nexport GEMINI_API_KEY\n`);
-  const w3 = scenario({ needsAuth: true, authEnv: "GEMINI_API_KEY", authMethods: methodsOffered, recordEnv: ["GEMINI_API_KEY"], turns: [[{ say: "Signed in." }]] });
+  // (one that can load its chats: an agent that can't keeps its process past its idle time)
+  const w3 = scenario({ needsAuth: true, authEnv: "GEMINI_API_KEY", authMethods: methodsOffered, recordEnv: ["GEMINI_API_KEY"], loadSession: true, turns: [[{ say: "Signed in." }]] });
   const r3 = await h3.start({ machine: LAB, agent: GEMINI, cwd: "/srv/app", launch: launchOf(w3), text: "Hi" });
   assert.ok(r3.ok, r3.ok ? "" : r3.message);
   await until(() => replies(h3, r3.key).includes("Signed in."));

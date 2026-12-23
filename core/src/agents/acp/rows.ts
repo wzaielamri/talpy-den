@@ -109,9 +109,15 @@ export class AgentRows {
     for (const m of machines) {
       const groups = this.groupsOn(m, chats, records.all(), now, { enabled: m ? [] : enabled, recentMax });
       if (servers) nameServerGroups(groups, servers);
-      // (your Hide, by each chat's profile and id: this computer's status lists them, a host's chats' too)
+      // (your Hide, by each chat's profile and id: this computer's status lists them, a host's chats' too; the agents' host
+      // is told which: a chat only its agent's process has isn't kept for one you hid)
+      const rows = groups.flatMap((g) => g.sessions.map((s) => s.key));
       const gone = agentMarksOn(groups, m, status);
       if (gone) hidden.set(m, gone);
+      if (gone || this.hidden.has(m)) {
+        const shown = new Set(groups.flatMap((g) => g.sessions.map((s) => s.key)));
+        host?.hide(m, rows.filter((k) => !shown.has(k)));
+      }
       for (const g of groups) if (g.agent === COPILOT) this.copilot.put(g, m, now);
       if (groups.length) out.set(m, groups);
     }
@@ -283,12 +289,12 @@ export class AgentRows {
 
   // An agent's chat on a machine by Talpy Den's id of it (ids.ts chatIdOf), as Talpy Den knows it: its record, else the
   // agent's own list there; its session id, folder, name (yours: the one you gave it, else its title) and when it was
-  // last used. None: not one Talpy Den knows
+  // last used (in the agent's own terminal since, say: the later of both). None: not one Talpy Den knows
   chatOf(machine: string, agent: AcpAgentId, chatId: string): KnownChat | null {
     const record = this.recordsIfThere()?.byChatId(machine, agent, chatId);
-    if (record) return { sessionId: record.sessionId, cwd: record.cwd, title: record.yours ?? record.title, lastAt: record.lastAt };
     const listed = this.listed.get(`${machine}|${agent}`)?.listed;
     const l = listed?.find((x) => chatIdOf(x.sessionId) === chatId);
+    if (record) return { sessionId: record.sessionId, cwd: record.cwd, title: record.yours ?? record.title, lastAt: Math.max(record.lastAt, l?.updatedAt ?? 0) };
     return l ? { sessionId: l.sessionId, cwd: l.cwd, title: l.title, lastAt: l.updatedAt ?? 0 } : null;
   }
 

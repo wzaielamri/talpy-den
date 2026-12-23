@@ -78,7 +78,8 @@ export class AgentOpens {
   private async openAgentChat(host: AcpHost, c: AgentChat): Promise<Opened> {
     const launch = await this.p.dash.agentLaunch(c.machine, c.agent, c.sessionId);
     if (!launch) return { ok: false, message: `${agentInfo(c.agent).name} isn't installed ${c.machine ? hostWhere(c.machine) : "on this computer"}.` };
-    const r = await host.open(machineOf(c.machine), c.agent, c.sessionId, c.cwd, launch, { ask: (q) => this.p.ask(q), client: this.p.client });
+    const lastAt = this.p.dash.agentChatOf(c.machine, c.agent, chatIdOf(c.sessionId))?.lastAt;
+    const r = await host.open(machineOf(c.machine), c.agent, c.sessionId, c.cwd, launch, { ask: (q) => this.p.ask(q), client: this.p.client, ...(lastAt ? { lastAt } : {}) });
     return { ok: r.ok, message: r.message, ...(r.final ? { final: true } : {}) };
   }
 }

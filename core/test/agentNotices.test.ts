@@ -188,6 +188,22 @@ test("a wait's notification withdrawn as a window comes: its close still reaches
   }
 });
 
+// The last chat at work finishes with no window there: the core tells it, and lets the agents' host and these go in the
+// next microtask. It still shows (a stand-in gdbus, as above)
+test("a chat that finishes as the last one at work is told, the notifications ending right after", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined, path.join(stub.bin, "gdbus"));
+  const events = new Emitter<HostEvent>();
+  const views = [chatOf("fix", "working")];
+  const host = { events: events.event, chats: () => views, answer: () => ({ ok: true, message: "" }) } as unknown as AcpHost;
+  const told = new AgentNotices(host, notes, SETTINGS, Date.now, 0);
+  views[0] = { ...views[0], state: { ...views[0].state, state: "idle" } };
+  events.fire({ type: "changed", chatKey: "fix" });
+  queueMicrotask(() => told.dispose());
+  assert.ok(await until(() => notifyCalls(stub).length === 1, 10000), "Notify called");
+  assert.equal(notifyCalls(stub)[0][11], "'fix finished'");
+});
+
 // A window comes (or the core stops): the waiting notification the core showed is closed on the desktop. Through the
 // desktop's notifications as they are (a stand-in gdbus, by the path they're given: never the session bus), whose end
 // right after would cut a close still on its way off
