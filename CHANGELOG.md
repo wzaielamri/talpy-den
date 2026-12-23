@@ -185,7 +185,8 @@
 - **VS Code on Windows no longer offers New Chat… and the agents,** which can't run there yet. The view says so; it said it was looking for your chats, for good.
 - **Light and high-contrast themes are easier to read:** the green of done and Allow, golden stars, the names under the Talpys, a step's command and the picked row of a list. Plain buttons have the theme's thin frame, and checkboxes the theme's colors.
 - **In a narrow side bar** the counts beside big Talpy and a row's time aren't cut off, and chats, plans and memories keep room for their names.
-- **The Talpys' lights stay inside their stage:** a chat's pet that stood up straight had the top of its antenna cut off.
+- **What a chat's Talpy shows stays inside the stage:** the top of his antenna was cut off as he stood up straight, and so was what appears over him, such as his bulb or *got it!*.
+- **The Talpys' names no longer cover each other in a narrow list:** each keeps to its Talpy's part of the stage, cut with … where it's longer.
 - **A long message pasted into Claude's terminal** shows as you wrote it, without the marks Claude Code 2.1.357 puts around it. One that was only a paste was missing from Talpy Chat, the chat's name and *your last message*.
 - **Containers go by their name everywhere** (*web on lab*, *in web*), not by an internal id.
 - **Talpy Chat's ⋯ menu on an older chat has all its actions,** **Rename…**, **Share or Move to Another Account…** and **Hide** too, and the dashboard's headline opens the chat that has waited longest.

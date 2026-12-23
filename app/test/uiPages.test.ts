@@ -298,6 +298,21 @@ test("beside big Talpy nothing is cut off, however many states chats are in, and
   assert.deepEqual(over, { words: false, inside: true });
 });
 
+test("the chats' pets in a narrow list: no name covers the next one's, and what flies up from a pet is inside their stage", skip, async () => {
+  for (const width of [250, 320, 400]) {
+    await dashboard("", ".td-stage--account .td-pet-tag", width);
+    const seen = await page.evaluate(() => [...document.querySelectorAll(".td-stage--account")].map((stage) => {
+      const names = [...stage.querySelectorAll(".td-pet-tag")].map((e) => e.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+      const pet = stage.querySelector(".td-pet-sheet")!.getBoundingClientRect(), box = pet.height / 1.5;   // (stage.ts canvasH)
+      return { pets: names.length, over: names.some((n, i) => i > 0 && names[i - 1].right > n.left),
+               above: (pet.top + box * 0.45 - stage.getBoundingClientRect().top) / box };
+    }));
+    assert.ok(seen.some((s) => s.pets >= 4), `${width} px: ${JSON.stringify(seen)}`);
+    // (his bulb and "got it!" fly highest, 14/64 of his size over it)
+    for (const s of seen) assert.ok(!s.over && s.above >= 14 / 64, `${width} px: ${JSON.stringify(s)}`);
+  }
+});
+
 test("a narrow chat's header and working line: every tag and button in the view, nothing drawn over anything", skip, async () => {
   for (const [query, width] of [
     ["tags=1&rc=1", 600], ["tags=1&rc=1", 440], ["tags=1&rc=1&bookmarks=u1,m2", 300], ["bookmarks=u1,m2", 300], ["", 250],

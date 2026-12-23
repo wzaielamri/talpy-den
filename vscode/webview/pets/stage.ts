@@ -480,7 +480,7 @@ export class Stage implements PetStage, Animator {
       // colors tie pets to rows)
       const keys = [...shown].sort((a, b) => a.order - b.order).map((c) => c.key);
       const spacing = this.spacingFor(keys.length);
-      this.tagWidth = Math.max(this.gu * 3.5, spacing - SMALL * 2);
+      this.tagWidth = Math.max(0, spacing - SMALL * 2);   // (its share of a narrow stage, cut with …: no tag covers the next)
       keys.forEach((k, i) => this.slots.set(k, this.margin + (i + 0.5) * spacing));
       for (const k of [...this.slots.keys()]) if (!byKey.has(k)) this.slots.delete(k);
       for (const c of shown) {
