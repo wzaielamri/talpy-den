@@ -183,7 +183,7 @@ How often Talpy Den checks, extra Claude folders, where plans open.
 | Extra config dirs | – | Claude config folders besides `~/.claude` and `~/.claude-*` |
 | Open plans and runs in | Okular if installed, else your browser | Plans and subagent runs (Markdown): in Okular, your browser (a page Talpy Den makes), VS Code (in a tab of the Talpy Den extension for VS Code, 1.13 or newer), or your app for Markdown files |
 
-## Accounts
+## Claude accounts
 
 The **Accounts** page of the settings (on GNOME, the *Accounts* tab of its settings) lists the Claude accounts on this computer, or with **On:** those of an SSH host you picked in the popup: each one's folder, whom it's signed in as (Claude's own `claude auth status` says), whether it's the default, whether plain `claude` or VS Code's Claude runs on it, and its running chats. It works with one account or many, with `~/.claude` as a folder or as a link to one of them, with or without VS Code. The app has them in its settings' **Agents** section, on Claude's card, with **On** for the SSH hosts and containers its dashboard shows: **Sign In…** or **Sign Out…** next to each account, the rest in its **⋯** menu, and **Add Account…** under them. The list is read as you scroll to the section, after each change and when the app's window gets the focus back (a login done in the browser):
 
