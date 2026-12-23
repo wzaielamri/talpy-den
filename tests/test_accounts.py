@@ -433,6 +433,30 @@ class RemoveTests(Home):
         self.assertIn("couldn't sign out first", message)
         self.assertFalse(os.path.lexists(self.trash() / "files/.claude-work/.credentials.json"))
 
+    def test_nor_does_a_console_logins_key(self):
+        os.environ["LOGOUT_FAILS"] = "1"
+        folder = self.home / ".claude-work"
+        account = {"primaryApiKey": "sk-made-up", "projects": {"/p": {"allowedTools": []}}, "theme": "d\u00e4rk"}
+        write(folder / ".claude.json", account)
+        write(folder / "backups/.claude.json.backup.1", account)
+        ok, message = accounts.remove_account(self.home, [], ".claude-work")
+        self.assertTrue(ok, message)
+        self.assertEqual(self.calls_made()[-1]["args"], ["auth", "logout"])  # (a key alone is a login too)
+        self.assertIn("without its login", message)
+        moved = self.trash() / "files/.claude-work"
+        for name in (".claude.json", "backups/.claude.json.backup.1"):
+            self.assertEqual(json.loads((moved / name).read_text(encoding="utf-8")),
+                             {k: v for k, v in account.items() if k != "primaryApiKey"})
+            self.assertEqual((moved / name).stat().st_mode & 0o777, 0o600)
+
+    def test_it_says_when_the_key_is_still_in_it(self):
+        write(self.home / ".claude-work/.claude.json", '{"primaryApiKey": "sk-made-up", cut')
+        ok, message = accounts.remove_account(self.home, [], ".claude-work")
+        self.assertTrue(ok, message)
+        self.assertIn("is still in it (.claude.json), and still valid", message)
+        self.assertNotIn("without its login", message)
+        self.assertNotIn("sk-made-up", message)
+
     def test_refusals(self):
         self.assertIn("main Claude folder", accounts.remove_account(self.home, [], ".claude")[1])
         write(self.home / ".claude-work/sessions/1.json", session("busy", status="busy"))
