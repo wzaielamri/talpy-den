@@ -3427,6 +3427,7 @@ def stop_on_term(signum, frame):
 def main(argv=None):
     if argv is None:
         signal.signal(signal.SIGTERM, stop_on_term)
+    td.private_umask()   # (what it makes is yours alone; what it starts has your own umask)
     args = sys.argv[1:] if argv is None else list(argv)
     if args[:1] == ["--job"]:  # --job ID, and nothing else: no other option is reachable through it
         if len(args) != 2:

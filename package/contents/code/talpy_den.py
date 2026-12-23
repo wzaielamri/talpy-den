@@ -381,33 +381,19 @@ def write_claude_settings(path, data, was=False):
     it stays as it is (False)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.talpy-den.tmp")
-    try:
-        tmp.write_bytes(settings_json(data))
-        if path.exists():
-            import shutil
-            shutil.copymode(str(path), str(tmp))
-        if was is not False and file_stamp(path) != was:
-            tmp.unlink()
-            return False
-        os.replace(str(tmp), str(path))
-    except BaseException:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
-    return True
+    return write_atomic(path, settings_json(data), was=was)
 
 
-def write_atomic(path, data, mode=None, times=None, new=False):
+def write_atomic(path, data, mode=None, times=None, new=False, was=False):
     """Write data (bytes) as path in one go, safely in a folder whose content
     isn't yours alone (a project, a repository: it can ship links): through
     a new file beside it (tempfile.mkstemp: a random name, made by this call,
     never one a link was put at), renamed over path (new: linked as path,
     which mustn't be there: FileExistsError). mode: its permission bits
-    (None: path's own, else 0o666 less the umask); times: its (atime_ns,
-    mtime_ns)."""
+    (None: path's own, else 0o666 less the umask), given once it's written:
+    till then only you can read it; times: its (atime_ns, mtime_ns). was:
+    path's file_stamp from before it was read: changed since, it stays as it
+    is (False)."""
     import tempfile
     path = str(path)
     folder, name = os.path.split(path)
@@ -426,6 +412,9 @@ def write_atomic(path, data, mode=None, times=None, new=False):
             os.fchmod(f.fileno(), mode)
             if times is not None:
                 os.utime(f.fileno(), ns=times)
+        if was is not False and file_stamp(path) != was:
+            os.unlink(tmp)
+            return False
         if new:
             os.link(tmp, path)
             os.unlink(tmp)
@@ -437,6 +426,7 @@ def write_atomic(path, data, mode=None, times=None, new=False):
         except OSError:
             pass
         raise
+    return True
 
 
 def to_ms(value):
@@ -4798,18 +4788,11 @@ def refresh_hooks(home, code_dir=None):
             continue  # off (no copy), or no hook here to take it from
         if hook_revision(new) <= hook_revision(installed):
             continue
-        tmp = target.with_name(f".{name}.{os.getpid()}.tmp")
         try:
-            with open(tmp, "wb") as f:
-                f.write(new)
-            os.chmod(tmp, mode)
-            os.replace(tmp, target)
+            write_atomic(target, new, mode)
             changed.append(name)
         except OSError:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
+            pass
     return changed
 
 
@@ -10933,7 +10916,6 @@ def saved_options(state_path, chat_id, mode, model, effort, settings=None, over=
     chat was moved back to, or that shares it: it has run elsewhere since). Only while it's
     settled (no process has it) and in the shape it should have. Whether its
     options carry them now."""
-    import shutil
     job = read_json(state_path)
     flags = job.get("respawnFlags") if isinstance(job, dict) and job.get("sessionId") == chat_id else None
     if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags):
@@ -10949,17 +10931,9 @@ def saved_options(state_path, chat_id, mode, model, effort, settings=None, over=
         + chat_options(None if "model" in have else model, None if "effort" in have else effort) \
         + (["--settings", settings] if settings and not has_settings_flag(flags) else [])
     if flags + add != was:
-        tmp = state_path.with_name(f".{state_path.name}.{os.getpid()}.tmp")
         try:
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(dict(job, respawnFlags=flags + add), f)
-            shutil.copymode(state_path, tmp)
-            os.replace(tmp, state_path)
+            write_atomic(state_path, json.dumps(dict(job, respawnFlags=flags + add)).encode("utf-8"))
         except OSError:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
             return False
     return True
 
@@ -16184,19 +16158,10 @@ def set_config_dir_setting(path, value, home):
         return False, f"{shown} couldn't be changed ({exc}): switch the account in VS Code"
     # a link (to your dotfiles, say) stays one: the file it points to changes
     target = Path(os.path.realpath(str(path)))
-    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        mode = target.stat().st_mode & 0o777 if target.exists() else 0o600
-        with open(str(tmp), "w", encoding="utf-8", newline="") as f:
-            f.write(new)
-        os.chmod(str(tmp), mode)
-        os.replace(str(tmp), str(target))
-    except OSError as exc:
-        try:
-            tmp.unlink()  # (not left next to the settings)
-        except OSError:
-            pass
+        write_atomic(target, new.encode("utf-8"), None if target.exists() else 0o600)
+    except (OSError, UnicodeEncodeError) as exc:
         return False, f"Can't write {shown}: {exc}"
     return True, ""
 

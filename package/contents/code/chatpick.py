@@ -95,22 +95,13 @@ def write_flags(state_path, chat_id, model, effort, mode=None):
     """Its job's saved options with the model, effort and permission mode in
     place of its own (in one go, its file's mode kept): whether they're
     there now."""
-    import shutil
     job = td.read_json(state_path)
     flags = job.get("respawnFlags") if isinstance(job, dict) and job.get("sessionId") == chat_id else None
     if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags):
         return False
-    tmp = state_path.with_name(f".{state_path.name}.{os.getpid()}.tmp")
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(dict(job, respawnFlags=td.replace_options(flags, model, effort, mode)), f)
-        shutil.copymode(state_path, tmp)
-        os.replace(tmp, state_path)
+        td.write_atomic(state_path, json.dumps(dict(job, respawnFlags=td.replace_options(flags, model, effort, mode))).encode("utf-8"))
     except OSError:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
         return False
     return True
 

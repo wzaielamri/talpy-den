@@ -258,10 +258,7 @@ def add_command(profile, home):
         return False, problem
     path = bin_dir(home) / name
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{name}.{os.getpid()}.tmp")
-    tmp.write_text(command_script(profile.path.name, profile.label), encoding="utf-8")
-    os.chmod(str(tmp), 0o755)
-    os.replace(str(tmp), str(path))
+    td.write_atomic(path, command_script(profile.path.name, profile.label).encode("utf-8"), 0o755)
     if not on_path(home):
         return True, f"Added {name}, but {short(bin_dir(home), home)} isn't on your PATH: add it there to run {name}"
     return True, f"Added {name}: it runs Claude on {profile.label}"

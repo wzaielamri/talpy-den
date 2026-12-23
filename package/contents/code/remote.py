@@ -1889,8 +1889,7 @@ def remember_answer(host, out):
         td.private_dir(path.parent)
         result = out.get("result") or {}
         offset = int(time.time() * 1000) - (result.get("generatedAt") or int(time.time() * 1000))
-        td.write_json_atomic(path, {"at": int(time.time() * 1000), "offset": offset, "answer": out})
-        os.chmod(str(path), 0o600)
+        td.write_json_atomic(path, {"at": int(time.time() * 1000), "offset": offset, "answer": out}, private=True)
     except (OSError, ValueError, TypeError):
         pass
 

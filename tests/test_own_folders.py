@@ -3,6 +3,7 @@
 other files, to delete them, write over them or change a folder's mode."""
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import base64
+import io
 import json
 import os
 import subprocess
@@ -16,11 +17,13 @@ from unittest import mock
 sys.dont_write_bytecode = True  # keep __pycache__ out of the plasmoid package
 CODE = Path(__file__).resolve().parent.parent / "package/contents/code"
 sys.path.insert(0, str(CODE))
+import chatpick  # noqa: E402
 import dictate  # noqa: E402
 import jump  # noqa: E402
 import made  # noqa: E402
 import pane  # noqa: E402
 import remote  # noqa: E402
+import sharing  # noqa: E402
 import talpy_den as td  # noqa: E402
 import turns  # noqa: E402
 import week  # noqa: E402
@@ -316,6 +319,67 @@ class OwnFolderTests(unittest.TestCase):
         self.assertTrue(td.tidy_due(self.home, time.time()))
         td.tidy_pictures(self.home)
         self.assertEqual({p.name for p in shells.iterdir()}, {"c-2.json", "notes.txt"})
+
+
+class PrivateCopiesTests(unittest.TestCase):
+    """A file only you can read, changed: the new one that takes its place is yours alone from the moment it's made."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name) / "home"
+        self.addCleanup(os.umask, os.umask(0o022))
+        env = mock.patch.dict(os.environ, HOME=str(self.home))
+        env.start()
+        self.addCleanup(env.stop)
+        (self.home / ".claude/projects").mkdir(parents=True)
+        (self.home / "work").mkdir()
+        self.profile = td.discover_profiles(self.home)[0]
+
+    def changed(self, name, text, change):
+        """change, with name (a file of the made-up home, 0600) saying text: what it says after."""
+        path = self.home / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        path.chmod(0o600)
+        open_to_others = []
+        def seen(real):
+            def opened(file, *a, **kw):
+                got = real(file, *a, **kw)
+                st = os.fstat(got if isinstance(got, int) else got.fileno())
+                if not isinstance(file, int) and os.path.dirname(os.path.abspath(str(file))) == str(path.parent) and st.st_mode & 0o077:
+                    open_to_others.append(os.path.basename(str(file)))
+                return got
+            return opened
+        with mock.patch.object(os, "open", seen(os.open)), mock.patch.object(io, "open", seen(io.open)), \
+                mock.patch("builtins.open", seen(open)):
+            change()
+        self.assertEqual((open_to_others, path.stat().st_mode & 0o777), ([], 0o600))
+        self.assertNotEqual(path.read_text(), text)
+        return path.read_text()
+
+    def test_no_copy_others_can_read(self):
+        self.assertIn("sk-made-up", self.changed(".claude.json", json.dumps({"primaryApiKey": "sk-made-up"}),
+                                                 lambda: td.trust_folder(self.profile, str(self.home / "work"), self.home)))
+        chat = "9a8b7c6d-0000-4000-8000-0000000000aa"
+        job, name = json.dumps({"sessionId": chat, "respawnFlags": []}), ".claude/jobs/9a8b7c6d/state.json"
+        state = self.home / name
+        self.assertIn("opus", self.changed(name, job, lambda: td.saved_options(state, chat, "plan", "opus", None)))
+        self.assertIn("opus", self.changed(name, job, lambda: chatpick.write_flags(state, chat, "opus", None)))
+        memory = self.home / ".claude/projects/x/memory"
+        self.assertEqual(self.changed(".claude/projects/x/memory/MEMORY.md", "- [A](a.md)\n- [B](b.md)\n",
+                                      lambda: sharing.unindex_memory(memory / "a.md")), "- [B](b.md)\n")
+
+    def test_what_the_apps_buttons_run_makes_private_files(self):
+        with mock.patch("sys.stdout", io.StringIO()):
+            jump.main(["--trust-folder", str(self.home / ".claude"), "--cwd", str(self.home / "work")])
+        self.assertEqual(os.umask(0o022), 0o077)
+        self.assertEqual((self.home / ".claude.json").stat().st_mode & 0o777, 0o600)
+
+    def test_a_projects_settings_file_is_as_you_would_make_it(self):
+        settings = self.home / "work/.claude/settings.local.json"
+        td.private_umask()
+        sharing.add_plans_setting(str(settings))
+        self.assertEqual([p.stat().st_mode & 0o777 for p in (settings, settings.parent)], [0o644, 0o755])
 
 
 if __name__ == "__main__":
