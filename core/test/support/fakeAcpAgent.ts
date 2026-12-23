@@ -21,6 +21,7 @@ export interface FakeScenario {
   needsAuth?: boolean; // session/new fails -32000 until authenticate
   authEnv?: string; // with needsAuth: signed in from its start when this variable of its environment is set (its key)
   authHangs?: boolean; // authenticate never answers
+  crashOn?: string; // its process ends as this request comes (session/new, authenticate…)
   newDelayMs?: number; // how long session/new takes (whether it's signed in is read as it comes, before)
   sessionId?: string; // the id session/new answers with (unset: one of its own, distinct between processes)
   // updates session/new sends before it answers, in order: count steps (tool_call, each its own id) with a title of
@@ -224,7 +225,10 @@ function main(): void {
 
   const input = Readable.toWeb(process.stdin) as unknown as ReadableStream<Uint8Array>;
   const output = Writable.toWeb(process.stdout) as unknown as WritableStream<Uint8Array>;
-  app.connect(acp.ndJsonStream(output, scenario.record ? recorded(input, record) : input));
+  app.connect(acp.ndJsonStream(output, scenario.record ? recorded(input, (what) => {
+    record(what);
+    if (scenario.crashOn && (what as { got?: { method?: string } }).got?.method === scenario.crashOn) process.exit(1);
+  }) : input));
 
   // One prompt's turn: its steps (the turns' next list, the last one again once they're used up), as updates, asks,
   // waits and an end

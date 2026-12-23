@@ -2017,6 +2017,23 @@ test("an agent that crashes mid-turn: the chat says so; what it printed on stder
   assert.ok(!log.join("\n").includes("SECRET"));
 });
 
+// Its process ending under a request says how it ended, as mid-turn, never the SDK's words for a connection gone
+test("an agent that crashes as it starts a chat, signs in or out, or takes a setting: said so", async () => {
+  const crashes = async (on: string, act: (h: AcpHost, key: string) => Promise<{ ok: boolean; message?: string }>) => {
+    const w = scenario({ crashOn: on, logout: true, authMethods: [{ id: "browser", name: "Browser" }], turns: [[]] });
+    const { h } = hostOf();
+    const key = on === "session/new" ? "" : await started(h, w);
+    const r = key ? await act(h, key) : await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w) });
+    return [r.ok, r.ok ? "" : r.message];
+  };
+  const none = async () => ({ ok: true });
+  assert.deepEqual(await crashes("session/new", none), [false, "Gemini CLI couldn't start a chat: The agent crashed."]);
+  assert.deepEqual(await crashes("authenticate", (h) => h.signIn(HERE, GEMINI, { kind: "agent", methodId: "browser", label: "Browser" })), [false, "Gemini CLI didn't sign in: The agent crashed."]);
+  assert.deepEqual(await crashes("logout", (h) => h.signOut(HERE, GEMINI)), [false, "Gemini CLI didn't sign out: The agent crashed."]);
+  assert.deepEqual(await crashes("session/set_mode", (h, key) => h.setMode(key, "plan")), [false, "Gemini CLI didn't take it: The agent crashed."]);
+  assert.deepEqual(await crashes("session/set_config_option", (h, key) => h.setConfig(key, "model", "small")), [false, "Gemini CLI didn't take it: The agent crashed."]);
+});
+
 // A message past the SDK's limit closes the connection: the host doesn't wait on a process nothing reads any more. It's
 // ended, the chat stopped saying so, what was queued handed back; your next send starts it again
 test("an agent whose connection broke (a message past the SDK's limit) is ended: the chat says so, and a send starts it again", async () => {

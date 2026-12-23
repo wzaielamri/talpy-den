@@ -469,7 +469,7 @@ export class AcpHost implements Disposable {
             this.setAuth(o.machine, o.agent, { signedIn: false, label: null });
           return { ok: false, message: `Sign in to ${name} first.${unshown}`, signIn: ways };
         }
-        return { ok: false, message: `${name} couldn't start a chat: ${messageOf(error)}${unshown}` };
+        return { ok: false, message: `${name} couldn't start a chat: ${await this.whyFailed(proc, error)}${unshown}` };
       } finally {
         proc.watches.delete(watch);
       }
@@ -742,8 +742,9 @@ export class AcpHost implements Disposable {
   async setConfig(key: string, id: string, value: string | boolean): Promise<{ ok: boolean; message: string }> {
     const chat = this.chatList.get(key);
     if (!chat) return { ok: false, message: GONE };
+    const proc = chat.proc;
     const p = this.running(chat);
-    if (!p) return { ok: false, message: NOT_RUNNING };
+    if (!proc || !p) return { ok: false, message: NOT_RUNNING };
     const sessionId = chat.sessionId;
     const was = chat.state.config;
     try {
@@ -757,7 +758,7 @@ export class AcpHost implements Disposable {
       this.changed(chat);
       return { ok: true, message: "" };
     } catch (error) {
-      return { ok: false, message: `${nameOf(chat.agent)} didn't take it: ${messageOf(error)}` };
+      return { ok: false, message: `${nameOf(chat.agent)} didn't take it: ${await this.whyFailed(proc, error)}` };
     }
   }
 
@@ -765,8 +766,9 @@ export class AcpHost implements Disposable {
   async setMode(key: string, modeId: string): Promise<{ ok: boolean; message: string }> {
     const chat = this.chatList.get(key);
     if (!chat) return { ok: false, message: GONE };
+    const proc = chat.proc;
     const p = this.running(chat);
-    if (!p) return { ok: false, message: NOT_RUNNING };
+    if (!proc || !p) return { ok: false, message: NOT_RUNNING };
     try {
       await p.agent.request(acp.methods.agent.session.setMode, { sessionId: chat.sessionId, modeId });
       chat.state.mode = modeId;
@@ -774,7 +776,7 @@ export class AcpHost implements Disposable {
       this.changed(chat);
       return { ok: true, message: "" };
     } catch (error) {
-      return { ok: false, message: `${nameOf(chat.agent)} didn't take it: ${messageOf(error)}` };
+      return { ok: false, message: `${nameOf(chat.agent)} didn't take it: ${await this.whyFailed(proc, error)}` };
     }
   }
 
@@ -902,7 +904,7 @@ export class AcpHost implements Disposable {
           return { ok: false, message: `Signing in to ${name} timed out.` };
         }
       } catch (error) {
-        return { ok: false, message: `${name} didn't sign in: ${messageOf(error)}${watch.unshown ? `\n${unshownOf(name, there.actions)}` : ""}` };
+        return { ok: false, message: `${name} didn't sign in: ${await this.whyFailed(proc, error)}${watch.unshown ? `\n${unshownOf(name, there.actions)}` : ""}` };
       }
       if (this.disposed) return { ok: false, message: GONE };
       there.signIns++;
@@ -997,7 +999,7 @@ export class AcpHost implements Disposable {
       try {
         if (!(await Promise.race([p.agent.request(acp.methods.agent.logout, {}).then(() => true), late]))) return { ok: false, message: `Signing out of ${name} timed out.` };
       } catch (error) {
-        return { ok: false, message: `${name} didn't sign out: ${messageOf(error)}` };
+        return { ok: false, message: `${name} didn't sign out: ${await this.whyFailed(proc, error)}` };
       }
       this.restart(machine, agent);
       this.setAuth(machine, agent, { signedIn: false, label: null }); // (known, where a restart forgets it)
@@ -1542,21 +1544,28 @@ export class AcpHost implements Disposable {
     this.idleCheck(proc);
   }
 
-  // Done at once for the agent's own error answer; for any other failure (the connection went as the agent's output
-  // ended), once its process ended (which stops its chats, saying how), ENDING_MS at most
-  private endOf(proc: Proc, error: unknown): Promise<void> {
+  // Done at once for the agent's own error answer (null); for any other failure (the connection went as the agent's
+  // output ended), once its process ended (which stops its chats, saying how): how it did, null when it hasn't within
+  // ENDING_MS
+  private endOf(proc: Proc, error: unknown): Promise<ExitWhy | null> {
     const p = proc.process;
-    if (error instanceof acp.RequestError || !p || proc.status !== "running") return Promise.resolve();
+    if (error instanceof acp.RequestError || !p || this.disposed) return Promise.resolve(null);
     return new Promise((done) => {
-      const finish = () => {
+      const finish = (why: ExitWhy | null) => {
         clearTimeout(timer);
         exit.dispose();
-        done();
+        done(why);
       };
-      const timer = setTimeout(finish, ENDING_MS);
+      const timer = setTimeout(() => finish(null), ENDING_MS);
       timer.unref?.();
       const exit = p.onExit(finish);
     });
+  }
+
+  // Why a request of the host's failed: the agent's own words, or how its process ended meanwhile
+  private async whyFailed(proc: Proc, error: unknown): Promise<string> {
+    const why = await this.endOf(proc, error);
+    return why ? stoppedWhyOf(why, proc.machine) : messageOf(error);
   }
 
   // A turn's end: what's still asked is answered cancelled (an ask the agent sent after a Stop: ACP wants each
