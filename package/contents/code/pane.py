@@ -1553,7 +1553,8 @@ def completions(home, extra_dirs, chat_id, profile_key=None, cwd=None):
     if profile is None:
         return place
     import commands   # (a module of its own, as replies.py: compiled once and kept)
-    return commands.completions(profile, place)
+    path = td.transcript_path(profile, chat_id) if chat_id != "-" else None
+    return commands.completions(profile, place, td.start_folder(path) if path is not None else None)
 
 
 def chat_replies(home, extra_dirs, cache_root, chat_id, profile_key=None, cwd=None, now=None):

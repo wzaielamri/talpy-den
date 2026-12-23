@@ -136,6 +136,45 @@ class CompleteTests(PaneFixture):
                          (str(self.folder), got["commands"], got["files"], got["history"]))
         self.assertFalse(self.cli("--complete", "-", "--cwd", str(self.folder), "--profile", ".claude-nope")["ok"])
 
+    def test_a_projects_commands_from_a_subfolder(self):
+        # (Claude's cd moves the chat's folder: those of the folders above it, up to the repository's, are Claude's too)
+        app = self.folder / "app"
+        (self.folder / ".git").mkdir(parents=True)
+        write(self.folder / ".claude/skills/release/SKILL.md", "---\nname: release\ndescription: Cuts a release\n---\n")
+        write(self.folder / ".claude/commands/test.md", "Run all the tests")
+        write(app / ".claude/commands/test.md", "Run the app's tests")
+        write(self.folder.parent / ".claude/commands/outside.md", "Not this repository's")
+        write(self.folder / "lib/.claude/commands/lib.md", "The other folder's")
+        (self.home / ".claude/commands").mkdir(parents=True)
+        write(self.home / ".claude/commands/mine.md", "Mine, on another account")
+
+        def offered(first, last):
+            t = self.now - 100
+            transcript = self.home / ".claude-work/projects" / td.mangle(str(first)) / f"{SID}.jsonl"
+            for old in (self.home / ".claude-work/projects").glob("*/*.jsonl"):
+                old.unlink()
+            write(transcript, lines(prompt("fix it", t, cwd=str(first)), prompt("and the app", t + 1, cwd=str(last))))
+            got = self.cli("--complete", SID, "--profile", ".claude-work")
+            return {c["name"]: c["about"] for c in got["commands"] if c["kind"].startswith("project")}
+        self.assertEqual(offered(self.folder, app), {"/release": "Cuts a release", "/test": "Run the app's tests"})
+        self.assertEqual(offered(self.folder / "lib", app),   # (and those of where it started)
+                         {"/release": "Cuts a release", "/test": "Run the app's tests", "/lib": "The other folder's"})
+        # outside a repository: the folder's own; your home folder's .claude is yours, never a project's
+        (self.folder / ".git").rmdir()
+        self.assertEqual(offered(app, app), {"/test": "Run the app's tests"})
+        self.assertEqual(offered(self.home, self.home), {})
+
+    def test_a_description_over_several_lines(self):
+        for text, meta in (
+                ("---\nname: release\ndescription: >\n  Cuts a release of the app:\n  tag, notes.\n\n  And uploads it.\nmodel: x\n---\nText",
+                 {"name": "release", "description": "Cuts a release of the app: tag, notes. And uploads it.", "model": "x"}),
+                ("---\ndescription: |-\n  Fix it.\n  name: wrong\nname: lint\n---\n", {"name": "lint", "description": "Fix it. name: wrong"}),
+                ("---\ndescription:\n  Below the key\n---\n", {"description": "Below the key"}),
+                ("---\ndescription: \"Use when\n  a release: is due\"\n---\n", {"description": "Use when a release: is due"}),
+                ("---\nname: 'one'\ndescription: Plain: words\n---\n", {"name": "one", "description": "Plain: words"})):
+            self.assertEqual(commands_py.front_matter(text)[0], meta)
+        self.assertEqual(commands_py.front_matter("---\ndescription: >\n  Folded\n---\n\n# Title\n")[1], "Title")
+
     def test_a_command_linked_to_a_device_or_a_pipe_isnt_read(self):
         # (a repo can ship .claude/commands/deploy.md -> /dev/zero: reading it whole took all the memory)
         commands, skills = self.folder / ".claude/commands", self.folder / ".claude/skills"

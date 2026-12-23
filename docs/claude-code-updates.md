@@ -2824,14 +2824,15 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
     FindTests.test_every_word_in_name_folder_or_prompts (test_tasks.py).
 - [ ] **Your commands and skills in the `/` list.** From `$C/commands/**/*.md` (a file in a subfolder is named
   `dir:name`) and `$C/skills/<dir>/SKILL.md` (front matter `name`, else the folder's name, and `description`).
-  The same is read under the chat folder's `.claude/commands` and `.claude/skills` (that folder only, not its
-  parents). Plugins' commands and skills, and claude.ai-synced skills, aren't listed.
-  - Used in: commands.py completions, command_files, skill_dirs, front_matter; pane.py --complete.
+  The same is read under the `.claude/commands` and `.claude/skills` of the chat's folder and of those above it
+  up to the repository's root (the nearest wins), and of the folder it started in. Plugins' commands and skills, and claude.ai-synced skills, aren't listed.
+  - Used in: commands.py completions, project_offers, command_files, skill_dirs, front_matter; pane.py --complete.
   - Check: in a throwaway chat, type `/` and compare its own commands and skills with `pane.py --complete`'s
     answer for that chat (`jq -r '.commands[]|select(.kind!="Claude")|.name'`).
   - Breaks: your skills and commands are missing from Talpy Chat's list, or are named differently, so one sent
     comes back "Unknown command".
-  - Test: CompleteTests.test_commands_skills_files_and_past_prompts (test_pane.py).
+  - Test: CompleteTests.test_commands_skills_files_and_past_prompts, test_a_projects_commands_from_a_subfolder,
+    test_a_description_over_several_lines (test_pane.py).
 - [ ] **Claude's task lists.** TaskCreate and TaskUpdate keep `$C/tasks/<session id>/<n>.json`, one file per
   task (beside Claude's own `.highwatermark` and `.lock`). Fields: `id` (a number as a string), `subject`,
   `status` (pending, in_progress, completed; deleted ones are skipped), `activeForm` and `blocks`/`blockedBy`.
