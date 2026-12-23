@@ -57,6 +57,18 @@ function sendState(): void {
   // ?reopenIn=talpyChat: where recent chats reopen (the Open in switch's half that's on)
   const reopenIn = params.get("reopenIn");
   if (reopenIn === "talpyChat" || reopenIn === "claudeCode" || reopenIn === "terminal") state.settings.reopenIn = reopenIn;
+  // ?states=2,2,1,1,1: so many chats here that need input, work, are idle, at the usage limit and done, no others
+  if (params.get("states") && state.status) {
+    const all = [...state.status.groups, ...state.hosts.flatMap((h) => h.result?.groups ?? [])];
+    const chats = all.flatMap((g) => g.sessions), at = (want: string) => chats.find((c) => (want === "limit" ? c.stopped : c.state === want && !c.stopped)) ?? chats[0];
+    const [here] = state.status.groups;
+    const made = params.get("states")!.split(",").flatMap((n, i) => Array.from({ length: Number(n) }, (_, k) => {
+      const want = ["waiting", "working", "idle", "limit", "done"][i], id = `demo-${want}-${k}`;
+      return { ...at(want), key: id, sessionId: id, chatId: id, overlaps: [], ...(want === "idle" ? { state: "idle" as const, stopped: null, detail: "", activity: "" } : {}) };
+    }));
+    for (const g of all) g.sessions = [];
+    here.sessions = made;
+  }
   // ?rules=0: the Recap tab's rule suggestions left out (the recapRules setting)
   if (params.get("rules") === "0") state.settings.recapRules = false;
   // ?loading=1: each SSH host being checked (its spinner)

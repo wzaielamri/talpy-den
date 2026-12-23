@@ -56,6 +56,8 @@ class FakeEl {
   className = "";
   title = "";
   tabIndex = 0;
+  offsetLeft = 0;
+  offsetTop = 0;
   offsetWidth = 40;
   offsetHeight = 16;
   constructor(readonly tag: string) {}

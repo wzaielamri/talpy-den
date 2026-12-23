@@ -217,3 +217,39 @@ test("a chat's right-click menu stays clear of the page's scroll bar, its submen
     await menu.first().waitFor({ state: "detached", timeout: 5000 });
   }
 });
+
+test("beside big Talpy nothing is cut off, however many states chats are in, and what he says is beside the words", skip, async () => {
+  for (const width of [280, 300, 340, 440])
+    for (const states of ["2,0,0,0,0", "0,2,0,1,0", "0,2,0,1,1", "1,1,0,1,1", "2,12,1,13,1"]) {
+      await dashboard(`states=${states}`, ".td-count", width, 400);
+      const at = `${states} at ${width} px`;
+      const cut = await page.evaluate(() => {
+        const stage = document.querySelector(".td-stage--hero")!.getBoundingClientRect();
+        return [...document.querySelectorAll(".td-hero-headline, .td-count, .td-hero-ticker")].filter((e) => {
+          const r = e.getBoundingClientRect();
+          return r.height > 0 && (r.bottom > stage.bottom - 2 || r.right > stage.right);
+        }).map((e) => e.textContent);
+      });
+      assert.deepEqual(cut, [], at);
+      const words = await page.locator(".td-count").allTextContents();
+      assert.equal(words.length, states.split(",").filter((n) => +n).length, at);
+      assert.ok(words.every((w) => /^\d+ (needs? input|working|idle|at the usage limit|done)$/.test(w)), `${at}: ${words}`);
+      // (their words only where there's room for them all; else in their tooltips)
+      const short = await page.locator(".td-short").count();
+      if (words.length === 5 && width === 280) assert.equal(short, 1, at);
+      if (words.length < 3) assert.equal(short, 0, at);
+      if (short) assert.deepEqual(await page.locator(".td-count").evaluateAll((all) => all.map((e) => (e as HTMLElement).title)), words, at);
+    }
+  await dashboard("states=2,2,0,1,1", ".td-count", 300, 400);
+  await page.waitForFunction(() => {
+    const b = document.querySelector<HTMLElement>(".td-stage--hero .td-bubble");
+    return !!b && !b.hidden && b.textContent!.length > 15;
+  }, undefined, { timeout: 15000 });
+  await page.waitForTimeout(150);
+  const over = await page.evaluate(() => {
+    const b = document.querySelector(".td-stage--hero .td-bubble")!.getBoundingClientRect(), stage = document.querySelector(".td-stage--hero")!.getBoundingClientRect();
+    const rows = [...document.querySelectorAll(".td-hero-headline, .td-count")].map((e) => e.getBoundingClientRect());
+    return { words: rows.some((r) => r.right > b.left && r.left < b.right && r.bottom > b.top && r.top < b.bottom), inside: b.left >= stage.left && b.right <= stage.right && b.top >= stage.top };
+  });
+  assert.deepEqual(over, { words: false, inside: true });
+});
