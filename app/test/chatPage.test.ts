@@ -1190,6 +1190,14 @@ describe("an agent's own chat", () => {
     await box.press("Enter");
     await box.pressSequentially(" and the tests");
     assert.ok(await until(async () => (await box.inputValue()) === "and the tests", 3000), await box.inputValue());
+    // (a key pressed as the answer that they went comes in: it stays too)
+    await page.evaluate(() => addEventListener("message", (e: MessageEvent<{ kind?: string } | null>) =>
+      void (e.data?.kind === "agentRelay" && setTimeout(() => document.execCommand("insertText", false, "s")))));
+    await box.press("Enter");
+    await page.evaluate(() => document.execCommand("insertText", false, " and the doc"));
+    assert.ok(await until(async () => /^and the docs?$/.test(await box.inputValue()), 3000), await box.inputValue());
+    await awhile(100);
+    assert.equal(await box.inputValue(), "and the docs");
   });
 });
 

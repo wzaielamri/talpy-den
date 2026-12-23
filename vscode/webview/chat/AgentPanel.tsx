@@ -68,15 +68,17 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, d
   const head = agentHead(facts, row, Date.now(), chat?.where === "closed");   // (its chat ended: stopped, no box)
   const foot = agentFoot(head.status, chat);
   const items = useMemo(() => (answer?.ok ? (answer.items ?? []).filter((it) => it.kind !== "made") : []), [answer]);
-  // (another agent: none of the last one's folds; its own words, if you left some in its box)
-  useEffect(() => {
+  // (another agent: none of the last one's folds; its own words, if you left some in its box, before a key can add to
+  // the last one's)
+  useLayoutEffect(() => {
     setOpen({});
     setFolds({});
     setText(drafts.current.get(agentId) ?? "");
     atEnd.current = true;
   }, [agentId]);
+  // (the words as they are now: a key pressed since this was drawn is in the drafts, not in `text`)
   useEffect(() => {
-    if (sent.n) typed(boxAfterSend(text.trimStart(), sent.text));
+    if (sent.n) typed(boxAfterSend((drafts.current.get(agentId) ?? "").trimStart(), sent.text));
   }, [sent]);
   // (over the chat: from under its tabs, placed before it's drawn and again as the view changes size, as SidePanel)
   const place = () => {
