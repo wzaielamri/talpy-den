@@ -4337,6 +4337,54 @@ span.cv-unmarked {
   pointer-events: auto;
 }
 
+.pane-made-acts .icon {
+  display: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* In a narrow chat the name has the whole line, and the two, their icons, lie over its end while they show, on the
+   hovered line's ground, as a row's buttons */
+@container (max-width: 440px) {
+  .pane-made-head {
+    position: relative;
+  }
+
+  .pane-made-head > .pane-made-line {
+    flex-grow: 1;
+  }
+
+  .pane-made-acts {
+    position: absolute;
+    inset: 1px 2px 1px auto;
+    align-items: center;
+    margin: 0;
+    padding-left: 4px;
+    background: var(--pane-ground);
+  }
+
+  .pane-made-acts .md-copy {
+    height: 20px;
+    padding: 0 3px;
+  }
+
+  .pane-made-acts .icon {
+    display: block;
+  }
+
+  .pane-made-acts .md-copy > span {
+    display: none;
+  }
+
+  .pane-made:hover .pane-made-line {
+    background: var(--td-hover);
+  }
+
+  .pane-made:hover .pane-made-acts {
+    background: linear-gradient(var(--td-hover), var(--td-hover)), var(--pane-ground);
+  }
+}
+
 .pane-made-acts .md-copy[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;

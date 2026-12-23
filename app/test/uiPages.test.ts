@@ -341,3 +341,14 @@ test("a box you type in goes right to left while it holds Hebrew or Arabic, and 
   await box.fill("Fix parse()");
   assert.deepEqual(await box.evaluate((e) => [getComputedStyle(e).direction, getComputedStyle(e).unicodeBidi]), ["ltr", "normal"]);
 });
+
+test("a narrow chat: a made file's line has its whole name, its Open and Save as… over the line's end on hover", skip, async () => {
+  await load("chat.html", "theme=dark-2026&width=300&made=video&idle=1&agents=0&tasks=0&tab=steps", ".pane-made-line", 300, 600);
+  const names = page.locator(".pane-made-name");
+  assert.equal(await names.count(), 2);
+  for (const n of await names.all()) assert.ok(await n.evaluate((e) => e.scrollWidth <= e.clientWidth), (await n.textContent())!);
+  await page.locator(".pane-made-line").first().hover();
+  const save = page.locator(".pane-made-acts").first().getByRole("button", { name: "Save as…" });
+  const [line, button] = [(await page.locator(".pane-made-line").first().boundingBox())!, (await save.boundingBox())!];
+  assert.ok(button.x + button.width <= line.x + line.width && button.y >= line.y && button.y + button.height <= line.y + line.height, JSON.stringify([line, button]));
+});

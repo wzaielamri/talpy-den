@@ -7,10 +7,10 @@
 // from the transcript). A picture's and a video's line has Open and Save as… at its right, shown on
 // hover or focus (and in its right-click menu: ChatView's EditMenu), folded or not: an SSH host's,
 // or a picture Claude saw that isn't here any more, is brought here first (the core's madeHere);
-// one that can't be, they say why
+// one that can't be, they say why. In a narrow chat the two are icons, over the line's end
 import { useEffect, useRef, useState } from "preact/hooks";
 import { madeAsk, madeLine, type Made, type PaneHostMessage, type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
-import { I, Icon } from "../util/icons";
+import { I, Icon, SAVE_ICON } from "../util/icons";
 import { Markdown } from "../util/markdown";
 import { shell } from "../util/shell";
 import { words } from "../util/words";
@@ -95,10 +95,10 @@ export function MadeLine({ item, open, onToggle, gap, local, post }: {
           </button>
           {picture ? (
             <span class="pane-made-acts">
-              <button type="button" class="md-copy" aria-disabled={cant ? "true" : undefined} title={cant || opens}
-                onClick={cant ? undefined : openIt}>Open</button>
-              <button type="button" class="md-copy" aria-disabled={cant ? "true" : undefined} title={cant || SAVE_PICTURE_TIP}
-                onClick={cant ? undefined : () => saveMade(post, m)}>Save as…</button>
+              <button type="button" class="md-copy" aria-label="Open" aria-disabled={cant ? "true" : undefined} title={cant || opens}
+                onClick={cant ? undefined : openIt}><Icon name={I.openRun} /><span>Open</span></button>
+              <button type="button" class="md-copy" aria-label="Save as…" aria-disabled={cant ? "true" : undefined} title={cant || SAVE_PICTURE_TIP}
+                onClick={cant ? undefined : () => saveMade(post, m)}><Icon name={SAVE_ICON} /><span>Save as…</span></button>
             </span>
           ) : null}
         </div>
