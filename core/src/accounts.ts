@@ -21,6 +21,7 @@ import type { HostServices, PickItem } from "./host";
 import { noLinks } from "./notify";
 import type { Place, TerminalPort } from "./ports";
 import { type Settings, settingsOf } from "./settings";
+import { ADD_AGENT_ON } from "./shared/agentsAt";
 import { accountCan, accountDetail, accountNameProblem, containerOf, hostLabel, hostWhere, machineStatus } from "./shared/model";
 import type { AccountAct, AccountAdd, AccountInfo, AccountsOn, Group, HostMessage, WebviewMessage } from "./shared/types";
 
@@ -356,6 +357,11 @@ export class Accounts {
     if (demoOnly(this.dash, this.host)) return;
     const accounts = known ?? (await this.list(host));
     if (!accounts) return;
+    // (no Claude Code there to sign in with: said before anything is asked or made; Add Agent… installs it)
+    if (this.listed.get(host ?? "")?.canCheck === false) {
+      const install = await this.host.message("info", noLinks(`Claude Code isn't installed ${host ? hostWhere(host) : "on this computer"}.`), {}, "Add Agent…");
+      return install ? this.host.openSettings(`${ADD_AGENT_ON}${host ?? ""}`) : undefined;
+    }
     const folders = accounts.map((a) => a.folder);
     const name = (
       await this.host.input({

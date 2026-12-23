@@ -218,7 +218,8 @@ test("when follows the context keys and settings as VS Code's menus do", () => {
     assert.ok(shown({ "talpyDen.noClaude": true }).includes(id), id);
   }
   // what acts on Claude alone: not in the palette either while no machine shown has it; there till one is checked
-  for (const id of ["talpyDen.setupUsageBars", "talpyDen.removeUsageBars", "talpyDen.openUsagePage", "talpyDen.answerPermissions", "talpyDen.liveMode"]) {
+  for (const id of ["talpyDen.setupUsageBars", "talpyDen.removeUsageBars", "talpyDen.openUsagePage", "talpyDen.answerPermissions", "talpyDen.liveMode",
+                    "talpyDen.switchAccount", "talpyDen.accounts"]) {
     assert.deepEqual([{ "talpyDen.noClaude": true }, { "talpyDen.noClaude": false }, {}].map((c) => shown(c).includes(id)), [false, true, true], id);
   }
 });

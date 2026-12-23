@@ -38,6 +38,15 @@ async function switched(group: Group, closeFirst: boolean): Promise<FakeHost> {
   return fake;
 }
 
+test("no Claude account here: Default Claude Account… says so, with Add Agent… for the first one", async () => {
+  const fake = new FakeHost({ client: "app" });
+  fake.answer.message = () => "Add Agent…";
+  const dash = { state: () => ({ status: { groups: [{ id: "codex", agent: "acp:codex-acp", name: "Codex" }] }, hosts: [] }) } as unknown as Dashboard;
+  await new AccountSwitch(fake, new FakeEditor(), dash, { add: async () => assert.fail("not another account"), manage: async () => undefined }).switch();
+  assert.deepEqual([fake.recorded.messages.map((m) => m.text), fake.recorded.settingsOpened],
+    [["There's no Claude account on this computer. To add one, choose Add Agent…, then Claude Code."], ["addAgent:"]]);
+});
+
 test("an account switch's reload doesn't come once its window's session has closed", async () => {
   const group = otherAccount();
   assert.equal((await switched(group, false)).recorded.reloads, 1, "the window reloads");

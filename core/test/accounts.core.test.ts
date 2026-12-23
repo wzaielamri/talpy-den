@@ -60,6 +60,19 @@ test("adding an account asks for its name and shows progress in the window", asy
   ]);
 });
 
+test("Add Claude Account… where Claude Code isn't installed: said before anything is asked or made, with Add Agent… to install it", async () => {
+  const fake = new FakeHost(), calls: string[][] = [];
+  const backend = { accounts: async (args: string[]) => (calls.push(args), { ok: true, accounts: [], linked: false, canCheck: false }) } as unknown as Backend;
+  const dash = { currentHost: undefined, state: () => ({ hosts: [] }) } as unknown as Dashboard;
+  fake.answer.message = () => "Add Agent…";
+  const accounts = new Accounts(fake, backend, dash, new FakeTerminals(), {} as AccountSwitch);
+  await accounts.add();
+  await accounts.add(undefined, "lab");
+  assert.deepEqual(fake.recorded.messages.map((m) => [m.text, m.actions]),
+    [["Claude Code isn't installed on this computer.", ["Add Agent…"]], ["Claude Code isn't installed on lab.", ["Add Agent…"]]]);
+  assert.deepEqual([fake.recorded.settingsOpened, fake.recorded.inputs, calls.map((c) => c[0])], [["addAgent:", "addAgent:lab"], [], ["--list", "--list"]]);
+});
+
 // The login's terminal doesn't open (the app's desktop with no terminal app): said, and no "log in in the terminal"
 test("an account added whose login terminal doesn't open says so, and nothing about logging in there", async () => {
   const fake = new FakeHost();

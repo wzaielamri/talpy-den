@@ -23,6 +23,7 @@ import type { HostServices, PickItem } from "./host";
 import { noLinks } from "./notify";
 import type { EditorPort } from "./ports";
 import { type Settings, settingsOf } from "./settings";
+import { ADD_AGENT_ON } from "./shared/agentsAt";
 import { claudeGroups, hostLabel, hostWhere, machineStatus } from "./shared/model";
 import type { Group, ViewState } from "./shared/types";
 
@@ -171,6 +172,10 @@ export class AccountSwitch {
       );
       if (show) await this.accounts.manage();
       return;
+    }
+    if (!groups.length) {
+      const add = await this.host.message("info", "There's no Claude account on this computer. To add one, choose Add Agent…, then Claude Code.", undefined, "Add Agent…");
+      return add ? this.host.openSettings(ADD_AGENT_ON) : undefined;
     }
     if (groups.length < 2) {
       const add = await this.host.message("info",

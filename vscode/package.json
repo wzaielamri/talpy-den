@@ -1077,6 +1077,14 @@
         {
           "command": "talpyDen.liveMode",
           "when": "!talpyDen.noClaude"
+        },
+        {
+          "command": "talpyDen.switchAccount",
+          "when": "!talpyDen.noClaude"
+        },
+        {
+          "command": "talpyDen.accounts",
+          "when": "!talpyDen.noClaude"
         }
       ]
     },
