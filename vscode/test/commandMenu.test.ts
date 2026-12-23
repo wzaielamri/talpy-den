@@ -31,7 +31,7 @@ test("VS Code's words: its placeholder, its headings, no match, Remove from Rece
 
 test("ranks by the words typed, in the title or the category", () => {
   assert.deepEqual(labels(rankCommands(items, "show plans")), ["Talpy Den: Show Hidden Plans Again"], "the title's words, in order");
-  assert.deepEqual(labels(rankCommands(items, "chat stop")), ["Talpy Chat: Stop What Claude Is Doing"], "the category's, then the title's");
+  assert.deepEqual(labels(rankCommands(items, "chat stop")), ["Talpy Chat: Stop the Turn"], "the category's, then the title's");
   assert.equal(labels(rankCommands(items, "den refr"))[0], "Talpy Den: Refresh", "(then the similar ones: \"den\" is a word of theirs)");
   assert.deepEqual(labels(rankCommands(items, "  Usage Page ")), ["Talpy Den: Open Usage Page on claude.ai"], "as typed, trimmed, case aside");
   assert.deepEqual(labels(rankCommands(items, "toggle demo")), ["Talpy Den: Toggle Demo Data (for Screenshots)"]);

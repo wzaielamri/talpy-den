@@ -364,7 +364,7 @@
       },
       {
         "command": "talpyDen.chat.stop",
-        "title": "Stop What Claude Is Doing",
+        "title": "Stop the Turn",
         "category": "Talpy Chat"
       },
       {
@@ -434,7 +434,7 @@
       },
       {
         "command": "talpyDen.chat.copyLastReply",
-        "title": "Copy Claude's Last Reply",
+        "title": "Copy the Last Reply",
         "category": "Talpy Chat"
       },
       {
