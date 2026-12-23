@@ -3,7 +3,7 @@
 
 import { isAcp, type AgentId } from "../agents";
 import { agentIdOf, filterOn, type ChatFilter, type Choice } from "./machine";
-import { agentTag, canEndChat, chatRefOf, clockText, containerOf, dayLabel, duration, goOnAt, hostLabel, hostWhere, keptChat, plural, recentRef } from "./model";
+import { agentTag, canEndChat, chatRefOf, clockText, containerOf, dayLabel, goOnAt, hostLabel, hostWhere, keptChat, plural, recentRef } from "./model";
 import type {
   ChatRef, Group, HostState, LimitAccount, LimitEra, LimitEvent, LimitHistory, LimitPeriod, LimitShare, LimitTokens, LimitWeek, RecentChat, Session, Status, WeekDay, WeekGrant,
   WeekBefore, WeekLane, WeekMix, WeekModel, WeekNumbers, WeekPlanUse, WeekPlanWindow, WeekRecap, WeekRule, WeekShare, WeekSpan, WeekSum, WeekTip, WeekTipChat,
@@ -207,11 +207,11 @@ export function previousOf(recap: WeekRecap): WeekBefore | null {
 // isn't Claude's alone
 export interface MondayRecap { workedMs: number; chats: number; youMs: number; prompts: number; project: string; workedBefore: number | null; others?: boolean }
 export function mondayText(r: MondayRecap): string {
-  const parts = [`${r.others ? "they" : "Claude"} worked ${duration(r.workedMs)} over ${plural(r.chats, "%1 chat", "%1 chats")}; you, ${duration(r.youMs)} and ${plural(r.prompts, "%1 prompt", "%1 prompts")}.`];
+  const parts = [`${r.others ? "they" : "Claude"} worked ${hoursText(r.workedMs)} over ${counted(r.chats, "%1 chat", "%1 chats")}; you, ${hoursText(r.youMs)} and ${counted(r.prompts, "%1 prompt", "%1 prompts")}.`];
   if (r.project) parts.push(`Most of it in ${r.project}.`);
-  if (r.workedBefore) {
+  if (r.workedBefore && r.workedBefore >= 3600000) { // (against less than an hour, a holiday's: a share says nothing)
     const change = Math.round(((r.workedMs - r.workedBefore) / r.workedBefore) * 100);
-    parts.push(change >= 0 ? `${change}% more than the week before.` : `${-change}% less than the week before.`);
+    parts.push(change === 0 ? "About as much as the week before." : change > 0 ? `${change}% more than the week before.` : `${-change}% less than the week before.`);
   }
   return `Your week with ${r.others ? "your agents" : "Claude"}: ${parts.join(" ")}`;
 }
@@ -311,7 +311,7 @@ export function weekTiles(recap: WeekRecap): WeekTile[] {
       label: "Prompts",
       value: count(s.prompts),
       delta: deltaText(s.prompts, p ? p.prompts : null, "count"),
-      tip: `${plural(s.chats, "In %1 chat", "In %1 chats")} · ${all ? plural(s.turns, "%1 turn", "%1 turns") : plural(s.turns, "%1 turn of Claude's", "%1 turns of Claude's")}` +
+      tip: `${counted(s.chats, "In %1 chat", "In %1 chats")} · ${all ? counted(s.turns, "%1 turn", "%1 turns") : counted(s.turns, "%1 turn of Claude's", "%1 turns of Claude's")}` +
         before(p ? p.prompts : 0, "count") + weeks("prompts", "count"),
       trend: trendOf(recap, "prompts"),
     },
@@ -397,7 +397,7 @@ export function dayTip(d: WeekDay, cur: Currency = USD, recap?: Pick<WeekRecap, 
   const used = theirs || d.cost === null || d.tokenTotal === null ? "" : `${shortCount(d.tokenTotal)} tokens · ${moneyText(d.cost, cur)} at API prices`;
   return (
     `${d.to ? `${monthDay(d.day)} – ${monthDay(d.to)}` : longDay(d.day)}\nYou: ${hoursText(d.youMs)} · ${whoWorked({ others })} worked ${hoursText(d.workedMs)} (on the clock ${hoursText(d.busyMs)}) · ` +
-    `${others ? "they" : "it"} waited ${hoursText(d.waitMs)} for you\n${plural(d.prompts, "%1 prompt", "%1 prompts")}` +
+    `${others ? "they" : "it"} waited ${hoursText(d.waitMs)} for you\n${counted(d.prompts, "%1 prompt", "%1 prompts")}` +
     (used ? (d.others ? `\nClaude: ${used}` : ` · ${used}`) : "") +
     (share ? `\n${share}` : "") + (d.chats?.length ? "\nClick for its chats" : "")
   );
@@ -465,7 +465,7 @@ export function tipShareTip(t: Pick<WeekTip, "key" | "pct" | "before">,
                             recap: Pick<WeekRecap, "spend" | "currency" | "span" | "sameTime" | "beforeKept" | "first">): string {
   const before = beforeLine(recap, t.before === null || t.before === undefined ? null : `${t.before}%`);
   if (t.key !== "cold")
-    return `${t.pct}% of the usage shown: of the usage of these days, as Claude Code's /usage weighs it toward your plan's limits. ` +
+    return `${t.pct}% of the usage shown: of the usage of ${theseDays(recap)}, as Claude Code's /usage weighs it toward your plan's limits. ` +
       (t.key === "subagent_heavy" ? SUBAGENT_HEAVY_HOW + " " : "") + "A request can count for several of these." + before;
   return `${t.pct}% of the amount at API prices: writing the chats' context again cost ${moneyText(recap.spend?.cold?.cost ?? 0, currencyOf(recap))} ` +
     "more than reading it from the cache. The cache keeps a chat's context an hour after its last reply." + before;
@@ -553,7 +553,7 @@ export function mixValue(p: WeekMix): string {
 }
 
 export function mixTip(p: WeekMix, recap: Pick<WeekRecap, "span" | "sameTime" | "beforeKept" | "first">): string {
-  const what = p.key === "subagents" ? `Subagents' requests took ${pointsText(p.pct)} of the usage of these days, the main chats' ${pointsText(100 - p.pct)}.`
+  const what = p.key === "subagents" ? `Subagents' requests took ${pointsText(p.pct)} of the usage of ${theseDays(recap)}, the main chats' ${pointsText(100 - p.pct)}.`
     : p.key === "long_context" ? `Requests that carried over 150k tokens of context took ${pointsText(p.pct)} of the usage: a long chat sends all of its context with each request.`
       : p.key === "effort:" ? `${pointsText(p.pct)} of the usage has no effort level noted: chats deleted before Talpy Den kept their levels (only max effort is known of them), and models with no effort setting.`
         : `Requests at ${p.key.slice(7)} effort took ${pointsText(p.pct)} of the usage.`;
@@ -567,7 +567,7 @@ export function modelRowText(m: WeekModel, cur: Currency = USD): string {
 }
 
 export function modelTip(m: WeekModel, recap: Pick<WeekRecap, "span" | "sameTime" | "beforeKept" | "first" | "currency">): string {
-  return `${moneyText(m.cost, currencyOf(recap))} at API prices, ${shareText(m.share)} of the amount of these days · ${plural(m.requests, "%1 request", "%1 requests")}` +
+  return `${moneyText(m.cost, currencyOf(recap))} at API prices, ${shareText(m.share)} of the amount of ${theseDays(recap)} · ${counted(m.requests, "%1 request", "%1 requests")}` +
     (m.guessed ? `\n${guessedModelTip(m)}` : "") + beforeLine(recap, m.before === null || m.before === undefined ? null : pointsText(100 * m.before));
 }
 
@@ -655,6 +655,11 @@ function familyOf(key: string): string {
   return f.charAt(0).toUpperCase() + f.slice(1);
 }
 
+// The days shown, in a sentence: the Day's one is "this day"
+function theseDays(recap?: Partial<Pick<WeekRecap, "span">>): string {
+  return recap?.span === "day" ? "this day" : "these days";
+}
+
 // How long chats stood stopped by a limit, in all: days when it's long ("10 days")
 export function stoodText(ms: number): string {
   return ms >= 2 * 86400000 ? `${Math.round(ms / 86400000)} days` : hoursText(ms);
@@ -695,23 +700,24 @@ export function planUseText(u: WeekPlanUse, recap: Pick<WeekRecap, "span" | "bac
 // Its tooltip: how each part is worked out
 export function planUseTip(u: WeekPlanUse, recap?: Pick<WeekRecap, "span">): string {
   const lines: string[] = [];
+  const these = theseDays(recap);
   if (u.readings && u.weeks?.seven_day !== undefined)
     lines.push((recap && planWeeksShown(u, recap)
-      ? "How much of each of your plan's weeks these days used, the newest last: how far Talpy Den's readings of it rose " +
+      ? `How much of each of your plan's weeks ${these} used, the newest last: how far Talpy Den's readings of it rose ` +
         "(kept on this computer), each week in its own limits. " +
         u.weekly!.map((w) => `${limitDay(w.from)} to ${limitDay(w.until)}: ${pointsText(w.pct)}${w.now ? " so far" : ""}`).join(", ") + ". "
-      : "How much of your plan's week these days used: how far Talpy Den's readings of it rose (kept on this computer). ") +
+      : `How much of your plan's week ${these} used: how far Talpy Den's readings of it rose (kept on this computer). `) +
       "Use on claude.ai, other computers and SSH hosts counts too." +
       (!u.covered && u.since ? ` The readings kept begin on ${limitDay(u.since)}: before that isn't known.` : ""));
   if (u.fiveUsed)
-    lines.push(`${u.fiveFull} of the ${u.fiveUsed} 5-hour windows begun in these days ran full: their readings reached 100%, ` +
+    lines.push(`${u.fiveFull} of the ${u.fiveUsed} 5-hour windows begun ${recap?.span === "day" ? "on" : "in"} ${these} ran full: their readings reached 100%, ` +
       "or a usage limit stopped a chat as one ended.");
   if (u.ranOut)
     lines.push(`Your plan ran out ${u.ranOut === 1 ? "once" : `${count(u.ranOut)} times`} (${counted(u.stopped, "%1 chat stopped", "%1 chats stopped")}). ` +
       `Chats stood stopped ${stoodText(u.heldMs)} in all: each from its stop until the limit reset, or until it went on another way ` +
       "(chats stopped at the same time count once).");
   if (!u.readings)
-    lines.push(`Talpy Den keeps readings of the plans of this computer's accounts only: ${u.name}'s has none here, so what these days used of its week isn't known.`);
+    lines.push(`Talpy Den keeps readings of the plans of this computer's accounts only: ${u.name}'s has none here, so what ${these} used of its week isn't known.`);
   return lines.join("\n");
 }
 
@@ -724,7 +730,7 @@ export function weekShareShort(x: { weekShare?: WeekShare[] }): string {
 // A project's, chat's or day's share of each account's week, for its
 // tooltip: how it's worked out (day: from the readings themselves), and why
 // one of its accounts' is missing
-export function weekShareTip(x: { weekShare?: WeekShare[]; accounts?: string[] }, recap: Pick<WeekRecap, "planUse" | "accounts" | "othersFrom">, day = false): string {
+export function weekShareTip(x: { weekShare?: WeekShare[]; accounts?: string[] }, recap: Pick<WeekRecap, "planUse" | "accounts" | "othersFrom"> & Partial<Pick<WeekRecap, "span">>, day = false): string {
   const uses = recap.planUse ?? [];
   const name = (id: string) => uses.find((u) => u.account === id)?.name ?? recap.accounts.find((a) => a.id === id)?.name ?? id;
   const named = uses.filter((u) => u.readings).length > 1;
@@ -732,7 +738,7 @@ export function weekShareTip(x: { weekShare?: WeekShare[]; accounts?: string[] }
   const lines = shares.map((s) => `${day ? "" : "≈ "}${pointsText(s.pct)} of ${named ? `${name(s.account)}'s week` : "your week"}`);
   if (lines.length)
     lines.push(day ? "As the readings of your plan's week rose then."
-      : `An estimate: its part of these days' amount at API prices, times how much of the week these days used (${planTitle(claudesNamed(recap))}).`);
+      : `An estimate: its part of ${recap.span === "day" ? "this day's" : "these days'"} amount at API prices, times how much of the week ${theseDays(recap)} used (${planTitle(claudesNamed(recap))}).`);
   for (const id of x.accounts ?? []) {
     if (isAcp(id as AgentId)) continue; // (another agent's: none of a plan of Claude's)
     const u = uses.find((v) => v.account === id);
@@ -834,7 +840,7 @@ export function planText(w: WeekPlanWindow, now: number): string {
 
 export function promptsText(p: WeekRecap["prompts"] | undefined): string {
   if (!p || !p.answered) return "";
-  const answered = plural(p.answered, "%1 permission prompt", "%1 permission prompts");
+  const answered = counted(p.answered, "%1 permission prompt", "%1 permission prompts");
   return (p.refused ? `You answered ${answered} and refused ${p.refused} of them.` : `You answered ${answered}.`) +
     (p.waitMs >= 60000 ? ` They waited for your answer ${hoursText(p.waitMs)} in all.` : "");
 }
@@ -953,7 +959,7 @@ export function permsHost(host: unknown): string | null {
 }
 
 export function ruleMeta(r: WeekRule): string {
-  return [plural(r.count, "%1 prompt", "%1 prompts"), r.waitMs >= 60000 ? `waited ${hoursText(r.waitMs)} for you` : "", `e.g. ${r.example}`]
+  return [counted(r.count, "%1 prompt", "%1 prompts"), r.waitMs >= 60000 ? `waited ${hoursText(r.waitMs)} for you` : "", `e.g. ${r.example}`]
     .filter(Boolean).join(" · ");
 }
 
@@ -1246,7 +1252,7 @@ export function limitDots(a: LimitAccount, now: number, start?: number): {
   const mine = shown.filter((w) => (w.era ?? 0) === newest).map((w) => w.full);
   return {
     dots: shown.map((w) => ({ x: x(w.at), y: y(w.full / est(w.era ?? 0)), full: w.full, dim: (w.era ?? 0) !== newest,
-      tip: `${whenText(w.start)}: ${Math.round(w.pct)}% used by ${clockText(w.at)}` })),
+      tip: `${WEEKDAYS[new Date(w.start).getDay()]} ${limitDay(w.start)}, ${clockText(w.start)}: ${Math.round(w.pct)}% used by ${clockText(w.at)}` })),
     lines: eras.map((e, k) => ({ x1: x(e.from), x2: x(Math.min(e.until, now)), y: y(1), dim: k !== newest, k }))
       .filter((l) => est(l.k) > 0 && l.x2 > l.x1).map(({ k: _k, ...l }) => l),
     marks: (a.events ?? []).filter((e) => e.at > from && e.at <= now).map((e) => x(e.at)),

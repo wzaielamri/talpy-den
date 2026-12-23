@@ -22,7 +22,7 @@ import type { ClientKind } from "../src/protocol/hello";
 import { agentsBusyOf } from "../src/agents/acp/atWork";
 import { type SessionEnd, type SessionOptions, startOwnSession, startSession, type Session } from "../src/session";
 import { demoState } from "../src/shared/demo";
-import { allGroups, countStates, duration } from "../src/shared/model";
+import { allGroups, countStates } from "../src/shared/model";
 import type { HostMessage, RecentChat, ViewState } from "../src/shared/types";
 import type { FakeHost } from "./fakeHost";
 import type { FakePage } from "./support/fakePorts";
@@ -611,7 +611,7 @@ for (const mode of MODES) {
       const recapAsked = (w: SessionWorld) => fs.readFileSync(asked(w), "utf8").split("\n").filter((l) => l.includes("week.py --monday-recap"));
       assert.equal(recapAsked(a).length, 1, "the leader asked");
       assert.deepEqual(recapAsked(b), [], "the other window didn't");
-      const said = `Your week with Claude: Claude worked ${duration(recap.workedMs)} over 3 chats; you, ${duration(recap.youMs)} and 12 prompts. `
+      const said = `Your week with Claude: Claude worked 2h 0m over 3 chats; you, 30m and 12 prompts. `
         + "Most of it in bench-app. 100% more than the week before.";
       assert.deepEqual(a.fake.recorded.messages.map((m) => [m.level, m.text, m.actions]), [["info", said, ["Open the Recap"]]]);
       assert.deepEqual(b.fake.recorded.messages, []);
