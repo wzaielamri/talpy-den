@@ -43,7 +43,7 @@ says more.
 
 <!-- Screenshots show demo data only (Talpy Den: Toggle Demo Data (for Screenshots), or dev/harness.html), never real chats. -->
 <p>
-  <img src="docs/screenshots/view-dark.png" alt="The Talpy Den view in a dark theme, with demo data: Talpy says two chats need you; plan usage; an SSH host's chats, one stopped by a usage limit; then this computer's, of Claude, GitHub Copilot, Codex and Gemini CLI, with recent chats under them" width="300">
+  <img src="docs/screenshots/view-dark.png" alt="The Talpy Den view in a dark theme, with demo data: Talpy says one chat needs you; plan usage; an SSH host's chats, one at a usage limit; and this computer's, with chats of GitHub Copilot, Gemini CLI, Claude, goose and a model server, one of them asking to run a command" width="300">
   <img src="docs/screenshots/view-light.png" alt="The same view in a light theme" width="300">
 </p>
 

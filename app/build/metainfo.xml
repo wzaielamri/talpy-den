@@ -79,6 +79,10 @@
       <caption>Talpy Chat: an agent asks before it runs a command</caption>
       <image>https://raw.githubusercontent.com/wzaielamri/talpy-den/@REF@/docs/screenshots/chat.png</image>
     </screenshot>
+    <screenshot>
+      <caption>Continue a chat with another agent, from a summary you can change</caption>
+      <image>https://raw.githubusercontent.com/wzaielamri/talpy-den/@REF@/docs/screenshots/continue-with.png</image>
+    </screenshot>
   </screenshots>
   <supports>
     <control>pointing</control>

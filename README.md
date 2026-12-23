@@ -18,7 +18,7 @@ and the other agents in the [ACP registry](https://github.com/agentclientprotoco
 [![Python 3.7+](https://img.shields.io/badge/python-3.7%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-<img src="docs/screenshots/dashboard-dark.png" alt="The Talpy Den dashboard with demo data: Talpy says two chats need you; plan usage; then a list for an SSH host and one for this computer, with chats of Claude, GitHub Copilot, Codex and Gemini CLI, one of them asking to run a command" width="300">&nbsp;<img src="docs/screenshots/dashboard-light.png" alt="The same dashboard in a light theme" width="300">
+<img src="docs/screenshots/dashboard-dark.png" alt="The Talpy Den dashboard with demo data: Talpy says one chat needs you; plan usage; then a list for an SSH host and one for this computer, with chats of Codex, GitHub Copilot, Claude, Gemini CLI, goose and a model server, one of them asking to run a command" width="300">&nbsp;<img src="docs/screenshots/dashboard-light.png" alt="The same dashboard in a light theme" width="300">
 
 </div>
 
@@ -52,9 +52,10 @@ Using VS Code? Install [Talpy Den from the Marketplace](https://marketplace.visu
 - **Notifications** when a chat needs you or finishes, answered right there.
 - **On your desk:** [Talpy Den Display](https://github.com/wzaielamri/talpy-den-display), a small touch screen beside your keyboard, shows which of Claude Code's chats work, which need you and how much of your plan is used, fed by your PC over USB.
 
+<p align="center"><img src="docs/screenshots/new-chat.png" alt="New Chat, its agent list open: Claude, Codex, Gemini CLI, GitHub Copilot, goose, a model server through OpenCode, and Add Agent…" width="410"></p>
 <p align="center">
-  <img src="docs/screenshots/new-chat.png" alt="New Chat, its agent list open: two Claude accounts, GitHub Copilot, Codex, Gemini CLI, a model server through OpenCode, and Add Agent…" width="410" align="top">
-  <img src="docs/screenshots/chat.png" alt="Talpy Chat with a GitHub Copilot chat that asks to run npm test: Allow Once, Always Allow or Deny" width="410" align="top">
+  <img src="docs/screenshots/chat.png" alt="Talpy Chat with a Codex chat that asks to run npm test: Allow Once, Allow for Session or Deny" width="410" align="top">
+  <img src="docs/screenshots/continue-with.png" alt="Continue With…: a Claude chat's work goes on with Gemini CLI, its summary in the task to read and change first" width="410" align="top">
 </p>
 
 ### What works with which agent
@@ -80,7 +81,7 @@ Claude Code writes its chats to files Talpy Den can read, so a few things work w
 
 [Coding agents](docs/agents.md) has each agent's command, sign-in and limits.
 
-<p align="center"><img src="docs/screenshots/pets.gif" alt="Pets reacting: a chat finishes and its pet celebrates, a new chat's pet digs up out of the ground, and the big Talpy cheers when a usage limit resets" width="500"></p>
+<p align="center"><img src="docs/screenshots/pets.gif" alt="Pets reacting: GitHub Copilot's chat asks to run a command and is allowed, Codex's chat finishes and its pet celebrates, and the pet of a new Gemini CLI chat digs up out of the ground" width="500"></p>
 
 Everything it does: [Features](docs/features.md).
 

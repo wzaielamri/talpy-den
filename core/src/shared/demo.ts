@@ -24,7 +24,7 @@ export const DEMO_HOST = "build-server"; // (the one that answers)
 const pick = (model: string): AgentOptions => ({ models: [{ value: "", label: "Default model", detail: model }, { value: model, label: model }], efforts: [], modes: [] });
 export const DEMO_AGENTS: readonly (Pick<AgentRow, "id" | "name" | "signedIn" | "options"> & { found: string })[] = [
   { id: "codex-acp", name: "Codex", found: "/usr/local/bin/codex-acp", signedIn: true, options: pick("GPT-5-Codex") },
-  { id: "gemini", name: "Gemini CLI", found: "/usr/local/bin/gemini", signedIn: null, options: { models: [], efforts: [], modes: [] } },
+  { id: "gemini", name: "Gemini CLI", found: "/usr/local/bin/gemini", signedIn: null, options: pick("Gemini 3 Pro") },
   { id: "github-copilot-cli", name: "GitHub Copilot", found: "/usr/local/bin/copilot", signedIn: null, options: pick("GPT-5") },
   { id: "goose", name: "goose", found: "/usr/local/bin/goose", signedIn: null, options: pick("gpt-oss-120b") },
 ];
@@ -288,9 +288,9 @@ export function demoClaudeChats(now: number): Session[] {
   ];
 }
 
-// Another agent's chat, as its row has it (agents/acp/status.ts sessionOf): no process, subagents or changed files of its
-// own to show; the model and the context where its agent tells them, a task list where it sends its plan; once its turn
-// ends it's idle. said: the last exchange, and at work the step it's on
+// Another agent's chat, as its row has it (agents/acp/status.ts sessionOf): no process or subagents of its own to
+// show; the model and the context where its agent tells them, a task list where it sends its plan, the files its edits
+// changed; once its turn ends it's idle. said: the last exchange, and at work the step it's on
 function other(now: number, agent: Other, folder: string, said: { prompt: string; reply: string; step?: string }, partial: Partial<Session> & Pick<Session, "key" | "name" | "state">): Session {
   const lines = said.reply.split("\n");
   return {
@@ -323,7 +323,7 @@ function others(now: number, phase: number): Group[] {
   return [
     group(now, "acp:gemini", "", [
       other(now, "acp:gemini", "/projects/api-server", { prompt: "Write the release notes for 2.0.", reply: "The notes for 2.0 are in CHANGELOG.md." },
-        { key: "demo-3", name: "Release notes for 2.0", state: "idle", since: now - 25 * MIN, startedAt: now - 3 * HOUR, context: 21 }),
+        { key: "demo-3", name: "Release notes for 2.0", state: "idle", since: now - 25 * MIN, startedAt: now - 3 * HOUR, context: 21, model: "Gemini 3 Pro", changes: { count: 1, files: ["CHANGELOG.md"] } }),
     ], { recent: [["demo-r5", "Check the broken links", "/projects/docs-site", 9]], instructions: "/.gemini/GEMINI.md" }),
     group(now, "acp:codex-acp", "", [], { recent: [["demo-r4", "Split the config loader", "/projects/api-server", 3]], instructions: "/.codex/AGENTS.md" }),
     group(now, "acp:goose", "", [
@@ -334,6 +334,7 @@ function others(now: number, phase: number): Group[] {
       other(now, "acp:github-copilot-cli", "/projects/webapp", { prompt: "The login page forgets the account. Fix it.", step: "npm test -- login",
         reply: login === "idle" ? "The login page remembers the account now, and its tests pass." : "Found it: the form is cleared before the account is saved. Fixed; now the tests." }, {
         key: "demo-2", name: "Fix the login page", state: login, since: now - (login === "waiting" ? 2 : 1) * MIN, startedAt: now - 40 * MIN, context: 32, model: "GPT-5",
+        changes: { count: 2, files: ["src/login/form.ts", "src/login/session.ts"] },
         ...(login === "waiting" ? {
           reason: "permission", waitingFor: "permission prompt",
           permission: { tool: "execute", line: "npm test -- login", key: "demo-ask", command: "npm test -- login", file: "", diff: [], always: "", request: "demo-ask", toolUse: null, answer: "acp",
@@ -346,7 +347,8 @@ function others(now: number, phase: number): Group[] {
     }),
     group(now, "acp:server-0123456789abcdef", "", [
       other(now, "acp:server-0123456789abcdef", "/projects/webapp", { prompt: "Rename the settings keys to camelCase.", reply: "Renamed 23 keys; the old names still work." },
-        { key: "demo-8", name: "Rename the settings keys", state: "idle", since: now - 38 * MIN, startedAt: now - 45 * MIN, context: 17, model: "qwen3-coder" }),
+        { key: "demo-8", name: "Rename the settings keys", state: "idle", since: now - 38 * MIN, startedAt: now - 45 * MIN, context: 17, model: "qwen3-coder",
+          changes: { count: 5, files: ["config/defaults.json", "src/settings/keys.ts", "src/settings/migrate.ts", "src/settings/read.ts", "test/settings.test.ts"] } }),
     ]),
   ];
 }
@@ -402,6 +404,7 @@ function buildServer(now: number, phase: number): Status {
           startedAt: now - HOUR,
           context: 57,
           model: "GPT-5-Codex",
+          changes: { count: 1, files: ["train.py"] },
           tasks: {
             done: state === "working" ? 2 : 4,
             total: 4,

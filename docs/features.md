@@ -15,7 +15,7 @@ Talpy Den is an app for Linux and an extension for VS Code. What this page says 
 - **Changes show the moment they happen:** a chat that starts, ends, starts working, asks for something or finishes its turn shows at once, with its pet, notification and sound. Claude Code's chats are read from its files, also when you answer or interrupt one in its terminal; every other agent tells Talpy Den itself, each step as it happens. Between changes Talpy Den checks far less often, so it costs little while your chats sit idle.
 - **A pet for every chat:** Talpy lives in a burrow, and each machine's chats get one on a little stage under its name, in the same order as the list (the chats that need you first, the others in the order they started), wearing the chat's name and a calm version of its color. The chat's row in the list gets a bar in that color. A pet acts its chat out, half out of its burrow: it works (types, thinks, hunts bugs, checks tests, juggles subagents), pops up waving or holding up a sign when the chat needs you, plays when it's your turn, sleeps once the chat is done and looks sad if it failed. The lamp on its head glows in the chat's state color. Click a pet to go to its chat.
 
-<p align="center"><img src="screenshots/pets.gif" alt="Pets reacting: a chat finishes and its pet celebrates, a new chat's pet digs up out of the ground, and the big Talpy cheers when a usage limit resets" width="500"></p>
+<p align="center"><img src="screenshots/pets.gif" alt="Pets reacting: GitHub Copilot's chat asks to run a command and is allowed, Codex's chat finishes and its pet celebrates, and the pet of a new Gemini CLI chat digs up out of the ground" width="500"></p>
 
 ## Chat with any agent
 
@@ -47,6 +47,8 @@ Talpy Den is an app for Linux and an extension for VS Code. What this page says 
 - **Hide** (the struck-out eye) takes a finished chat, a plan, a memory or a project (in the **Projects** tab) off the list. Nothing is deleted, and the dashboard's **⋯** menu shows each kind again.
 - **Your instructions for every chat with an agent** are a line each under a machine's **Instructions**: each agent's own file ([which ones](agents.md#an-agents-instructions)). Read one, change it (✎), or make the one that isn't there yet (**Create…**).
 - **Chats open in Talpy Chat:** one that isn't running has a row of its own at the end of its machine's list, tagged **Not running**, and leaves **Recent chats** and **★ Starred chats** while it's open; closing it in Talpy Chat puts it back there. Your next message in its Talpy Chat goes on with it. **Hide** on such a row closes it in Talpy Chat, and hiding or deleting any chat closes its Talpy Chat too (in the app its windows and its tiles in the chat area).
+
+<p align="center"><img src="screenshots/continue-with.png" alt="Continue With…: a Claude chat's work goes on with Gemini CLI, its summary in the task to read and change first" width="500"></p>
 
 ## Find it again, and look back
 
@@ -85,7 +87,7 @@ Talpy Den is an app for Linux and an extension for VS Code. What this page says 
 - **Hide This Computer:** while SSH hosts or containers are shown, leave this computer out and keep the dashboard on them. A chat running here still shows, alone under the *This computer* heading, and still notifies and counts.
 - **On your desk:** [Talpy Den Display](https://github.com/wzaielamri/talpy-den-display) shows Claude Code's chats (which work, which need you, which just finished) and its plan usage on a 4.3" touch screen, with the time and the weather. Your PC feeds it over USB from the [jobs file](how-it-works.md#the-jobs-file), so it needs no Wi-Fi; it's an ESP32 board you flash yourself.
 
-<p align="center"><img src="screenshots/ssh-host.png" alt="An SSH host in the dashboard: its pets and its chats, one of them at a usage limit" width="500"></p>
+<p align="center"><img src="screenshots/ssh-host.png" alt="An SSH host in the dashboard: its pets and its chats, one of Codex at work and one of Claude at a usage limit" width="500"></p>
 
 <details>
 <summary><b>The details, for every agent</b></summary>

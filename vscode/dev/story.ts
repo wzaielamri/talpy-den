@@ -25,8 +25,8 @@ const HOST = "build-server";
 const CLAUDE = "claude-code";
 const COPILOT = "acp:github-copilot-cli", CODEX = "acp:codex-acp", GEMINI = "acp:gemini";
 // (by name, as New Chat lists them; Gemini CLI doesn't tell its chats' model)
-const AGENTS: [id: string, name: string, model: string | null][] = [
-  [CLAUDE, "Claude", "Opus"], [CODEX, "Codex", "GPT-5-Codex"], [GEMINI, "Gemini CLI", null], [COPILOT, "GitHub Copilot", "GPT-5"]];
+const AGENTS: [id: string, name: string, model: string][] = [
+  [CLAUDE, "Claude", "Opus"], [CODEX, "Codex", "GPT-5-Codex"], [GEMINI, "Gemini CLI", "Gemini 3 Pro"], [COPILOT, "GitHub Copilot", "GPT-5"]];
 
 interface StoryChat { id: string; agent: string; host: string; name: string; folder: string; context: number; state: "working" | "waiting" | "stopped" | "finished"; since: number; turnAt: number; startedAt: number }
 
@@ -103,12 +103,12 @@ function form(more: Partial<NewChatForm> = {}): NewChatForm {
   const claude = like.entries[0], other = like.entries.find((e) => e.agent === GEMINI)!;
   const folder = (e: NewChatEntry, path: string) => ({ ...e.account.folders[0], path, short: path.replace("/home/alice", "~") });
   const paths = { "": ["webapp", "api-server", "search", "docs-site"], [HOST]: ["webapp", "search"] };
-  const list = (label: string | null): AgentOptions => (label ? { models: [{ value: "", label: "Default model", detail: label }, { value: label, label }], efforts: [], modes: [] }
-    : { models: [], efforts: [], modes: ["Default", "Auto Edit", "YOLO"].map((m) => ({ value: m, label: m })) });
+  const list = (id: string, label: string): AgentOptions => ({ models: [{ value: "", label: "Default model", detail: label }, { value: label, label }], efforts: [],
+    modes: id === GEMINI ? ["Default", "Auto Edit", "YOLO"].map((m) => ({ value: m, label: m })) : [] });
   const entries = Object.entries(paths).flatMap(([machine, folders]) => AGENTS.map(([id, name, model]): NewChatEntry => {
     const e = id === CLAUDE ? claude : other;
     return { ...e, id: entryId(machine, id), agent: id as AgentId, name, machine, isDefault: id === CLAUDE, account: { ...e.account, folders: folders.map((f) => folder(e, `/home/alice/projects/${f}`)) },
-             ...(id === CLAUDE ? {} : { options: list(model) }) };
+             ...(id === CLAUDE ? {} : { options: list(id, model) }) };
   }));
   return { ...like, machines: [{ id: "", label: "This computer", note: "" }, { id: HOST, label: HOST, note: "" }], entries, entry: entries[0].id, machine: "", ...more };
 }
