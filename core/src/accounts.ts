@@ -13,7 +13,7 @@
 
 import type { AccountSwitch } from "./accountSwitch";
 import type { Backend } from "./agents/claudeCode/backend";
-import { wordsFor } from "./clientWords";
+import { DEMO_ONLY, demoOnly, wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
 import type { HostServices, PickItem } from "./host";
 import { noLinks } from "./notify";
@@ -156,8 +156,9 @@ export class Accounts {
     return !!r.ok;
   }
 
-  // The SSH hosts and containers the view shows that answered (a host down has no accounts to list)
+  // The SSH hosts and containers the view shows that answered (a host down has no accounts to list; demo data's are made up)
   private shownHosts() {
+    if (this.dash.demo) return [];
     return this.dash.state().hosts.filter((h) => h.result && !h.error);
   }
 
@@ -182,6 +183,7 @@ export class Accounts {
   }
 
   async manage(): Promise<void> {
+    if (demoOnly(this.dash, this.host)) return;
     const on = await this.machine();
     if (!on) return;
     const host = on.host;
@@ -244,7 +246,7 @@ export class Accounts {
         detail: `Out of ${wordsFor(this.host).hiddenFrom}; Talpy Den stops reading it, and it shows again while one of its chats runs`,
         run: () => this.hide(a, true, host),
       });
-    items.push({ label: "$(trash) Remove…", detail: a.notRemovable || "Logs out and moves the folder to the Trash", run: () => this.remove(a, host) });
+    items.push({ label: "$(trash) Remove…", detail: a.notRemovable || "Signs out and moves the folder to the Trash", run: () => this.remove(a, host) });
     const pick = await this.host.pick(items, { title: `${a.label} (${a.folder}${this.where(host)})`, placeHolder: accountDetail(a, this.host.environment.client) });
     if (pick?.run) await pick.run();
   }
@@ -291,6 +293,7 @@ export class Accounts {
         canDefault: listed?.canDefault ?? false, canCheck: listed?.canCheck ?? true, version: listed?.version ?? "", busy, ...(got && "problem" in got ? { problem: got.problem } : {}),
       };
     };
+    if (this.dash.demo) return tell(answer({ problem: DEMO_ONLY }, false)); // (nothing is listed or done, here or on a host)
     if (ask.host !== null && !on.some((o) => o.host === ask.host))
       return tell(answer({ problem: `${hostLabel(ask.host)} isn't one of the hosts shown now` }, false));
     if (ask.act === "load") {
@@ -335,6 +338,7 @@ export class Accounts {
   }
 
   async add(known?: AccountInfo[], host?: string): Promise<void> {
+    if (demoOnly(this.dash, this.host)) return;
     const accounts = known ?? (await this.list(host));
     if (!accounts) return;
     const folders = accounts.map((a) => a.folder);

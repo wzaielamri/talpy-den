@@ -26,7 +26,7 @@ import { setStarred } from "./agents/choices";
 import { NewChatDialogForms, type OpensOn } from "./newChatForms";
 import { type Choice, choiceText, CLAUDE_OPTIONS } from "./shared/agentOptions";
 import { allShown, foundLines, showAll, wordsToFind } from "./agents/claudeCode/found";
-import { wordsFor } from "./clientWords";
+import { DEMO_ONLY, demoOnly, wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
 import { type Disposable, Emitter } from "./events";
 import type { HostServices, NewChatForms, PickButton, PickItem } from "./host";
@@ -362,9 +362,7 @@ export class Actions {
 
   // (also for what the view's tabs do with a chat: its tab, an answer, a queued task)
   demoOnly(): boolean {
-    if (!this.dash.demo) return false;
-    void this.host.message("info", "Demo mode: these chats are made up. Run “Talpy Den: Toggle Demo Data” to go back.");
-    return true;
+    return demoOnly(this.dash, this.host);
   }
 
   // ---------------------------------------------------------------- open
@@ -764,7 +762,7 @@ export class Actions {
 
   // The question before Delete (ok), or why it can't be deleted (not ok)
   async describeDelete(kind: "chat" | "plan" | "memory", id: string, profileDir: string, host?: string): Promise<{ ok: boolean; question: string; message: string }> {
-    if (this.dash.demo) return { ok: false, question: "", message: "Demo mode: these chats are made up. Run “Talpy Den: Toggle Demo Data” to go back." };
+    if (this.dash.demo) return { ok: false, question: "", message: DEMO_ONLY };
     const ask = await this.deleteRun(kind, id, profileDir, host, true);
     return ask.ok ? { ok: true, question: ask.question || ask.message || "Delete it? It goes to the Trash.", message: "" }
       : { ok: false, question: "", message: ask.message || "It can't be deleted." };

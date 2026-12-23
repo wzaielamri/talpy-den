@@ -17,7 +17,7 @@ import type { Backend } from "./agents/claudeCode/backend";
 import { panelConfigDir, profileKey } from "./agents/claudeCode/claudePanel";
 import { profileDirs } from "./agents/claudeCode/profiles";
 import { configDirFor, withConfigDir } from "./agents/claudeCode/vscodeAccount";
-import { sentence, wordsFor } from "./clientWords";
+import { demoOnly, sentence, wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
 import type { HostServices, PickItem } from "./host";
 import { noLinks } from "./notify";
@@ -153,6 +153,7 @@ export class AccountSwitch {
   }
 
   async switch(): Promise<void> {
+    if (demoOnly(this.dash, this.host)) return;
     if (this.host.environment.remoteName) return this.switchOnHost();
     const words = wordsFor(this.host);
     if (!this.app && !this.editor.claudeCodeInstalled()) {
@@ -217,6 +218,7 @@ export class AccountSwitch {
   // running through ~/.claude (accounts.py refuses: it would go on on the
   // other account).
   async switchTo(group: Group): Promise<void> {
+    if (demoOnly(this.dash, this.host)) return;
     if (this.app) return this.makeDefault(group);
     const words = wordsFor(this.host);
     const onIt = group.profileKeys.includes(this.editor.localPanelProfileKey());
@@ -411,6 +413,7 @@ export class AccountSwitch {
   // asDefault: plain claude there too (the host's ~/.claude, where it's a
   // link, through accounts.py there; refused while a chat runs through it).
   async switchHost(group: Group, asDefault = false): Promise<boolean> {
+    if (demoOnly(this.dash, this.host)) return false;
     if (group.configDir === undefined) {
       this.fail(`Can't tell which folder ${group.name} has ${hostWhere(group.host ?? "")}: that host's status comes from an older Talpy Den.`);
       return false;

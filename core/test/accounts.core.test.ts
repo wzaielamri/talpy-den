@@ -7,10 +7,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { Accounts, accountsAsk, type AccountInfo, type AccountsTold } from "../src/accounts";
+import { Accounts, accountsAsk, type AccountInfo, type AccountsAsk, type AccountsTold } from "../src/accounts";
 import { AccountSwitch, type AccountsOpener } from "../src/accountSwitch";
 import type { Backend } from "../src/agents/claudeCode/backend";
+import { DEMO_ONLY } from "../src/clientWords";
 import type { Dashboard } from "../src/dashboard";
+import { demoState } from "../src/shared/demo";
 import type { Group, ViewState } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor, FakeTerminals } from "./support/fakePorts";
@@ -417,4 +419,26 @@ test("making another account the default writes Claude Code's setting globally a
   assert.equal(fake.recorded.reloads, 0);
   t.mock.timers.tick(300);
   assert.equal(fake.recorded.reloads, 1);
+});
+
+// Demo data on: its accounts and its SSH host are made up. Claude Accounts…, Add Account…, the settings page's Accounts
+// section and the default account's switch say so, as every other action does; nothing is asked here or of a host
+test("with demo data on, the accounts and the default account's switch say so and do nothing", async () => {
+  const fake = new FakeHost();
+  const calls: unknown[] = [], state = demoState(1_800_000_000_000);
+  const backend = { accounts: async (...args: unknown[]) => (calls.push(args), { ok: false, message: "x" }) } as unknown as Backend;
+  const dash = { demo: true, currentHost: "build-server", state: () => state, refreshAll: () => void calls.push("refreshAll"), pollHost: async () => void calls.push("pollHost") } as unknown as Dashboard;
+  const sw = new AccountSwitch(fake, new FakeEditor(), dash, { add: async () => undefined, manage: async () => undefined }, backend);
+  const accounts = new Accounts(fake, backend, dash, new FakeTerminals(), sw);
+  const group = state.status!.groups[0];
+  for (const act of [() => accounts.manage(), () => accounts.add(), () => sw.switch(), () => sw.switchTo(group), () => sw.switchHost(group, true)]) {
+    const said = fake.recorded.messages.length;
+    await act();
+    assert.deepEqual(fake.recorded.messages.slice(said).map((m) => m.text), [DEMO_ONLY], String(act));
+  }
+  const told: unknown[] = [];
+  for (const ask of [{ act: "load", host: null }, { act: "load", host: "build-server" }, { act: "logout", host: "build-server", key: ".claude" }] as const)
+    await accounts.page({ type: "accountsPage", ...ask } as AccountsAsk, (t) => told.push([t.on.map((o) => o.host), t.accounts, t.problem, t.busy]));
+  assert.deepEqual(told, Array(3).fill([[null], null, DEMO_ONLY, false]));
+  assert.deepEqual([calls, fake.recorded.picks, fake.recorded.inputs], [[], [], []]);
 });
