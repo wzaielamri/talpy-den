@@ -28,8 +28,9 @@
                                                     asked as a model server's chat starts with it), unless the
                                                     file is as STAMP says; Talpy Den's own copy of NAME at VERSION
     python3 -I remote.py --agent-platform HOST      HOST's machine (uname -m) and C library (musl or glibc)
-    python3 -I remote.py --agent-install HOST VERSION   the command line here that unpacks OpenCode's archive
-                                                    (on its stdin, tar.gz) into Talpy Den's copy at VERSION there
+    python3 -I remote.py --agent-install HOST VERSION SHA256   the command line here that unpacks OpenCode's archive
+                                                    (on its stdin, tar.gz, its sha256 checked there) into Talpy Den's
+                                                    copy at VERSION there
     python3 -I remote.py --copilot-vscode HOST SESSION_ID   whether VS Code may have that Copilot CLI chat of
                                                     HOST open
     python3 -I remote.py --status HOST [--done-hours H] [--recent N] [--plans N] [--memories N] [--no-tokens]
@@ -1164,25 +1165,32 @@ def agent_platform(ident):
     return {"ok": False, "error": message, "message": message}
 
 
-AGENT_INSTALL_TOOLS = ("mkdir", "rm", "mv", "chmod", "tar", "gzip")  # (tar -z runs gzip)
+AGENT_INSTALL_TOOLS = ("cat", "mkdir", "rm", "mv", "chmod", "sha256sum", "tar", "gzip")  # (tar -z runs gzip)
+AGENT_SUM = re.compile(r"[0-9a-f]{64}")
 
 
-def install_script(name, version, label="the host"):
+def install_script(name, version, checksum, label="the host"):
     """sh that unpacks an agent's archive (tar.gz, on its input: the core
     checked it, its checksum and its members) into Talpy Den's copy of it at
     version there (copy_path): its folders yours and not links (as
-    AGENT_FOLDER's), 0700; unpacked into a new folder beside (the archive's
+    AGENT_FOLDER's), 0700; kept in a new folder beside, and unpacked there
+    only when its sha256 is checksum (what came is what the core checked;
+    it's the file that's unpacked, so its size is needed twice for a
+    moment), into a folder of its own (the archive's
     owners never kept, its modes left to the umask where tar takes
     --no-same-permissions; that folder and the program then checked to be
     yours), then moved in place of any copy of that version. It says the
     copy's path (AGENT_MARK copy PATH), or why it couldn't (AGENT_MARK, then
-    why, of label)."""
+    why, of label). A checksum that isn't one: ValueError."""
     path = copy_path(name, version)
+    if not AGENT_SUM.fullmatch(checksum or ""):
+        raise ValueError("not a sha256")
     folder = AGENT_COPY_DIR + (name,)
     missing = shlex.quote(f"wasn't found on {label}. Talpy Den needs it there to install {name}.")
     nowhere = shlex.quote(AGENT_MARK + f" Talpy Den can't install {name} on {label}: ~/" + "/".join(folder)
                           + " there isn't a folder only you can change.")
     broken = shlex.quote(AGENT_MARK + f" Talpy Den couldn't unpack {name} on {label}.")
+    changed = shlex.quote(AGENT_MARK + f" Talpy Den couldn't install {name} on {label}: what came there didn't match its checksum.")
     return ('td_no() { printf \'%s The command %s %s\\n\' ' + AGENT_MARK + ' "$1" ' + missing + '; exit 1; }; '
             'for td_c in ' + " ".join(AGENT_INSTALL_TOOLS) + '; do command -v "$td_c" >/dev/null 2>&1 || td_no "$td_c"; done; '
             'td_ok() { [ -d "$1" ] && [ ! -h "$1" ] && [ -O "$1" ]; }; td_d=; '
@@ -1192,26 +1200,28 @@ def install_script(name, version, label="the host"):
             'case ${HOME-} in /?*) [ -d "$HOME" ] && [ -O "$HOME" ] && td_mk "$HOME" ' + " ".join(folder) + ';; esac; '
             '[ -n "$td_d" ] || { printf \'%s\\n\' ' + nowhere + '; exit 1; }; '
             # (a folder of its own, beside: never one a link or another process put there)
-            'td_t=${td_d:?}/.install-$$; rm -rf "${td_t:?}"; (umask 077; mkdir "$td_t") 2>/dev/null '
+            'td_t=${td_d:?}/.install-$$; rm -rf "${td_t:?}"; (umask 077; mkdir "$td_t" "$td_t/c") 2>/dev/null '
             '|| { printf \'%s\\n\' ' + broken + '; exit 1; }; '
+            '(umask 077; cat >"$td_t/a") 2>/dev/null; td_s=$(sha256sum <"$td_t/a" 2>/dev/null); '
+            '[ "${td_s%% *}" = ' + checksum + ' ] || { rm -rf "${td_t:?}"; printf \'%s\\n\' ' + changed + '; exit 1; }; '
             # (as root too: the archive's owners never kept, nor its modes where tar can leave them to the umask;
             # then the folder made 0700 and it and the program checked to be yours)
             '(umask 077; td_np=; tar --help </dev/null 2>&1 | grep -q -e --no-same-permissions && td_np=--no-same-permissions; '
-            'tar -xzf - -o $td_np -C "$td_t") >/dev/null 2>&1 && chmod 700 "$td_t" && [ -O "$td_t" ] '
-            '&& [ -f "$td_t/' + name + '" ] && [ ! -h "$td_t/' + name + '" ] && [ -O "$td_t/' + name + '" ] '
-            '&& chmod 700 "$td_t/' + name + '" '
-            '&& rm -rf "${td_d:?}/' + version + '" && mv "$td_t" "${td_d:?}/' + version + '" '
-            '|| { rm -rf "${td_t:?}"; printf \'%s\\n\' ' + broken + '; exit 1; }; '
+            'tar -xzf - -o $td_np -C "$td_t/c" <"$td_t/a") >/dev/null 2>&1 && chmod 700 "$td_t/c" && [ -O "$td_t/c" ] '
+            '&& [ -f "$td_t/c/' + name + '" ] && [ ! -h "$td_t/c/' + name + '" ] && [ -O "$td_t/c/' + name + '" ] '
+            '&& chmod 700 "$td_t/c/' + name + '" '
+            '&& rm -rf "${td_d:?}/' + version + '" && mv "$td_t/c" "${td_d:?}/' + version + '" '
+            '|| { rm -rf "${td_t:?}"; printf \'%s\\n\' ' + broken + '; exit 1; }; rm -rf "${td_t:?}"; '
             'printf \'%s copy %s\\n\' ' + AGENT_MARK + ' "$HOME"/' + path)
 
 
-def agent_install(ident, version, name="opencode"):
+def agent_install(ident, version, checksum, name="opencode"):
     """{"argv": the command line here that unpacks the archive on its input
-    into Talpy Den's copy of name at version on the SSH host or in the
-    container ident (install_script), as an agent's line runs there}; a
-    version that isn't one: ValueError; a container that isn't running, or
-    can't be asked: {"ok": False, "error"}."""
-    line = install_script(name, version, place(ident).label)
+    (its sha256 checksum) into Talpy Den's copy of name at version on the
+    SSH host or in the container ident (install_script), as an agent's line
+    runs there}; a version or a checksum that isn't one: ValueError; a
+    container that isn't running, or can't be asked: {"ok": False, "error"}."""
+    line = install_script(name, version, checksum, place(ident).label)
     p = place(ident)
     if not p.container:
         return {"argv": ["ssh", "-o", "ServerAliveInterval=15", *ssh_options(), "-T", p.host, posix(line)]}
@@ -2688,9 +2698,9 @@ def main(argv=None):
             out = agent_version(args[0], args[1], stamp, copy)
         elif action == "--agent-platform" and len(args) == 1:
             out = agent_platform(args[0])
-        elif action == "--agent-install" and len(args) == 2:
-            if not AGENT_VERSION.fullmatch(args[1]):
-                sys.stderr.write(f"not a version: {args[1]!r}\n")
+        elif action == "--agent-install" and len(args) == 3:
+            if not AGENT_VERSION.fullmatch(args[1]) or not AGENT_SUM.fullmatch(args[2]):
+                sys.stderr.write(f"not a version, or not a sha256: {args[1:]!r}\n")
                 sys.exit(2)
             out = agent_install(*args)
         elif action == "--agent-line" and len(args) >= 2:

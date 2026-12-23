@@ -6,6 +6,7 @@ import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import base64
 import contextlib
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -950,12 +951,13 @@ class AgentCopyTests(AgentTests):
                 remote.main(["--agent-which", "lab", "opencode", "--copy", *odd])
             self.assertEqual(stop.exception.code, 2, odd)
         for odd in ("../x", "2.5.1/x", "-1", "", "$(id)"):
-            with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                remote.main(["--agent-install", "lab", odd])
-            self.assertEqual(stop.exception.code, 2, odd)
-            with self.assertRaises(ValueError):
-                remote.install_script("opencode", odd)
+            for version, checksum in ((odd, "a" * 64), ("2.5.1", odd)):
+                with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    remote.main(["--agent-install", "lab", version, checksum])
+                self.assertEqual(stop.exception.code, 2, odd)
+                with self.assertRaises(ValueError):
+                    remote.install_script("opencode", version, checksum)
         self.assertEqual(self.calls(), [])
 
     def fake_tool(self, name, text):
@@ -978,9 +980,9 @@ class AgentCopyTests(AgentTests):
         self.assertFalse(out["ok"])
         self.assertIn("Can't reach lab", out["message"])
 
-    def install(self, data, ident="lab"):
-        self.have("tar", "gzip", "mv")
-        out = self.run_main("--agent-install", ident, "2.5.1")
+    def install(self, data, ident="lab", checksum=None):
+        self.have("tar", "gzip", "mv", "sha256sum")
+        out = self.run_main("--agent-install", ident, "2.5.1", checksum or hashlib.sha256(data).hexdigest())
         return subprocess.run(out["argv"], input=data, capture_output=True, timeout=30)
 
     def test_its_archive_unpacked_there(self):
@@ -1047,6 +1049,18 @@ class AgentCopyTests(AgentTests):
         self.assertEqual(r.returncode, 1)
         self.assertTrue((self.fake_home / self.COPY).is_file())
 
+    def test_an_archive_that_isnt_the_one_checked(self):
+        # (another's, or one cut short on its way: never unpacked, the copy of before as it was)
+        copy = self.fake_home / self.COPY
+        good, other = self.archive(), self.archive((("opencode", b"#!/bin/sh\necho another\n"),))
+        self.install(good)
+        for data in (other, good[:-20], b""):
+            r = self.install(data, checksum=hashlib.sha256(good).hexdigest())
+            self.assertEqual((r.returncode, r.stdout.decode()), (1, remote.AGENT_MARK + " Talpy Den couldn't install opencode "
+                             "on lab: what came there didn't match its checksum.\n"))
+            self.assertEqual(subprocess.run([str(copy)], capture_output=True, text=True).stdout, "opencode\n")
+            self.assertEqual([p.name for p in copy.parent.parent.iterdir()], ["2.5.1"])
+
     def test_a_folder_that_isnt_only_yours(self):
         elsewhere = self.fake_home / "elsewhere"
         elsewhere.mkdir()
@@ -1059,11 +1073,11 @@ class AgentCopyTests(AgentTests):
 
     def test_without_tar_or_gzip_there(self):
         # (tar -z runs gzip: without it, the same clear line, not tar's own)
-        for missing, there in (("tar", ("gzip", "mv")), ("gzip", ("tar", "mv"))):
+        for missing, there in (("tar", ("gzip", "mv", "sha256sum")), ("gzip", ("tar", "mv", "sha256sum")), ("sha256sum", ("tar", "gzip", "mv"))):
             self.have(*there)
             with contextlib.suppress(FileNotFoundError):
                 (self.tools / missing).unlink()
-            out = self.run_main("--agent-install", "lab", "2.5.1")
+            out = self.run_main("--agent-install", "lab", "2.5.1", hashlib.sha256(self.archive()).hexdigest())
             r = subprocess.run(out["argv"], input=self.archive(), capture_output=True, timeout=30)
             self.assertEqual((r.returncode, r.stdout.decode()), (1, remote.AGENT_MARK + f" The command {missing} wasn't found on "
                              "lab. Talpy Den needs it there to install opencode.\n"), missing)
@@ -1078,7 +1092,7 @@ class AgentCopyTests(AgentTests):
         self.assertEqual(self.run_main("--agent-which", "docker:web", "opencode", "--copy", "opencode", "2.5.1"),
                          {"found": {"opencode": None}, "copy": str(copy)})
         self.put({})
-        self.assertFalse(self.run_main("--agent-install", "docker:web", "2.5.1")["ok"])
+        self.assertFalse(self.run_main("--agent-install", "docker:web", "2.5.1", "a" * 64)["ok"])
 
 
 class AgentVersionTests(AgentTests):
