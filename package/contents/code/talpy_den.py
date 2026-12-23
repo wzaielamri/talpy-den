@@ -13256,8 +13256,8 @@ def opened_on(cache_root, host=""):
         if isinstance(key, str) and type(at) in (int, float):
             where, _, chat = ("", "", key) if key.startswith("acp:") or "|" not in key else key.partition("|")
             if where == host and (AGENT_CHAT.fullmatch(chat) if chat.startswith("acp:") else valid_id(chat) and "," not in chat):
-                chats = [chat, chat[len(CLAUDE_ACP):]] if chat.startswith(CLAUDE_ACP) else [chat]
-                out.update({c: max(int(at), out.get(c, 0)) for c in chats})
+                for c in (chat, chat[len(CLAUDE_ACP):]) if chat.startswith(CLAUDE_ACP) else (chat,):
+                    out[c] = max(int(at), out.get(c, 0))
 
     def refuse(path):
         raise OSError(f"Which chats are open, or were opened last, can't be read ({path}). No more chats are deleted until it can")
