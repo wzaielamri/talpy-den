@@ -222,7 +222,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   const rows = new SettingRows(host, backend, (m) => pages.broadcast(m), (call) => session.run(call));
   // (the setting Old chats, and what the page under it shows; whether to keep every chat asked once in VS Code, by the
   // window that notifies: the app's setup asks it there)
-  const oldChats = new OldChats({ host, backend, settings, demo: () => dash.demo, on: () => machinesOn(dash), deleter: () => dash.chatDeleter(options.agents) });
+  const oldChats = new OldChats({ host, backend, settings, demo: () => dash.demo, on: () => machinesOn(dash), open: (m) => Dashboard.openOn(m), deleter: () => dash.chatDeleter(options.agents) });
   if (dash.platform !== "win32") {
     held.push(host.settings.onDidChange((keys) => oldChats.changed(keys)), host.focus.onDidChangeUse(() => host.focus.focused && oldChats.focused()));
     void oldChats.sync();

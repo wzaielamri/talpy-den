@@ -23,7 +23,7 @@ import { noLinks } from "./notify";
 import type { Settings } from "./settings";
 import {
   type AgentsRun, bothRuns, byAgentText, chatsText, choiceOf, type CleanupCounts, cleanupOf, type CleanupOverride, type CleanupRun, type CleanupSetting, cleanupText, daysText,
-  FOREVER_DAYS, keepsText, overridesNote, plansText, saidBy, sentence, stayedText, type StoredRow, type StoredUnused,
+  FOREVER_DAYS, keepsText, longerText, overridesNote, plansText, saidBy, sentence, stayedText, type StoredRow, type StoredUnused,
 } from "./shared/oldChats";
 import { hostLabel } from "./shared/model";
 import type { AccountsOn, HostMessage, WebviewMessage } from "./shared/types";
@@ -69,7 +69,7 @@ export function cleanupPreviewOf(r: Record<string, any> | null): CleanupPreview 
 export function agentsRunOf(r: any): AgentsRun | null {
   if (!r || typeof r !== "object" || !count(r.at) || !Array.isArray(r.agents)) return null;
   return {
-    ok: r.ok === true, at: count(r.at), message: text(r.message),
+    ok: r.ok === true, at: count(r.at), message: text(r.message), ...(r.longer ? { longer: r.longer } : {}),
     agents: r.agents.filter((a: any) => typeof a?.agent === "string").map((a: any) => ({
       agent: a.agent, name: text(a.name) ?? a.agent, chats: count(a.chats), bytes: count(a.bytes), problem: text(a.problem),
       ...(a.stay && typeof a.stay === "object" ? { stay: Object.fromEntries(Object.entries(a.stay).map(([why, n]) => [why, count(n)])) } : {}),
@@ -85,7 +85,7 @@ export function storedOf(r: Record<string, any> | null, added: readonly string[]
     const cleans = setting?.mode === "talpy" && setting.every ? count(x.cleans) : 0;
     return {
       agent: x.agent, name: text(x.name), account: text(x.account), hidden: x.hidden === true, chats: count(x.chats), bytes: count(x.bytes), keeps: keepsText(text(x.cant), added.includes(x.agent)),
-      ...(x.database === true ? { database: true } : {}), ...(text(x.unread) ? { unread: x.unread } : {}), ...(cleans ? { cleans } : {}),
+      ...(x.database === true ? { database: true } : {}), ...(text(x.unread) ? { unread: x.unread } : {}), ...(cleans ? { cleans } : {}), ...(count(x.undated) ? { undated: count(x.undated) } : {}),
     };
   });
   const deleted = new Map(rows.filter((x: StoredRow) => !x.keeps && x.name).map((x: StoredRow) => [x.agent, x.name!]));
@@ -162,6 +162,7 @@ export interface OldChatsPorts {
   settings: Settings;
   demo(): boolean;
   on(): AccountsOn[]; // the machines the page offers (accounts.ts)
+  open(machine: string): readonly string[]; // the chats a window of this core shows there (Dashboard.openOn)
   deleter(): Pick<ChatDeleter, "old"> | null; // the other agents' chats deleted (its code loaded as it's first needed; null: it can't be)
 }
 
@@ -190,6 +191,7 @@ export class OldChats {
       modal: true,
       detail: `${deletesText(there, "this computer", " now")} From then on, Talpy Den checks once a day, for every agent, also on the SSH hosts and ` +
         `containers shown. Deleted chats can't be restored. Starred, open and queued chats are kept.${worktreesText(there)}` +
+        (there?.longer ? ` ${longerText(there.longer, "this computer")}` : "") +
         (first?.overrides.length ? `\n\n${overridesNote(first.overrides)}` : ""),
     }, go);
   }
@@ -198,9 +200,9 @@ export class OldChats {
     return cleanupPreviewOf(await this.p.backend.cleanup(["--status", ...(days ? ["--days", String(days)] : []), ...this.p.settings.configDirArgs()], 120000));
   }
 
-  // What a run at days deletes on this computer now, every agent's
+  // What the daily run at days deletes on this computer now, every agent's
   private async unusedAt(days: number): Promise<StoredUnused | undefined> {
-    const got = storedOf(await this.p.backend.cleanup(["--stored", "--days", String(days), ...this.p.settings.configDirArgs()], STORED_MS), this.added());
+    const got = storedOf(await this.p.backend.cleanup(["--stored", "--days", String(days), "--daily", ...this.p.settings.configDirArgs()], STORED_MS), this.added());
     return got?.unused.find((u) => u.days === days);
   }
 
@@ -274,7 +276,7 @@ export class OldChats {
         // (chosen anew while the machine before was at it: no more by the choice of before)
         const now = i ? cleanupSettingOf(await this.p.backend.cleanup(["--setting"])) : null;
         if (i && !(now?.mode === "talpy" && now.every && now.days === count(r!.days))) return;
-        if (typeof m === "string") await this.deleteOthers(m, count(r!.days), count(r!.at));
+        if (typeof m === "string") await this.deleteOthers(m, count(r!.days), count(r!.at), true);
       }
     } catch {
       // (tomorrow again)
@@ -288,8 +290,8 @@ export class OldChats {
 
   // The other agents' chats not used for days deleted on a machine, and noted there as its last run. at: the choice's, as
   // the run began
-  private async deleteOthers(machine: string, days: number, at: number): Promise<AgentsRun> {
-    const run = await this.p.deleter()?.old(machine, days, at) ?? { ok: false, message: NO_AGENTS, agents: [] };
+  private async deleteOthers(machine: string, days: number, at: number, daily = false): Promise<AgentsRun> {
+    const run = await this.p.deleter()?.old(machine, days, at, daily) ?? { ok: false, message: NO_AGENTS, agents: [] };
     await this.p.backend.cleanup(["--others-ran", JSON.stringify(run), ...on(machine || null)]);
     return run;
   }
@@ -347,7 +349,8 @@ export class OldChats {
     tell(told());
     let problem: string | undefined;
     try {
-      const r = await this.p.backend.cleanup(["--delete", String(ask.days), "--choice", String(count(choice.at)), ...on(ask.host), ...this.p.settings.configDirArgs()], DELETE_MS);
+      const open = this.p.open(id);
+      const r = await this.p.backend.cleanup(["--delete", String(ask.days), "--choice", String(count(choice.at)), ...(open.length ? ["--open", open.join(",")] : []), ...on(ask.host), ...this.p.settings.configDirArgs()], DELETE_MS);
       if (r && typeof r.chats === "number") {
         // (then the other agents', a run that says what stayed)
         const others = await this.deleteOthers(id, ask.days, count(choice.at));

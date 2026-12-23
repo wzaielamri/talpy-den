@@ -10,22 +10,25 @@ last change, starred or not, for good. Once you choose how long chats are
 kept, cleanupPeriodDays is 3650 (Claude's own "~10 years") on every account,
 here and on the SSH hosts and containers shown, and Talpy Den deletes once a
 day what you haven't used for the days you picked, if you picked some, as
-Claude would (the same files, by the same dates), but never:
+Claude would (the same files, by their last change, or since when they're here
+if that's later: stores.later), but never:
 
   - a chat you starred, nor one that keeps going, has a go-on queued, or is
-    open now (its process runs, or a Talpy Den window shows it), nor one
-    you opened in Talpy Den in those days, nor one Claude Desktop still has
-    (Claude's own exception);
+    open now (a session of it is noted, or a Talpy Den window shows it), nor
+    one you opened in Talpy Den in those days, nor one Claude Desktop still
+    has (Claude's own exception);
   - a chat's undo history, files or folder while its chat stays;
   - a plan you starred, one a queued task carries out, nor one whose chat
     stays; an old plan goes to your Trash, not away for good;
-  - a background chat that hasn't finished, or whose worker still runs.
+  - a background chat that hasn't finished, or whose worker still runs, nor
+    the chat it goes on with.
 
-What stays is read from the state folder again right before each chat
-(td.kept_on, td.opened_on), and with it the choice itself: once a later one
-keeps chats longer, the run stops there (still_chosen). A host's run goes in
-parts of PART_S, each told anew what stays (--asker). Anything of it that can't
-be read stops the run too.
+Whether a chat may go is said in one place, Guard, right before it goes, and
+nothing is deleted beside it. What stays is read again then from the state
+folder (td.kept_on, td.opened_on: by the chat's id, whichever machine it's kept
+for), and with it the choice itself: once a later one keeps chats longer, the
+run stops there (still_chosen). A host's run goes in parts of PART_S, each told
+anew what stays (--asker). Anything of it that can't be read stops the run too.
 
 Whoever cleans, a chat shared between accounts keeps its folders in a store
 of Talpy Den's (sharing.py), which Claude Code doesn't know: once a day, what
@@ -54,7 +57,9 @@ answered a check in the last day, over ssh (its starred chats and plans are
 kept here: they go with it). Each computer that shows a host leaves a note
 there of what it keeps of it (the state folder's cleanup-kept/, talpy_den.py
 note_kept: with its run, and with a status check once that changed), so what
-one starred stays whichever computer's cleanup runs. A chat it deletes takes
+one starred stays whichever computer's cleanup runs, and the daily run there
+goes by the longest time any of them, or the host itself, keeps chats for
+(longest). A chat it deletes takes
 its bookmarks in Talpy Chat along (kept here, a host's chat's too). Plans of a project's own
 folder, memories, CLAUDE.md and what Claude keeps outside an account's
 folder aren't touched.
@@ -65,10 +70,12 @@ folder aren't touched.
     cleanup.py --setting                        only the choice (no run, dry or not)
     cleanup.py --set claude | --set talpy DAYS [--every]
                                                 choose (--every: for every agent's chats); it takes effect at once
-    cleanup.py --stored [--host HOST] [--days N,…]
+    cleanup.py --stored [--host HOST] [--days N,…] [--daily]
                                                 how many chats each agent keeps here (or on HOST), their size, and
-                                                what a run would delete at each of these days (nothing is deleted)
-    cleanup.py --delete DAYS [--host HOST] [--choice AT]
+                                                what a run would delete at each of these days (nothing is deleted;
+                                                --daily, here and below: the daily run, which goes by the longest choice
+                                                for that machine, "longer" when that's not this computer's)
+    cleanup.py --delete DAYS [--host HOST] [--choice AT] [--open IDS]
                                                 a run at DAYS, now and once, whatever the setting (Claude's chats).
                                                 AT: the setting's as the run began ("at" of --setting and of
                                                 --others-due), here and below: one chosen since that keeps chats
@@ -83,7 +90,8 @@ folder aren't touched.
     cleanup.py --free AGENT [--days N] --chats IDS [--open IDS] [--own NAMES] [--look] [--host HOST]
                                                 which of IDS may go now, which stay and why, and which are gone
                                                 (--open: more that stay; --own: the agent's processes Talpy Den started;
-                                                --look: for a question, so the stars and colors of those gone stay)
+                                                --look: for a question, so the stars and colors of those gone stay;
+                                                "stamp": the times of what it went by, which holds only while they do)
     cleanup.py --others-ran RESULT [--host HOST]
                                                 note what a run of the other agents' did
     cleanup.py --ask | --asked                  whether to ask, once, if every chat is to be kept; it was asked
@@ -104,6 +112,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -155,10 +164,10 @@ COMPANIONS = (".ccr-tip.json", ".precompact.json")  # (beside a transcript: Clau
 SET_ASIDE = re.compile(r"^([0-9a-fA-F-]{36})\.jsonl\.superseded-")  # (a transcript Claude Code put another in the place of)
 # (on an SSH host this file comes on stdin after talpy_den.py: no __doc__ there)
 USAGE = ("usage: cleanup.py --status [--days N] | --setting | --set claude | --set talpy DAYS [--every] | --run | --uninstall\n"
-         "                  | --stored [--host HOST] [--days N,...] | --delete DAYS [--host HOST] | --ask | --asked\n"
+         "                  | --stored [--host HOST] [--days N,...] [--daily] | --delete DAYS [--host HOST] | --ask | --asked\n"
          "                  | --others-due [--hosts HOSTS] | --others DAYS [--host HOST] | --others-ran RESULT [--host HOST]\n"
          "                  | --delete-chats AGENT | --free AGENT [--days N] [--chats IDS] [--open IDS] [--own NAMES] [--look] [--host HOST]\n"
-         "                  [--choice AT] [--config-dir DIR]...\n"
+         "                  [--choice AT] [--daily] [--config-dir DIR]...\n"
          "       cleanup.py --place claude|DAYS [--every] [--keep-chats IDS] [--keep-plans SLUGS] [--cleanup-note NOTE] [--asker JSON]\n"
          "                  [--dry-run] [--once] [--remote]")
 
@@ -590,13 +599,8 @@ def kept_notes(cache_root, now):
     return notes, old
 
 
-def kept_by_all(cache_root, now, cutoff=0):
-    """(chat ids, plan slugs) that stay on this computer, whoever keeps them:
-    kept_here, the chats open in Talpy Den or opened there since cutoff
-    (td.opened_on; 0: ever), and what each computer that shows this one noted here.
-    OSError when any of it can't be read: what it says stays isn't known then."""
-    chats, plans = kept_here(cache_root)
-    chats |= opened_since(td.opened_on(cache_root), cutoff)
+def noted(cache_root, now):
+    """The notes that count. OSError when one can't be read: what it says stays isn't known then."""
     try:
         notes = kept_notes(cache_root, now)[0]
     except OSError as exc:
@@ -604,23 +608,50 @@ def kept_by_all(cache_root, now, cutoff=0):
     for path, note in notes:
         if note is None:
             raise OSError(f"What another computer keeps here can't be read ({path}). No more chats are deleted until it can")
+    return [note for _path, note in notes]
+
+
+def kept_by_all(cache_root, now, cutoff=0, notes=None):
+    """(chat ids, plan slugs) that stay on this computer, whoever keeps them and whichever machine they're kept for (a
+    container or a host may have this one's chats, or this one theirs, and an id is one chat's): kept_here, the chats open
+    in Talpy Den or opened there since cutoff (td.opened_on; 0: ever), and what each computer that shows this one noted
+    here (notes: noted's). OSError when any of it can't be read: what it says stays isn't known then."""
+    chats, plans = kept_here(cache_root, None)
+    chats |= opened_since(td.opened_on(cache_root, None, cutoff), cutoff)
+    for note in noted(cache_root, now) if notes is None else notes:
         chats |= {c for c in note["chats"] if isinstance(c, str)} | opened_since(note.get("opened"), cutoff)
         plans |= {p for p in note["plans"] if isinstance(p, str)}
     return chats, plans
 
 
+def longest(cache_root, notes, days, every, own):
+    """(the days a daily run goes by here, whose they are: {"days", "by": "there", this machine's own choice (own: it
+    counts), or "another", a computer's that shows it}, None when they're the asking computer's own: days): the longest of
+    them all, so that each keeps what it was set to keep. every: for the other agents' chats, of which a choice for
+    Claude's alone says nothing."""
+    found = [(days, "")]
+    if own:
+        s = load_setting(cache_root, strict=True)
+        found += [(s["days"], "there")] if s["mode"] == "talpy" and (s["every"] or not every) else []
+    for note in notes:
+        theirs = td.cleanup_days({"days": note.get("days")})
+        found += [(theirs, "another")] if theirs and (note.get("every") is True or not every) else []
+    most, by = max(found, key=lambda f: f[0])
+    return most, {"days": most, "by": by} if by else None
+
+
 def kept_stamp(cache_root):
-    """Another one with every write to what kept_by_all reads, or to the setting: each is renamed into its folder, whose
-    time moves on."""
+    """{name: its time} of what Guard.look reads in the state folder: another one with every write to any of it."""
     state = td.state_dir(cache_root)
-    return [mtime_ns(state / name) for name in ("", td.OPEN_CHATS, td.KEPT_NOTES_DIR, td.CLEANUP_SETTING_FILE)]
+    return {name: mtime_ns(state / name) for name in td.KEPT_FILES + (
+        td.OPENED, td.OPEN_CHATS, td.KEPT_NOTES_DIR, td.CLEANUP_SETTING_FILE, td.MOVED_ACCOUNTS_FILE)}
 
 
 def mtime_ns(path):
     try:
-        return os.stat(str(path)).st_mtime_ns
+        return str(os.stat(str(path)).st_mtime_ns)  # (a string: more digits than a number of the core's holds)
     except OSError:
-        return None
+        return ""
 
 
 def opened_since(opened, cutoff):
@@ -628,61 +659,207 @@ def opened_since(opened, cutoff):
     return {c for c, at in opened.items() if (td.number(at) or 0) >= cutoff * 1000} if isinstance(opened, dict) else set()
 
 
+def moved_since(cache_root, cutoff):
+    """The chats moved to another account since cutoff: not used there yet, and their files as old as they were."""
+    td.read_sure(td.state_dir(cache_root) / td.MOVED_ACCOUNTS_FILE)
+    return {chat for chat, m in td.load_moved_accounts(cache_root).items() if not m["at"] or m["at"] / 1000 >= cutoff}
+
+
+def names_in(folder):
+    """The names in a folder of Claude's, through a link too: none when there's no such folder. OSError: it can't be listed."""
+    try:
+        return os.listdir(str(folder))
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError:
+        raise OSError(td.IN_USE_UNREAD % folder)
+
+
 def running(profiles):
-    """(the chat ids of the sessions running now, the background jobs whose
-    worker runs), from their processes (Claude's sessions/ and its service's
-    roster.json); one that may run (td.may_run) counts."""
-    chats, jobs = set(), set()
-    for entry, _p, _h in td.live_entries_all(profiles, unsure=True):
-        if td.valid_id(entry.get("sessionId") or ""):
-            chats.add(entry["sessionId"])
-        if isinstance(entry.get("jobId"), str):
-            jobs.add(entry["jobId"])
-    chats.update(td.starting_chats(profiles))  # (one just starting has no session yet)
+    """(the ids of the chats in use, the background jobs that stay): of each session Claude noted, whether its process is
+    seen here or not (Claude may run on another computer or in a container that has this folder too; it drops the notes
+    of those that crashed as it starts), and of each job that isn't finished, comes back by itself (td.is_recurring) or
+    has a worker or a session: the chat it began, the one it goes on with (resumeSessionId) and the one it was forked
+    from (a session of its own has no messages then). OSError when one of these can't be read."""
+    chats, live = set(td.starting_chats(profiles)), set()  # (one just starting has no session yet)
     for p in profiles:
-        roster = td.read_json(p.path / "daemon" / "roster.json")
-        workers = roster.get("workers") if isinstance(roster, dict) else None
-        for job, w in (workers.items() if isinstance(workers, dict) else ()):
-            if isinstance(w, dict) and isinstance(w.get("pid"), int) and td.pid_alive(w["pid"]):
-                jobs.add(job)
+        for name in names_in(p.path / "sessions"):
+            entry = td.read_sure(p.path / "sessions" / name) if name.endswith(".json") else None
+            chats.update(chats_of_job(entry or {}))
+            live |= {job for job in [(entry or {}).get("jobId")] if isinstance(job, str)}
+        workers = (td.read_sure(p.path / "daemon" / "roster.json") or {}).get("workers")
+        live |= {job for job, w in (workers.items() if isinstance(workers, dict) else ())
+                 if isinstance(w, dict) and isinstance(w.get("pid"), int) and td.pid_alive(w["pid"])}
+    jobs = set()
+    for p in profiles:
+        for name in names_in(p.path / "jobs"):
+            job = td.read_sure(p.path / "jobs" / name / "state.json")
+            if job is not None and (name in live or not td.job_finished(job) or td.is_recurring(job)):
+                jobs.add(name)
+                chats.update(chats_of_job(job, "forkParentSessionId"))
     return chats, jobs
 
 
-class Used:
-    """The chats in use, looked at again as the cleanup goes (LOOK_AGAIN_S, and with each change of what's kept): one
-    opened, or moved to another account, since it began stays too. A chat goes under the same lock as sharing.py's
-    changes (gone). goes_on: raises OSError once the run is to stop (still_chosen). part: it ends PART_S after its first
-    delete."""
+def chats_of_job(job, *more):
+    """The chat a job (or a session) began, the one it goes on with, and those more of its keys name."""
+    return [i for i in map(job.get, ("sessionId", "resumeSessionId") + more) if isinstance(i, str) and i]
 
-    def __init__(self, home, cache_root, profiles, cutoff, goes_on=None, part=False):
-        import sharing  # (on an SSH host it's loaded before this file)
-        self.cache_root, self.profiles, self.cutoff, self.goes_on, self.part = cache_root, profiles, cutoff, goes_on, part
-        self.lock = lambda: sharing.one_at_a_time(sharing.store_root(Path(home)))
-        self.at, self.end, self.chats, self.plans, self.stopped, self.more = 0, None, set(), set(), "", False
-        self.stamp = None
+
+def id_key(chat):
+    """A chat by its id alone, in one case: "acp:<agent>|<id>" is what's kept of an agent's chat, and a model server's
+    chats are OpenCode's, under another agent's name."""
+    return chat.rpartition("|")[2].lower()
+
+
+class Guard:
+    """May a chat go? Said here (why) and nowhere else, and whatever goes, goes here (delete), asked for right before:
+    Claude's chats and what's theirs (sweep), another agent's by its files or its own command (delete_chats), and those
+    only the agent itself deletes, which the core asks it for on this word alone (free). Nothing goes
+    - once a later choice keeps chats longer (goes_on raises), nor while what stays can't be read (stopped: why);
+    - that's kept: starred, keeps going, is queued, open in Talpy Den or opened there within the days kept, here or on a
+      computer that shows this one (kept_by_all), in use by a session or a job of Claude's (running), or just moved;
+    - that was used within the days kept, by the latest time of its files (stores.later);
+    - of a chat that stays;
+    - that its agent has open, or keeps for a reason of its own.
+    What stays is read again once it changed (kept_stamp), and when the last look is LOOK_AGAIN_S old.
+
+    days: what wasn't used for so long may go (None: a chat you picked goes, kept and used or not). chats, plans, opened:
+    what the computer that asks keeps. daily: the daily run, which goes by the longest choice for this machine (longest).
+    every: the other agents'. part: it ends PART_S after it began (more). dry: nothing goes, and what's read is read once.
+    profiles: Claude's accounts, where it's about its chats. own: an agent's processes that are Talpy Den's.
+    mtimes: files are as old as they say, as for Claude Code's own cleanup."""
+
+    def __init__(self, home, cache_root, days, now=None, profiles=(), chats=(), plans=(), opened=None, goes_on=None, part=False,
+                 dry=False, daily=False, every=False, own=(), mtimes=False):
+        self.home, self.cache_root, self.asked, self.now = home, cache_root, days, time.time() if now is None else now
+        self.profiles, self.chats_kept, self.plans_kept, self.opened = profiles, set(chats), set(plans), opened
+        self.goes_on, self.part, self.dry, self.daily, self.every, self.own, self.mtimes = goes_on, part, dry, daily, every, own, mtimes
+        self.days, self.longer, self.cutoff = days, None, cutoff_of(self.now, days)
+        self.kept, self.plans, self.jobs, self.there, self.open = set(), set(), set(), set(), {}
+        self.at, self.stamp, self.end, self.stopped, self.more = None, None, None, "", False
+        self.gone, self.stay, self.went = set(), set(), set()  # (the chats that went, those seen to stay, the files that went)
 
     def over(self):
-        """Asked right before each delete: does nothing more go (stopped: why; more: the part's end)? Else chats has the
-        ones that are open, just starting, or moved within the days kept (not used there yet: its file is as old as it
-        was), starred since, kept going or queued, here or on a computer that shows this one (its note)."""
+        """Does nothing more go (stopped: why; more: the part's end)? What stays is looked at again first."""
         now = time.monotonic()
         self.end = self.end or now + PART_S
         self.more = self.more or self.part and now > self.end
-        if not (self.stopped or self.more):
-            try:
-                stamp = kept_stamp(self.cache_root)
-                if not self.at or now - self.at > LOOK_AGAIN_S or stamp != self.stamp:
-                    if self.goes_on:
-                        self.goes_on()
-                    chats, self.plans = kept_by_all(self.cache_root, time.time(), self.cutoff)
-                    self.chats = running(self.profiles)[0] | self.moved() | chats
-                    self.at, self.stamp = time.monotonic(), stamp
-            except OSError as exc:
-                self.stopped = str(exc)
-        return bool(self.stopped or self.more)
+        if self.stopped or self.more:
+            return True
+        try:
+            stamp = kept_stamp(self.cache_root)
+            if self.at is None or not self.dry and (stamp != self.stamp or now - self.at > LOOK_AGAIN_S):
+                self.look()
+                self.at, self.stamp, self.open = time.monotonic(), stamp, {}
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.stopped = str(exc)
+        return bool(self.stopped)
 
-    def moved(self):
-        return {chat for chat, m in td.load_moved_accounts(self.cache_root).items() if m["at"] / 1000 >= self.cutoff}
+    def look(self):
+        if self.goes_on:
+            self.goes_on()
+        if self.asked is None:
+            return
+        notes = noted(self.cache_root, time.time())
+        if self.daily:
+            self.days, self.longer = longest(self.cache_root, notes, self.asked, self.every, not self.dry)
+            self.cutoff = cutoff_of(self.now, self.days)
+        chats, plans = kept_by_all(self.cache_root, time.time(), self.cutoff, notes)
+        chats |= self.chats_kept | opened_since(self.opened, self.cutoff)
+        if self.profiles:
+            used, self.jobs = running(self.profiles)
+            chats |= used | moved_since(self.cache_root, self.cutoff)
+            self.there = {id_key(c) for p in self.profiles for c in chats_of(p.real)}
+        self.kept, self.plans = {id_key(c) for c in chats}, plans | self.plans_kept
+
+    def last_used(self, paths):
+        """The latest time of paths, None when one isn't there."""
+        try:
+            stats = [os.lstat(str(p)) for p in paths]
+        except OSError:
+            return None
+        # (one of the links to a file that went changed the others' times)
+        return max([st.st_mtime if self.mtimes or (st.st_dev, st.st_ino) in self.went else stores.later(st) for st in stats] or [0])
+
+    def lives(self, chat):
+        """Is the chat there, and stays as far as it's known?"""
+        c = id_key(chat)
+        return c in self.kept or c in self.stay or c in self.there and c not in self.gone
+
+    def why(self, what, ids, files, name="", chat=None, store=None, closely=True):
+        """Why something stays, "" when it may go now. what: "chat" (Claude's: files is its transcript), "left" (what's
+        beside a chat, or named after it), "link" (to a chat's things in sharing.py's store, of an account that has the chat
+        no more), "job" (a background job's folder, name), "plan" (name), "other" (another agent's chat, of store; closely:
+        whether it's open there too) or "" (nobody's). ids: of the chats it's of. files: by whose times it's old."""
+        keys = {id_key(i) for i in ids}
+        if what in ("left", "link") and keys and keys <= self.gone and (what == "link" or not keys & self.stay):
+            return ""  # (what's left of a chat that went goes with it, once the rest stopped too)
+        if what == "link":
+            return "there"
+        if self.over():
+            return "stopped"
+        if self.asked is not None:
+            at = self.last_used(files)
+            if at is None or max(at, chat.at if chat else 0) >= self.cutoff:
+                return "used"
+            if keys & self.kept or name in (self.plans if what == "plan" else self.jobs if what == "job" else ()):
+                return "kept"
+        if what in ("left", "job") and any(self.lives(i) for i in ids):
+            return "there"
+        if what == "chat" and from_desktop(files[0]):
+            return "desktop"
+        if chat and chat.stays and (chat.stays != "undated" or self.asked is not None):
+            return chat.stays
+        if what != "other" or not closely:
+            return ""
+        try:
+            if store.agent not in self.open:
+                self.open[store.agent] = stores.Open(store, self.home, self.own)
+            return self.open[store.agent].has(store, chat)
+        except (OSError, stores.Unread) as exc:
+            self.stopped = str(exc)
+            return "stopped"
+
+    def delete(self, what, ids, files, paths=None, name="", chat=None, store=None, command=None):
+        """Delete paths (files, unless they're others; what remove takes) if why says so now, a plan to the Trash, or have
+        command (Codex's) delete the chat: "" when it went (dry: it would), else why it stays. OSError: it couldn't."""
+        paths = files if paths is None else paths
+        with self.lock():
+            stays = self.why(what, ids, files, name, chat, store)
+            if stays:
+                return stays
+            if not self.dry:
+                for path in files:
+                    with contextlib.suppress(OSError):
+                        st = os.lstat(str(path))
+                        self.went.add((st.st_dev, st.st_ino))
+                if command:
+                    said = stores.by_command(command, chat)
+                    if said:
+                        raise OSError(said)
+                elif what == "plan":
+                    import accounts  # (the Trash: on an SSH host it's loaded before this file)
+                    accounts.move_to_trash(paths[0], self.home)
+                    for other in paths[1:]:
+                        os.unlink(str(other))
+                else:
+                    for path in paths:
+                        remove(str(path))
+            if what in ("chat", "other"):
+                self.gone |= {id_key(i) for i in ids}
+        return ""
+
+    def lock(self):
+        """A chat of Claude's goes under the same lock as sharing.py's changes."""
+        if self.dry or not self.profiles:
+            return contextlib.nullcontext()
+        import sharing  # (on an SSH host it's loaded before this file)
+        return sharing.one_at_a_time(sharing.store_root(Path(self.home)))
+
+
+def cutoff_of(now, days):
+    """Since when a chat isn't old, s. days: None (one you picked: it doesn't count), or FOREVER: none is old."""
+    return float("-inf") if days is None or days >= FOREVER else now - days * 86400
 
 
 def lead_id(name):
@@ -758,60 +935,56 @@ def mtime_of(e):
 
 # ---------------------------------------------------------------- one computer's cleanup
 
-def sweep(home, cache_root, profiles, days, keep_chats, keep_plans, now, dry=False, goes_on=None, part=False):
-    """Delete (dry: count) what Claude Code's cleanup would at days, but what
-    stays (keep_chats, keep_plans: the asking computer's; kept_by_all; and
-    the module's list): a Tally. The accounts you hid (accounts.py --hide)
-    are left as they are. goes_on, part: Used's; what's left of a chat that
-    went still goes once it stopped."""
+def sweep(guard):
+    """Delete (guard.dry: count) what Claude Code's cleanup would at the guard's
+    days, but what stays: a Tally. The accounts you hid (accounts.py --hide)
+    are left as they are."""
     t = Tally()
-    if days >= FOREVER:
+    if guard.asked >= FOREVER or guard.over() or guard.days >= FOREVER:
+        t.more, t.errors = guard.more, [guard.stopped] if guard.stopped else []
         return t
-    cutoff = now - days * 86400
-    try:
-        chats_kept, plans_kept = kept_by_all(cache_root, now, cutoff)
-    except OSError as exc:
-        t.error(str(exc))
-        return t
-    live_chats, live_jobs = running(profiles)  # (of every account: a chat shared with a hidden one stays too)
-    everyone, profiles = profiles, td.shown_profiles(profiles, cache_root)
-    used = Used(home, cache_root, everyone, cutoff, goes_on, part)
-    keep = set(keep_chats) | chats_kept | live_chats | used.moved()
-    roots, seen = [], set()
+    everyone, profiles = guard.profiles, td.shown_profiles(guard.profiles, guard.cache_root)
+    roots = []
     for p in profiles:
         real = str(p.real)
-        if real not in seen and td.is_dir(Path(real)):
-            seen.add(real)
+        if real not in roots and td.is_dir(Path(real)):
             roots.append(real)
-    gone, stays = {}, set()  # chat id -> its project folder's name; the chats that stay
     for root in roots:
-        sweep_chats(root, cutoff, keep, gone, stays, t, dry, used)
-    for root in roots:
+        sweep_chats(guard, root, t)
+    if not guard.dry:
         # (one in a projects folder that's a link isn't looked at above, but it's there: what's named after it stays)
-        stays |= {c for c in chats_of(root) if not dry or c not in gone}
-    sweep_shared(home, everyone, cutoff, keep, gone, stays, t, dry, used)
+        guard.stay |= {id_key(c) for root in roots for c in chats_of(root)}
+    sweep_shared(guard, t)
     for root in roots:
-        sweep_jobs(root, cutoff, keep | stays, live_jobs, t, dry, used)  # (a background chat's folder stays with its chat)
-        sweep_aged(root, cutoff, keep | stays, gone, t, dry, used)
-    noted = td.load_plan_projects(cache_root)  # (the chat that made each plan, as the status noted it)
-    living = keep | stays  # (a plan stays while its chat does)
-    plans = set(keep_plans) | plans_kept | {slug for slug, e in noted.items() if e.get("chat") in living}
-    sweep_plans(home, roots, cutoff, plans, t, dry, lambda wanted: made_by_living(cache_root, everyone, set(gone) - living, wanted), used)
-    t.more = used.more and not used.stopped
-    if used.stopped:
-        t.errors.insert(0, used.stopped)
-    if not dry:
+        sweep_jobs(guard, root, t)
+        sweep_aged(guard, root, t)
+    sweep_plans(guard, roots, t)
+    t.more = guard.more and not guard.stopped
+    if guard.stopped:
+        t.errors.insert(0, guard.stopped)
+    if not guard.dry:
         # (one an account still has stays, with its bookmarks; one you hid too)
-        there = stays | {c for p in everyone if p not in profiles for c in chats_of(p.real)}
-        t.gone = [c for c in gone if c not in there]
+        there = {c for p in everyone for c in chats_of(p.real)}
+        t.gone = [c for c in t.gone if c not in there]
     return t
 
 
-def sweep_chats(root, cutoff, keep, gone, stays, t, dry, used):
-    """An account's chats (projects/<project>/<id>.jsonl), with what's beside them. used: asked right before one goes."""
+def let_go(guard, t, label, what, ids, files, paths=None, **more):
+    """Guard.delete for a sweep: (why it stays, "" when it went; its bytes). One that can't be deleted is told (label)."""
+    why = guard.why(what, ids, files, more.get("name", ""))  # (its size isn't looked at for nothing)
+    if why:
+        return why, 0
+    size = sum(t.size(p) for p in (files if paths is None else paths))
+    try:
+        return guard.delete(what, ids, files, paths, **more), size
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        t.error(f"{label}: {getattr(exc, 'strerror', None) or exc}")
+        return "failed", 0
+
+
+def sweep_chats(guard, root, t):
+    """An account's chats (projects/<project>/<id>.jsonl), with what's beside them."""
     for d in entries(os.path.join(root, "projects")):
-        if used.stopped or used.more:
-            return
         if not d.is_dir(follow_symlinks=False):
             continue
         listed = entries(d.path)
@@ -820,156 +993,105 @@ def sweep_chats(root, cutoff, keep, gone, stays, t, dry, used):
         for e in listed:
             m = SET_ASIDE.match(e.name)
             if m and e.is_file(follow_symlinks=False):
-                aside.setdefault(m.group(1), []).append(e)
+                aside.setdefault(m.group(1), []).append(e.path)
         went = False
         for e in listed:
             if e.name.endswith(".jsonl") and e.is_file(follow_symlinks=False) and not td.side_copy(e.name):
                 chat = e.name[:-6]
                 if not CHAT_ID.match(chat):
                     continue
-                when = mtime_of(e)
-                if when is None or when >= cutoff or chat in keep or from_desktop(e.path):
-                    stays.add(chat)
-                    if when is not None and when < cutoff and chat in keep and t.first(("kept", chat)):
+                parts = [e.path] + [os.path.join(d.path, chat + c) for c in COMPANIONS] + [os.path.join(d.path, chat)]
+                why, size = let_go(guard, t, f"chat {chat[:8]}", "chat", [chat], [e.path], parts + aside.get(chat, []))
+                if why == "stopped":
+                    return
+                if why:
+                    guard.stay.add(id_key(chat))
+                    if why == "kept" and t.first(("kept", chat)):
                         t.kept_chats += 1  # (old: it stays because it's starred, open, queued or keeps going)
                     continue
-                parts = [e.path] + [os.path.join(d.path, chat + c) for c in COMPANIONS] + [os.path.join(d.path, chat)]
-                parts += [old.path for old in aside.get(chat, ())]
-                size = sum(t.size(x) for x in parts)
-                try:
-                    if not dry:
-                        with used.lock():
-                            if used.over():
-                                break
-                            if chat in used.chats or (td.mtime(Path(e.path)) or 0) >= cutoff:
-                                keep.add(chat)
-                                stays.add(chat)
-                                continue
-                            for x in parts:
-                                remove(x)
-                    t.chats += chat not in gone  # (once, however many accounts share it)
-                    gone[chat] = d.name
-                    went = True
-                    t.bytes += size
-                except OSError as exc:
-                    t.error(f"chat {chat[:8]}: {exc.strerror or exc}")
+                if t.first(("chat", chat)):  # (once, however many accounts share it)
+                    t.chats += 1
+                    t.gone.append(chat)
+                went = True
+                t.bytes += size
             elif e.is_dir(follow_symlinks=False) and CHAT_ID.match(e.name) and e.name + ".jsonl" not in names:
                 # (a chat's folder without its transcript: Claude's sweep goes by the folder's own date;
                 # never memory/ nor any other folder that isn't named after a chat)
-                when = mtime_of(e)
-                if when is None or when >= cutoff or e.name in keep:
-                    continue
-                size = size_of(e.path)
-                try:
-                    if not dry:
-                        if used.over():
-                            break
-                        if e.name in used.chats:
-                            continue
-                        remove(e.path)
-                    t.files += 1
-                    t.bytes += size
-                except OSError as exc:
-                    t.error(f"{e.name[:8]}: {exc.strerror or exc}")
+                left_over(guard, t, e.name[:8], e.name, e.path)
         for chat, files in aside.items():  # (those of a chat that's gone already, by their own date)
-            for e in files if chat + ".jsonl" not in names and chat not in keep else ():
-                when, size = mtime_of(e), size_of(e.path)
-                if when is None or when >= cutoff:
-                    continue
-                try:
-                    if not dry:
-                        if used.over():
-                            break
-                        if chat in used.chats:
-                            continue
-                        remove(e.path)
-                        went = True
-                    t.files += 1
-                    t.bytes += size
-                except OSError as exc:
-                    t.error(f"{chat[:8]}: {exc.strerror or exc}")
-        if not dry and went:
+            for path in files if chat + ".jsonl" not in names else ():
+                went |= left_over(guard, t, chat[:8], chat, path)
+        if not guard.dry and went:
             try:
                 os.rmdir(d.path)  # (a project folder this left empty: as Claude does)
             except OSError:
                 pass
 
 
-def sweep_shared(home, profiles, cutoff, keep, gone, stays, t, dry, used=None):
+def left_over(guard, t, label, chat, path):
+    """What's left of a chat (None: nobody's) goes with it, or by its own date once it's gone: whether it did."""
+    why, size = let_go(guard, t, label, "left" if chat else "", [chat] if chat else [], [path])
+    if not why:
+        t.files += 1
+        t.bytes += size
+    return not why
+
+
+def sweep_shared(guard, t):
     """A chat shared between accounts (sharing.py) keeps its transcript's
     one more link and its folders in a store: they go with the chat, or once
     every account's copy is gone and they're old, with the accounts' links to
-    them. profiles: every account."""
+    them."""
     import sharing  # (on an SSH host it's loaded before this file)
-    for (d, chat), parts in sharing.stored_chats(sharing.store_root(Path(home))).items():
-        if chat in keep or chat in stays or any(td.transcript_path(p, chat) is not None for p in profiles):
+    for (d, chat), parts in sharing.stored_chats(sharing.store_root(Path(guard.home))).items():
+        if any(td.transcript_path(p, chat) is not None for p in guard.profiles):
             continue  # (an account, a hidden one too, has it as a file of its own by now, with these folders)
         try:
-            stats = [os.lstat(str(x)) for x in parts]
+            if any(stat.S_ISREG(st.st_mode) and st.st_nlink > 1 for st in (os.lstat(str(x)) for x in parts)):
+                continue  # (an account still has it)
         except OSError:
             continue
-        if any(stat.S_ISREG(st.st_mode) and st.st_nlink > 1 for st in stats) \
-                or (chat not in gone and max(st.st_mtime for st in stats) >= cutoff):
-            continue  # (an account still has it, or it's recent)
-        if used and not dry and chat not in gone and (used.over() or chat in used.chats):
-            continue
-        links = [x for p in profiles for part in sharing.IN_ACCOUNT for x in [sharing.in_profile(p, d.name, chat, part)]]
-        links += [x for p in profiles for x in p.real.glob("projects/*/" + chat)]
+        links = [x for p in guard.profiles for part in sharing.IN_ACCOUNT for x in [sharing.in_profile(p, d.name, chat, part)]]
+        links += [x for p in guard.profiles for x in p.real.glob("projects/*/" + chat)]
         links = [x for x in links if x.is_symlink() and sharing.target(x) in parts]
-        size = sum(size_of(str(x)) for x in parts) if chat not in gone else 0  # (counted with its chat)
-        try:
-            if not dry:
-                for x in parts + links:
-                    remove(str(x))
-                try:
-                    os.rmdir(str(d))  # (a project's folder this left empty)
-                except OSError:
-                    pass
-            if chat not in gone:
-                t.files += 1
-                t.bytes += size
-        except OSError as exc:
-            t.error(f"shared chat {chat[:8]}: {exc.strerror or exc}")
+        with_it = id_key(chat) in guard.gone  # (counted with its chat)
+        size = sum(size_of(str(x)) for x in parts)
+        why, _size = let_go(guard, t, f"shared chat {chat[:8]}", "left", [chat], parts, parts + links)
+        if why:
+            continue
+        if not guard.dry:
+            try:
+                os.rmdir(str(d))  # (a project's folder this left empty)
+            except OSError:
+                pass
+        if not with_it:
+            t.files += 1
+            t.bytes += size
 
 
-def tidy_store(home, profiles, days, now):
+def tidy_store(home, cache_root, profiles, days, now):
     """While Claude Code cleans up, the store of the chats shared between
     accounts, which it doesn't know: what's there of a chat Claude deleted
     from every account goes, by the most days an account keeps chats for."""
-    t = Tally()
-    sweep_shared(home, profiles, now - days * 86400, running(profiles)[0], {}, set(), t, False)
-    return t.errors
+    t, guard = Tally(), Guard(home, cache_root, days, now, profiles)
+    sweep_shared(guard, t)
+    return ([guard.stopped] if guard.stopped else []) + t.errors
 
 
-def sweep_jobs(root, cutoff, keep, live_jobs, t, dry, used):
+def sweep_jobs(guard, root, t):
     """Background chats' folders (jobs/<id>): one that finished, old, whose
-    worker doesn't run and whose chat doesn't stay (Claude's rules)."""
+    worker doesn't run and whose chats don't stay (Claude's rules)."""
     for e in entries(os.path.join(root, "jobs")):
-        if not e.is_dir(follow_symlinks=False) or e.name in live_jobs:
-            continue
         state = os.path.join(e.path, "state.json")
-        try:  # (Claude's service may replace or remove it meanwhile: that job is looked at next time)
-            when = max(mtime_of(e) or 0, os.stat(state).st_mtime)
-        except OSError:
-            continue
-        if when >= cutoff:
-            continue
-        job = td.read_json(Path(state))
+        # (Claude's service may replace or remove it meanwhile: that job is looked at next time)
+        job = td.read_json(Path(state)) if e.is_dir(follow_symlinks=False) else None
         # (a routine, a self-waking or /loop job is "done" between its runs: it's never deleted, as Claude's isn't)
-        if not isinstance(job, dict) or not td.job_finished(job) or td.is_recurring(job) or job.get("sessionId") in keep:
+        if not isinstance(job, dict) or not td.job_finished(job) or td.is_recurring(job):
             continue
-        size = size_of(e.path)
-        try:
-            if not dry:
-                if used.over():
-                    return
-                if job.get("sessionId") in used.chats:
-                    continue
-                remove(e.path)
+        why, size = let_go(guard, t, f"background chat {e.name}", "job", chats_of_job(job), [e.path, state], [e.path], name=e.name)
+        if not why:
             t.jobs += 1
             t.bytes += size
-        except OSError as exc:
-            t.error(f"background chat {e.name}: {exc.strerror or exc}")
 
 
 def chats_of(root):
@@ -977,42 +1099,22 @@ def chats_of(root):
     return {f.stem for f in Path(root).glob("projects/*/*.jsonl") if CHAT_ID.match(f.stem)}
 
 
-def has_chat(root, chat):
-    """Has the account still a transcript of the chat (another copy of it than the one that went)?"""
-    return next(Path(root).glob(f"projects/*/{chat}.jsonl"), None) is not None
-
-
-def sweep_aged(root, cutoff, stays, gone, t, dry, used):
+def sweep_aged(guard, root, t):
     """The other folders Claude's cleanup empties (AGED): what's named after
     a chat goes with it and stays with it; the rest by its own date."""
+    mine = {id_key(c) for c in chats_of(root)}
     for name, folders in AGED:
         for e in entries(os.path.join(root, name)):
             if name == "debug" and e.name == "latest":
                 continue
             chat = lead_id(e.name)
             if e.is_symlink():  # (a shared chat's undo history in the store: its link goes with this account's copy)
-                if chat in gone and not dry and not has_chat(root, chat):
-                    try:
-                        os.unlink(e.path)
-                    except OSError:
-                        pass
+                if chat and id_key(chat) not in mine and not guard.dry:
+                    with contextlib.suppress(OSError):
+                        guard.delete("link", [chat], [e.path])
                 continue
-            if (e.is_dir(follow_symlinks=False) if folders else e.is_file(follow_symlinks=False)) is not True:
-                continue
-            if chat is not None and chat in stays:
-                continue
-            if chat not in gone:
-                when = mtime_of(e)
-                if when is None or when >= cutoff or not dry and (used.over() or chat in used.chats):
-                    continue
-            size = size_of(e.path)
-            try:
-                if not dry:
-                    remove(e.path)
-                t.files += 1
-                t.bytes += size
-            except OSError as exc:
-                t.error(f"{name}/{e.name[:20]}: {exc.strerror or exc}")
+            if (e.is_dir(follow_symlinks=False) if folders else e.is_file(follow_symlinks=False)) is True:
+                left_over(guard, t, f"{name}/{e.name[:20]}", chat, e.path)
 
 
 def made_by_living(cache_root, profiles, gone, wanted):
@@ -1026,7 +1128,7 @@ def made_by_living(cache_root, profiles, gone, wanted):
         for f in p.real.glob("projects/*/*.jsonl"):
             if found == wanted:
                 break
-            if f.stem in gone or td.side_copy(f.name):
+            if id_key(f.stem) in gone or td.side_copy(f.name):
                 continue
             try:
                 st = f.stat()
@@ -1037,11 +1139,10 @@ def made_by_living(cache_root, profiles, gone, wanted):
     return found
 
 
-def sweep_plans(home, roots, cutoff, keep, t, dry, made_by, used):
+def sweep_plans(guard, roots, t):
     """The accounts' own plans (plans/*.md) to the Trash, once each (a plan
-    shared between accounts is one file, linked: the other links go).
-    made_by: asked for those of the plans about to go that a chat that
-    stays made (made_by_living)."""
+    shared between accounts is one file, linked: the other links go), but
+    those of a chat that stays, by what the status noted, or its transcript."""
     by_file, seen = {}, set()
     for root in roots:
         folder = os.path.join(root, "plans")
@@ -1052,49 +1153,35 @@ def sweep_plans(home, roots, cutoff, keep, t, dry, made_by, used):
         for e in entries(real):
             if not e.is_file(follow_symlinks=False):
                 continue
-            when = mtime_of(e)
-            if when is None or when >= cutoff:
-                continue
             if ".md.tmp." in e.name:  # (one Claude left half written)
-                try:
-                    if not dry and not used.over():
-                        os.unlink(e.path)
-                except OSError:
-                    pass
+                with contextlib.suppress(OSError):
+                    guard.delete("", [], [e.path])
                 continue
             slug = e.name[:-3] if e.name.endswith(".md") else ""
-            if not td.PLAN_SLUG.match(slug):
+            when = guard.last_used([e.path]) if td.PLAN_SLUG.match(slug) else None
+            if when is None or when >= guard.cutoff:
                 continue
             try:
                 st = e.stat(follow_symlinks=False)
             except OSError:
                 continue
             by_file.setdefault((st.st_dev, st.st_ino), []).append(Path(e.path))
+    keep = guard.plans | {slug for slug, e in td.load_plan_projects(guard.cache_root).items() if guard.lives(str(e.get("chat")))}
     wanted = {paths[0].stem for paths in by_file.values()} - keep
-    keep = keep | made_by(wanted) if wanted else keep
+    if wanted:
+        gone = {c for c in guard.gone if not guard.lives(c)}
+        keep |= made_by_living(guard.cache_root, guard.profiles, gone, wanted)
     for paths in by_file.values():
-        if paths[0].stem in keep:
+        slug, why = paths[0].stem, ""
+        if slug in keep:
             t.kept_plans += 1  # (old: it stays because it's starred, queued or its chat stays)
             continue
-        if dry:
-            t.plans += 1
-            continue
-        if used.over():
-            return
-        if paths[0].stem in used.plans:
-            continue
-        import accounts  # (the Trash: on an SSH host it's loaded before this file)
-        why = accounts.trash_problem(paths[0], home)
-        if why:
-            t.error(f"plan {paths[0].stem}: {why}")
-            continue
-        try:
-            accounts.move_to_trash(paths[0], home)
-            for other in paths[1:]:
-                os.unlink(str(other))
-            t.plans += 1
-        except (OSError, ValueError, accounts.subprocess.SubprocessError) as exc:
-            t.error(f"plan {paths[0].stem}: {exc}")
+        if not guard.dry:
+            import accounts  # (on an SSH host it's loaded before this file)
+            why = accounts.trash_problem(paths[0], guard.home)
+            if why:
+                t.error(f"plan {slug}: {why}")
+        t.plans += not (why or let_go(guard, t, f"plan {slug}", "plan", [], paths, name=slug)[0])
 
 
 def settle_store(home, profiles):
@@ -1108,13 +1195,15 @@ def settle_store(home, profiles):
 
 
 def place(home, cache_root, profiles, mode, days, keep_chats, keep_plans, now, dry=False, once=False, every=False, goes_on=None,
-          part=False, off=""):
+          part=False, off="", opened=None):
     """One computer's run: Talpy Den's cleanup (mode "talpy": Claude's kept
-    from cleaning first, but not once: a run you asked for, whatever the
-    setting), or Claude Code's own put back ("claude"). every: Gemini CLI's
-    kept from cleaning too; its chats, and the other agents', aren't deleted
-    here (delete_chats). goes_on, part: sweep's. off: why nothing is deleted
-    here (clock_off)."""
+    from cleaning first, and by the longest choice for this machine
+    ("longer": whose, where it isn't days), but not once: a run you asked
+    for, whatever the setting), or Claude Code's own put back ("claude").
+    every: Gemini CLI's kept from cleaning too; its chats, and the other
+    agents', aren't deleted here (delete_chats). keep_chats, keep_plans,
+    opened, goes_on, part: Guard's. off: why nothing is deleted here
+    (clock_off)."""
     out = {"ok": True, "at": int(now * 1000), "mode": mode, "days": days, "message": "", "dry": dry}
     with contextlib.suppress(OSError):  # (a folder that can't be listed: kept_by_all says it, where that matters)
         for path in [] if dry or off else kept_notes(cache_root, now)[1]:  # (of a computer that hasn't shown this one for a year)
@@ -1123,17 +1212,18 @@ def place(home, cache_root, profiles, mode, days, keep_chats, keep_plans, now, d
         problems, left = ([], bool(load_changed(cache_root))) if dry else let_claude_clean(home, cache_root, profiles)
         problems += [] if dry else let_gemini_clean(home, cache_root)
         left = left or bool(load_gemini(cache_root))
-        store = [] if dry else tidy_store(home, profiles, max([a["days"] for a in claude_days(home, profiles)] or [DEFAULT_DAYS]), now)
+        store = [] if dry else tidy_store(home, cache_root, profiles, max([a["days"] for a in claude_days(home, profiles)] or [DEFAULT_DAYS]), now)
         store += [] if dry else settle_store(home, profiles)
         return dict(out, ok=not problems, raised=left, errors=problems, message="; ".join(problems), store=store)
     problems = [] if dry or once else keep_claude_from_cleaning(home, cache_root, profiles)
     problems += keep_gemini_from_cleaning(home, cache_root) if every and not (dry or once) else []
     problems += [] if dry else settle_store(home, profiles)
-    t = sweep(home, cache_root, profiles, FOREVER if off else days, keep_chats, keep_plans, now, dry, goes_on, part)
+    guard = Guard(home, cache_root, FOREVER if off else days, now, profiles, keep_chats, keep_plans, opened, goes_on, part, dry, daily=not once)
+    t = sweep(guard)
     for p in ([off] if off else []) + problems:
         t.error(p)
     return dict(out, ok=not t.errors, raised=changed_here(cache_root), overrides=claude_overrides(home, profiles),
-                **t.out())
+                **({"longer": guard.longer} if guard.longer else {}), **t.out())
 
 
 def clock_off(asker, now):
@@ -1201,9 +1291,9 @@ def has_store(path):
     return found is True
 
 
-def on_host(host, cache_root, mode, days, dry=False, once=False, every=False, action=(), goes_on=None):
+def on_host(host, cache_root, mode, days, dry=False, once=False, every=False, action=(), goes_on=None, keep=()):
     """A host's run, over ssh, a part at a time (host_part), what stays told
-    anew with each; goes_on: asked before each (sweep's). What all of them did."""
+    anew with each; goes_on: asked before each (Guard's). What all of them did."""
     done = {}
     while True:
         try:
@@ -1211,7 +1301,7 @@ def on_host(host, cache_root, mode, days, dry=False, once=False, every=False, ac
                 goes_on()
         except OSError as exc:
             return dict(done, ok=False, message=str(exc))
-        r = host_part(host, cache_root, mode, days, dry, once, every, action)
+        r = host_part(host, cache_root, mode, days, dry, once, every, action, keep)
         more = mode == "talpy" and r.pop("more", False)
         did = any(r.get(k) for k in COUNTS)
         done = added(done, r) if done else r
@@ -1235,21 +1325,23 @@ def added(before, r):
     return both
 
 
-def host_part(host, cache_root, mode, days, dry, once, every, action):
+def host_part(host, cache_root, mode, days, dry, once, every, action, keep):
     """One run there (its starred chats and plans are kept here, and which
-    ones are open in Talpy Den: they go with it, and stay noted there for the
-    other computers' runs). mode "stored": only what's stored there, days the
-    limits asked about; "others": action there, one of the other agents'
-    chats'."""
+    ones are open in Talpy Den: they go with it, those of every machine as
+    kept_by_all's do, and stay noted there for the other computers' runs).
+    mode "stored": only what's stored there, days the limits asked about;
+    "others": action there, one of the other agents' chats'. keep: more
+    chats that stay."""
     import remote
     try:
-        chats, plans = kept_here(cache_root, host)
-        opened = td.opened_on(cache_root, host)
+        chats, plans = kept_here(cache_root, None)
+        opened = td.opened_on(cache_root, None)
     except OSError as exc:
         if mode != "claude" and (days or mode != "others"):  # (Claude Code's put back deletes none; a chat you picked goes all the same)
             return {"ok": False, "message": str(exc)}
         chats, plans, opened = set(), set(), {}
-    args = list(action) if mode == "others" else ["--stored", "--days", str(days)] if mode == "stored" \
+    chats |= set(keep)
+    args = list(action) if mode == "others" else ["--stored", "--days", str(days), *action] if mode == "stored" \
         else ["--place", "claude" if mode == "claude" else str(days)] + (["--every"] if every else [])
     if chats:
         args += ["--keep-chats", ",".join(sorted(chats))]
@@ -1405,12 +1497,12 @@ def ask(home, cache_root, profiles):
 
 # ---------------------------------------------------------------- what's stored
 
-def stored(home, cache_root, profiles, days=(), keep_chats=(), keep_plans=(), now=None, opened=None):
+def stored(home, cache_root, profiles, days=(), keep_chats=(), keep_plans=(), now=None, opened=None, daily=False):
     """How many chats each agent keeps here and the room they take ("rows":
     Claude's an account each, one two accounts share at the first), and what
     a run would delete at each of the days ("unused": Claude's, and beside it
-    each other agent's, "others"). opened: the asking computer's (td.opened_on).
-    Nothing is deleted."""
+    each other agent's, "others"; daily: the daily one). opened: the asking
+    computer's (td.opened_on). Nothing is deleted."""
     now = now if now is not None else time.time()
     shown = {str(p.real) for p in td.shown_profiles(profiles, cache_root)}
     rows, seen, t = [], set(), Tally()
@@ -1423,13 +1515,13 @@ def stored(home, cache_root, profiles, days=(), keep_chats=(), keep_plans=(), no
         rows.append({"agent": "claude", "account": p.label, "hidden": root not in shown, "chats": chats, "bytes": size})
     unused, found = [], stores.stores(home)
     for d in sorted({d for d in days if d < FOREVER}):
-        cutoff = now - d * 86400
-        keep = set(keep_chats) | opened_since(opened, cutoff)
-        u = dict(sweep(home, cache_root, profiles, d, keep, keep_plans, now, dry=True).out(), days=d)
-        with contextlib.suppress(OSError):  # (said by Claude's: Tally's errors)
-            keep |= kept_by_all(cache_root, now, cutoff)[0] if found else set()
+        claudes, theirs = (Guard(home, cache_root, d, now, ps, keep_chats, keep_plans, opened, dry=True, daily=daily, every=every)
+                           for ps, every in ((profiles, False), ((), True)))
+        u = dict(sweep(claudes).out(), days=d)
         u.pop("goneChats")
-        u["others"] = [others_old(s, cutoff, stores.kept_ids(keep)) for s in found if not s.unread]
+        # (what stays can't be read: said by Claude's)
+        u["others"] = [others_old(theirs, s)[0] for s in found if not s.unread]
+        u.update({"longer": claudes.longer} if claudes.longer else {})
         unused.append(u)
     return {"ok": True, "rows": rows + [others_row(home, s) for s in found], "unused": unused}
 
@@ -1442,6 +1534,8 @@ def others_row(home, s):
         row["unread"] = s.unread
     if s.agent in stores.DATABASES:
         row["database"] = True
+    if stores.undated(s):
+        row["undated"] = stores.undated(s)
     days = gemini_days(home) if s.agent == "gemini" else None
     if days and days < CLAUDE_KEEPS:
         row["cleans"] = days  # (by itself, after so many days)
@@ -1451,13 +1545,24 @@ def others_row(home, s):
     return dict(row, cant=cant) if cant else row
 
 
-def others_old(s, cutoff, keep):
-    """How many of another agent's chats a run would delete, the bytes that frees (none known in a database), and how
-    many old ones stay. worktrees: how many of them Mistral Vibe made a worktree for."""
-    go, stay = stores.old(s, cutoff, keep)
-    out = {"agent": s.agent, "chats": len(go), "bytes": sum(c.size for c in go), "kept": len(stay)}
+def others_old(guard, s):
+    """(how many of another agent's chats a run would delete, the bytes that frees (none known in a database), and how
+    many old ones stay; those chats), as far as is known without a look at what runs. worktrees: how many of them
+    Mistral Vibe made a worktree for."""
+    go, stay = [], 0
+    for chat in s.chats if not guard.over() else ():
+        if chat.at < guard.cutoff:
+            chat = stores.closer(s, chat)
+            why = guard.why("other", [talpys_id(s, chat)], chat.files, chat=chat, store=s, closely=False)
+            stay += why not in ("", "used")
+            go += [] if why else [chat]
+    out = {"agent": s.agent, "chats": len(go), "bytes": sum(c.size for c in go), "kept": stay}
     worktrees = sum(c.id in s.worktrees for c in go)
-    return dict(out, worktrees=worktrees) if worktrees else out
+    return dict(out, worktrees=worktrees) if worktrees else out, go
+
+
+def talpys_id(s, chat):
+    return stores.chat_id_of(stores.session_of(s, chat))
 
 
 def stored_in(home, root, t):
@@ -1475,10 +1580,11 @@ def stored_in(home, root, t):
     return chats, size
 
 
-def delete_once(home, cache_root, profiles, days, host="", now=None, at=None):
+def delete_once(home, cache_root, profiles, days, host="", now=None, at=None, keep=()):
     """What a run deletes at days, now and once, here or on host: the
     setting stays as it is (at: its, as you asked for the run; one chosen
-    since that keeps chats longer stops it)."""
+    since that keeps chats longer stops it). keep: more chats that stay, as
+    the core has them open there."""
     now = now if now is not None else time.time()
     at = at if at is not None else load_setting(cache_root, strict=True)["at"]
 
@@ -1486,10 +1592,10 @@ def delete_once(home, cache_root, profiles, days, host="", now=None, at=None):
         still_chosen(cache_root, days, at)
     with td.own_lock(cache_root, LOCK_NAME, True):
         if host:
-            r = on_host(host, cache_root, "talpy", days, once=True, goes_on=goes_on)
+            r = on_host(host, cache_root, "talpy", days, once=True, goes_on=goes_on, keep=keep)
         else:
             chats, plans = kept_here(cache_root)
-            r = place(home, cache_root, profiles, "talpy", days, chats, plans, now, once=True, goes_on=goes_on)
+            r = place(home, cache_root, profiles, "talpy", days, chats | set(keep), plans, now, once=True, goes_on=goes_on)
         forget_bookmarks(cache_root, r.pop("goneChats", None), host)
         if "chats" in r:  # (it ran)
             runs = load_runs(cache_root)
@@ -1532,7 +1638,7 @@ def others_due(cache_root, hosts, now=None):
             # (a clock set back doesn't hold it off for long)
             if asked >= chosen_at and abs(now - asked) < td.CLEANUP_EVERY_S:
                 continue
-            if td.cleanup_waits(now, asked, chosen_at, found):
+            if td.cleanup_waits(now, asked, chosen_at, found, s["days"]):
                 if not 0 <= now - found < td.CLEANUP_EVERY_S:
                     runs[machine] = dict(row, found=int(now * 1000))
                 continue
@@ -1553,55 +1659,39 @@ def others_ran(cache_root, host, result):
     return {"ok": True, "message": ""}
 
 
-def others(home, cache_root, days, keep, now=None, goes_on=None):
-    """What a run deletes of the other agents' chats at days: each agent with some that are old ("chats": how many; "ids":
-    [its id, its folder] where the agent itself is asked to delete them)."""
-    now = now if now is not None else time.time()
-    if goes_on:
-        goes_on()
-    keep = stores.kept_ids(keep | kept_by_all(cache_root, now, now - days * 86400)[0])
+def others(guard):
+    """What a run deletes of the other agents' chats: each agent with some that are old ("chats": how many; "ids": [its id,
+    its folder] where the agent itself is asked to delete them)."""
     out = []
-    for s in stores.stores(home):
-        row = others_row(home, s)
-        if s.unread:
-            out.append(dict(row, chats=0, kept=0))
-            continue
-        old = others_old(s, now - days * 86400, keep)
-        if old["chats"] or old["kept"]:
-            go = stores.old(s, now - days * 86400, keep)[0] if row.get("cant") == "ask" else []
-            out.append(dict(row, **old, **({"ids": [[stores.session_of(s, c), stores.folder_of(s, c)] for c in go]} if go else {})))
-    return {"ok": True, "message": "", "agents": out}
+    for s in stores.stores(guard.home):
+        old, go = others_old(guard, s) if not s.unread else ({"chats": 0, "kept": 0}, [])
+        row = others_row(guard.home, s)
+        if s.unread or old["chats"] or old["kept"]:
+            asked = [[stores.session_of(s, c), stores.folder_of(s, c)] for c in go] if row.get("cant") == "ask" else []
+            out.append(dict(row, **old, **({"ids": asked} if asked else {})))
+    if guard.over():
+        raise OSError(guard.stopped)
+    return {"ok": True, "message": "", "agents": out, **({"longer": guard.longer} if guard.longer else {})}
 
 
-def chosen(home, cache_root, agent, days, chats, keep, names, goes_on=None):
-    """(an agent's chats here, those of them asked about, what may go now: stores.Look). chats: their ids as Talpy Den
-    has them (None: all that weren't used for days). keep: what stays, with what's kept here (none for a chat you delete
-    yourself: days None). goes_on: asked with each look (still_chosen)."""
-    now = time.time()
-    s = stores.store_of(agent, home)
+def chosen(guard, agent, chats):
+    """(an agent's chats here, those of them asked about). chats: their ids as Talpy Den has them (None: all that are old)."""
+    s = stores.store_of(agent, guard.home)
     if s and s.unread:
         raise OSError(s.unread)
-    cutoff = now - days * 86400 if days else None
-
-    def kept():
-        if goes_on:
-            goes_on()
-        return stores.kept_ids(keep | (kept_by_all(cache_root, time.time(), cutoff)[0] if days else set()))
-    look = stores.Look(s, home, cutoff, kept, lambda: kept_stamp(cache_root), names) if s else None
     if s and chats is None:
-        found = stores.old(s, cutoff, kept())[0]
-    else:
-        found = [c for c in s.chats if stores.chat_id_of(stores.session_of(s, c)) in chats] if s else []
-        found = [stores.closer(s, c) for c in found]
-    return s, found, look
+        return s, others_old(guard, s)[1]
+    return s, [stores.closer(s, c) for c in s.chats if talpys_id(s, c) in chats] if s else []
 
 
-def free(home, cache_root, agent, days, chats, keep, names, goes_on=None):
+def free(guard, agent, chats):
     """Of chats (ids as Talpy Den has them): "free", the ones that may go now; "gone", the ones that aren't there; "why",
     what the others stay for."""
-    s, found, look = chosen(home, cache_root, agent, days, chats, keep, names, goes_on)
-    there = {stores.chat_id_of(stores.session_of(s, c)): c for c in found}
-    why = {i: look.why(c) for i, c in there.items()}
+    s, found = chosen(guard, agent, chats)
+    there = {talpys_id(s, c): c for c in found}
+    why = {i: guard.why("other", [i], c.files, chat=c, store=s) for i, c in there.items()}
+    if guard.stopped:
+        raise OSError(guard.stopped)
     return {"ok": True, "message": "", "free": [i for i in there if not why[i]], "gone": sorted(chats - set(there)),
             "why": {i: w for i, w in why.items() if w}, "bytes": {i: there[i].size for i in there}}
 
@@ -1620,41 +1710,43 @@ def chats_lock(cache_root, wait):
         time.sleep(0.2)
 
 
-def delete_chats(home, cache_root, agent, days, chats, keep, names, goes_on=None, wait=True):
-    """Delete another agent's chats for good (Gemini CLI's, pi's, Codex's): each looked at again right before, and counted
-    once it's gone. "more": it stopped after PART_S."""
+def delete_chats(guard, agent, chats, wait=True):
+    """Delete another agent's chats for good (Gemini CLI's, pi's, Codex's), each counted once it's gone. "more": it
+    stopped after PART_S."""
     out = {"ok": True, "message": "", "chats": 0, "bytes": 0, "gone": [], "why": {}, "errors": [], "more": False}
     if agent not in stores.BY_FILE + stores.BY_COMMAND:
         return dict(out, ok=False, message=f"{stores.NAMES.get(agent, agent)} deletes its chats itself")
-    with chats_lock(cache_root, wait):
-        s, found, look = chosen(home, cache_root, agent, days, chats, keep, names, goes_on)
+    with chats_lock(guard.cache_root, wait):
+        s, found = chosen(guard, agent, chats)
         out["gone"] = sorted((chats or set()) - {stores.chat_id_of(c.id) for c in found})
-        command = stores.codex_command(home) if found and agent in stores.BY_COMMAND else None
+        command = stores.codex_command(guard.home) if found and agent in stores.BY_COMMAND else None
         problem = stores.codex_problem(command) if found and agent in stores.BY_COMMAND else ""
-        end = time.monotonic() + PART_S
-        for chat in found:
-            if time.monotonic() > end:
-                out["more"] = True
-                break
+
+        def let_go(chat):
+            """Why the chat stays, "" when it went."""
+            files = chat.rest + chat.files  # (what it's told by last: one that fails halfway is still in the list)
             try:
-                why = look.why(chat) or problem
-            except (OSError, ValueError, RuntimeError) as exc:  # (what's kept can't be read any more: said with what's gone already)
-                return dict(out, ok=False, message=str(exc))
-            said = "" if why else stores.by_command(command, chat) if command else stores.by_file(chat)
-            if why or stores.still(chat):
-                out["why"][stores.chat_id_of(chat.id)] = why or "refused"
-                if said and len(out["errors"]) < ERRORS_KEPT:
-                    out["errors"].append(f"{s.name}: {said}")
+                why = problem or guard.delete("other", [stores.chat_id_of(chat.id)], chat.files, files, chat=chat, store=s, command=command)
+            except OSError as exc:
+                why = "refused"
+                if len(out["errors"]) < ERRORS_KEPT:
+                    out["errors"].append(f"{s.name}: {exc.strerror or exc}")
+            return why or ("refused" if stores.still(chat) else "")
+        for chat in found:
+            why = let_go(chat)
+            if guard.stopped or guard.more:
+                break
+            if why:
+                out["why"][stores.chat_id_of(chat.id)] = why
                 continue
             out["gone"].append(stores.chat_id_of(chat.id))
             out["chats"] += 1
             out["bytes"] += chat.size
-        with contextlib.suppress(OSError, ValueError, RuntimeError):  # (as above: these stay)
-            for chat in s.loose if s and chats is None and not out["more"] else ():
-                if not look.why(chat):
-                    stores.by_file(chat)
-                    out["bytes"] += 0 if stores.still(chat) else chat.size
-    return out
+        for chat in s.loose if s and chats is None and not guard.over() else ():
+            out["bytes"] += 0 if let_go(chat) else chat.size
+    if guard.stopped:  # (said with what's gone already)
+        return dict(out, ok=False, message=guard.stopped)
+    return dict(out, more=guard.more)
 
 
 def forget_others(cache_root, agent, gone, host=""):
@@ -1678,22 +1770,25 @@ def forget_others(cache_root, agent, gone, host=""):
     td.forget_seen(cache_root, ["acp:%s|%s" % (agent, chat) for chat in gone], host)
 
 
-def others_action(home, cache_root, action, agent, days, chats, keep, names, host="", at=None, remote_run=False, forget=True):
+def others_action(home, cache_root, action, agent, days, chats, keep, names, host="", at=None, remote_run=False, forget=True,
+                  opened=None, daily=False):
     """--others, --free and --delete-chats, here or on host, with what this computer keeps of that machine's chats. at:
     the choice they go by (still_chosen), which a host's own run (remote_run) knows nothing of. forget: what's gone is
-    forgotten here too."""
+    forgotten here too. opened, daily: Guard's. "stamp": kept_stamp here as it was before the look: once it's another one,
+    what it says of a chat isn't known to hold (the core asks an agent to delete one only while it does)."""
+    stamp = kept_stamp(cache_root)
     goes_on = (lambda: still_chosen(cache_root, days, at, True)) if days and at is not None and not remote_run else None
     if host:
         args = [action] + ([agent] if agent else [str(days)]) + (["--days", str(days)] if agent and days else [])
         args += (["--chats", ",".join(sorted(chats))] if chats is not None else []) + (["--own", ",".join(sorted(names))] if names else [])
-        args += ["--open", ",".join(sorted(keep))] if keep else []
+        args += (["--open", ",".join(sorted(keep))] if keep else []) + (["--daily"] if daily else [])
         r = on_host(host, cache_root, "others", days, action=args, goes_on=goes_on)
-    elif action == "--others":
-        r = others(home, cache_root, days, keep, goes_on=goes_on)
-    elif action == "--free":
-        r = free(home, cache_root, agent, days, chats, keep, names, goes_on)
     else:
-        r = delete_chats(home, cache_root, agent, days, chats, keep, names, goes_on, wait=not remote_run)
+        guard = Guard(home, cache_root, days, chats=keep, opened=opened, goes_on=goes_on, part=action == "--delete-chats", daily=daily, every=True, own=names)
+        r = others(guard) if action == "--others" else free(guard, agent, chats) if action == "--free" \
+            else delete_chats(guard, agent, chats, wait=not remote_run)
+    if action == "--free":
+        r["stamp"] = stamp
     if forget and agent and isinstance(r.get("gone"), list):
         forget_others(cache_root, agent, [i for i in r["gone"] if isinstance(i, str)], host)
     return r
@@ -1706,22 +1801,21 @@ def status(home, cache_root, extra_dirs=(), now=None, days=None):
     now = now if now is not None else time.time()
     setting = load_setting(cache_root, strict=True)
     profiles = td.discover_profiles(home, extra_dirs)
-    try:
-        chats, plans = kept_here(cache_root)
-    except OSError:
-        chats, plans = set(), set()  # (the preview says it: kept_by_all)
     days = days if days is not None else setting["days"]
-    preview = sweep(home, cache_root, profiles, days, chats, plans, now, dry=True).out()
+
+    def would(days, **more):
+        return sweep(Guard(home, cache_root, days, now, profiles, dry=True, **more)).out()
+    preview = would(days, daily=True)
     risk = None  # (Talpy Den's: what Claude Code's own cleanup would delete here, once it's back)
     if setting["mode"] == "talpy":
         back = claude_days_back(cache_root)
-        at = preview if back == days else sweep(home, cache_root, profiles, back, chats, plans, now, dry=True).out()
+        at = would(back, mtimes=True)
         risk = {"days": back, "chats": at["chats"] + at["keptChats"], "plans": at["plans"] + at["keptPlans"]}
     gemini_risk = None  # (as Claude's: what Gemini CLI's own would, starred or not)
     back = gemini_days(home, True) if load_gemini(cache_root) else None
     if back:
         store = stores.store_of("gemini", home)
-        gemini_risk = {"days": back, "chats": sum(c.at < now - back * 86400 for c in store.chats) if store else 0}
+        gemini_risk = {"days": back, "chats": sum(max(map(stores.mtime, c.files)) < now - back * 86400 for c in store.chats) if store else 0}
     try:
         ran = os.stat(str(td.state_dir(cache_root) / td.CLEANUP_STAMP)).st_mtime
     except OSError:
@@ -1749,7 +1843,7 @@ def main(argv=None):
     config_dirs, action, value, days, limits, keep_chats, keep_plans = [], None, None, None, (), set(), set()
     dry, once, remote_run, note, host = False, False, False, None, ""
     every, agent, chats, opened, names, hosts = False, "", None, set(), set(), []
-    at, asker, look = None, {}, False
+    at, asker, look, daily = None, {}, False, False
     usage = USAGE
     while args:
         arg = args.pop(0)
@@ -1775,6 +1869,8 @@ def main(argv=None):
             opened = ids(args.pop(0), stores.CHAT_ID.fullmatch)
         elif arg == "--look":
             look = True
+        elif arg == "--daily":
+            daily = True
         elif arg == "--choice" and args and args[0].isdigit():
             at = int(args.pop(0))
         elif arg == "--asker" and args:
@@ -1812,8 +1908,6 @@ def main(argv=None):
     home = Path.home()
     cache_root = td.cache_dir(home)
     off = clock_off(asker, time.time()) if remote_run else ""
-    if remote_run and days and action != "--stored" or action == "--place" and value.isdigit():
-        keep_chats |= opened_since(asker.get("opened"), time.time() - (days or int(value)) * 86400)
     if action in ("--setting", "--others-due", "--run"):
         with contextlib.suppress(OSError):
             limit_apart(cache_root)
@@ -1836,18 +1930,19 @@ def main(argv=None):
         elif action == "--stored":
             limits = limits or UNUSED_DAYS
             if host:
-                result = on_host(host, cache_root, "stored", ",".join(str(d) for d in limits))
+                result = on_host(host, cache_root, "stored", ",".join(str(d) for d in limits), action=["--daily"] if daily else ())
             else:
                 if not remote_run:  # (a host's are kept on the computer that asks, and come with its ask)
                     keep_chats, keep_plans = kept_here(cache_root)
-                result = stored(home, cache_root, td.discover_profiles(home, config_dirs), limits, keep_chats, keep_plans, opened=asker.get("opened"))
+                result = stored(home, cache_root, td.discover_profiles(home, config_dirs), limits, keep_chats, keep_plans,
+                                opened=asker.get("opened"), daily=daily)
             if not remote_run:
                 result["run"], result["others"] = load_runs(cache_root).get(host), load_others(cache_root).get(host)
                 with contextlib.suppress(OSError):
                     s = load_setting(cache_root, strict=True)
                     result["setting"] = {"mode": s["mode"], "days": s["days"], "every": s["every"]}
         elif action == "--delete":
-            result = delete_once(home, cache_root, td.discover_profiles(home, config_dirs), days, host, at=at)
+            result = delete_once(home, cache_root, td.discover_profiles(home, config_dirs), days, host, at=at, keep=opened)
         elif action == "--set":
             result = set_mode(home, cache_root, config_dirs, value, days, every=every)
         elif action == "--others-due":
@@ -1861,7 +1956,7 @@ def main(argv=None):
                 raise OSError(off)
             # (a chat you delete yourself may be starred, and open)
             result = others_action(home, cache_root, action, agent, days, chats, opened | (keep_chats if days else set()), names, host,
-                                   at, remote_run, not look)
+                                   at, remote_run, not look, asker.get("opened"), daily)
         elif action == "--run":
             result = run(home, cache_root, config_dirs, wait=True)  # (Delete Old Chats… may hold it: not till tomorrow then)
         elif action == "--uninstall":
@@ -1882,7 +1977,8 @@ def main(argv=None):
             mode, n = ("claude", DEFAULT_DAYS) if value == "claude" else ("talpy", int(value))
             noted = note is not None and not dry and td.note_kept(cache_root, note)
             result = place(home, cache_root, td.discover_profiles(home, config_dirs), mode, n, keep_chats, keep_plans,
-                           time.time(), dry, once, every, part=remote_run and not dry, off=off if mode == "talpy" and n < FOREVER else "")
+                           time.time(), dry, once, every, part=remote_run and not dry, off=off if mode == "talpy" and n < FOREVER else "",
+                           opened=asker.get("opened"))
             if noted:
                 result["cleanupNoted"] = True
     except Exception as exc:  # (the front ends and the computer that asks must get an answer)

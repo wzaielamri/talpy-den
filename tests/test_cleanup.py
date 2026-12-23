@@ -26,6 +26,13 @@ AGENTS_FOLDERS = ("CODEX_HOME", "CODEX_SQLITE_HOME", "GEMINI_CLI_HOME", "COPILOT
 A, B, S, L, Q, K, D, X = ("aaaaaaaa-0000-4000-8000-00000000000%d" % i for i in range(8))
 
 
+def dated_there():
+    """On the stand-in host too, only the date a file is given says how old it is (Home.setUp)."""
+    import remote
+    script = remote.host_script
+    return mock.patch.object(remote, "host_script", lambda *a: script(*a).replace("max(st.st_mtime, st.st_ctime)", "st.st_mtime"))
+
+
 def aged(path, days, now):
     """Make path (a file or a folder, not through a link) days old."""
     t = now - days * DAY
@@ -65,6 +72,10 @@ class Home(unittest.TestCase):
         self.running = mock.patch.object(cleanup, "running", return_value=(set(), set()))
         self.running.start()
         self.addCleanup(self.running.stop)
+        # (every file here was just made: only the date it's given says how old it is)
+        self.put_there = mock.patch.object(cleanup.stores, "later", lambda st: st.st_mtime)
+        self.put_there.start()
+        self.addCleanup(lambda: self.put_there.stop())
 
     def chat(self, chat, days, profile="work", text=None):
         path = self.home / (".claude-" + profile) / "projects/-w" / (chat + ".jsonl")
@@ -130,7 +141,6 @@ class ChatTests(Home):
         snap_old, snap_new = self.thing("shell-snapshots/a.sh", 40), self.thing("shell-snapshots/b.sh", 1)
         (self.work / "debug/latest").symlink_to(self.work / "debug" / (A + ".txt"))
         td.change_stars(self.cache, "chats", S)
-        td.change_stars(self.cache, "chats", A, "lab")  # (a host's star: not this computer's chat)
         state = td.state_dir(self.cache)
         td.write_json_atomic(state / "keep.json", {"chats": [{"chat": K, "profile": "work"}]})
         td.write_json_atomic(state / "queue.json", {"tasks": [{"id": "t1", "chat": Q, "host": "", "profile": "work"}]})
@@ -163,6 +173,8 @@ class ChatTests(Home):
                 self.assertEqual((self.run_here()["chats"], chat.exists()), (0, True))
                 claude.kill()
                 claude.wait()
+                self.assertEqual((self.run_here()["chats"], chat.exists()), (0, True))   # (it may run elsewhere: Claude drops its note)
+                (self.work / f"sessions/{claude.pid}.json").unlink()
                 self.assertEqual((self.run_here()["chats"], chat.exists()), (1, False))
         finally:
             self.running.start()
@@ -393,6 +405,85 @@ class ChatTests(Home):
         self.assertEqual((r["mode"], r["raised"]), ("claude", False))
 
 
+class InUseTests(Home):
+    """Which chats Claude's own notes say are in use: its sessions, its background jobs."""
+
+    def setUp(self):
+        super().setUp()
+        self.running.stop()
+        self.addCleanup(self.running.start)
+        self.talpy()
+
+    def job(self, name, **says):
+        d = self.thing("jobs/" + name, 40, folder=True)
+        (d / "state.json").write_text(json.dumps(dict({"state": "done", "tempo": "idle"}, **says)))
+        aged(d / "state.json", 40, self.now)
+        aged(d, 40, self.now)
+        return d
+
+    def session(self, pid, **says):
+        path = self.work / ("sessions/%d.json" % pid)
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(dict({"pid": pid, "procStart": td.proc_start_time(pid)}, **says)))
+        return path
+
+    def test_the_chat_of_a_job_that_isnt_done_stays_and_the_one_it_goes_on_with(self):
+        here = os.getpid()
+        for name, says, session in (("it waits for you", {"state": "blocked"}, None), ("a routine", {"routine": {"cron": "0 9 * * 1"}}, None),
+                                    ("a loop", {"intent": "/loop 40d check"}, None), ("its session runs", {}, here),
+                                    ("one on another computer", {}, ENDED), ("done", {}, None)):
+            began, now_on, forked = self.chat(A, 40), self.chat(B, 40), self.chat(S, 40)
+            self.job("j1", sessionId=A, resumeSessionId=B, forkParentSessionId=S, **says)
+            note = self.session(session, sessionId=X, jobId="j1") if session else None
+            r = self.run_here()
+            stays = name != "done"
+            self.assertEqual(([c.exists() for c in (began, now_on, forked)], r["chats"], r["backgroundChats"]), ([stays] * 3, 0 if stays else 3, 0 if stays else 1), name)
+            if note:
+                note.unlink()
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads all")
+    def test_nothing_goes_while_one_of_them_cant_be_read(self):
+        old = self.chat(A, 40)
+        for rel in ("sessions/%d.json" % ENDED, "jobs/j2/state.json", "daemon/roster.json", "state/moved-chats.json", "sessions", "jobs"):
+            path = td.state_dir(self.cache) / "moved-chats.json" if rel.startswith("state/") else self.work / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            folder = "." not in path.name
+            path.chmod(0) if folder else path.write_text('{"' + A)
+            r = self.run_here()
+            path.chmod(0o755) if folder else path.unlink()
+            self.assertEqual((r["ok"], r["chats"], old.exists()), (False, 0, True), rel)
+            self.assertIn(str(path), r["errors"][0])
+        self.assertEqual(self.run_here()["chats"], 1)
+
+    def test_what_is_beside_a_chat_stays_wherever_the_chat_is(self):
+        self.chat(A, 1)
+        (self.work / "projects/-w").rename(self.work / "projects/-moved")
+        upper = B.upper()
+        (self.work / "projects/-w").mkdir()
+        self.chat(upper, 1)
+        kept = [self.thing("projects/-w/" + A, 40, folder=True), self.thing("file-history/" + upper, 40, folder=True)]
+        self.assertEqual((self.run_here()["files"], [p.exists() for p in kept]), (0, [True, True]))
+
+    def test_one_put_back_lately_isnt_old(self):
+        self.put_there.stop()
+        old, plan = self.chat(A, 40), self.thing("plans/back.md", 40)   # (their date is old, and they're here since now)
+        try:
+            seen = cleanup.status(self.home, self.cache, now=self.now)
+            r = self.run_here()
+            self.assertEqual([(x["chats"], x["plans"]) for x in (seen["preview"], r)], [(0, 0)] * 2)
+            self.assertEqual((seen["claudeRisk"]["chats"], old.exists(), plan.exists()), (1, True, True))   # (Claude Code's goes by the date)
+            later = cleanup.stores.later
+            self.assertEqual(later(os.stat(str(old))), os.stat(str(old)).st_ctime)
+        finally:
+            self.put_there.start()
+        # one shared between accounts is one file: as one link goes, that changes the others' times, not their use
+        other = self.home / ".claude-personal/projects/-w" / (A + ".jsonl")
+        os.link(str(old), str(other))
+        with mock.patch.object(cleanup.stores, "later", lambda st: st.st_mtime if st.st_nlink == 2 else self.now):
+            self.run_here()
+        self.assertEqual((old.exists(), other.exists()), (False, False))
+
+
 class StoredTests(Home):
     def test_what_each_account_keeps_and_a_limit_would_free(self):
         old, stays = self.chat(A, 100), self.chat(S, 100)
@@ -474,6 +565,15 @@ class PlanTests(Home):
         self.assertTrue(all(p.exists() for p in (starred, queued, living, recent)))
         self.assertFalse(half.exists())
         self.assertEqual((r["plans"], r["keptPlans"]), (1, 3))  # (kept: starred, queued, and living with its chat)
+
+    def test_a_plan_starred_while_it_goes_stays(self):
+        plan = self.thing("plans/just-now.md", 40)
+        self.talpy()
+        import accounts
+        there = accounts.trash_problem
+        with mock.patch.object(accounts, "trash_problem", side_effect=lambda *a: td.change_stars(self.cache, "plans", "just-now") and None or there(*a)):
+            r = self.run_here()
+        self.assertEqual((r["plans"], plan.exists(), r["errors"]), (0, True, []))
 
     def test_a_plan_whose_chat_stays_stays_though_no_status_noted_it(self):
         # (a status notes the chats of the newest plans alone: an older one's chat is found by its transcript)
@@ -603,7 +703,7 @@ class OpenTests(Home):
 
     def test_what_is_open_or_was_opened_lately_stays(self):
         paths = {c: self.chat(c, 40) for c in (A, B, S, K, Q, L, D)}
-        self.opened({A: 5, B: 35, "lab|" + L: 1})
+        self.opened({A: 5, B: 35, "lab|" + L: 35})
         self.open_now(S, days=60)                                            # (asleep for long, and still open)
         self.open_now(K, days=3, pid=ENDED, was={Q: 10, D: 50, "acp:pi-acp|x": 1})   # (open as its process ended)
         self.open_now(L, days=35, pid=ENDED + 1)
@@ -612,7 +712,20 @@ class OpenTests(Home):
         r = self.run_here()
         self.assertEqual({c for c, p in paths.items() if p.exists()}, {A, S, K, Q})
         self.assertEqual((seen["chats"], r["chats"], r["keptChats"]), (3, 3, 4))
-        self.assertEqual(td.opened_on(self.cache, "lab"), {L: int((self.now - DAY) * 1000)})
+        self.assertEqual(td.opened_on(self.cache, "lab"), {L: int((self.now - 35 * DAY) * 1000)})
+
+    def test_a_chat_is_the_same_whichever_machine_its_kept_for(self):
+        """(a container or a host may have this computer's chats, and this one a host's)"""
+        import remote
+        paths = [self.chat(c, 40) for c in (A, B, S)]
+        td.change_stars(self.cache, "chats", A, "lab")
+        self.opened({"docker:web|" + B: 3})
+        self.talpy()
+        self.assertEqual((self.run_here()["chats"], [p.exists() for p in paths]), (1, [True, True, False]))
+        with mock.patch.object(remote, "host_answer", return_value={"ok": True}) as asked:
+            cleanup.on_host("box", self.cache, "talpy", 30)
+        args = asked.call_args[0][1]
+        self.assertEqual((args[args.index("--keep-chats") + 1], list(json.loads(args[-1])["opened"])), (A, [B]))
 
     def test_one_opened_while_it_goes_stays(self):
         paths = [self.chat(c, 40) for c in (A, B, S)]
@@ -644,6 +757,93 @@ class OpenTests(Home):
             self.assertIn(str(path), r["errors"][0])
             path.chmod(0o755) if spoil is None else path.unlink()
         self.assertEqual(self.run_here()["chats"], 1)
+
+
+    def test_a_note_an_ended_process_couldnt_write_counts_as_long_as_what_it_had_open(self):
+        old, note = self.chat(A, 80), td.state_dir(self.cache) / td.OPEN_CHATS / ("%d-ab.json" % ENDED)
+        note.parent.mkdir(parents=True)
+        note.write_text("")
+        self.talpy()
+        for days, pid, goes in ((20, ENDED, False), (40, os.getpid(), False), (40, ENDED, True)):
+            note = note.rename(note.with_name("%d-ab.json" % pid)) or note.with_name("%d-ab.json" % pid)
+            aged(note, days, self.now)
+            self.assertEqual((self.run_here()["ok"], old.exists()), (goes, not goes), (days, pid))
+
+
+class OneGuardTests(unittest.TestCase):
+    def test_nothing_goes_beside_the_guard(self):
+        """Whatever deletes a chat, or what's a chat's, is Guard.delete, which asks right before whether it may go. A new
+        way to delete belongs there too, not in this list."""
+        import ast
+        words = {"remove", "unlink", "rmtree", "rmdir", "removedirs", "move_to_trash", "by_command", "rename", "replace", "truncate", "move"}
+        found = set()
+
+        def look(name, node, where):
+            for child in ast.iter_child_nodes(node):
+                inside = where + [child.name] if isinstance(child, (ast.FunctionDef, ast.ClassDef)) else where
+                called = child.func if isinstance(child, ast.Call) else None
+                of = getattr(called, "value", None)
+                word = getattr(called, "attr", None) or getattr(called, "id", None)
+                whose = getattr(of, "id", "")
+                if word in words and not (word == "replace" and whose != "os") or word == "delete" and whose != "guard" \
+                        or word in ("run", "Popen", "call", "system") and whose in ("subprocess", "os"):
+                    found.add((name, ".".join(inside), word))
+                look(name, child, inside)
+        for name in ("cleanup.py", "stores.py"):
+            look(name, ast.parse((CODE / name).read_text()), [])
+        self.assertEqual(found, {
+            ("cleanup.py", "Guard.delete", "remove"), ("cleanup.py", "Guard.delete", "by_command"), ("cleanup.py", "Guard.delete", "move_to_trash"),
+            ("cleanup.py", "Guard.delete", "unlink"), ("cleanup.py", "remove", "rmtree"), ("cleanup.py", "remove", "unlink"),
+            ("stores.py", "by_command", "run"),
+            # (a folder that's empty; settings files Talpy Den made; its own setting; its notes, a computer's that's a year old too)
+            ("cleanup.py", "sweep_chats", "rmdir"), ("cleanup.py", "sweep_shared", "rmdir"), ("cleanup.py", "put_back", "unlink"),
+            ("cleanup.py", "let_gemini_clean", "unlink"), ("cleanup.py", "limit_apart", "replace"), ("cleanup.py", "save_gemini", "unlink"),
+            ("cleanup.py", "place", "unlink"),
+            # (what runs, and Codex's version)
+            ("stores.py", "processes", "run"), ("stores.py", "codex_problem", "run")})
+
+
+class LongestTests(Home):
+    """A daily run on a machine goes by the longest choice for it: the asking computer's, its own, another computer's."""
+
+    def daily(self, days=30, **more):
+        r = cleanup.place(self.home, self.cache, td.discover_profiles(self.home), "talpy", days, (), (), self.now, **more)
+        return r["chats"], r.get("longer")
+
+    def note(self, days, every=True):
+        td.note_kept(self.cache, json.dumps({"by": "a" * 32, "at": int(time.time() * 1000), "chats": [], "plans": [], "days": days, "every": every}))
+
+    def test_whose_choice_counts(self):
+        self.chat(A, 40)
+        self.talpy(90)                                             # (this machine's own, for Claude's chats alone)
+        there, all_of_them = {"days": 90, "by": "there"}, {"days": cleanup.FOREVER, "by": "another"}
+        self.assertEqual(self.daily(), (0, there))
+        self.assertEqual(self.daily(dry=True), (1, None))          # (what a choice of 30 days would do here)
+        guard = lambda: cleanup.Guard(self.home, self.cache, 30, self.now, daily=True, every=True)  # noqa: E731
+        self.assertEqual(cleanup.others(guard()).get("longer"), None)
+        self.note(cleanup.FOREVER)
+        self.assertEqual([self.daily(), self.daily(dry=True)], [(0, all_of_them)] * 2)
+        self.assertEqual(cleanup.others(guard())["longer"], all_of_them)
+        self.note(cleanup.FOREVER, every=False)
+        self.assertEqual((self.daily()[1], cleanup.others(guard()).get("longer")), (all_of_them, None))
+        self.note(7)
+        self.assertEqual(self.daily(), (0, there))
+        self.assertEqual(self.daily(once=True), (1, None))         # (Delete Old Chats... goes by its question)
+
+    def test_what_a_note_says_of_the_choice(self):
+        import remote
+        self.assertEqual(remote.cleanup_note("lab"), "")
+        self.talpy(cleanup.FOREVER)
+        note = json.loads(remote.cleanup_note("lab"))              # (nothing starred: the choice alone is worth a note)
+        self.assertEqual((note["days"], note["every"]), (cleanup.FOREVER, False))
+        remote.cleanup_noted("lab", json.dumps(note))
+        self.assertEqual(remote.note_for("lab"), ("", True))
+        self.talpy(30)
+        self.assertEqual(json.loads(remote.cleanup_note("lab"))["days"], 30)
+        cleanup.set_mode(self.home, self.cache, (), "claude", start=False)
+        self.assertEqual(json.loads(remote.cleanup_note("lab"))["days"], 0)
+        cleanup.setting_path(self.cache).write_text("{")
+        self.assertEqual(remote.cleanup_note("lab"), "", "nor one that says nothing's chosen")
 
 
 class OlderCopyTests(Home):
@@ -771,6 +971,9 @@ class DueTests(Home):
                          [(False, False)] * 2 + [(True, True)] * 2)
         later += 20 * DAY    # (used once a week: at the next time)
         self.assertEqual([due(later), due(later + 7 * DAY), due(later + 14 * DAY)], [(False, False), (True, True), (False, False)])
+        # (a limit of a few days: a clock ahead by less makes a chat used the day before old)
+        self.assertEqual([td.cleanup_waits(now + ran * DAY, now, 0, 0, days) for ran, days in ((2.4, 30), (2.9, 3), (1.1, 3), (2.4, 2), (1.1, 2), (1.1, 1))],
+                         [False, True, False, True, False, True])
         # one chosen while the clock was ahead isn't due at each check once it's right again
         cleanup.change_setting(self.cache, lambda s: s.update(days=31))
         data = json.loads((state / "cleanup.json").read_text())
@@ -895,7 +1098,7 @@ class HostsTests(Home):
         with mock.patch.object(remote, "host_answer", return_value={"ok": True}) as asked:
             cleanup.on_host("lab", self.cache, "talpy", 21)
         host, args = asked.call_args[0][:2]
-        self.assertEqual((host, args[:-3]), ("lab", ["--place", "21", "--keep-chats", A, "--keep-plans", "my-plan", "--cleanup-note"]))
+        self.assertEqual((host, args[:-3]), ("lab", ["--place", "21", "--keep-chats", A + "," + B, "--keep-plans", "my-plan", "--cleanup-note"]))
         note = json.loads(args[-3])   # (what stays there for the other computers' runs)
         self.assertEqual((note["chats"], note["plans"]), ([A], ["my-plan"]))
         self.assertEqual((args[-2], json.loads(args[-1])["opened"]), ("--asker", {}))
@@ -991,6 +1194,12 @@ from test_remote import FakeSSH  # noqa: E402  (a stand-in ssh: runs the command
 class OverSSHTests(FakeSSH):
     """cleanup.py on a host: on python3's stdin there, after talpy_den.py and accounts.py."""
 
+    def setUp(self):
+        super().setUp()
+        there = dated_there()
+        there.start()
+        self.addCleanup(there.stop)
+
     def test_a_hosts_old_chats_go_its_starred_ones_stay_and_claudes_comes_back(self):
         now = time.time()
         folder = self.fake_home / ".claude/projects/-p"
@@ -1047,13 +1256,20 @@ class OverSSHTests(FakeSSH):
         td.change_stars(here, "chats", S, "lab", on=False)
         self.assertTrue(remote.status("lab", tokens=False)["ok"])
         self.assertEqual(said(), [])
-        # opened from here lately: noted there once a day at most, and it stays for the other computer's run as well
+        # opened from here lately: noted there once an hour at most, and it stays for the other computer's run as well
         state = td.state_dir(here)
-        for back in (2, 1.5, 0.2):
+        for back in (2, 1.98, 0.2):
             td.write_json_atomic(state / td.OPENED, {"chats": {"lab|" + S: int((now - back * DAY) * 1000)}})
             with mock.patch.object(remote, "with_texts", wraps=remote.with_texts) as sent:
                 self.assertTrue(remote.status("lab", tokens=False)["ok"])
-            self.assertEqual("--cleanup-note" in sent.call_args[0][1], back != 1.5, back)
+            self.assertEqual("--cleanup-note" in sent.call_args[0][1], back != 1.98, back)
+        # the host's notes are cleared (a container made anew): the check that finds out has the next one send it again
+        for note, there in ((False, False), (True, True), (False, True)):
+            if not note and not there:
+                (notes / said()[0]).unlink()
+            with mock.patch.object(remote, "with_texts", wraps=remote.with_texts) as sent:
+                self.assertTrue(remote.status("lab", tokens=False)["ok"])
+            self.assertEqual(("--cleanup-note" in sent.call_args[0][1], bool(said())), (note, there))
         os.environ["XDG_CACHE_HOME"] = str(Path(self.tmp.name) / "other-computer/.cache")
         r = cleanup.on_host("lab", td.cache_dir(Path.home()), "talpy", 30)
         self.assertEqual((r["ok"], r["chats"], first.exists()), (True, 0, True), r)

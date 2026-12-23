@@ -20,10 +20,15 @@ export interface CleanupOverride { path: string; days: number }
 // A run of the other agents' chats on a machine (agents/acp/deleteChats.ts): what it deleted of each. stay: how many old
 // ones stayed, by why (cleanup.py --free); problem: why none of it, or the rest, was deleted
 export interface AgentRun { agent: string; name: string; chats: number; bytes: number; stay?: Record<string, number>; problem?: string }
-export interface AgentsRun { ok: boolean; at?: number; message?: string; agents: AgentRun[] }
+export interface AgentsRun { ok: boolean; at?: number; message?: string; agents: AgentRun[]; longer?: LongerChoice }
+
+// The daily run on a machine goes by the longest choice for it: whose, where that isn't this computer's: the machine's own
+// ("there"), or that of another computer that shows it
+export interface LongerChoice { days: number; by: "there" | "another" }
 
 // A machine's last run
 export interface CleanupRun extends CleanupCounts {
+  longer?: LongerChoice;
   ok?: boolean;
   at?: number;
   mode?: "claude" | "talpy";
@@ -32,7 +37,8 @@ export interface CleanupRun extends CleanupCounts {
 }
 
 // What an agent has stored on a machine; account: Claude's (a row each); keeps: why Talpy Den doesn't delete its chats;
-// database: its chats are in one file (bytes: that file's); unread: why its chats can't be counted
+// database: its chats are in one file (bytes: that file's); unread: why its chats can't be counted; undated: how many of
+// them stay as it isn't known when they were last used
 export interface StoredRow {
   agent: string;
   name?: string;
@@ -43,11 +49,12 @@ export interface StoredRow {
   keeps?: string;
   database?: boolean;
   unread?: string;
+  undated?: number;
   cleans?: number; // (the days after which the agent still deletes chats by itself, though the choice is Talpy Den's to carry out)
 }
 // What a run would delete there of what hasn't been used for days, every agent's counted in; by: how many of each agent's;
 // worktrees: how many of them Mistral Vibe made a worktree for
-export interface StoredUnused extends CleanupCounts { days: number; by?: { name: string; chats: number }[]; worktrees?: number }
+export interface StoredUnused extends CleanupCounts { days: number; by?: { name: string; chats: number }[]; worktrees?: number; longer?: LongerChoice }
 
 // ---------------------------------------------------------------- the setting
 
@@ -115,6 +122,12 @@ export function overridesNote(list: readonly CleanupOverride[] | undefined): str
     : "";
 }
 
+// (place: "this computer", or a host's name)
+export function longerText(longer: LongerChoice, place: string): string {
+  return `Chats on ${place} are kept ${longer.days >= FOREVER_DAYS ? "until you delete them" : `for ${daysText(longer.days)}`}, as ` +
+    `${longer.by === "there" ? "its own Old chats setting" : "the Old chats setting on another computer"} says.`;
+}
+
 // How many of each agent's: "3 Claude Code, 5 Codex"; one agent alone, or none told: ""
 export function byAgentText(by: StoredUnused["by"]): string {
   const list = (by ?? []).filter((a) => a.chats);
@@ -157,6 +170,7 @@ export function keepsNotes(rows: readonly StoredRow[]): string[] {
   return [...rows.flatMap((r) => (r.unread ? [`${r.name || r.agent}: The chats can't be read (${r.unread}).`] : [])),
     ...rows.flatMap((r) => (r.cleans ? [`${r.name || r.agent} still deletes chats that haven't been used for ${daysText(r.cleans)}: Talpy Den couldn't change its settings. ` +
       "To keep them, set general.sessionRetention.enabled to false there."] : [])),
+    ...rows.flatMap((r) => (r.undated && !r.keeps ? [`${r.name || r.agent}: ${n(r.undated, "chat is", "chats are")} kept because Talpy Den couldn't read when ${r.undated === 1 ? "it was" : "they were"} last used.`] : [])),
     ...[...why].map(([reason, names]) => `${listText(names)}: ${reason}`),
     ...(kept.length ? [`${listText(kept)}: All chats are in one database. Deleting some makes room for new ones, but the file stays as large.`] : [])];
 }
@@ -204,15 +218,16 @@ export function bothRuns(run: CleanupCounts | null | undefined, agents: AgentsRu
   return { ...run, chats: (run?.chats ?? 0) + more.reduce((t, a) => t + a.chats, 0), bytes: (run?.bytes ?? 0) + more.reduce((t, a) => t + a.bytes, 0) };
 }
 
-// What a machine's last run did: "Last cleanup 5 Nov 14:02: deleted 3 chats (412.0 MB)."; one that failed, why
-export function runText(run: CleanupRun | null | undefined, when: (ms: number) => string, agents?: AgentsRun | null): string {
+// What a machine's (place: longerText's) last run did: "Last cleanup 5 Nov 14:02: deleted 3 chats (412.0 MB)."; one that
+// failed, why
+export function runText(run: CleanupRun | null | undefined, when: (ms: number) => string, agents?: AgentsRun | null, place = "this computer"): string {
   const at = Math.max(run?.at ?? 0, agents?.at ?? 0);
   if (!at) return "";
   const failed = run?.at && !run.ok ? (run.errors?.length ? run.errors.join("; ") : run.message || "no reason given") : agents?.at && !agents.ok ? agents.message || "no reason given" : "";
   if (failed) return `The last cleanup (${when(at)}) didn't finish: ${failed.replace(/\.$/, "")}.`;
   if (run?.mode !== "talpy" && !agents?.at) return "";
-  const both = bothRuns(run?.mode === "talpy" ? run : null, agents);
-  return [`Last cleanup ${when(at)}: ${cleanupText(both, true) || "nothing to delete"}.`, stayedText(agents)].filter((x) => x).join(" ");
+  const both = bothRuns(run?.mode === "talpy" ? run : null, agents), longer = run?.longer ?? agents?.longer;
+  return [`Last cleanup ${when(at)}: ${cleanupText(both, true) || "nothing to delete"}.`, longer ? longerText(longer, place) : "", stayedText(agents)].filter((x) => x).join(" ");
 }
 
 // An agent's name in the table, as New Chat's list names it: "Claude (work)"; one account alone: "Claude"

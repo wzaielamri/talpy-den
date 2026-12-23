@@ -27,7 +27,7 @@ import type { HostServices } from "./host";
 import { readable, UNREADABLE } from "./hostAnswer";
 import type { ClientKind } from "./protocol/hello";
 import type { EditorPort } from "./ports";
-import { cacheDir, type Settings, settingsOf } from "./settings";
+import { cacheDir, type Settings, settingsOf, stateDir } from "./settings";
 import { HostWatch, watchName, type WatchAnswer } from "./agents/claudeCode/hostWatch";
 import { LiveWatch } from "./agents/claudeCode/live";
 import type { Notifier } from "./notify";
@@ -2044,7 +2044,7 @@ export class Dashboard implements Disposable {
     if (!this.loadedRows()) return null;
     const { ChatDeleter: Deleter } = agentsDelete();
     return (this.deleter = new Deleter({
-      cleanup: (args, ms) => this.backend.cleanup(args, ms), agents: () => make?.(), agentsIfMade: () => this.acpPeek?.(),
+      cleanup: (args, ms) => this.backend.cleanup(args, ms), state: stateDir(process.env), agents: () => make?.(), agentsIfMade: () => this.acpPeek?.(),
       launch: (machine, agent, sessionId) => this.agentLaunch(machine, agent, sessionId),
       added: () => Object.entries(this.settings.agents()).flatMap(([id, on]) => (on === true ? [acpId(id)] : [])),
       open: (machine) => [...new Set([...Dashboard.openOn(machine), ...(this.acpPeek?.()?.openThere(machine) ?? [])])],

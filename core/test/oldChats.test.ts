@@ -17,17 +17,17 @@ const settle = () => new Promise((r) => setTimeout(r, 5));
 
 // The window's session over a cleanup.py that answers by its first argument; asked: every call; old: what a run of the
 // other agents' chats does (none: nothing there), ran: each one asked for
-function world(answers: Record<string, (args: string[]) => Record<string, unknown> | null>, old?: (machine: string, days: number) => AgentsRun) {
+function world(answers: Record<string, (args: string[]) => Record<string, unknown> | null>, old?: (machine: string, days: number) => AgentsRun, open: string[] = []) {
   const host = new FakeHost();
   host.setFocused(true);
   host.environment.variables = {};
   const asked: string[][] = [];
   const backend = { cleanup: async (args: string[]) => (asked.push(args), answers[args[0]]?.(args) ?? null) };
-  const ran: [string, number][] = [], by: number[] = []; // (by: the choice each went by)
-  const deleter = { old: async (machine: string, days: number, choice: number) => (ran.push([machine, days]), by.push(choice), old?.(machine, days) ?? { ok: true, agents: [] }) };
-  const chats = new OldChats({ host, backend, settings: settingsOf(host), demo: () => false, deleter: () => deleter,
+  const ran: [string, number][] = [], by: number[] = [], daily: boolean[] = []; // (by: the choice each went by)
+  const deleter = { old: async (machine: string, days: number, choice: number, d = false) => (ran.push([machine, days]), by.push(choice), daily.push(d), old?.(machine, days) ?? { ok: true, agents: [] }) };
+  const chats = new OldChats({ host, backend, settings: settingsOf(host), demo: () => false, open: (m) => (m === "lab" ? open : []), deleter: () => deleter,
     on: () => [{ host: null, label: "This computer", container: false }, { host: "lab", label: "lab", container: false }] });
-  return { host, asked, backend, chats, ran, by };
+  return { host, asked, backend, chats, ran, by, daily };
 }
 
 test("the setting's choices and cleanup.py's, both ways, an older version's too", () => {
@@ -62,6 +62,11 @@ test("the last cleanup: what it deleted, or why it didn't finish", () => {
   assert.equal(runText({ ok: true, at: 1, mode: "talpy", chats: 1, bytes: 2048 }, when, others),
     "Last cleanup t3: deleted 3 chats (4 KB). 1 Codex chat stayed: Codex didn't delete it. 2 goose chats stayed: goose was running, and may have had them open.");
   assert.equal(runText(null, when, { ...others, ok: false, message: "the stars can't be read" }), "The last cleanup (t3) didn't finish: the stars can't be read.");
+  // (a machine's chats that stay by a longer choice than this computer's: whose it is)
+  assert.equal(runText({ ok: true, at: 1, mode: "talpy", longer: { days: 3649, by: "there" } }, when, null, "lab"),
+    "Last cleanup t1: nothing to delete. Chats on lab are kept until you delete them, as its own Old chats setting says.");
+  assert.equal(runText(null, when, { ok: true, at: 1, agents: [], longer: { days: 365, by: "another" } }),
+    "Last cleanup t1: nothing to delete. Chats on this computer are kept for 1 year, as the Old chats setting on another computer says.");
 });
 
 test("the table: agents by name, an account named where there are several", () => {
@@ -75,6 +80,8 @@ test("the table: agents by name, an account named where there are several", () =
     "Codex: The chats can't be read (locked).",
     "Gemini CLI still deletes chats that haven't been used for 30 days: Talpy Den couldn't change its settings. To keep them, set general.sessionRetention.enabled to false there.",
     "goose: All chats are in one database. Deleting some makes room for new ones, but the file stays as large."]);
+  assert.deepEqual([1, 2].flatMap((undated) => keepsNotes([{ ...rows[3], keeps: undefined, undated }])), [
+    "Codex: 1 chat is kept because Talpy Den couldn't read when it was last used.", "Codex: 2 chats are kept because Talpy Den couldn't read when they were last used."]);
 });
 
 // What cleanup.py says of a chat that stays, and the agents it counts, are the words' here too
@@ -92,16 +99,18 @@ const STORED = {
          { agent: "goose", name: "goose", chats: 4, bytes: 4, cant: "ask", database: true }],
 };
 
+const LONGER = { ...STORED, unused: [{ ...STORED.unused[0], longer: { days: 365, by: "another" } }] };
+
 test("a limit is asked first with what it deletes of each agent's; not confirmed, the setting is put back", async () => {
   let kept: Record<string, unknown> = { ok: true, mode: "claude", days: 30 };
-  const w = world({ "--setting": () => kept, "--status": () => ({ ok: true, preview: { chats: 5, bytes: 1048576 } }), "--stored": () => STORED,
+  const w = world({ "--setting": () => kept, "--status": () => ({ ok: true, preview: { chats: 5, bytes: 1048576 } }), "--stored": (a) => (a.includes("--daily") ? LONGER : STORED),
     "--set": (a) => (kept = { ok: true, mode: a[1], days: Number(a[2]), every: a.includes("--every") }), "--others-due": () => ({ ok: true, due: ["", "lab"], days: 90 }) });
   w.host.values.set("oldChats", "90");
   w.host.answer.message = () => undefined;
   w.chats.changed(["oldChats"]);
   await settle();
   assert.equal(w.host.recorded.messages[0].text, "Delete chats that haven't been used for 90 days?");
-  assert.match(w.host.recorded.messages[0].options!.detail!, /^On this computer, this deletes 7 chats \(2\.0 MB\) now: Claude Code 5, Codex 2\. .* for every agent, .* Deleted chats can't be restored\. Starred, open and queued chats are kept\.$/);
+  assert.match(w.host.recorded.messages[0].options!.detail!, /^On this computer, this deletes 7 chats \(2\.0 MB\) now: Claude Code 5, Codex 2\. .* for every agent, .* Deleted chats can't be restored\. Starred, open and queued chats are kept\. Chats on this computer are kept for 1 year, as the Old chats setting on another computer says\.$/);
   assert.equal(w.host.values.get("oldChats"), "notSet");
   assert.ok(!w.asked.some((a) => a[0] === "--set"));
 
@@ -110,7 +119,7 @@ test("a limit is asked first with what it deletes of each agent's; not confirmed
   w.chats.changed(["oldChats"]);
   await settle();
   assert.deepEqual([kept.mode, kept.days, kept.every], ["talpy", 90, true]);
-  assert.deepEqual(w.ran, [["", 90], ["lab", 90]], "the other agents' go at once too, on each machine where it's due");
+  assert.deepEqual([w.ran, w.daily], [[["", 90], ["lab", 90]], [true, true]], "the other agents' go at once too, on each machine where it's due");
   assert.deepEqual(w.asked.filter((a) => a[0] === "--others-due" || a[0] === "--others-ran").map((a) => [a[0], ...a.slice(2)]), [["--others-due", "lab"], ["--others-ran"], ["--others-ran", "--host", "lab"]]);
   // (Keep all, and a longer limit, delete nothing sooner: not asked)
   const before = w.host.recorded.messages.filter((m) => m.options?.modal).length;
@@ -238,9 +247,10 @@ test("the page's asks are checked, and only a machine shown is read or cleaned",
     assert.equal(storedAsk({ type: "storedChats", ...bad }), null, JSON.stringify(bad));
   let left = 5;
   const w = world({
-    "--stored": () => ({ ok: true, rows: [{ agent: "claude", account: "work", chats: left, bytes: 9 }, { x: 1 }], unused: [{ days: 90, chats: left }] }),
+    "--stored": () => ({ ok: true, rows: [{ agent: "claude", account: "work", chats: left, bytes: 9, undated: 2 }, { x: 1 }], unused: [{ days: 90, chats: left }],
+      others: { ok: true, at: 5, agents: [], longer: { days: 365, by: "there" } } }),
     "--delete": () => ((left = 0), { ok: true, chats: 5, bytes: 1048576 }), "--setting": () => ({ ok: true, mode: "claude", days: 30, at: 7 }),
-  }, () => ({ ok: true, agents: [{ agent: "codex-acp", name: "Codex", chats: 2, bytes: 1048576, stay: { refused: 1 } }] }));
+  }, () => ({ ok: true, agents: [{ agent: "codex-acp", name: "Codex", chats: 2, bytes: 1048576, stay: { refused: 1 } }] }), ["a", "b"]);
   const told: StoredTold[] = [];
   const hear = (ask: unknown) => w.chats.hear(storedAsk(ask)!, (m) => told.push(m));
   await hear({ type: "storedChats", act: "load", host: "gone" });
@@ -248,13 +258,14 @@ test("the page's asks are checked, and only a machine shown is read or cleaned",
   await hear({ type: "storedChats", act: "load", host: "lab" });
   assert.deepEqual(w.asked[0], ["--stored", "--days", "30,90,365", "--host", "lab"]);
   assert.deepEqual([told[1].reading, told[1].rows, told[2].reading, told[2].rows?.length], [true, null, false, 1]);
+  assert.deepEqual([told[2].rows![0].undated, told[2].others!.longer], [2, { days: 365, by: "there" }]);
   await hear({ type: "storedChats", act: "delete", host: "lab", days: 90 }); // (not confirmed)
   assert.equal(w.asked.length, 1);
   w.host.answer.message = () => "Delete";
   await hear({ type: "storedChats", act: "delete", host: "lab", days: 90 });
   assert.match(w.host.recorded.messages[0].options!.detail!, /^On lab, this deletes 5 chats/);
-  assert.deepEqual(w.asked[2], ["--delete", "90", "--choice", "7", "--host", "lab"]);
-  assert.deepEqual([w.ran, w.by, w.asked[3][0], w.asked[3].slice(2)], [[["lab", 90]], [7], "--others-ran", ["--host", "lab"]]);
+  assert.deepEqual(w.asked[2], ["--delete", "90", "--choice", "7", "--open", "a,b", "--host", "lab"]);
+  assert.deepEqual([w.ran, w.by, w.daily, w.asked[3][0], w.asked[3].slice(2)], [[["lab", 90]], [7], [false], "--others-ran", ["--host", "lab"]]);
   assert.equal(w.host.recorded.messages.at(-1)!.text, "Deleted 7 chats (2.0 MB). 1 Codex chat stayed: Codex didn't delete it.");
   assert.deepEqual([told.at(-2)!.busy, told.at(-1)!.busy, told.at(-1)!.rows![0].chats], [true, false, 0]);
   // (what cleanup.py says, without its exception's name)

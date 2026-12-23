@@ -3,7 +3,7 @@
 // (test/support/fakeAcpAgent.ts); cleanup.py is a stand-in that knows a few chats: its own tests are Python's.
 
 import * as assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -13,6 +13,7 @@ import { AcpHost } from "../src/agents/acp/host";
 import { chatIdOf } from "../src/agents/acp/ids";
 import { HERE } from "../src/agents/acp/machine";
 import type { FakeScenario } from "./support/fakeAcpAgent";
+import { repoPath } from "./support/repo";
 
 const FAKE = join(__dirname, "fake-acp-agent.js");
 const root = mkdtempSync(join(tmpdir(), "talpy-den-delete-chats-"));
@@ -31,11 +32,15 @@ interface Old { agent: string; ids: string[]; cant?: string; unread?: string }
 
 let made = 0;
 // A machine with old chats; why: those cleanup.py wouldn't have deleted; keeps: the ids
-// the agent says it deleted, and didn't; stops: why cleanup.py stops at its second call of a kind
+// the agent says it deleted, and didn't; stops: why cleanup.py stops at its second call of a kind (not at a last look,
+// which has no --days). keep: writes one of the files that say what's kept
 function world(old: Old[], o: { why?: Record<string, string>; scenario?: Partial<FakeScenario>; added?: AcpAgentId[]; keeps?: string[]; stops?: string } = {}) {
-  const dir = join(root, String(++made));
-  mkdirSync(dir);
-  const host = new AcpHost({ env: { PATH: process.env.PATH ?? "", HOME: root }, backendJson: async () => null, stateDir: join(dir, "state"), log: () => undefined });
+  const dir = join(root, String(++made)), state = join(dir, "state");
+  mkdirSync(state, { recursive: true });
+  const keep = (name: string) => writeFileSync(join(state, name), "{}");
+  keep("stars.json");
+  const stamp = () => Object.fromEntries(["stars.json", "keep.json"].map((n) => [n, String(statSync(join(state, n), { bigint: true, throwIfNoEntry: false })?.mtimeNs ?? "")]));
+  const host = new AcpHost({ env: { PATH: process.env.PATH ?? "", HOME: root }, backendJson: async () => null, stateDir: state, log: () => undefined });
   hosts.push(host);
   const record = join(dir, "record.jsonl"), scenario = join(dir, "scenario.json");
   writeFileSync(scenario, JSON.stringify({ record, delete: "", close: true, turns: [[{ say: "Hi" }, { untilFile: join(dir, "go") }]], ...o.scenario }));
@@ -49,13 +54,13 @@ function world(old: Old[], o: { why?: Record<string, string>; scenario?: Partial
     calls.push(args);
     if (args[0] === "--others")
       return { ok: true, agents: old.map((a) => ({ agent: a.agent, name: a.agent === "qwen-code" ? "Qwen Code" : a.agent, chats: a.ids.length, bytes: 10 * a.ids.length, cant: a.cant, unread: a.unread, ids: a.ids.map((id) => [id, "/work"]) })) };
-    if (o.stops && calls.filter((c) => c[0] === args[0]).length > 1) return { ok: false, message: `OSError: ${o.stops}` };
+    if (o.stops && args.includes("--days") && calls.filter((c) => c[0] === args[0]).length > 1) return { ok: false, message: `OSError: ${o.stops}` };
     const opened = valueOf(args, "--open").split(",");
     const whyOf = (id: string) => (opened.includes(id) ? "open" : why[id]);
     if (args[0] === "--free") {
       const ids = valueOf(args, "--chats").split(","), there = ids.filter((id) => !isGone(id));
       return { ok: true, gone: ids.filter(isGone), free: there.filter((id) => !whyOf(id)), why: Object.fromEntries(there.filter(whyOf).map((id) => [id, whyOf(id)])),
-               bytes: Object.fromEntries(there.map((id) => [id, 10])) };
+               bytes: Object.fromEntries(there.map((id) => [id, 10])), stamp: stamp() };
     }
     const ids = args.includes("--chats") ? valueOf(args, "--chats").split(",") : old.find((a) => a.agent === args[1])!.ids.map(chatIdOf);
     const left = ids.filter((id) => !isGone(id)), going = left.filter((id) => !whyOf(id)).slice(0, 2);
@@ -64,7 +69,7 @@ function world(old: Old[], o: { why?: Record<string, string>; scenario?: Partial
              more: left.some((id) => !whyOf(id) && !filesGone.has(id)) };
   };
   const deleter = new ChatDeleter({
-    cleanup, agents: () => host, agentsIfMade: () => host, launch: async () => launch, added: () => o.added ?? [QWEN], open: () => [...open, ...host.openThere("")],
+    cleanup, state, agents: () => host, agentsIfMade: () => host, launch: async () => launch, added: () => o.added ?? [QWEN], open: () => [...open, ...host.openThere("")],
     chatOf: (_machine, _agent, chatId) => old.flatMap((a) => a.ids).filter((id) => chatIdOf(id) === chatId).map((sessionId) => ({ sessionId, cwd: "/work", title: "", lastAt: 0 }))[0] ?? null,
     forget: (_machine, store, ids) => void forgotten.push(...ids.map((id) => `${store} ${id}`)),
   });
@@ -74,7 +79,7 @@ function world(old: Old[], o: { why?: Record<string, string>; scenario?: Partial
     if (text) await until(() => host.chat(r.key)?.state.state === "working");
     return host.chat(r.key)!;
   };
-  return { host, deleter, calls, why, forgotten, open, asked, start, launch };
+  return { host, deleter, calls, why, forgotten, open, asked, start, launch, keep };
 }
 
 test("old chats their agent deletes: asked one by one with their folder, counted and forgotten once their store has them no more", async () => {
@@ -84,6 +89,12 @@ test("old chats their agent deletes: asked one by one with their folder, counted
   assert.deepEqual(w.asked(), ["a", "c", "d"].map((id) => ({ id, cwd: "/work" })), "a starred one isn't asked for");
   assert.deepEqual(w.forgotten, [`qwen-code ${chatIdOf("a")}`, `qwen-code ${chatIdOf("d")}`]);
   assert.deepEqual([...new Set(w.calls.map((c) => valueOf(c, "--choice")))], ["7"], "each goes by the choice the run began with");
+  assert.ok(!w.calls.some((c) => c.includes("--daily")));
+  // (the daily run says so with each, and tells whose longer choice it went by)
+  const daily = world([{ agent: "qwen-code", ids: ["a"] }, { agent: "gemini", ids: ["g"] }]), cleanup = daily.deleter["p"].cleanup;
+  daily.deleter["p"].cleanup = async (args: string[], ms: number) => ({ ...(await cleanup(args, ms)), ...(args[0] === "--others" ? { longer: { days: 365, by: "there" } } : {}) });
+  assert.deepEqual((await daily.deleter.old("", 90, 7, true)).longer, { days: 365, by: "there" });
+  assert.deepEqual([daily.calls.length, daily.calls.every((c) => c.includes("--daily"))], [4, true]);
 });
 
 test("a chat open in Talpy Den stays, one opened since the last look too", async () => {
@@ -104,6 +115,47 @@ test("a look too old as the agent is ready is made again before it's asked", asy
   const run = await w.deleter.old("", 90, 7);
   assert.equal(run.agents[0].chats, 1);
   assert.deepEqual(w.calls.map((c) => c[0]), ["--others", "--free", "--free", "--free"], "looked at, again once it ran, and whether it's gone");
+});
+
+test("what's kept changed since the look: it's looked at again before the next chat is asked for", async () => {
+  const w = world([{ agent: "qwen-code", ids: ["a", "b", "c"] }]), host = w.deleter["p"].agents()!;
+  const real = host.deleteSession.bind(host);
+  host.deleteSession = async (...args: Parameters<AcpHost["deleteSession"]>) => {
+    const r = await real(...args);
+    if (w.asked().length === 1) { // (one starred, and the first file of its kind, as the first is deleted)
+      w.why[chatIdOf("b")] = "kept";
+      w.keep("keep.json");
+    }
+    return r;
+  };
+  const run = await w.deleter.old("", 90, 7);
+  assert.deepEqual([w.asked().map((a) => a.id), run.agents[0].chats, run.agents[0].stay], [["a", "c"], 2, { kept: 1 }]);
+  // (one you delete yourself too; a look that doesn't say what it went by isn't one)
+  const one = world([{ agent: "qwen-code", ids: ["a"] }]), cleanup = one.deleter["p"].cleanup;
+  one.deleter["p"].cleanup = async (args: string[], ms: number) => ({ ...(await cleanup(args, ms)), stamp: undefined });
+  assert.deepEqual([await one.deleter.one({ machine: "", agent: QWEN, chatId: chatIdOf("a") }), one.asked()], [{ ok: false, message: "Qwen Code didn't answer in time." }, []]);
+});
+
+test("a run that's stopped says what its agent deleted till then, and that's forgotten", async () => {
+  const ids = Array.from({ length: 30 }, (_, i) => `s${i}`);
+  const w = world([{ agent: "qwen-code", ids }], { stops: "The Old chats setting was changed", keeps: ["s1"] });
+  const run = await w.deleter.old("", 90, 7);
+  assert.deepEqual([run.ok, run.message, run.agents], [false, "The Old chats setting was changed", [{ agent: "qwen-code", name: "Qwen Code", chats: 24, bytes: 240, stay: { refused: 1 } }]]);
+  assert.deepEqual([w.asked().length, w.forgotten.length], [25, 24]);
+});
+
+// What says a chat may go is cleanup.py's Guard: it deletes the files' itself, and is asked right before an agent is
+// (askedOf). Another way to delete a chat goes through these, not into this list
+test("an agent is asked to delete a chat in one place", () => {
+  const found: string[] = [];
+  const look = (dir: string) => readdirSync(dir, { withFileTypes: true }).forEach((e) => {
+    if (e.isDirectory()) return look(join(dir, e.name));
+    if (e.name.endsWith(".ts"))
+      for (const m of readFileSync(join(dir, e.name), "utf8").matchAll(/\bdeleteSession\(|\bsession\.delete\b|"session\/delete"|"--delete(?:-chats)?"/g)) found.push(`${e.name} ${m[0]}`);
+  });
+  for (const part of ["core", "app", "vscode"]) look(repoPath(part, "src"));
+  assert.deepEqual(found.sort(), ['deleteChats.ts "--delete-chats"', 'deleteChats.ts "--delete-chats"', "deleteChats.ts deleteSession(",
+    "host.ts deleteSession(", "host.ts session.delete", 'oldChats.ts "--delete"']);
 });
 
 test("an agent that wasn't added isn't started; one that doesn't offer it, or whose chats can't be read, says so", async () => {

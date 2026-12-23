@@ -93,6 +93,11 @@ class SharedFixture(test_tasks.TaskFixture):
         files = self.home / ".local/share/Trash/files"
         return sorted(p.name for p in files.iterdir()) if files.is_dir() else []
 
+    def sweep(self):
+        """Talpy Den's own cleanup at 30 days, by the dates the files were given: every one was just made."""
+        with mock.patch.object(cleanup.stores, "later", lambda st: st.st_mtime):
+            return cleanup.sweep(cleanup.Guard(self.home, self.cache_root(), 30, self.now, self.profiles()))
+
 
 class MovedAccountTests(SharedFixture):
     """A chat you moved goes on with the account you moved it to."""
@@ -312,12 +317,11 @@ class CopiesApartTests(SharedFixture):
         self.assertEqual((self.home / PERSONAL / "file-history" / self.CHAT / "abc@v1").read_text(), "old text\n")
 
     def test_the_cleanup_leaves_the_folders_of_a_copy_written_anew(self):
-        import cleanup
         self.written_anew(PERSONAL, *self.said, self.entry("more", 3))
         self.chat(WORK).unlink()
         old = self.now - 90 * 86400
         os.utime(self.root / "-repos-app" / f"{self.CHAT}.jsonl", (old, old))  # (the store's: the older file, on no account now)
-        cleanup.sweep(self.home, self.cache_root(), self.profiles(), 30, [], [], self.now)
+        self.sweep()
         self.assertEqual((self.folder_of(PERSONAL) / "subagents/agent-1.jsonl").read_text(), "{}\n")
 
     def test_shared_again_after_the_other_account_lost_it(self):
@@ -1197,10 +1201,6 @@ class StillInUseTests(SharedFixture):
         self.assertTrue(sharing.delete(self.profiles(), "chat", self.CHAT, PERSONAL, self.root, self.home)["ok"])
         self.assertFalse(job.exists())
 
-    def sweep(self):
-        chats, plans = cleanup.kept_here(self.cache_root())
-        return cleanup.sweep(self.home, self.cache_root(), self.profiles(), 30, chats, plans, self.now)
-
     def test_the_cleanup_leaves_what_belongs_to_a_chat_behind_a_link(self):
         old = self.now - 60 * 86400
         write(self.home / WORK / "tasks" / self.CHAT / "1.json", "{}\n")
@@ -1239,10 +1239,6 @@ class CleanupTests(SharedFixture):
         for p in profiles:
             os.utime(self.chat(p), (self.old, self.old))
 
-    def sweep(self):
-        import cleanup
-        return cleanup.sweep(self.home, self.cache_root(), self.profiles(), 30, [], [], self.now)
-
     def test_one_just_moved_or_being_opened_stays(self):
         self.move(PERSONAL)
         self.age(WORK)
@@ -1251,8 +1247,9 @@ class CleanupTests(SharedFixture):
         with mock.patch.object(td, "starting_chats", return_value={self.CHAT: self.profiles()[:1]}):
             self.assertEqual(self.sweep().chats, 0)
         # (or since the cleanup began)
-        looks = iter([{}, {self.CHAT: self.profiles()[:1]}])
-        with mock.patch.object(td, "starting_chats", side_effect=lambda profiles: next(looks)):
+        looks = iter([{}])
+        with mock.patch.object(td, "starting_chats", side_effect=lambda profiles: next(looks, {self.CHAT: self.profiles()[:1]})), \
+                mock.patch.object(cleanup, "LOOK_AGAIN_S", -1):
             self.assertEqual(self.sweep().chats, 0)
         self.assertTrue(self.chat(WORK).exists() and self.chat(PERSONAL).exists())
         self.assertEqual(self.sweep().chats, 1)

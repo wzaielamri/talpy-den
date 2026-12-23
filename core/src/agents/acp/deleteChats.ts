@@ -2,12 +2,15 @@
 // once a day where Old chats has a limit: core/src/oldChats.ts), or one you picked (Delete This Chat… in its menu).
 // - What's there, and what may go, cleanup.py says on that machine (--others, --free): never one you starred, one that's
 //   open (in any window: openedChats.ts), at work, used or opened since, nor one whose store or whose list of what's kept
-//   can't be read. It looks again right before each: at most LOOK_MS before the agent is asked. A run goes by the choice
-//   it began with (--choice): it ends once a later one keeps chats longer.
+//   can't be read. It looks again right before each: at most LOOK_MS before the agent is asked, and what it went by is as
+//   it was (its stamp). A run goes by the choice it began with (--choice): it ends once a later one keeps chats longer.
+//   askedOf is the only place an agent is asked to delete one, and each ask is on such a word of cleanup.py's (Guard).
 // - Gemini CLI's, pi's and Codex's go there too (--delete-chats). The others' only their agent deletes (ACP's
 //   session/delete, on a process of Talpy Den's as its chats have one): one you added, started as you allowed it.
 // - An agent's yes proves nothing: a chat counts once its store no longer has it. Talpy Den's own record of it goes then.
 
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { acpId, registryIdOf, type AcpAgentId } from "../../agents";
 import { hostLabel } from "../../shared/model";
 import { type AgentRun, type AgentsRun, cantDeleteText, keepsText, saidBy, staysText, STORES, storeOf, unofferedText } from "../../shared/oldChats";
@@ -28,6 +31,7 @@ type Json = Record<string, any> | null;
 
 export interface DeleterPorts {
   cleanup(args: string[], timeoutMs: number): Promise<Json>; // (Backend.cleanup)
+  state: string; // Talpy Den's state folder (settings.ts stateDir)
   agents(): AcpHost | undefined; // the agents' host, made for it
   agentsIfMade(): AcpHost | undefined;
   launch(machine: string, agent: AcpAgentId, sessionId?: string): Promise<Launch | null>; // (Dashboard.agentLaunch)
@@ -44,10 +48,22 @@ const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is s
 const objectOf = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+const lookOf = (r: Record<string, any>): Look => ({ at: Date.now(), stamp: objectOf(r.stamp) });
+const timeOf = (file: string): string => {
+  try {
+    return String(fs.statSync(file, { bigint: true }).mtimeNs);
+  } catch {
+    return "";
+  }
+};
+
 const cantStart = (name: string, machine: string) => `Talpy Den can't start ${name} ${machine ? `on ${hostLabel(machine)}` : "here"} to delete its chats`;
 
 // A run stopped as a whole: what's kept there can't be told any more, or a later choice keeps chats longer
 class Stopped extends Error {}
+
+// A look at some chats (--free): when, and the times of what it went by ("stamp", cleanup.py's kept_stamp)
+interface Look { at: number; stamp: Record<string, unknown> }
 
 // (one run, or one chat's delete, on a machine at a time, whichever window asked)
 const running = new Map<string, Promise<unknown>>();
@@ -62,12 +78,13 @@ export class ChatDeleter {
   constructor(private readonly p: DeleterPorts) {}
 
   /** The old chats of every such agent on a machine ("": this computer) deleted, those not used for days. choice: the
-   * setting's as the run began ("at") */
-  old(machine: string, days: number, choice: number): Promise<AgentsRun> {
+   * setting's as the run began ("at"). daily: the daily run, which goes by the longest choice for that machine */
+  old(machine: string, days: number, choice: number, daily = false): Promise<AgentsRun> {
+    const by = ["--choice", String(choice), ...(daily ? ["--daily"] : [])];
     return inTurn(machine, async () => {
       const agents: AgentRun[] = [];
       try {
-        const r = await this.ask(["--others", String(days), "--choice", String(choice)], machine);
+        const r = await this.ask(["--others", String(days), ...by], machine);
         const added = new Set(this.p.added());
         for (const a of Array.isArray(r.agents) ? r.agents.map(objectOf) : []) {
           const agent = String(a.agent);
@@ -76,9 +93,9 @@ export class ChatDeleter {
           if (a.unread) run.problem = `The chats can't be read (${String(a.unread)})`;
           else if (keepsText(a.cant as string | undefined, added.has(acpId(agent)))) continue; // (the page says why)
           agents.push(run);
-          if (!run.problem) await (STORES[agent] === "agent" ? this.asked(machine, run, days, choice, a.ids) : this.there(machine, run, days, choice));
+          if (!run.problem) await (STORES[agent] === "agent" ? this.asked(machine, run, ["--days", String(days), ...by], a.ids) : this.there(machine, run, ["--days", String(days), ...by]));
         }
-        return { ok: true, agents };
+        return { ok: true, agents, ...(r.longer ? { longer: r.longer } : {}) };
       } catch (e) {
         return { ok: false, message: messageOf(e), agents };
       }
@@ -107,10 +124,10 @@ export class ChatDeleter {
   }
 
   // Deleted on the machine by cleanup.py, a part at a time
-  private async there(machine: string, run: AgentRun, days: number, choice: number): Promise<void> {
+  private async there(machine: string, run: AgentRun, by: string[]): Promise<void> {
     const left = new Set<string>();
     for (;;) {
-      const r = await this.ask(["--delete-chats", run.agent, "--days", String(days), "--choice", String(choice)], machine, { agent: acpId(run.agent), stays: left });
+      const r = await this.ask(["--delete-chats", run.agent, ...by], machine, { agent: acpId(run.agent), stays: left });
       run.chats += count(r.chats);
       run.bytes += count(r.bytes);
       this.p.forget(machine, run.agent, texts(r.gone));
@@ -126,16 +143,12 @@ export class ChatDeleter {
 
   // Deleted by the agent itself: a look at some, those that may go asked for one by one, and whether they're gone with
   // the next look
-  private async asked(machine: string, run: AgentRun, days: number, choice: number, ids: unknown): Promise<void> {
+  private async asked(machine: string, run: AgentRun, by: string[], ids: unknown): Promise<void> {
     const agent = acpId(run.agent);
     const queue = (Array.isArray(ids) ? ids : []).flatMap((x) => (Array.isArray(x) && typeof x[0] === "string" ? [{ sessionId: x[0], cwd: typeof x[1] === "string" ? x[1] : "" }] : []));
-    let sent = new Map<string, number>(); // the chats asked for since the last look, and their bytes
-    let stale = 0;
-    while (queue.length || sent.size) {
-      const batch = run.problem ? [] : queue.splice(0, BATCH).map((c) => ({ ...c, id: chatIdOf(c.sessionId) }));
-      if (!batch.length && !sent.size) return;
-      const look = await this.ask(["--free", run.agent, "--days", String(days), "--choice", String(choice), "--chats", [...sent.keys(), ...batch.map((c) => c.id)].join(",")], machine, { agent });
-      const at = Date.now(), gone = new Set(texts(look.gone)), free = new Set(texts(look.free)), why = objectOf(look.why), bytes = objectOf(look.bytes);
+    const sent = new Map<string, number>(); // the chats asked for since the last look, and their bytes
+    const went = (look: Record<string, any>): Set<string> => {
+      const gone = new Set(texts(look.gone));
       for (const [id, size] of sent) {
         if (gone.has(id)) {
           run.chats++;
@@ -143,16 +156,29 @@ export class ChatDeleter {
         } else ChatDeleter.stays(run, "refused");
       }
       this.p.forget(machine, run.agent, [...gone]);
-      sent = new Map();
+      sent.clear();
+      return gone;
+    };
+    let stale = 0;
+    while (queue.length || sent.size) {
+      const batch = run.problem ? [] : queue.splice(0, BATCH).map((c) => ({ ...c, id: chatIdOf(c.sessionId) }));
+      if (!batch.length && !sent.size) return;
+      const free = (ids: string[], more: string[] = []) => this.ask(["--free", run.agent, ...more, "--chats", ids.join(",")], machine, { agent, ...(more.length ? {} : { one: true }) });
+      const look = await free([...sent.keys(), ...batch.map((c) => c.id)], by).catch(async (e: unknown) => {
+        // (stopped: which of those asked for went is still said)
+        if (sent.size) await free([...sent.keys()]).then(went, () => undefined);
+        throw e;
+      });
+      const when = lookOf(look), gone = went(look), may = new Set(texts(look.free)), why = objectOf(look.why), bytes = objectOf(look.bytes);
       while (batch.length) {
         const c = batch[0];
-        if (!free.has(c.id)) {
+        if (!may.has(c.id)) {
           if (!gone.has(c.id)) ChatDeleter.stays(run, String(why[c.id] ?? "refused"));
           batch.shift();
           continue;
         }
         try {
-          const r = await this.askedOf(machine, agent, run.name, c.sessionId, c.cwd, at, () => !this.p.open(machine).includes(c.id));
+          const r = await this.askedOf(machine, agent, run.name, c.sessionId, c.cwd, when, () => !this.p.open(machine).includes(c.id));
           if (r === "stale") {
             if (++stale > LOOKS_MAX) throw new Error(`${run.name} didn't answer in time`);
             break; // (looked at again first)
@@ -170,15 +196,20 @@ export class ChatDeleter {
     }
   }
 
-  // The agent asked to delete a chat. "stale": the look at (when) says it may go is too old by now (its process took a
-  // while to start), so it wasn't asked
-  private async askedOf(machine: string, agent: AcpAgentId, name: string, sessionId: string, cwd: string, at: number, may: () => boolean): Promise<"asked" | "open" | "stale"> {
+  // The agent asked to delete a chat. "stale": the look that says it may go is too old by now (its process took a while to
+  // start), or what stays changed since, so it wasn't asked
+  private async askedOf(machine: string, agent: AcpAgentId, name: string, sessionId: string, cwd: string, look: Look, may: () => boolean): Promise<"asked" | "open" | "stale"> {
     const host = this.p.agents(), launch = await this.p.launch(machine, agent, sessionId);
     if (!host || !launch) throw new Error(cantStart(name, machine));
     let stale = false;
-    const r = await host.deleteSession(machineOf(machine), agent, launch, sessionId, cwd, () => !(stale = Date.now() - at > LOOK_MS) && may());
+    const r = await host.deleteSession(machineOf(machine), agent, launch, sessionId, cwd, () => !(stale = !this.holds(look)) && may());
     if (!r.ok && r.why === "unoffered") throw new Error(unofferedText(name));
     return stale ? "stale" : !r.ok && r.why === "open" ? "open" : "asked";
+  }
+
+  private holds(look: Look): boolean {
+    const kept = Object.entries(look.stamp);
+    return Date.now() - look.at <= LOOK_MS && kept.length > 0 && kept.every(([name, time]) => time === timeOf(path.join(this.p.state, name)));
   }
 
   // ---------------------------------------------------------------- one chat
@@ -220,10 +251,10 @@ export class ChatDeleter {
         return texts(r.gone).includes(chat.chatId) ? done(count(r.chats) > 0) : stays(String(objectOf(r.why)[chat.chatId] ?? "refused"));
       }
       for (let looks = 0; looks < LOOKS_MAX; looks++) {
-        const look = await this.look(chat, store), at = Date.now();
+        const look = await this.look(chat, store);
         if (look.gone) return done(looks > 0);
         if (look.why) return stays(look.why);
-        const r = await this.askedOf(chat.machine, chat.agent, name, known.sessionId, known.cwd, at, () => true);
+        const r = await this.askedOf(chat.machine, chat.agent, name, known.sessionId, known.cwd, look, () => true);
         if (r === "stale") continue;
         return r === "asked" && (await this.look(chat, store)).gone ? done() : stays(r === "open" ? "open" : "refused");
       }
@@ -231,9 +262,9 @@ export class ChatDeleter {
     }).catch((e: unknown) => ({ ok: false, message: `${messageOf(e).replace(/\.$/, "")}.` }));
   }
 
-  private async look(chat: OneChat, store: string, more: string[] = []): Promise<{ gone: boolean; why: string }> {
+  private async look(chat: OneChat, store: string, more: string[] = []): Promise<Look & { gone: boolean; why: string }> {
     const r = await this.ask(["--free", store, "--chats", chat.chatId, ...more], chat.machine, { agent: chat.agent, one: true });
-    return { gone: texts(r.gone).includes(chat.chatId), why: String(objectOf(r.why)[chat.chatId] ?? "") };
+    return { ...lookOf(r), gone: texts(r.gone).includes(chat.chatId), why: String(objectOf(r.why)[chat.chatId] ?? "") };
   }
 
   // (the agent whose store has its chats: a model server's agent's are OpenCode's)

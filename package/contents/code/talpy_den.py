@@ -13205,8 +13205,6 @@ CLEANUP_FOUND_S = 31 * CLEANUP_EVERY_S  # (such a note counts for so long: a com
 
 
 KEPT_FILES = ("stars.json", "keep.json", "queue.json", "hidden.json")  # (in the state folder: what the cleanup spares by)
-
-
 KEEP_ALL_DAYS = 3649  # (cleanup.json's days with "Keep all")
 
 
@@ -13218,11 +13216,27 @@ def cleanup_days(data):
     return days if isinstance(days, int) and not isinstance(days, bool) and 1 <= days <= KEEP_ALL_DAYS else None
 
 
+IN_USE_UNREAD = "Which chats are in use can't be told (%s can't be read). No more chats are deleted until it can"
+
+
+def read_sure(path):
+    """The JSON object of a file another program writes, None when there's none. One that's there but isn't read as one
+    (caught half written: looked at again) is an OSError: what it says isn't known then, for what deletes."""
+    for wait in (0, 0.02, 0.1):
+        time.sleep(wait)
+        data = read_json(path)
+        if isinstance(data, dict):
+            return data
+        if not os.path.lexists(str(path)):
+            return None
+    raise OSError(IN_USE_UNREAD % path)
+
+
 def kept_on(cache_root, host=""):
-    """(chat ids, plan slugs) that stay on host ("": this computer) whoever
-    cleans up, as kept on this computer: starred, keeping going, a queued
-    go-on or plan. OSError when one of KEPT_FILES is there but can't be read:
-    what stays isn't known then, and nothing may go."""
+    """(chat ids, plan slugs) that stay on host ("": this computer; None: on
+    any machine) whoever cleans up, as kept on this computer: starred, keeping
+    going, a queued go-on or plan. OSError when one of KEPT_FILES is there but
+    can't be read: what stays isn't known then, and nothing may go."""
     state = state_dir(cache_root)
     for name in KEPT_FILES:
         path = state / name
@@ -13234,11 +13248,11 @@ def kept_on(cache_root, host=""):
         if unread and os.path.lexists(path):
             raise OSError(f"What you starred, hid or keep going can't be read ({path}). No more chats are deleted until it can")
     # (and what an older version beside this one starred since: that can only keep more)
-    chats, plans = (set().union(*(starred_of(load_stars(cache_root, older), host)[kind] for older in (False, True)))
-                    for kind in STAR_KINDS)
-    chats |= {k["chat"] for k in load_keep(cache_root)["chats"] if k["host"] == host}
+    stars = [load_stars(cache_root, older) for older in (False, True)]
+    chats, plans = ({i["id"] for s in stars for i in s[kind] if host is None or i["host"] == host} for kind in STAR_KINDS)
+    chats |= {k["chat"] for k in load_keep(cache_root)["chats"] if host is None or k["host"] == host}
     for t in load_queue(cache_root):
-        if (t.get("host") or "") != host:
+        if host is not None and (t.get("host") or "") != host:
             continue
         if valid_id(t.get("chat") or ""):
             chats.add(t["chat"])
@@ -13250,23 +13264,25 @@ def kept_on(cache_root, host=""):
 
 
 # When you last had each chat in front of you, by review_key (opened.json), and the chats Talpy Chat has open, a file for
-# each process that shows some (open-chats/<pid>.json: {"pid", "start": its procStart, "at", "open": [keys], "was": {key:
-# when it was last open}}, as it opens and closes one and once an hour). core/src/openedChats.ts writes both (the app and
-# VS Code), in the state folder: a chat open there, or opened within the days kept, isn't an old one, whichever agent's.
+# each process that shows some (open-chats/<pid>-<word>.json: {"pid", "start": its procStart, "at", "open": [keys], "was":
+# {key: when it was last open}}, as it opens and closes one and once an hour; an empty one: it couldn't be written).
+# core/src/openedChats.ts writes both (the app and VS Code), in the state folder: a chat open there, or opened within the
+# days kept, isn't an old one, whichever agent's.
 OPENED = "opened.json"
 OPEN_CHATS = "open-chats"
 CLAUDE_ACP = "acp:claude-acp|"
 
 
-def opened_on(cache_root, host=""):
-    """{chat id: when it was last open in Talpy Den, ms (now: it's open)} of the chats on host ("": this computer).
-    OSError when any of it is there but can't be read: whether a chat may go isn't known then."""
+def opened_on(cache_root, host="", since=0):
+    """{chat id: when it was last open in Talpy Den, ms (now: it's open)} of the chats on host ("": this computer; None: on
+    any machine). OSError when any of it is there but can't be read: whether a chat may go isn't known then. since (s): a
+    process's note that wasn't written since says nothing that counts, read or not, once the process is gone."""
     state, now, out = state_dir(cache_root), int(time.time() * 1000), {}
 
     def add(key, at):
         if isinstance(key, str) and type(at) in (int, float):
             where, _, chat = ("", "", key) if key.startswith("acp:") or "|" not in key else key.partition("|")
-            if where == host and (AGENT_CHAT.fullmatch(chat) if chat.startswith("acp:") else valid_id(chat) and "," not in chat):
+            if host in (None, where) and (AGENT_CHAT.fullmatch(chat) if chat.startswith("acp:") else valid_id(chat) and "," not in chat):
                 for c in (chat, chat[len(CLAUDE_ACP):]) if chat.startswith(CLAUDE_ACP) else (chat,):
                     out[c] = max(int(at), out.get(c, 0))
 
@@ -13295,6 +13311,9 @@ def opened_on(cache_root, host=""):
                 continue
             if not (isinstance(data, dict) and isinstance(data.get("open"), list) and isinstance(data.get("was"), dict)
                     and type(data.get("at")) is int):
+                pid = re.match(r"\d+", path.name)
+                if (mtime(path) or 0) < since and not (pid and may_run({"pid": int(pid.group())})):
+                    continue
                 refuse(path)
             at = now if may_run({"pid": data.get("pid"), "procStart": data.get("start")}) else data["at"]
             for key in data["open"]:
@@ -13306,12 +13325,17 @@ def opened_on(cache_root, host=""):
     refuse(state / OPEN_CHATS)
 
 
+OPENED_AGAIN_MS = 3600_000  # (a chat still open: noted anew once an hour at most, here and on a host)
+
+
 # A machine that several computers show (an SSH host, a container) has one
 # note of each: what that computer keeps of the chats and plans there
 # (kept_on), so the cleanup one of them runs there spares what another
 # starred (cleanup.kept_by_all). A computer sends its note with its own
-# cleanup's run, and with a status check once it changed (--cleanup-note).
+# cleanup's run, and with a status check once it changed (--cleanup-note),
+# or once the machine has it no more (--cleanup-noted).
 # opened: the chats it had open there, and when last (opened_on).
+# days, every: how long it keeps chats (Old chats), and whether every agent's.
 KEPT_NOTES_DIR = "cleanup-kept"  # (in the state folder there)
 KEPT_NOTE_BY = re.compile(r"^[0-9a-f]{32}$")  # (a random word: which computer, and which name it has the machine under)
 KEPT_NOTE_RACE_MS = 600_000
@@ -13319,8 +13343,8 @@ KEPT_NOTE_RACE_MS = 600_000
 
 def note_kept(cache_root, text):
     """Keep a computer's note ({"by", "at": its time, "chats", "plans",
-    "opened"}, JSON), in place of its last one; one with nothing in it goes.
-    Whether it's kept."""
+    "opened", "days", "every"}, JSON), in place of its last one; one with
+    nothing in it goes. Whether it's kept."""
     try:
         note = json.loads(text)
         by, at, chats, plans, opened = note["by"], int(note["at"]), note["chats"], note["plans"], note.get("opened") or {}
@@ -13330,9 +13354,11 @@ def note_kept(cache_root, text):
         last = read_json(path)
         if isinstance(last, dict) and 0 < (number(last.get("at")) or 0) - at < KEPT_NOTE_RACE_MS:
             return True  # (a check that began before that one, and got here after it)
-        if chats or plans or opened:
+        days = cleanup_days({"days": note.get("days")})
+        if chats or plans or opened or days:
             private_dir(path.parent)
-            write_json_atomic(path, {"at": at, "chats": chats, "plans": plans, **({"opened": opened} if opened else {})}, private=True)
+            write_json_atomic(path, {"at": at, "chats": chats, "plans": plans, **({"opened": opened} if opened else {}),
+                                     **({"days": days, "every": note.get("every") is True} if days else {})}, private=True)
         elif os.path.lexists(str(path)):
             os.unlink(str(path))
         return True
@@ -13340,11 +13366,17 @@ def note_kept(cache_root, text):
         return False
 
 
-def cleanup_waits(now, ran, chosen, found):
+def note_there(cache_root, by):
+    """Whether the note of the computer that goes by this word is kept here."""
+    return bool(KEPT_NOTE_BY.match(by)) and os.path.lexists(str(state_dir(cache_root) / KEPT_NOTES_DIR / (by + ".json")))
+
+
+def cleanup_waits(now, ran, chosen, found, days):
     """Whether a daily run that's due waits: one that comes long after the last (ran) looks just as one does once the
     clock is ahead, when every chat would be old. It waits a day from when that was first found (found; 0: only now). A
-    run right after a choice (chosen) doesn't: what it deletes was shown and confirmed. All in s."""
-    if now - max(ran, chosen) < CLEANUP_LATE_S:
+    run right after a choice (chosen) doesn't: what it deletes was shown and confirmed. All in s, but the days chats are
+    kept for: of a short limit, a clock ahead by two thirds makes one used the day before old."""
+    if now - max(ran, chosen) < min(CLEANUP_LATE_S, (days or CLEANUP_LATE_S) * CLEANUP_EVERY_S * 2 / 3):
         return False
     return not CLEANUP_EVERY_S <= now - found <= CLEANUP_FOUND_S
 
@@ -13367,7 +13399,7 @@ def cleanup_due(cache_root, now):
     try:  # (asked again in a day, or once the setting changes)
         private_dir(state)
         found = mtime(first) or 0.0 if due else 0.0
-        if due and cleanup_waits(now, ran, changed, found):
+        if due and cleanup_waits(now, ran, changed, found, cleanup_days(data) if isinstance(data, dict) else None):
             if not 0 <= now - found < CLEANUP_EVERY_S:
                 touch_own(first, now)
             return False
@@ -17521,6 +17553,7 @@ USAGE = """usage: talpy_den.py [--config-dir DIR]... [--done-hours H] [--recent 
   --force           with --continue-chat: go on whatever its newest turn (a chat that keeps going: its
                     turn broke off)
   --cleanup-note JSON  (an SSH host's status) what the computer that asks keeps of the chats there (note_kept)
+  --cleanup-noted WORD (an SSH host's status) whether that computer's note is still there ("cleanupNoted")
   --kept-chats C/P,…  (an SSH host's status, asked from the computer that keeps them) these chats (id/
                     profile) keep going: they stay listed, and "keptTurns" says how each stands
   --no-tokens       skip transcript token totals
@@ -17608,6 +17641,7 @@ def main(argv=None):
     kept_here, continue_force = [], False  # (--kept-chats: an SSH host's chats that keep going, from the computer that asks)
     history = None  # (--no-history, --history-since: the Recap's history setting, from the computer that asks)
     cleanup_note = None  # (--cleanup-note: what the computer that asks keeps of this host's chats, note_kept)
+    cleanup_by = None  # (--cleanup-noted: whether its note is still here, note_there)
     container_days, picked = None, []
     while args:
         arg = args.pop(0)
@@ -17722,6 +17756,8 @@ def main(argv=None):
             keeper = args.pop(0)  # (with --keep-going: which copy looks, look_after_kept)
         elif arg == "--cleanup-note" and args:
             cleanup_note = args.pop(0)
+        elif arg == "--cleanup-noted" and args:
+            cleanup_by = args.pop(0)
         elif arg == "--cleanup-check":
             cleanup_check = True
         elif arg == "--usage-cap" and args and args[0].isdigit():
@@ -17884,8 +17920,8 @@ def main(argv=None):
                     result["keptTurns"] = kept_turns(home, config_dirs, kept_here, result.get("moved") or {})
                 except Exception as exc:
                     result["errors"].append(f"chats that keep going: {exc}")
-            if remote and not local and cleanup_note is not None:
-                result["cleanupNoted"] = note_kept(cache_root, cleanup_note)
+            if remote and not local and (cleanup_note is not None or cleanup_by is not None):
+                result["cleanupNoted"] = note_there(cache_root, cleanup_by) if cleanup_note is None else note_kept(cache_root, cleanup_note)
             if remote:
                 result["host"] = os.uname().nodename
                 result["home"] = str(home)

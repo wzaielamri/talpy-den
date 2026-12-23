@@ -33,7 +33,6 @@ import sqlite3
 import stat
 import subprocess
 import sys
-import time
 
 sys.dont_write_bytecode = True
 if os.path.isfile(globals().get("__file__") or ""):
@@ -57,12 +56,13 @@ GEMINI_EMPTY = 1 << 16  # bytes: a larger file is a chat's, whatever is in it
 PLAIN_ID = re.compile(r"[A-Za-z0-9_-]+")
 CHAT_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,79}")
 HEAD = 1 << 20  # bytes: of a chat's first line, at most
-LOOK_AGAIN_S = 1  # how old a look at what runs, or at what's kept, may be as a chat goes
+EARLIEST = 1577836800  # s: 2020, before each of these agents. A time before it isn't one
 CODEX_DELETES = (0, 140, 0)  # (the first version with codex delete)
 CODEX_WAIT_S = 60
 
 # id: as the agent names it. at: last used, s. size: bytes, 0 in a database. files: what it's told by, the ones whose
-# dates count first. rest: what else goes with it. stays: why it's never deleted, "" if it may be ("?": closer says).
+# dates count first. rest: what else goes with it. stays: why it's never deleted, "" if it may be ("?": closer says;
+# "undated": when it was last used isn't understood, so it isn't old).
 Chat = collections.namedtuple("Chat", "id at size files rest stays")
 
 
@@ -122,6 +122,12 @@ def stat_of(path):
 def mtime(path):
     st = stat_of(path)
     return st.st_mtime if st else 0
+
+
+def later(st):
+    """When a file (its stat) was last changed, or put where it is: one back from the Trash or a backup has its old date,
+    and isn't old."""
+    return max(st.st_mtime, st.st_ctime)
 
 
 def size_of(path):
@@ -198,8 +204,15 @@ def settings_of(path):
 
 
 def seconds(value):
-    """A time an agent wrote (s or ms since the epoch, or ISO 8601), in s; 0 when it's none."""
-    return (td.to_ms(value) or 0) / 1000
+    """A time an agent wrote (s or ms since the epoch, or ISO 8601), in s; 0 when it isn't understood as one."""
+    at = (td.to_ms(value) or 0) / 1000
+    return at if at >= EARLIEST else 0
+
+
+def times(said, *keys):
+    """(the latest of the times an agent wrote under these keys, "undated" when one of them isn't understood)."""
+    found = [seconds(said[k]) for k in keys if said.get(k) is not None]
+    return max(found or [0]), "" if all(found) else "undated"
 
 
 def database(path, *questions):
@@ -316,9 +329,9 @@ def codex(store, home, env):
         size = sum(st.st_size for _p, st in found)
         store.size += size
         if chat not in subagents:  # (a subagent's goes with the chat that started it)
-            at = max([st.st_mtime for _p, st in found] + [used.get(chat, 0)])
+            at = max([later(st) for _p, st in found] + [used.get(chat, 0)])
             # (one its database doesn't have is looked at closely: codex_near)
-            store.chats.append(Chat(chat, at, size, [p for p, _st in found], [], "" if chat in used else "?"))
+            store.chats.append(Chat(chat, at, size, [p for p, _st in found], [], "?" if chat not in used else "" if used[chat] else "undated"))
 
 
 def deep(folder, depth):
@@ -364,7 +377,7 @@ def gemini(store, home, env):
             one = found.setdefault(chat or e.path, {"files": [], "rest": [], "size": 0, "at": 0, "began": False})
             one["files"].append(e.path)
             one["size"] += st.st_size
-            one["at"] = max(one["at"], st.st_mtime)
+            one["at"] = max(one["at"], later(st))
             one["began"] |= began
             one["rest"] += gemini_rest(project.path, chat, beside) if chat else []
     for chat, one in found.items():
@@ -426,7 +439,7 @@ def copilot(store, home, env):
             continue
         size = tree_size(d.path)
         store.size += size
-        store.chats.append(Chat(d.name, log.st_mtime, size, [d.path], [], ""))
+        store.chats.append(Chat(d.name, later(log), size, [d.path], [], ""))
 
 
 def goose(store, home, env):
@@ -434,7 +447,12 @@ def goose(store, home, env):
     store.size = size_of(path) + size_of(path + "-wal")
     rows = database(path, "select s.id, max(m.created_timestamp) from sessions s join messages m on m.session_id = s.id "
                           "where s.session_type in ('user', 'scheduled', 'acp') group by s.id")[1]
-    store.chats = [Chat(str(r[0]), seconds(r[1]), 0, [], [], "") for r in rows]
+    store.chats = [in_database(r[0], r[1]) for r in rows]
+
+
+def in_database(chat, value, stays=""):
+    at = seconds(value)
+    return Chat(str(chat), at, 0, [], [], stays if at else "undated")
 
 
 def kimi(store, home, env):
@@ -446,7 +464,7 @@ def kimi(store, home, env):
                 continue
             size = tree_size(d.path)
             store.size += size
-            store.chats.append(Chat(d.name, st.st_mtime, size, [state], [d.path], ""))
+            store.chats.append(Chat(d.name, later(st), size, [state], [d.path], ""))
 
 
 def vibe(store, home, env):
@@ -456,7 +474,7 @@ def vibe(store, home, env):
             continue  # (its plugins, its locks)
         st, size = stat_of(meta), tree_size(d.path)
         if st is not None:
-            store.chats.append(Chat(d.name, st.st_mtime, size, [meta], [d.path], ""))
+            store.chats.append(Chat(d.name, later(st), size, [meta], [d.path], ""))
         if st is not None or d.name.startswith("child-"):  # (a subagent's, of a chat beside it)
             store.size += size
 
@@ -470,7 +488,7 @@ def opencode(store, home, env):
     which, rows = database(store.root, columns, "select id, time_updated, 0 from session_v2 where parent_id is null",
                            "select id, time_updated, 0 from session where parent_id is null")
     store.old = which == 2
-    store.chats = [Chat(str(r[0]), seconds(r[1]), 0, [], [], "work" if r[2] else "") for r in rows]
+    store.chats = [in_database(r[0], r[1], "work" if r[2] else "") for r in rows]
 
 
 def pi(store, home, env):
@@ -479,7 +497,7 @@ def pi(store, home, env):
         if head.get("type") == "session" and isinstance(head.get("id"), str):
             st = e.stat(follow_symlinks=False)
             store.size += st.st_size
-            store.chats.append(Chat(head["id"], st.st_mtime, st.st_size, [e.path], [], ""))
+            store.chats.append(Chat(head["id"], later(st), st.st_size, [e.path], [], ""))
 
 
 def qwen(store, home, env):
@@ -499,7 +517,7 @@ def qwen(store, home, env):
                         if chat in there]
                 size = sum(e.stat(follow_symlinks=False).st_size for e in found) + sum(size_of(p) for p in rest)
                 store.size += size
-                store.chats.append(Chat(chat, log.stat(follow_symlinks=False).st_mtime, size, [log.path],
+                store.chats.append(Chat(chat, later(log.stat(follow_symlinks=False)), size, [log.path],
                                         [e.path for e in found if e is not log] + rest, ""))
 
 
@@ -520,11 +538,32 @@ def store_of(agent, home, env=None):
         return None
     try:
         READ[agent](store, home, env)
+        store.chats = one_each(store)
     except Unread as exc:
         store.chats, store.unread = [], str(exc)
     except OSError as exc:
         store.chats, store.unread = [], "%s: %s" % (store.root, exc.strerror or exc)
     return store if store.chats or store.unread or store.size else None
+
+
+def one_each(store):
+    """The chats, those with one id as one: a chat in a project's folder and in another's, or beside its archived copy, is
+    as new as the newest of them, and gone once none of them is left. Its files: the newest's first."""
+    by = collections.OrderedDict()
+    for chat in store.chats:
+        by.setdefault(chat.id.rpartition("_")[2][:8] if store.agent == "mistral-vibe" else chat.id, []).append(chat)
+    if store.agent == "mistral-vibe":  # (an older one's folder has only a part of its id: read where two share it)
+        alike, by = by, collections.OrderedDict()
+        for chat in (c for found in alike.values() for c in found):
+            one = len(alike[chat.id.rpartition("_")[2][:8]]) == 1
+            by.setdefault(chat.id if one else session_of(store, chat), []).append(chat)
+    out = []
+    for found in by.values():
+        found.sort(key=lambda c: -c.at)
+        out.append(found[0] if len(found) == 1 else found[0]._replace(
+            size=sum(c.size for c in found), files=[p for c in found for p in c.files], rest=[p for c in found for p in c.rest],
+            stays=next((c.stays for c in found if c.stays), "")))
+    return out
 
 
 def stores(home, env=None):
@@ -545,6 +584,8 @@ def closer(store, chat):
 
 
 def codex_near(store, chat):
+    if chat.stays == "undated":
+        return 0, chat.stays
     # (its database may not have it, or couldn't be read: its first line says too whether it's a subagent's)
     said = codex_first(chat) if chat.stays else {}
     return 0, "unread" if "subagent" in json.dumps([said.get("source"), said.get("thread_source")]) else ""
@@ -557,20 +598,32 @@ def codex_first(chat):
 
 
 def kimi_near(store, chat):
-    state, cron = json_file(chat.files[0]), os.path.join(chat.rest[0], "cron")
-    if not state:
-        return 0, "unread"
-    return seconds(state.get("updatedAt")), "schedule" if any(files for _d, _n, files in os.walk(cron)) else ""
+    found = []
+    for path, folder in zip(chat.files, chat.rest):
+        state = json_file(path)
+        if not state:
+            return 0, "unread"
+        at, stays = times(state, "updatedAt")
+        found.append((at, stays or ("schedule" if any(files for _d, _n, files in os.walk(os.path.join(folder, "cron"))) else "")))
+    return max(at for at, _stays in found), next((stays for _at, stays in found if stays), "")
 
 
 def vibe_near(store, chat):
-    meta = json_file(chat.files[0])
-    if not isinstance(meta.get("session_id"), str):
-        return 0, "unread"
-    if meta.get("created_worktree"):
-        store.worktrees.add(chat.id)  # (Mistral Vibe made one for it, and may remove it with the chat)
-    return max(seconds(meta.get(k)) for k in ("bumped_at", "end_time", "seen_at")), \
-        "pinned" if meta.get("pinned_at") else "schedule" if meta.get("loops") else ""
+    found = []
+    for path in chat.files:
+        meta = json_file(path)
+        if not isinstance(meta.get("session_id"), str):
+            return 0, "unread"
+        if meta.get("created_worktree"):
+            store.worktrees.add(chat.id)  # (Mistral Vibe made one for it, and may remove it with the chat)
+        at, stays = times(meta, "bumped_at", "end_time", "seen_at")
+        found.append((at, stays or ("pinned" if meta.get("pinned_at") else "schedule" if meta.get("loops") else "")))
+    return max(at for at, _stays in found), next((stays for _at, stays in found if stays), "")
+
+
+def undated(store):
+    """How many chats stay as when they were last used isn't understood (of the old ones where that takes a closer look)."""
+    return len({c.id for c in store.chats if c.stays == "undated"} | {i for i, (_at, stays) in store.near.items() if stays == "undated"})
 
 
 LOOK = {"codex-acp": codex_near, "kimi-code": kimi_near, "mistral-vibe": vibe_near}
@@ -600,29 +653,6 @@ def folder_of(store, chat):
         place = json_file(chat.files[0]).get("environment")
         said = place.get("working_directory") if isinstance(place, dict) else None
     return said if isinstance(said, str) else ""
-
-
-def kept_ids(keep):
-    """The chat ids of what's kept: "acp:<agent>|<id>" for an agent's chat. By the id alone: a model server's chats are
-    OpenCode's, under another agent's name."""
-    return {k.rpartition("|")[2] for k in keep}
-
-
-def old(store, cutoff, keep):
-    """(the chats not used since cutoff that may go, those of them that stay: [(chat, why)]). keep: kept_ids'."""
-    go, stay = [], []
-    for chat in store.chats:
-        if chat.at >= cutoff:
-            continue
-        chat = closer(store, chat)
-        if chat.at >= cutoff:
-            continue
-        why = chat.stays or ("kept" if chat_id_of(session_of(store, chat)) in keep else "")
-        if why:
-            stay.append((chat, why))
-        else:
-            go.append(chat)
-    return go, stay
 
 
 # ---------------------------------------------------------------- what runs now
@@ -822,56 +852,10 @@ class Open:
         return ""
 
 
-class Look:
-    """What may go now, asked right before each: what's open and what's kept is looked at again when the last look is
-    LOOK_AGAIN_S old. kept: () -> the ids that stay (kept_ids); it raises when that can't be read. stamp: () -> another
-    value once what's kept changed: it's read again at once then."""
-
-    def __init__(self, store, home, cutoff, kept, stamp, own=()):
-        self.store, self.home, self.cutoff, self.kept, self.stamp, self.own = store, home, cutoff, kept, stamp, own
-        self.at, self.seen, self.keep, self.open = None, None, set(), None
-
-    def why(self, chat):
-        """Why the chat stays, "" when it may go."""
-        stamp, again = self.stamp(), self.at is None or time.monotonic() - self.at > LOOK_AGAIN_S
-        if again or stamp != self.seen:
-            self.keep, self.seen = self.kept(), stamp
-        if again:
-            self.open, self.at = Open(self.store, self.home, self.own), time.monotonic()
-        if chat.stays:
-            return chat.stays
-        if chat_id_of(session_of(self.store, chat)) in self.keep:
-            return "kept"
-        if self.cutoff is not None and max([chat.at] + [mtime(p) for p in chat.files]) >= self.cutoff:
-            return "used"
-        return self.open.has(self.store, chat)
-
-
-# ---------------------------------------------------------------- deleting
+# ---------------------------------------------------------------- deleting (cleanup.py's Guard alone does)
 
 def still(chat):
     return any(os.path.lexists(p) for p in chat.files)
-
-
-def remove(path):
-    """A file, a link (never what it leads to) or a folder."""
-    st = stat_of(path)
-    if st is None:
-        return
-    if stat.S_ISDIR(st.st_mode):
-        shutil.rmtree(path)
-    else:
-        os.unlink(path)
-
-
-def by_file(chat):
-    """The chat's files, what it's told by last: one that fails halfway is still in the list. "" or why not."""
-    try:
-        for path in chat.rest + chat.files:
-            remove(path)
-    except OSError as exc:
-        return exc.strerror or str(exc)
-    return ""
 
 
 def codex_command(home):
