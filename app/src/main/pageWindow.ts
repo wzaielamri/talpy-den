@@ -338,6 +338,11 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
     return !this.closed && this.shown && !this.minimized && this.documentSeen && this.kwinSays !== false;
   }
 
+  // Hidden or never shown: in the tray (one minimized or covered isn't: you have it open)
+  get hidden(): boolean {
+    return !this.shown;
+  }
+
   // What KWin says of it (viewed's kwinSeen): null when it said nothing
   get kwinSeen(): boolean | null {
     return this.kwinSays;
