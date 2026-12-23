@@ -8,9 +8,9 @@
   pi ACP, Qwen Code and the rest) shows on the dashboard with its chats, as Claude Code does, on this computer, SSH
   hosts and containers.
 - Talpy Chat works with every agent's chats: their replies, steps, diffs and plans, their permission prompts with
-  their own choices and what else they ask, their context left, model and mode pickers, / commands and Review tab. It
-  sends them your messages and pictures (one sent while the agent works waits for its turn, and Cancel puts it back in
-  the box), Stop and your answers; a notification's Reply… sends there too.
+  their own choices and what else they ask, how full their context is, model and mode pickers, / commands and Review
+  tab. It sends them your messages and pictures (one sent while the agent works waits for its turn, and Cancel puts it
+  back in the box), Stop and your answers; a notification's Reply… sends there too.
 - New Chat… is one small window over the dashboard (or over the chat you were in), the same as in Talpy Den's app: the
   agent and the machine in its title (your Claude accounts, the agents you added and your model servers, each where
   it's ready), the task, the folder, where it opens, and the model, effort and permission mode it starts with. It took
@@ -33,9 +33,33 @@
 - Star the models you use: they come first where you pick a model, in New Chat… and over a chat's reply box; a long list
   has the ones you used last next, and a search box.
 - Continue With… in every chat's ⋯ menu carries its work on with any agent, also after a usage limit: New Chat opens on
-  the same folder with a summary of this one as its task, which you can read and change before you start it.
+  the same folder with a summary of this one as its task, which you can read and change before you start it. Talpy
+  Den opens a closed chat itself to read its messages; the item is gray only where the agent can't give them.
 - Rename… in every agent's chat's ⋯ menu: Talpy Den keeps the name and shows it in every list and notification; an
-  empty name brings the agent's own back.
+  empty name brings the agent's own back. It's the name in the agent's own list too, where the agent takes names
+  (Codex).
+- A step shows what its command printed, whichever the agent, and an MCP server's answer. A command that failed says
+  its exit code, and a picture or a sound an agent sends has a line in its place.
+- A plan an agent asks to approve shows as a plan, as Claude's does: whole in Talpy Chat, its start on the row and in
+  the notification, with the agent's own choices.
+- ±N on every agent's chats: the files a chat changed, counted on its row; a click opens its Review tab.
+- What a chat cost so far, where its agent says so (Mistral Vibe, OpenCode, pi): in the tooltip of its context and in
+  its unfolded row.
+- `@` in the reply box lists the project's files in every agent's chat, here, on SSH hosts and in containers, and a
+  file you name goes with the message as a link the agent can open.
+- Suggested replies in every agent's chat: answers to the question its reply ends with, as chips over the reply box.
+- Compact Now for every agent that has a command for it (`/compact` or `/compress`): in the context tag's menu, and
+  under the reply box once the context is nearly full.
+- Stop and Send on a message that waits for the agent's turn to end (Ctrl+Enter in the empty reply box) stops the turn
+  and sends the message at once.
+- Since you last looked, in every agent's chat: its steps, replies and changed files while no window showed it, with a
+  **Recap** made from the chat's own messages, which asks no agent.
+- Gemini CLI's models are in New Chat and in its chats' model list.
+- Signing in with an API key says first where the agent keeps one itself (Codex, Gemini CLI); a variable is the second
+  way.
+- A link an agent asks to open shows its whole address in Talpy Chat.
+- Demo data shows chats of several agents (*Toggle Demo Data*): Codex, GitHub Copilot, Claude, Gemini CLI, goose and a
+  model server, on this computer and an SSH host, in every tab and on the Agents page.
 - Videos play in Talpy Chat: one Claude made, sent you or names shows as a line, as pictures do, and unfolds to a
   player that fits the chat, with a button that fills the tab with it (VS Code gives extensions no full screen); an SSH
   host's or a container's too, up to 100 MB. VS Code's player shows only H.264 (MP4, MOV), most without

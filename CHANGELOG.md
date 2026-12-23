@@ -6,7 +6,7 @@
 
 - **Every coding agent in one den:** Claude Code, Codex, Gemini CLI, GitHub Copilot, goose, Kimi Code, Mistral Vibe, OpenCode, pi ACP, Qwen Code and the rest of the ACP registry, their chats in one list for each machine: this computer, your SSH hosts and your containers.
 - **New Chat starts any of them the same way:** pick the agent, the machine and the folder, then the model, effort and permission mode. **Add Agent…** goes through installing it and signing in.
-- **Talpy Chat with every agent:** follow a chat, reply, answer its permission prompts and questions, stop it and see what it changed.
+- **Talpy Chat with every agent:** follow a chat, reply (with your project's files and suggested replies), answer its permission prompts, plans and questions, stop it and see what it changed.
 - **Continue With…** goes on with a chat's work in a new chat with another agent, also after a usage limit, with a summary you can edit first.
 - **Your own model servers as agents,** through OpenCode, with their keys in your desktop keyring.
 - **The Recap, Projects, Permissions, Find a Chat and the *Same files* warning** cover every agent, and GitHub Copilot's plan usage shows beside Claude's.
@@ -16,7 +16,7 @@
 ### Every change
 
 - **Every coding agent in the ACP registry** (Codex, Gemini CLI, GitHub Copilot, goose, Kimi Code, Mistral Vibe, OpenCode, pi ACP, Qwen Code and the rest) shows on the dashboard with its chats, as Claude Code does, on this computer, SSH hosts and containers.
-- **Talpy Chat works with every agent's chats:** their replies, steps, diffs and plans, their permission prompts with their own choices and what else they ask, their context left, model and mode pickers, `/` commands and Review tab. It sends them your messages and pictures (one sent while the agent works waits for its turn, and Cancel puts it back in the box), Stop and your answers; a notification's **Reply…** sends there too.
+- **Talpy Chat works with every agent's chats:** their replies, steps, diffs and plans, their permission prompts with their own choices and what else they ask, how full their context is, model and mode pickers, `/` commands and Review tab. It sends them your messages and pictures (one sent while the agent works waits for its turn, and Cancel puts it back in the box), Stop and your answers; a notification's **Reply…** sends there too.
 - **New Chat starts a chat with any agent the same way,** here or on a host, in one window that's the same in the app and VS Code: pick the agent and the machine in its title (your Claude accounts, the agents you added and your model servers, each where it's ready), then the folder, and the model, effort and mode the chat starts with. No Claude Code account is needed.
 - **New Chat starts what it shows:** what you pick stays while machines are still answering, and an agent that can't start anymore says why. An agent that doesn't take the permission mode or the model you picked isn't sent your message: it waits in the reply box.
 - **Add Agent…** (in New Chat, Settings → Agents and VS Code's **⋯** menu) lists the agents, Claude Code among them, and a model server in one place, the ones installed on that machine first, then goes through what's left to do on that machine: install it, sign in, ready.
@@ -44,8 +44,21 @@
 - **A new Claude account shares your `rules` too,** beside your skills, agents, commands and output styles: Claude Code reads them only from the account's own folder since 2.1.347.
 - **GitHub Copilot's plan usage** (the app and VS Code): its AI credits, or premium requests, stand with your Claude accounts' limits, on its card in Settings → Agents and in its chats' headers, where GitHub's `gh` command is signed in.
 - **Instructions lists every agent's, not only Claude's** (VS Code and the app): GitHub Copilot's `copilot-instructions.md`, OpenCode's `AGENTS.md`, Gemini CLI's `GEMINI.md` and so on, to read or edit, with **Create…** for one that isn't there yet.
-- **Continue With… carries a chat's work on with any agent** (the app and VS Code): in every chat's ⋯ menu, also after a usage limit. It starts a new chat in the same folder, under the old one's name, with a summary you can read and change first; the old chat stays as it is.
-- **Rename… works on every agent's chat:** Talpy Den keeps the name and shows it in every list and notification; an empty name brings the agent's own back.
+- **Continue With… carries a chat's work on with any agent** (the app and VS Code): in every chat's ⋯ menu, also after a usage limit. It starts a new chat in the same folder, under the old one's name, with a summary you can read and change first; the old chat stays as it is. Talpy Den opens a closed chat itself to read its messages; the item is gray only where the agent can't give them.
+- **Rename… works on every agent's chat:** Talpy Den keeps the name and shows it in every list and notification; an empty name brings the agent's own back. It's the name in the agent's own list too, where the agent takes names (Codex).
+- **A step shows what its command printed, whichever the agent,** and an MCP server's answer. A command that failed says its exit code, and a picture or a sound an agent sends has a line in its place.
+- **A plan an agent asks to approve shows as a plan,** as Claude's does: whole in Talpy Chat, its start on the row and in the notification, with the agent's own choices.
+- **±N on every agent's chats:** the files a chat changed, counted on its row; a click opens its Review tab.
+- **What a chat cost so far,** where its agent says so (Mistral Vibe, OpenCode, pi): in the tooltip of its context and in its unfolded row.
+- **`@` in the reply box lists the project's files in every agent's chat,** here, on SSH hosts and in containers, and a file you name goes with the message as a link the agent can open.
+- **Suggested replies in every agent's chat:** answers to the question its reply ends with, as chips over the reply box.
+- **Compact Now for every agent that has a command for it** (`/compact` or `/compress`): in the context tag's menu, and under the reply box once the context is nearly full.
+- **Stop and Send** on a message that waits for the agent's turn to end (Ctrl+Enter in the empty reply box) stops the turn and sends the message at once.
+- **Since you last looked, in every agent's chat:** its steps, replies and changed files while no window showed it, with a **Recap** made from the chat's own messages, which asks no agent.
+- **Gemini CLI's models** are in New Chat and in its chats' model list.
+- **Signing in with an API key** says first where the agent keeps one itself (Codex, Gemini CLI); a variable is the second way.
+- **A link an agent asks to open shows its whole address in Talpy Chat.**
+- **Demo data shows chats of several agents:** Codex, GitHub Copilot, Claude, Gemini CLI, goose and a model server, on this computer and an SSH host, in every tab and on the Agents page.
 - **Videos play in Talpy Chat** (the app and VS Code): one Claude made, sent you or names shows as a line, as pictures do, and unfolds to a player that fits the chat and goes full screen (in VS Code it fills the chat's tab); a host's or a container's too, up to 100 MB. VS Code's own player shows only H.264 (MP4, MOV), most without sound: **Open** plays any video in your video player.
 - **Read a plan or a document right in the chat** (the app and VS Code): one a reply names by its path (`~/plans/design.md`) has a line under the reply, as pictures and videos do, and a click on the line, or on the path itself, shows it there; **Open** opens it in your editor. A link that leads to another kind of file isn't shown.
 - **Old chats is one choice for every agent** (the app and VS Code): keep them all, or delete the ones you haven't used for a year, 90 days, 30 days or a number of days of your own. The setting, and *Talpy Den: Old Chats* in VS Code, show how many chats each agent has stored, how much space they take and what each limit would delete, for this computer and each SSH host and container; **Delete Old Chats…** deletes them once, whenever you choose. Starred, open and queued chats always stay.
