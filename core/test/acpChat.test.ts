@@ -289,10 +289,14 @@ test("a step that ends without words of its own has its rawOutput's; a command t
   assert.equal(said("f2", { formatted_output: "make: *** [all] Error 2", exit_code: 2 }, { status: "failed" }), "Exit code 2\nmake: *** [all] Error 2");
   assert.equal(said("f3", { exit_code: 2 }, { status: "failed", content: text("boom") }), "Exit code 2\nboom");
   assert.equal(said("f4", { exit_code: 2 }, { status: "failed", content: text("Exit code 2\nboom") }), "Exit code 2\nboom");
-  // (what isn't drawn is said to be there, as in a step's content; an address that isn't text: nothing)
-  const shot = { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" };
-  assert.equal(said("s1", { result: { content: [shot] } }), "(A picture, not shown here yet)");
-  assert.equal(said("s2", { result: { content: [{ type: "text", text: "Shot taken" }, shot] } }), "Shot taken\n(A picture, not shown here yet)");
+  // (a picture kept as one in a step's content is, once where both have it; what isn't drawn is said to be there; an
+  // address that isn't text: nothing)
+  const shot = { type: "image" as const, mimeType: "image/png", data: PNG }, pictures = (id: string) => s.tools.get(id)!.pictures?.length ?? 0;
+  assert.deepEqual([said("s1", { result: { content: [shot] } }), pictures("s1")], ["", 1]);
+  assert.deepEqual([said("s1", { result: { content: [shot] } }), pictures("s1")], ["", 1], "said again");
+  assert.deepEqual([said("s2", { result: { content: [{ type: "text", text: "Shot taken" }, shot] } }), pictures("s2")], ["Shot taken", 1]);
+  assert.deepEqual([said("s5", { content: [shot] }, { content: [{ type: "content", content: shot }] }), pictures("s5")], ["", 1]);
+  assert.deepEqual([said("s6", [{ type: "image" }, { type: "image", data: "AAAA" }]), pictures("s6")], ["(A picture that can't be shown here)\n(A picture that can't be shown here)", 0]);
   assert.equal(said("s3", [{ type: "audio", data: "" }, { type: "resource", resource: { uri: "file:///w/a.txt", text: "x" } }, { type: "resource_link", uri: "https://example.org/a" }]),
                "(A sound, not played here yet)\nfile:///w/a.txt\nhttps://example.org/a");
   assert.equal(said("s4", [{ type: "resource", resource: { uri: 3 } }, { type: "resource_link" }, { type: "resource" }]), "");
@@ -405,6 +409,9 @@ test("a file a reply hands over is named in it by its path, and kept once; any o
   assert.deepEqual([s.tools.get("t")!.output, s.tools.get("t")!.files], ["/w/a.pdf", ["/w/a.pdf"]]);
   apply(s, { sessionUpdate: "tool_call_update", toolCallId: "t", content: [] });
   assert.equal(s.tools.get("t")!.files, undefined);
+  // (the same link given back with your message, whose words name it: nothing of yours, and no file of the chat's)
+  apply(s, chunk("user_message_chunk", "Look at @/w/a.pdf"), { sessionUpdate: "user_message_chunk", content: link("file:///w/a.pdf") }, reply(link("file:///w/a.pdf")));
+  assert.deepEqual(s.entries.slice(-2).map((e) => (e.kind === "you" ? e.text : e.kind === "reply" ? [e.text, e.files] : "")), ["Look at @/w/a.pdf", ["`/w/a.pdf`", ["/w/a.pdf"]]]);
 });
 
 test("an update for a step not seen yet makes it; a second tool_call for one step adds no entry", () => {

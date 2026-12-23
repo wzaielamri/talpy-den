@@ -368,6 +368,7 @@ test("a plan's notification: all of the plan from its first words, or it says th
   }
   // (a tool's name alone says nothing; what else it asks with, a title too long for a line among it: there's more)
   assert.deepEqual(head("Fix it", { line: "ExitPlanMode" }), { text: "Fix it", cut: false });
+  assert.deepEqual(head("Fix it", { line: "计划可以执行吗？" }), { text: "计划可以执行吗？ · Fix it", cut: false }, "words with no spaces between them");
   assert.deepEqual(head("Fix it", { line: "Run rm -rf…", args: ["title: Run rm -rf ~/x"] }), { text: "Fix it … Open to read it all", cut: true });
 });
 

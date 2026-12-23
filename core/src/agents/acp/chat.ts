@@ -742,7 +742,7 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
     }
   }
   if (t.diffs.length && (t.status !== before || t.diffs !== had) && (t.status === "completed" || before === "completed")) s.edits++;
-  printed(t, u);
+  printed(s, t, u);
   const was = t.chars;
   t.chars = stepChars(t);
   s.chars += t.chars - was;
@@ -755,7 +755,7 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
 // edit's "done"), and a command's when they're more of the same (one that sent only its newest piece each time). A code
 // that isn't 0 (terminal_exit's, or rawOutput's) is said then, first, as Claude's results have it: what's shown of a long
 // output is its start
-function printed(t: AcpToolCall, u: acp.ToolCall | acp.ToolCallUpdate): void {
+function printed(s: AcpChatState, t: AcpToolCall, u: acp.ToolCall | acp.ToolCallUpdate): void {
   const meta = objectOf(u._meta);
   const piece = meta && (objectOf(meta.terminal_output_delta) ?? objectOf(meta.terminal_output))?.data;
   if (typeof piece === "string" && piece) {
@@ -766,7 +766,11 @@ function printed(t: AcpToolCall, u: acp.ToolCall | acp.ToolCallUpdate): void {
   if (Number.isSafeInteger(code)) t.exit = code as number;
   if (t.status !== "completed" && t.status !== "failed") return;
   if (t.printed && TERMINAL_MARKS.test(t.output)) t.output = plainPrinted(t.output);
-  const raw = u.rawOutput === undefined ? "" : rawText(u.rawOutput);
+  const had = t.pictures; // (its content's: its raw answer has the same)
+  const raw = u.rawOutput === undefined ? "" : rawText(u.rawOutput, (c) => {
+    const picture: unknown = pictureData(c);
+    return typeof picture !== "string" ? chunkText(c) : had ? "" : keepPicture(s, t, picture);
+  });
   if (raw && !/\S/.test(t.output)) t.output = !t.diffs.length || t.status === "failed" ? cut(raw) : t.output;
   else if (raw.length > t.output.length && t.kind === "execute" && !t.printed && raw.includes(lastLineOf(t.output))) t.output = cut(raw);
   if (!t.exit || `${t.output}\n`.startsWith(exitLine(t))) return;
@@ -779,21 +783,21 @@ function exitLine(t: AcpToolCall): string {
 }
 
 // A step's rawOutput as its words: a text; an object's text by the names agents give it, what it wrote to both its
-// outputs, or its content's, its result's or its error's; a list's texts; a picture, a file or a link as in a step's
-// content (chunkText). "" for anything else
+// outputs, or its content's, its result's or its error's; a list's texts; block: of a picture, a sound, a file or a
+// link, as a step's content has them. "" for anything else
 const RAW_TEXTS = ["formatted_output", "aggregated_output", "output", "text", "message"];
-function rawText(raw: unknown, deep = 4): string {
+function rawText(raw: unknown, block: (c: acp.ContentBlock) => string, deep = 4): string {
   if (typeof raw === "string") return raw;
   if (!deep) return "";
-  if (Array.isArray(raw)) return raw.slice(0, MAX_LIST).map((x) => rawText(x, deep - 1)).filter((x) => x).join("\n");
+  if (Array.isArray(raw)) return raw.slice(0, MAX_LIST).map((x) => rawText(x, block, deep - 1)).filter((x) => x).join("\n");
   const o = objectOf(raw);
   if (!o) return "";
   const words = (v: unknown): v is string => typeof v === "string" && /\S/.test(v);
   const named = RAW_TEXTS.find((k) => words(o[k]));
   if (named) return o[named];
   const uri = o.type === "resource" ? objectOf(o.resource)?.uri : o.uri;
-  if (o.type === "image" || o.type === "audio" || (o.type === "resource" || o.type === "resource_link") && typeof uri === "string") return chunkText(o as unknown as acp.ContentBlock);
-  return [o.stdout, o.stderr].filter(words).join("\n") || rawText(o.content, deep - 1) || rawText(o.result, deep - 1) || rawText(o.error, deep - 1);
+  if (o.type === "image" || o.type === "audio" || (o.type === "resource" || o.type === "resource_link") && typeof uri === "string") return block(o as unknown as acp.ContentBlock);
+  return [o.stdout, o.stderr].filter(words).join("\n") || rawText(o.content, block, deep - 1) || rawText(o.result, block, deep - 1) || rawText(o.error, block, deep - 1);
 }
 
 // The last line of text with words, as it is

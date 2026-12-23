@@ -1049,7 +1049,7 @@ export function askArgs(p: Pick<PermissionAsk, "tool" | "file" | "args">): strin
 // Another agent's plan to approve: its step's title, said before the plan's words wherever it can be approved ("": a
 // tool's name alone, "ExitPlanMode"; one a line can't show is among its args, whole)
 export function planTitleOf(p: Pick<PermissionAsk, "answer" | "plan" | "line" | "args">): string {
-  return p.answer === "acp" && p.plan && /\s/.test(p.line) && !p.args?.[0]?.startsWith("title: ") ? p.line : "";
+  return p.answer === "acp" && p.plan && !/^[\w.:-]*$/.test(p.line) && !p.args?.[0]?.startsWith("title: ") ? p.line : "";
 }
 // A plan's lines with words, its Markdown's marks out: all of them but a first one that only says "Plan"
 export function planLines(plan: string): string[] {

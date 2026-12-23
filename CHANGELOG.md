@@ -51,7 +51,7 @@
 - **A plan an agent asks to approve shows as a plan,** as Claude's does: whole in Talpy Chat, its start on the row and in the notification, with the agent's own choices.
 - **±N on every agent's chats:** the files a chat changed, counted on its row; a click opens its Review tab.
 - **What a chat cost so far,** where its agent says so (Mistral Vibe, OpenCode, pi): in the tooltip of its context and in its unfolded row.
-- **`@` in the reply box lists the project's files in every agent's chat,** here, on SSH hosts and in containers, and a file you name goes with the message as a link the agent can open.
+- **`@` in the reply box lists the project's files in every agent's chat,** here, on SSH hosts and in containers, and a file you name (up to 256 KB) goes with the message as a link the agent can open.
 - **Suggested replies in every agent's chat:** answers to the question its reply ends with, as chips over the reply box.
 - **Compact Now for every agent that has a command for it** (`/compact` or `/compress`): in the context tag's menu, and under the reply box once the context is nearly full.
 - **Stop and Send** on a message that waits for the agent's turn to end (Ctrl+Enter in the empty reply box) stops the turn and sends the message at once.
