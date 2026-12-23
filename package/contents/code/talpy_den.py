@@ -752,6 +752,18 @@ def is_alive(entry):
     return expected is None or str(expected) == found[1]  # guards against PID reuse
 
 
+def no_proc():
+    """Whether this system has no /proc (macOS), by which is_alive tells."""
+    return os.name == "posix" and not os.path.exists("/proc/self/stat")
+
+
+def may_run(entry):
+    """is_alive, or, where nothing says so (no_proc), whether some process has
+    the session's number: for what deletes, moves or starts a chat, which
+    counts one that may be open as open."""
+    return is_alive(entry) or no_proc() and pid_alive(entry.get("pid"))
+
+
 def is_recurring(job):
     """Routines, self-waking jobs and /loop jobs finish a run without being done
     (Claude Code 2.1.300: GY + Vat)."""
@@ -1438,9 +1450,9 @@ def session_entry(path, last):
     return entry
 
 
-def live_entries_all(profiles):
+def live_entries_all(profiles, unsure=False):
     """[(entry, profile it runs on, profile whose sessions/ holds the entry)]
-    of every live session process.
+    of every live session process (unsure: of each that may run, may_run).
 
     A process started with a link name (CLAUDE_CONFIG_DIR=~/.claude) follows
     the link when it's switched to another profile: its next status write
@@ -1460,7 +1472,7 @@ def live_entries_all(profiles):
         _SESSION_ENTRIES[str(p.path)] = now
         for f in files:
             entry = session_entry(f, last.get(f.name))
-            if not isinstance(entry, dict) or not is_alive(entry):
+            if not isinstance(entry, dict) or not (may_run if unsure else is_alive)(entry):
                 continue
             now[f.name] = entry
             key = (entry.get("pid"), str(entry.get("procStart")), f.stem)
@@ -4583,7 +4595,7 @@ def pid_alive(pid):
         return False
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
+    except (ProcessLookupError, OverflowError):
         return False
     except OSError:
         return True
@@ -6120,11 +6132,11 @@ def profile_of(folder, all_profiles):
     return next((p for p in all_profiles if p.real == real), None)
 
 
-def shared_holder(session_id, all_profiles):
+def shared_holder(session_id, all_profiles, unsure=False):
     """Profile whose session holds a shared chat open, from its lock, if that
-    process is still alive."""
+    process is still alive (unsure: or may be, may_run)."""
     lock = read_lock(session_id)
-    if lock is None or not is_alive({"pid": lock[0], "procStart": lock[1]}):
+    if lock is None or not (may_run if unsure else is_alive)({"pid": lock[0], "procStart": lock[1]}):
         return None
     p = profile_of(lock[2], all_profiles)
     return p.label if p else None
@@ -6189,26 +6201,26 @@ def moved_account(chat, seen, ctx):
     return p, note["at"]
 
 
-def open_chats(profiles, chat_id, profile=None):
+def open_chats(profiles, chat_id, profile=None, unsure=False):
     """[(entry, profile it runs on)] of each Claude that has a chat open: a
     shared one can be open on two accounts at once. A background job that
     went on in it after a /clear has it open too (cleared_to), under its
     first id. Where profile has it open, its own alone: what you do in that
-    account's row is for it."""
+    account's row is for it. unsure: each that may have it open (may_run)."""
     def has_it(entry, *on):
         if entry.get("sessionId") == chat_id:
             return True
         job = read_job(dict.fromkeys(on), entry.get("jobId")) if entry.get("kind") == "bg" else None
         return job is not None and cleared_to(job, entry.get("sessionId"), on[0]) == chat_id
-    found = [(entry, runs_on) for entry, runs_on, holder in live_entries_all(profiles)
+    found = [(entry, runs_on) for entry, runs_on, holder in live_entries_all(profiles, unsure)
              if entry.get("kind") in SESSION_KINDS and not entry.get("spare") and has_it(entry, runs_on, holder)]
     return [f for f in found if profile is not None and f[1].real == profile.real] or found
 
 
-def open_twice(profiles, chat_id):
+def open_twice(profiles, chat_id, unsure=False):
     """Why a chat's Claude isn't ended to go on with it elsewhere: Claudes on
     two accounts have it open, and the other would still. None: they don't."""
-    on = list({p.real: p.label for _, p in open_chats(profiles, chat_id)}.values())
+    on = list({p.real: p.label for _, p in open_chats(profiles, chat_id, unsure=unsure)}.values())
     return f"It's open on {', '.join(on[:-1])} and {on[-1]}. Exit it on one of them first." if len(on) > 1 else None
 
 
@@ -11112,7 +11124,7 @@ def wake_settle(home, extra_dirs, chat_id, wait=WAKE_WAIT):
     deadline = time.time() + wait
     profiles = discover_profiles(home, extra_dirs)
     while True:
-        if any(e.get("sessionId") == chat_id and not e.get("spare") for e, _, _ in live_entries_all(profiles)):
+        if any(e.get("sessionId") == chat_id and not e.get("spare") for e, _, _ in live_entries_all(profiles, unsure=True)):
             return True
         if time.time() >= deadline:
             return False
@@ -11181,7 +11193,8 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     if not force and not limited:
         return {"ok": True, "message": ""}
     if moved and not limited and any(
-            e.get("sessionId") == chat_id and session_state(e) in ("working", "waiting") for e, _, _ in live_entries_all(profiles)):
+            e.get("sessionId") == chat_id and session_state(e) in ("working", "waiting")
+            for e, _, _ in live_entries_all(profiles, unsure=True)):
         return {"ok": True, "message": ""}  # (where it moved to, it's at work: nothing to do)
     # (its newest entries name none: a chat in the Claude Code panel names it at its first prompt only)
     mode = peek.get("mode") or scan_mode(path, file_size(path))
@@ -11228,7 +11241,7 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     saved = record.get("daemonShort") if isinstance(record, dict) else None
     shorts = {chat_id[:8]} | {s for s in (saved, live[0]["jobId"] if live else None) if valid_id(s)}
     services = [profile] + ([live[1]] if live and live[1] is not profile else [])
-    held = lambda: bool(open_chats(profiles, chat_id)) or daemon_holds(services, sorted(shorts))
+    held = lambda: bool(open_chats(profiles, chat_id, unsure=True)) or daemon_holds(services, sorted(shorts))
     deadline = time.time() + (0 if in_panel else END_WAIT if wait is None else wait)   # (the panel never lets go)
     holding = held()
     while holding and time.time() < deadline:
@@ -12695,8 +12708,9 @@ def mode_live(entry, runs_on, want):
 
 def live_background(profiles, chat_id, profile=None):
     """(entry, profile it runs on) of the background session that has a chat
-    open now (profile's own, where that has it open: open_chats), or None."""
-    for entry, runs_on in open_chats(profiles, chat_id, profile):
+    open now (profile's own, where that has it open: open_chats), or None.
+    One that may be: its service says whether it has it."""
+    for entry, runs_on in open_chats(profiles, chat_id, profile, unsure=True):
         if entry.get("kind") == "bg" and valid_id(entry.get("jobId")) and not entry.get("parkedJobId"):
             return entry, runs_on
     return None
@@ -12763,11 +12777,13 @@ def end_for_handover(home, profiles, chat_id, claude=None):
     terminal quits as with the stop button, a background session is stopped
     (claude stop); one in VS Code's Claude isn't touched (its tab would start
     it again with your next message), nor one of two that have it open
-    (open_twice). (ok, message); ok if none has it open."""
-    twice = open_twice(profiles, chat_id)
+    (open_twice), nor one in a terminal that may still run but that nothing
+    tells for sure (may_run: its process number could be another program's
+    now). (ok, message); ok if none has it open."""
+    twice = open_twice(profiles, chat_id, unsure=True)
     if twice:
         return False, twice
-    for entry, runs_on in open_chats(profiles, chat_id):
+    for entry, runs_on in open_chats(profiles, chat_id, unsure=True):
         if entry.get("entrypoint") == "claude-vscode":
             return False, IN_VSCODE
         if session_state(entry) != "idle" and entry.get("status") != "shell":  # (a shell: its turn is over, below)
@@ -12780,6 +12796,8 @@ def end_for_handover(home, profiles, chat_id, claude=None):
         if entry.get("kind") == "bg" and valid_id(job_id):
             return stop_background(runs_on, job_id, read_job([runs_on], job_id), home, claude)
         if entry.get("kind") == "interactive":
+            if may_run(entry) and not is_alive(entry):
+                return False, f"It may still be open on {runs_on.label}: exit it there first"
             return stop_chat(entry)
         return False, "It's open where Talpy Den can't end it"
     return True, "Nothing had it open"

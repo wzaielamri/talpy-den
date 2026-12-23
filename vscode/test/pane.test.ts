@@ -2871,6 +2871,11 @@ test("the keys table: each command's key is its default keybinding, in a chat ta
         assert.equal(b!.when, "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'", command);
     }
   }
+  // (nor any other key macOS keeps for itself: it would never reach VS Code, or do that too)
+  const inOrder = (key: string) => key.split("+").sort().join("+");
+  const macOs = ["cmd+q", "cmd+shift+q", "cmd+alt+shift+q", "cmd+ctrl+q", "cmd+tab", "cmd+shift+tab", "cmd+space", "cmd+alt+space", "cmd+h", "cmd+alt+h",
+                 "cmd+m", "cmd+alt+m", "cmd+alt+esc", "cmd+alt+d", "cmd+shift+3", "cmd+shift+4", "cmd+shift+5"].map(inOrder);
+  for (const b of bindings) assert.ok(!macOs.includes(inOrder(b.mac ?? b.key)), `${b.command}: ${b.mac} is macOS' own`);
   // (each of the tab's commands is in the table, but Stop and the list itself: Esc and ? are the page's)
   for (const c of commands) if (c.startsWith("talpyDen.chat.")) assert.ok(named.has(c) || ["talpyDen.chat.stop", "talpyDen.chat.keys"].includes(c), c);
   // (in the command palette only where they act)

@@ -1,7 +1,7 @@
 // Folder for ssh's shared connections (one per host): the same as the
 // widget's remote.py control_dir(), so the status checks and the terminals
-// share them. Short on purpose: a socket path may have 107 characters, and
-// ssh adds 58 to the folder's (/%C and a temporary suffix). Under ~/.cache a
+// share them. Short on purpose: a socket path may have 107 characters (103 on
+// macOS), and ssh adds 58 to the folder's (/%C and a temporary suffix). Under ~/.cache a
 // long home folder name made it too long. $XDG_RUNTIME_DIR (/run/user/<uid>)
 // is short and private; else a folder in /tmp that only you own. null: go
 // without connection sharing.
@@ -9,7 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-const SOCKET_DIR_MAX = 49;
+const SOCKET_DIR_MAX = 45;
 
 function isDir(p: string): boolean {
   try {

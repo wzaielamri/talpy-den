@@ -18,13 +18,17 @@ test("the socket folder is short and only yours", { skip: !posix && "Unix socket
     const dir = controlDir({ XDG_RUNTIME_DIR: tmp }, "/nonexistent");
     assert.equal(dir, path.join(tmp, "talpy-den-ssh"));
     assert.equal(fs.statSync(dir!).mode & 0o777, 0o700);
-    assert.ok(`${dir}/${"0".repeat(40)}.${"x".repeat(16)}`.length <= 107, "what ssh binds fits");
     // no runtime folder: one in /tmp, unless it's a link (or someone else's)
     const fallback = path.join(tmp, `talpy-den-ssh-${process.getuid!()}`);
     assert.equal(controlDir({}, tmp), fallback);
     fs.rmdirSync(fallback);
     fs.symlinkSync(tmp, fallback);
     assert.equal(controlDir({}, tmp), null);
+    // (the longest folder there is a socket in: 58 characters more fit, also on macOS, which allows 103)
+    const [fits, over] = [11, 12].map((n) => path.join(tmp, "r".repeat(n)));
+    for (const d of [fits, over]) fs.mkdirSync(d);
+    assert.equal(`${controlDir({ XDG_RUNTIME_DIR: fits })}/${"0".repeat(40)}.${"x".repeat(16)}`.length, 103);
+    assert.equal(controlDir({ XDG_RUNTIME_DIR: over }), null);
     // a runtime folder so long that the socket path wouldn't fit: none either
     const long = path.join(tmp, "r".repeat(60));
     fs.mkdirSync(long);

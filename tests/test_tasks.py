@@ -1863,7 +1863,7 @@ class ContinueAfterResetTests(TaskFixture):
         entry = {"sessionId": self.SID, "kind": "bg", "jobId": "e5e5e5e5", "status": "idle"}
         with mock.patch.object(td, "stop_background", side_effect=lambda *a, **k: stops.append(a[1]) or (True, "stopped")), \
                 mock.patch.object(td, "live_entries_all",
-                                  side_effect=lambda profiles: [] if stops else [(entry, self.profile, self.profile)]):
+                                  side_effect=lambda *_: [] if stops else [(entry, self.profile, self.profile)]):
             answer = td.continue_chat(self.home, [], ".claude-work", self.SID, None, "", str(self.bin / "claude"))
         self.assertTrue(answer["ok"], answer)
         self.assertEqual(stops, ["e5e5e5e5"])

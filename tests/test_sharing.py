@@ -15,6 +15,7 @@ from unittest import mock
 import test_tasks
 from test_talpy_den import iso, session, write
 from test_tasks import jump, limit_error, lines, prompt, reply, sharing, td
+import accounts
 import chatpick
 import cleanup
 import pane
@@ -824,6 +825,59 @@ class OpenTwiceTests(SharedFixture):
             for to, why in ((WORK, "went on separately on"), (LAB, "went on separately on"), ("nobody", "No Claude profile")):
                 refused(to, why)
             ended.assert_not_called()
+
+
+class WithoutProcTests(SharedFixture):
+    """Where nothing says whether a Claude still runs (a Mac has no /proc), one whose process number is there has its
+    chat open: it isn't moved, deleted or started a second time, and nothing is sent to a process known by its number only."""
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (("no_proc", True), ("proc_stat", None)):
+            p = mock.patch.object(td, name, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.proc = subprocess.Popen(["sleep", "120"])
+        self.addCleanup(self.exit)
+
+    def exit(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait()
+
+    def open_here(self, **kw):
+        write(self.home / WORK / f"sessions/{self.proc.pid}.json", dict(session(self.CHAT, cwd=str(self.folder), **kw), pid=self.proc.pid,
+              procStart="Tue Dec  8 09:00:00 2026"))
+
+    def go_on(self):
+        return td.continue_chat(self.home, [], WORK, self.CHAT, text="go on", claude=str(self.bin / "claude"), wait=0.3, force=True)
+
+    def test_a_running_chat_isnt_moved_without_proc(self):
+        self.open_here(status="idle")
+        give = lambda **kw: sharing.give_to(self.profiles(), self.CHAT, PERSONAL, self.root, home=self.home, **kw)
+        self.assertEqual(give(), (None, "It's open on work. A chat can be open in one place at a time: exit it there first."))
+        self.assertEqual(give(end_first=True), (None, "It may still be open on work: exit it there first"))
+        self.assertEqual(sharing.keep_only_on(self.profiles(), self.CHAT, PERSONAL, self.root, self.home)[0], False)
+        self.assertEqual(sharing.delete(self.profiles(), "chat", self.CHAT, WORK, self.root, self.home)["message"],
+                         "It's open on work. Exit it there first.")
+        self.assertEqual(accounts.running_chats(sharing.named(self.profiles(), WORK), self.profiles()), 1)
+        self.assertIsNone(self.proc.poll(), "left alone")
+        self.exit()
+        self.move(PERSONAL)
+        self.assertTrue(self.chat(PERSONAL).exists())
+
+    def test_a_running_chat_isnt_started_a_second_time(self):
+        self.open_here(status="idle")
+        answer = self.go_on()
+        self.assertEqual((answer["ok"], answer["message"]), (False, "It may still be open on work: exit it there first"))
+        self.assertEqual((self.proc.poll(), self.calls() if self.log.exists() else []), (None, []))
+
+    def test_a_background_chat_takes_the_message_itself(self):
+        # (its service says whether it has it: no process number needed)
+        self.open_here(status="idle", kind="bg", jobId=self.CHAT[:8])
+        with mock.patch.object(td, "reply_to_background", return_value=(True, "Sent")) as took:
+            self.assertTrue(self.go_on()["ok"])
+        self.assertEqual(took.call_args[0][1:], (self.CHAT[:8], "go on"))
 
 
 def tool_call(uid, tid, command, at, cwd, sid):

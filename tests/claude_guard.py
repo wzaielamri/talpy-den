@@ -85,7 +85,7 @@ def _clean_run():
 def _install():
     _clean_run()
     # (resolved, under /tmp: see above; its name short, as a test's ssh control sockets go in a folder of a temporary
-    # folder there, whose path may have 49 characters: remote.SOCKET_DIR_MAX)
+    # folder there, whose path may have 45 characters: remote.SOCKET_DIR_MAX)
     folder = Path(os.path.realpath(tempfile.mkdtemp(prefix="tdg-", dir="/tmp")))
     atexit.register(shutil.rmtree, str(folder), True)
     tempfile.tempdir = str(folder)

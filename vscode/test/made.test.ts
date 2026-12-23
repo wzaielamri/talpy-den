@@ -64,7 +64,7 @@ test("a made file shows on both tabs, is found by its name, and counts as new be
   assert.equal(newBelow(new Set(["x"]), [{ kind: "note", key: "x", at: NOW, text: "" }, it], false), 1);
 });
 
-test("the tab gets a made file only if the conversation shows it: a picture as a data: URL, a plan's text, else why not", async () => {
+test("the tab gets a made file only if the conversation shows it: a picture as a data: URL, a plan's text, else why not", async (t) => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-made-"));
   const icon = path.join(at, "icon.svg"), plan = path.join(at, "x.md"); // (here: only a file that is there opens)
   for (const file of [icon, plan]) fs.writeFileSync(file, "x");
@@ -94,6 +94,7 @@ test("the tab gets a made file only if the conversation shows it: a picture as a
   const tick = () => new Promise((r) => setTimeout(r, 10));
   p.open({ chatId: "c-made", sessionId: "c-made", profileDir: ".claude", name: "x" } as never);
   const panel = recorded.panels.at(-1)!;
+  t.after(() => panel.dispose()); // (also when a check fails: its reads would keep the file's process running)
   panel.show(true);
   panel.receive({ type: "ready" });
   await tick();
@@ -126,6 +127,5 @@ test("the tab gets a made file only if the conversation shows it: a picture as a
     ext.mock.restore();
     fs.rmSync(at, { recursive: true, force: true });
   }
-  assert.deepEqual(opened, [`vscode.open ${icon}`, `vscode.open ${plan}`]);
-  panel.dispose();
+  assert.deepEqual(opened.sort(), [`vscode.open ${icon}`, `vscode.open ${plan}`].sort()); // (looked at side by side: either may open first)
 });

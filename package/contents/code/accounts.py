@@ -152,9 +152,9 @@ def run_claude(profile, home, claude, args, timeout=60):
 
 
 def running_chats(profile, profiles):
-    """How many chats (in a terminal, VS Code or the background) run on this profile."""
+    """How many chats (in a terminal, VS Code or the background) run on this profile, those that may (td.may_run) too."""
     count = 0
-    for entry, runs_on, holder in td.live_entries_all(profiles):
+    for entry, runs_on, holder in td.live_entries_all(profiles, unsure=True):
         if entry.get("spare") or entry.get("parkedJobId") or entry.get("kind") not in td.SESSION_KINDS:
             continue
         if profile.real in (runs_on.real, holder.real):

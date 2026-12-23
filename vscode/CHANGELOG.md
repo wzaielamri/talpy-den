@@ -306,6 +306,10 @@
   memories are listed under the folder's own name.
 - On a Mac, **Talpy Chat with the Chat That Needs You** is on Ctrl+Alt+Shift+Q: with Cmd it's macOS' own key to log out.
   Plan usage read by the status line counts for the right account there, too, when `~/.claude` is a link.
+- On a Mac, a chat that may still be open counts as open: the cleanup no longer deletes it when it's old, and Move to or
+  a go-on no longer takes it, which put two Claudes on one conversation. Nothing there says for sure whether a chat's
+  Claude still runs, so it stays where it is until you exit it.
+- On a Mac without a Python, the view says how to install one, instead of macOS opening a window at each check.
 - On Windows, **New Chat…** and the agents aren't offered, as they can't run there yet. The view says so; it said it
   was looking for your chats, for good.
 - A question's text in the box Other… opens is plain text: a link the chat put in it could run a VS Code command.

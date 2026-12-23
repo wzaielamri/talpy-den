@@ -1460,12 +1460,13 @@ def note_move(ctx, home, slug, new_slug, folder, owner, moved):
 
 def sessions_of(profiles, chat_id):
     """The profile of each Claude that has this chat open now: running
-    sessions, those just starting, else the one its lock names."""
-    on = [runs_on for _, runs_on in td.open_chats(profiles, chat_id)]
+    sessions, those just starting, else the one its lock names; one that may
+    run (td.may_run) counts."""
+    on = [runs_on for _, runs_on in td.open_chats(profiles, chat_id, unsure=True)]
     on += td.starting_chats(profiles).get(chat_id, [])
     if on:
         return on
-    label = td.shared_holder(chat_id, profiles)
+    label = td.shared_holder(chat_id, profiles, unsure=True)
     return [p for p in profiles if p.label == label]
 
 
@@ -1790,7 +1791,7 @@ def chat_jobs(profiles, chat_id):
 def job_at_work(profiles, jobs):
     """The label of the profile where one of these jobs (chat_jobs) isn't
     finished, or has a process, or None."""
-    live = {e.get("jobId") for e, _, _ in td.live_entries_all(profiles)}
+    live = {e.get("jobId") for e, _, _ in td.live_entries_all(profiles, unsure=True)}
     return next((p.label for p, d, job in jobs if d.name in live or not td.job_finished(job)), None)
 
 

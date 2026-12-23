@@ -7,7 +7,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { isComparison, type Comparison } from "../../comparisons";
 import { agentUmask } from "../../platform/linux/agentUmask";
-import { absolutePath } from "../../platform/linux/searchPath";
+import { absolutePath, onPath } from "../../platform/linux/searchPath";
+import { applePython, NO_PYTHON_ON_MAC } from "../../platform/mac/tools";
 import { cleanupSettingOf, cleanupStatusOf, type CleanupSetting, type CleanupStatus } from "./oldChats";
 import { hostLabel, onHour12, shellQuote } from "../../shared/model";
 import type { ProjectFolder } from "../../shared/projects";
@@ -225,6 +226,9 @@ export function runProcess(
   });
 }
 
+// (a Mac without a Python: the answer of a check that wasn't started)
+const noPython = (): RunResult => ({ code: null, stdout: "", stderr: "", spawnError: new Error(NO_PYTHON_ON_MAC) });
+
 function lastLine(text: string): string {
   const lines = text.trim().split("\n");
   return lines[lines.length - 1] || "";
@@ -275,19 +279,35 @@ export class Backend {
   // talpy_den.py with argv (through poll.py): in a worker's Python when there are workers and the backend has
   // worker.py (a widget vendored before it came has none), else in a Python of its own; the same answer either way
   private hasWorker?: boolean;
+  // (platform: a test's own)
+  platform: NodeJS.Platform = process.platform;
+  // Python with args, or why it isn't started: every start but a worker's goes through here (talpyDen looks first)
+  private run(args: string[], opts: Parameters<typeof runProcess>[2]): Promise<RunResult> {
+    return this.standIn() ? Promise.resolve(noPython()) : runProcess(this.python(), args, opts);
+  }
+
+  // Whether Python here is Apple's stand-in for one (platform/mac/tools.ts)
+  private standIn(): boolean {
+    if (this.platform !== "darwin") return false;
+    const python = this.python();
+    return applePython(python.includes("/") ? python : onPath(python, absolutePath(this.env.PATH, this.env.HOME)) ?? "", undefined, this.env);
+  }
+
   // (notBefore: WorkerRun's, a check asked for a reason)
   private talpyDen(argv: string[], timeoutMs: number, notBefore = 0): Promise<RunResult> {
+    if (this.standIn()) return Promise.resolve(noPython());
     if (this.workers && this.pollScript() === this.script("poll.py")) {
       this.hasWorker ??= fs.existsSync(this.script("worker.py"));
       if (this.hasWorker) return this.workers.run(this.python(), this.codeDir, { argv, env: this.env, timeoutMs, notBefore });
     }
-    return runProcess(this.python(), ["-I", this.pollScript(), ...argv], { timeoutMs, env: this.env });
+    return this.run(["-I", this.pollScript(), ...argv], { timeoutMs, env: this.env });
   }
 
   // Why Python can't be used, or "" when it can (checked once per path)
   async checkPython(): Promise<string> {
     const python = this.python();
     if (this.pythonChecked === python) return "";
+    if (this.standIn()) return NO_PYTHON_ON_MAC;
     const r = await runProcess(python, ["-I", "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 7) else 3)"], {
       timeoutMs: 15000,
       env: this.env,
@@ -400,8 +420,8 @@ export class Backend {
     let r: Record<string, any> | null;
     if (host) r = await this.json(["remote.py", "--find-replies", host, "-"], FIND_REPLIES_MS, query, signal);
     else {
-      const run = await runProcess(this.python(), ["-I", this.pollScript(), "--find-replies", "-", "--remote", ...extra],
-                                   { input: query, timeoutMs: FIND_REPLIES_MS, env: this.env, signal });
+      const run = await this.run(["-I", this.pollScript(), "--find-replies", "-", "--remote", ...extra],
+                                 { input: query, timeoutMs: FIND_REPLIES_MS, env: this.env, signal });
       r = run.timedOut ? { ok: false, message: "timed out" } : afterMark(run);
     }
     if (r && !r.ok && r.message === "timed out") r = { ok: true, results: [], more: false, partial: true };
@@ -591,7 +611,7 @@ export class Backend {
   sound(sound: string, volume: number, theme?: string): void {
     const args = ["-I", this.script("notify_sound.py"), sound, "--volume", String(volume)];
     if (theme) args.push("--theme", theme);
-    void runProcess(this.python(), args, { timeoutMs: 30000, env: this.env });
+    void this.run(args, { timeoutMs: 30000, env: this.env });
   }
 
   /** A helper's JSON answer (its last line), as the ACP host asks remote.py where a host's or a container's agent
@@ -610,7 +630,7 @@ export class Backend {
     const [name, ...args] = argv;
     // (the Clock setting's 12-hour clock: the times in a helper's words, "it starts at 2:30 PM")
     const env = onHour12() ? { ...this.env, TALPY_DEN_CLOCK: "12h" } : this.env;
-    const r = await runProcess(this.python(), ["-I", this.script(name), ...args], { timeoutMs, input, env, signal });
+    const r = await this.run(["-I", this.script(name), ...args], { timeoutMs, input, env, signal });
     if (r.spawnError || r.timedOut) return { ok: false, message: r.timedOut ? "timed out" : r.spawnError!.message };
     try {
       return JSON.parse(r.stdout.trim().split("\n").pop() || "");

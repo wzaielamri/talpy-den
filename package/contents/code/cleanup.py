@@ -372,9 +372,9 @@ def kept_by_all(cache_root, now):
 def running(profiles):
     """(the chat ids of the sessions running now, the background jobs whose
     worker runs), from their processes (Claude's sessions/ and its service's
-    roster.json)."""
+    roster.json); one that may run (td.may_run) counts."""
     chats, jobs = set(), set()
-    for entry, _p, _h in td.live_entries_all(profiles):
+    for entry, _p, _h in td.live_entries_all(profiles, unsure=True):
         if td.valid_id(entry.get("sessionId") or ""):
             chats.add(entry["sessionId"])
         if isinstance(entry.get("jobId"), str):

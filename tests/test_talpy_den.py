@@ -324,6 +324,15 @@ class SessionTests(Fixture):
         self.assertFalse(td.is_alive({"pid": DEAD_PID}))
         self.assertFalse(td.is_alive({"pid": "12"}))
 
+    def test_what_may_run(self):
+        # (with /proc: exactly what runs; without it, a Mac, whatever has the process's number)
+        reused = {"pid": PID, "procStart": "1"}
+        self.assertEqual([td.may_run(e) for e in ({"pid": PID, "procStart": PROC_START}, reused, {"pid": DEAD_PID})], [True, False, False])
+        with mock.patch.object(td, "no_proc", return_value=True), mock.patch.object(td, "proc_stat", return_value=None):
+            self.assertFalse(td.is_alive(reused))
+            self.assertEqual([td.may_run(e) for e in (reused, {"pid": DEAD_PID}, {"pid": "12"}, {"pid": 0}, {"pid": 10 ** 30}, {})],
+                             [True, False, False, False, False, False])
+
     def test_short_path(self):
         self.assertEqual(td.short_path("/h/u", "/h/u"), "~")
         self.assertEqual(td.short_path("/h/u/repos/x", "/h/u"), "~/repos/x")

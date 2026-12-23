@@ -118,7 +118,7 @@ def let_go(profiles, runs_on, chat_id, job_id, wait):
     """Wait till no process has the chat open and Claude's background
     service no longer holds its job (claude --bg --resume would start a copy
     meanwhile): whether it let go."""
-    held = lambda: any(e.get("sessionId") == chat_id for e, _, _ in td.live_entries_all(profiles)) \
+    held = lambda: any(e.get("sessionId") == chat_id for e, _, _ in td.live_entries_all(profiles, unsure=True)) \
         or td.daemon_holds([runs_on], sorted({job_id, chat_id[:8]}))
     deadline = time.time() + wait
     while held():

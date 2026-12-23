@@ -226,7 +226,7 @@ def ssh_hosts(path=None):
 
 
 SOCKET_TMP = "/tmp"
-SOCKET_DIR_MAX = 49  # a socket path may have 107 characters; ssh adds 58 (/%C and a temporary suffix)
+SOCKET_DIR_MAX = 45  # a socket path may have 107 characters, 103 on macOS; ssh adds 58 (/%C and a temporary suffix)
 
 
 def control_dir():

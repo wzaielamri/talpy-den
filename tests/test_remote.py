@@ -733,7 +733,8 @@ class ActionTests(FakeSSH):
             self.assertEqual(d, Path(tmp) / "talpy-den-ssh")
             self.assertEqual(d.stat().st_mode & 0o777, 0o700)
             self.assertIn(f"ControlPath={d}/%C", remote.ssh_options())
-            self.assertLessEqual(len(f"{d}/{'0' * 40}.{'x' * 16}"), 107)  # what ssh binds
+            # what ssh binds, in the longest folder it may be: at most 103 characters on macOS (107 on Linux)
+            self.assertEqual(remote.SOCKET_DIR_MAX + len(f"/{'0' * 40}.{'x' * 16}"), 103)
             # no runtime folder: one in /tmp, unless it's a link (or someone else's)
             del os.environ["XDG_RUNTIME_DIR"]
             remote.SOCKET_TMP = tmp
@@ -1930,7 +1931,7 @@ class LoginTests(FakeSSH):
 
     def setUp(self):
         super().setUp()
-        self.run_dir = Path(self.tmp.name) / "run"
+        self.run_dir = Path(self.tmp.name) / "r"  # (short: remote.SOCKET_DIR_MAX)
         self.run_dir.mkdir(mode=0o700)
         self.saved["XDG_RUNTIME_DIR"] = os.environ.get("XDG_RUNTIME_DIR")
         self.saved["FAKE_LOGIN"] = os.environ.get("FAKE_LOGIN")

@@ -2,6 +2,7 @@ import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -128,6 +129,25 @@ class ChatTests(Home):
         self.assertEqual((r["ok"], r["chats"], r["keptChats"]), (True, 1, 4))
         self.assertGreaterEqual(r["files"], 4)
         self.assertGreater(r["bytes"], 0)
+
+    def test_an_open_old_chat_stays_without_proc(self):
+        # (a Mac: no /proc says whether its Claude still runs, so a process that has its number counts)
+        chat = self.chat(A, 40)
+        claude = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lambda: (claude.poll() is None and claude.kill(), claude.wait()))
+        (self.work / "sessions").mkdir()
+        (self.work / f"sessions/{claude.pid}.json").write_text(json.dumps(
+            {"pid": claude.pid, "procStart": "Tue Dec  8 09:00:00 2026", "sessionId": A, "kind": "interactive", "status": "idle"}))
+        self.talpy()
+        self.running.stop()
+        try:
+            with mock.patch.object(td, "no_proc", return_value=True), mock.patch.object(td, "proc_stat", return_value=None):
+                self.assertEqual((self.run_here()["chats"], chat.exists()), (0, True))
+                claude.kill()
+                claude.wait()
+                self.assertEqual((self.run_here()["chats"], chat.exists()), (1, False))
+        finally:
+            self.running.start()
 
     def test_a_bookmarked_chat_goes_as_any_other_and_its_bookmarks_with_it(self):
         # (only a star keeps a chat; a deleted chat's bookmarks, with their first words, don't stay behind)

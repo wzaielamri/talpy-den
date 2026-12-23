@@ -3,15 +3,17 @@
 // Runs the real Python against made-up files.
 
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import childProcess, { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import { repoPath } from "./support/repo";
 import { Backend, helperEnv, runProcess } from "../src/agents/claudeCode/backend";
 import { underCoreService } from "../src/platform/linux/agentUmask";
+import { WorkerPool } from "../src/agents/claudeCode/worker";
 import { absolutePath, FALLBACK_PATH } from "../src/platform/linux/searchPath";
+import { applePython } from "../src/platform/mac/tools";
 
 // (the repository's own backend)
 const CODE = repoPath("package", "contents", "code");
@@ -222,6 +224,42 @@ test("an action's answer keeps the phones KDE Connect paired", async () => {
 test("a missing Python is explained", async () => {
   const backend = new Backend(CODE, () => "python3-that-does-not-exist");
   assert.match(await backend.checkPython(), /Install Python 3\.7 or newer/);
+});
+
+test("Apple's stand-in for Python is never started", async () => {
+  const none = () => false, no = () => [];
+  assert.equal(applePython("/usr/bin/python3", none, {}, no), true);
+  for (const there of ["/Library/Developer/CommandLineTools", "/var/db/xcode_select_link"])
+    assert.equal(applePython("/usr/bin/python3", (p) => p === there, {}, no), false, there);
+  assert.equal(applePython("/usr/bin/python3", none, {}, () => ["Notes.app", "Xcode-beta.app"]), false);
+  assert.equal(applePython("/usr/bin/python3", none, { DEVELOPER_DIR: "/opt/xcode" }, no), false);
+  assert.equal(applePython("/opt/homebrew/bin/python3", none, {}, no), false);
+  // (this computer as a Mac whose first python3 is the stand-in: nothing of the backend's starts it, by its name or its
+  // path, in a worker or not; a Python of your own is)
+  const spawned = mock.method(childProcess, "spawn", () => {
+    throw new Error("started");
+  });
+  const workers = new WorkerPool();
+  try {
+    for (const python of ["python3", "/usr/bin/python3"])
+      for (const pool of [undefined, workers]) {
+        const backend = new Backend(CODE, () => python, { PATH: "/usr/bin:/bin", HOME: "/nonexistent" }, pool);
+        backend.platform = "darwin";
+        assert.equal(await backend.checkPython(), "This Mac has no Python yet. Run xcode-select --install in a terminal, or install Python 3.7 or newer " +
+                                                  "and set talpyDen.pythonPath.");
+        assert.match((await backend.status([])).error!, /This Mac has no Python yet/);
+        assert.match((await backend.action("jump.py", [])).message!, /This Mac has no Python yet/);
+        await backend.findReplies("words");
+        backend.sound("done", 50);
+      }
+    assert.equal(spawned.mock.callCount(), 0);
+    const own = new Backend(CODE, () => "/opt/homebrew/bin/python3", { PATH: "/usr/bin:/bin", HOME: "/nonexistent" });
+    own.platform = "darwin";
+    await assert.rejects(own.checkPython(), /started/);
+  } finally {
+    spawned.mock.restore();
+    workers.dispose();
+  }
 });
 
 // What Find a Chat finds on an SSH host whose clock is 2 minutes behind:
