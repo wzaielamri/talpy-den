@@ -1094,6 +1094,8 @@ function inPictures(file: string, env: Readonly<NodeJS.ProcessEnv>): boolean {
 }
 // (how long a chat that changed files rests before its review is compared ahead: Pane.reviewAhead)
 const REVIEW_AHEAD_MS = 1500;
+// (how long a chat started here is Starting… while no check lists it: a host that doesn't answer)
+const ROW_AWAITED_MS = 60_000;
 let panesMade = 0;
 // (a picture Claude made or read, as pane.py made.py PICTURES names one)
 const MADE_PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
@@ -1125,8 +1127,8 @@ class Pane implements Disposable, ReadPlace {
   private terminalHere = false;
   private starting: Promise<{ ok: boolean; message: string; went?: boolean }> | null = null; // (a new chat's first message, on its way)
   startedAt = 0; // (it started: its transcript may not be there for a moment)
-  // (started here, and no check has listed it yet: not told as open meanwhile, or it would be a Not running row while
-  // it runs; told once its row is there)
+  // (started here, and no check has listed it yet, for a minute at most: Starting…, and not told as open meanwhile, or it
+  // would be a Not running row while it runs; told once its row is there)
   private rowAwaited = false;
   private startedNote = ""; // (it started, or may have, but its chat wasn't found: pane.py --start's "started", "maybe")
   // Bookmarks: written one at a time, in click order (the last write on its way)
@@ -1415,7 +1417,7 @@ class Pane implements Disposable, ReadPlace {
     else if (recent) this.chat = recentRef(recent, this.host || undefined);
     if (movedTo) this.follow(movedTo);
     this.agentListed(session);
-    if (this.rowAwaited && (session || recent)) {
+    if (this.rowAwaited && (session || recent || Date.now() - this.startedAt > ROW_AWAITED_MS)) {
       this.rowAwaited = false;
       this.owner.openChanged();
     }
@@ -1425,7 +1427,7 @@ class Pane implements Disposable, ReadPlace {
     const driver = this.agentChat ? this.owner.driverOf(this.chat) : undefined;
     const queued = driver ? null : queuedReply(state.status, this.chatId, this.host || undefined);
     // (a new chat: till it's listed, "Starting…" once your first message went)
-    const starting = !!this.starting || (!!this.startedAt && !session && !recent);
+    const starting = !!this.starting || this.rowAwaited;
     const chat: PaneChat = {
       host: this.host,
       chatId: this.chatId,

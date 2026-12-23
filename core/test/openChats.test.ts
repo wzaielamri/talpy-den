@@ -334,3 +334,53 @@ test("a chat started in Talpy Chat is told as open only once a check lists it", 
     panes.dispose();
   }
 });
+
+// ... and says Starting… only till a check lists it (or a minute went by: a host that doesn't answer): one that ends and
+// drops off Recent chats, or that you hide, isn't running, as any other
+test("a chat started in Talpy Chat doesn't go back to Starting… once it's off the lists", async () => {
+  const NEW = "e0000000-0000-4000-8000-000000000002";
+  const surfaces = new FakeSurfaces();
+  const backend = {
+    pane: async (args: string[]) => (args[0] === "--start" ? { ok: true, chat: NEW, profileDir: ".claude-work" }
+      : args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items: [], more: false, stamp: "s1" }),
+  } as unknown as Backend;
+  let state = demoState(NOW);
+  const changed = new Emitter<void>();
+  let told: OpenChat[] = [];
+  const dash = {
+    opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
+    onState: changed.event, onLive: () => ({ dispose() {} }), liveHook: false, moreRecentChat: () => null, setOpenChats: (o: OpenChat[]) => void (told = o),
+  } as unknown as Dashboard;
+  const actions = { canMoveToClaudeCode: () => false, demoOnly: () => false } as unknown as Actions;
+  const group = { ...state.status!.groups[0], sessions: [], recent: [], starred: [] } as Group;
+  const lists = (recent: RecentChat[]) => {
+    state = { ...state, status: { ...state.status!, groups: [{ ...group, recent }] } };
+    changed.fire();
+  };
+  const real = Date.now;
+  for (const listed of [true, false]) {
+    lists([]);
+    const panes = new ChatPanes(new FakeHost({ client: "vscode" }), backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
+    try {
+      panes.openNew(group, { path: "/home/alice/app", short: "~/app" });
+      const surface = surfaces.opened.at(-1)!;
+      const said = () => {
+        const m = surface.of("chat").at(-1)!;
+        return [m.chat.starting, m.chat.stateText, told.map((o) => o.chatId)];
+      };
+      surface.say({ type: "ready" });
+      await tick();
+      surface.say({ type: "send", text: "Fix the tests", how: "auto", afterTurn: false });
+      await until(() => surface.of("result").some((m) => m.kind === "send"), 2000);
+      lists([]);
+      assert.deepEqual(said(), [true, "starting", []]);
+      if (listed) lists([line(NEW)]);
+      else Date.now = () => real() + 61_000;
+      lists([]); // (five newer chats, or its host never answered)
+      assert.deepEqual(said(), [false, NOT_RUNNING, [NEW]], listed ? "listed, then not" : "never listed");
+    } finally {
+      Date.now = real;
+      panes.dispose();
+    }
+  }
+});
