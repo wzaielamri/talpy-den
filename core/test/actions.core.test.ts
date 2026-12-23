@@ -327,6 +327,17 @@ test("a new chat in a folder chosen on a Remote-SSH window's host starts there, 
   assert.deepEqual([terminals.runs[1].place, helpers], [{ kind: "local" }, []]);
 });
 
+// One host's account with no list of folders (an older copy's answer): New Chat opens all the same
+test("New Chat opens where a host's account sends no folders", async () => {
+  const { projects: _, ...lab } = work("lab") as unknown as Record<string, unknown>;
+  const { fake, actions } = setup({ hostGroups: [lab as never], shown: ["lab"], answering: ["lab"] });
+  const windows: string[][] = [];
+  fake.answer.newChat = (form) => (windows.push(form.entries.map((e) => e.machine)), undefined);
+  await actions.newChat();
+  await actions.newChat("w", "lab");
+  assert.deepEqual(windows, [["", "lab"], ["", "lab"]]);
+});
+
 // Find a Chat through the host's pick list (host.quickPick): the words typed search, each kind found folds under
 // its heading, and its title bar button folds or unfolds them all. The button pressed comes back as the very
 // one findChat set (as FakeQuickPick and VsCodeQuickPick hand it back): that's how it knows which it was

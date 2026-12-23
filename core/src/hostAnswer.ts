@@ -28,6 +28,7 @@ export function readable(result: unknown): result is Status {
 function readableGroup(g: unknown): boolean {
   return isDict(g) && Array.isArray(g.sessions) && g.sessions.every(readableChat)
     && GROUP_WORDS.every((k) => word(g[k])) && GROUP_LISTS.every((k) => list(g[k], isDict))
+    && list(g.projects, (p) => isDict(p) && typeof p.path === "string" && typeof p.short === "string")
     && list(g.profiles, (p) => typeof p === "string") && list(g.profileKeys, (p) => typeof p === "string")
     && (none(g.limits) || (isDict(g.limits) && Array.isArray(g.limits.windows) && g.limits.windows.every((w) => isDict(w) && Number.isFinite(w.pct))));
 }

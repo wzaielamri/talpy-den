@@ -468,11 +468,12 @@ class StatusTests(FakeSSH):
         account = lambda **changed: told(groups=[dict(group, **changed)])
         a_chat = lambda **changed: account(sessions=[dict(chat, **changed)])
         starting = a_chat(sessionId="", chatId=None)   # (a chat that has no id yet is fine)
-        for fine in (good["result"], told(groups=[]), account(), starting, account(limits=None, sessions=[])):
+        for fine in (good["result"], told(groups=[]), account(), starting, account(limits=None, sessions=[]),
+                     account(projects=[{"path": "/w/app", "short": "~/app"}])):
             self.assertTrue(remote.readable(json.loads(json.dumps(fine))), fine)
         odd = {"ok": True}, told(groups=None), told(groups={}), told(groups=[None]), told(generatedAt="now"), \
             account(sessions=None), account(sessions=[None]), account(sessions=5), account(title=5), account(recent={}), \
-            account(plans=["x"]), account(profileKeys=5), account(profileKeys=[5]), account(limits=[]), \
+            account(projects=[{"path": 5, "short": "x"}]), account(projects=[{"path": "/w/app"}]), account(plans=["x"]), account(profileKeys=5), account(profileKeys=[5]), account(limits=[]), \
             account(limits={"windows": [None]}), account(limits={"windows": [{"pct": "x"}]}), a_chat(name=5), \
             a_chat(state=[]), a_chat(since="x"), told(generatedAt=float("nan")), account(title=float("inf"))
         for result in odd:

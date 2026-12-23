@@ -1883,6 +1883,7 @@ def readable(result):
         limits, named = g.get("limits"), [g.get("profiles") or [], g.get("profileKeys") or []]
         return isinstance(g.get("sessions"), list) and all(rows(g.get(k)) for k in GROUP_LISTS) \
             and words(g, ("id", "name", "title")) \
+            and all(isinstance(p.get(k), str) for p in g.get("projects") or [] for k in ("path", "short")) \
             and all(words(s, CHAT_WORDS) and figures(s, CHAT_FIGURES) for s in g["sessions"]) \
             and all(isinstance(names, list) and all(isinstance(n, str) for n in names) for names in named) \
             and (limits is None or isinstance(limits, dict) and isinstance(limits.get("windows"), list) and rows(limits["windows"])

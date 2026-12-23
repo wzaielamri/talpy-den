@@ -250,7 +250,7 @@ export class AgentChats {
     const groups = claudeGroups(allGroups(state.status, state.hosts)).filter((g) => (g.host ?? "") === machine);
     const homeDir = host ? homeThere(state.hosts.find((h) => h.name === host)?.result, groups) : os.homedir();
     const open = windowFolders(this.p.host.workspaceFolders(), host, this.p.dash.currentHost).map((f) => f.path);
-    const recent = recentFolders([...groups.flatMap((g) => g.projects), ...this.p.dash.agentFolders(machine)], homeDir);
+    const recent = recentFolders([...groups.flatMap((g) => g.projects ?? []), ...this.p.dash.agentFolders(machine)], homeDir);
     const folders = [...open.map((path) => ({ path, short: tildeFolder(path, homeDir) })).filter((f) => f.short !== "~"), ...recent.filter((f) => !open.includes(f.path))];
     return { folders, open, homeDir, canBrowse: !host || host === this.p.dash.currentHost };
   }

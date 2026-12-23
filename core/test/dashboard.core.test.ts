@@ -819,11 +819,14 @@ test("a host whose answer can't be read has the error on its own row, is asked a
     ["no groups", { ok: true }], ["groups null", { ...good(), groups: null }], ["a group null", { ...good(), groups: [null] }], ["a text", "x"],
     ["sessions null", group({ sessions: null })], ["a chat null", group({ sessions: [null] })], ["a name that's a number", row({ name: 5 })],
     ["no ids", group({ sessions: [{ state: "waiting" }] })], ["odd limits", group({ limits: { windows: [null] } })], ["a time that's a text", row({ since: "now" })],
+    ["a folder's path that's a number", group({ projects: [{ path: 5, short: "app" }] })], ["a folder with no short name", group({ projects: [{ path: "/w/app" }] })],
     // (past the first look: what nothing here can be worked out with)
     ["an odd part", row({ workflows: { runs: [{ agents: 5 }] }, agents: { tree: 5 } })],
   ];
   // (a chat just starting has no id yet: nothing odd)
   assert.deepEqual([good(), row({ sessionId: "", chatId: "" })].map(readable), [true, true]);
+  // (nor in an account's folders, or none sent)
+  assert.deepEqual([group({ projects: [{ path: "/w/app", short: "~/app" }] }), group({ projects: undefined })].map(readable), [true, true]);
   for (const [how, result] of odd) {
     for (const kept of [false, true]) {
       const { fake, editor, notifier } = setup();

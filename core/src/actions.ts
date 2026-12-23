@@ -1563,10 +1563,11 @@ export class Actions {
     // (every agent's recent ones there, as each entry of the list has them; one no chat of this account ran in: whether
     // Claude trusts it is asked once it's picked, where that's needed)
     const unknown = new Set<string>();
-    const used = claudeGroups(allGroups(state.status, state.hosts)).filter((g) => (g.host ?? "") === (host ?? "")).flatMap((g) => g.projects);
-    let folders: Project[] = recentFolders([...group.projects, ...used, ...this.dash.agentFolders(host ?? "")], homeDir)
-      .map((f) => group.projects.find((p) => p.path === f.path) ?? (unknown.add(f.path), { path: f.path, short: f.short }));
-    if (host) folders.push(group.projects.find((f) => f.short === "~") ?? { path: "", short: "~", newChatCommand: home, trusted: false });
+    const used = claudeGroups(allGroups(state.status, state.hosts)).filter((g) => (g.host ?? "") === (host ?? "")).flatMap((g) => g.projects ?? []);
+    const own = group.projects ?? []; // (a host's older copy may send no list)
+    let folders: Project[] = recentFolders([...own, ...used, ...this.dash.agentFolders(host ?? "")], homeDir)
+      .map((f) => own.find((p) => p.path === f.path) ?? (unknown.add(f.path), { path: f.path, short: f.short }));
+    if (host) folders.push(own.find((f) => f.short === "~") ?? { path: "", short: "~", newChatCommand: home, trusted: false });
     // (this computer's, or a Remote-SSH or Dev Containers window's own host's)
     const open = windowFolders(this.host.workspaceFolders(), host, this.dash.currentHost).map((f) => f.path);
     if (open.length) {
