@@ -148,7 +148,8 @@ export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun
                     <span class={"agent-status" + (a.status === "failed" ? " failed" : "")}>{agentStatusText(a, now)}</span>
                     <Icon name={I.folded} class={open ? "open" : ""} />
                   </span>
-                  {a.activity || context || openChat ? (
+                  {/* (one at work keeps its second line, with nothing in it yet; one that's done with nothing to say has none) */}
+                  {a.activity || context || a.status === "running" ? (
                     <span class="agent-line2">
                       <span class={"agent-activity" + (a.status === "running" && a.activity ? " doing" : "")}>
                         {a.status === "running" && a.activity ? `▸ ${a.activity}` : a.activity}
@@ -162,12 +163,14 @@ export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun
                   ) : null}
                 </button>
                 {openChat ? (
-                  // (Open its chat on its line, without unfolding it: its own conversation in Talpy Chat's side panel; at the
-                // end of its second line, under its fold arrow, so the figures column and its height stay as they were)
-                  <button type="button" class="icon-btn agent-open-chat" title={`${AGENT_OPEN_CHAT}\n${AGENT_OPEN_CHAT_TIP}`}
-                    aria-label={`${AGENT_OPEN_CHAT}: ${title}`} onClick={() => openChat(a.id)}>
-                    <Icon name={I.agentChat} />
-                  </button>
+                  // (Open its chat on its line, without unfolding it: its own conversation in Talpy Chat's side panel; as a
+                  // row's buttons, over the line's end under the pointer or the keyboard, before the fold arrow)
+                  <div class="row-actions">
+                    <button type="button" class="icon-btn agent-open-chat" title={`${AGENT_OPEN_CHAT}\n${AGENT_OPEN_CHAT_TIP}`}
+                      aria-label={`${AGENT_OPEN_CHAT}: ${title}`} onClick={() => openChat(a.id)}>
+                      <Icon name={I.agentChat} />
+                    </button>
+                  </div>
                 ) : null}
               </div>
               {open ? <AgentDetail agent={a} now={now} host={host} onOpenRun={onOpenRun} /> : null}

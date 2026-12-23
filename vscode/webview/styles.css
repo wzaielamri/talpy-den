@@ -94,7 +94,7 @@ body,
 .session:hover,
 .session .tag.clickable:hover,
 .session button.wf-phase-line:hover,
-.agent-head:hover,
+.agent-headrow:hover > .agent-head,
 .pane-chip.asked,
 .pane-replybox:focus-within,
 .cv-row.del,
@@ -1637,10 +1637,14 @@ button.wf-phase-line:hover {
 /* What a click works on in it (a tag, an agent's lines, a phase's line) one shade over the row's, under the pointer:
    their own shade is the row's (mostly an opaque colour), so they light up as Talpy Chat's header's tags do; see-through,
    so a chat's tint stays under them */
+.session {
+  --agent-shade: color-mix(in srgb, var(--td-fg) 10%, transparent);
+}
+
 .session .tag.clickable:hover,
-.session .agent-head:hover,
+.session .agent-headrow:hover > .agent-head,
 .session button.wf-phase-line:hover {
-  background: color-mix(in srgb, var(--td-fg) 10%, transparent);
+  background: var(--agent-shade);
 }
 
 .pet-bar {
@@ -1938,6 +1942,8 @@ button.wf-phase-line:hover {
 .session:has(:focus-visible) > .row-actions,
 .recent-item:hover > .row-actions,
 .recent-item:has(:focus-visible) > .row-actions,
+.agent-headrow:hover > .row-actions,
+.agent-headrow:has(:focus-visible) > .row-actions,
 .row-actions:has([aria-expanded="true"]) {
   opacity: 1;
   pointer-events: auto;
@@ -2080,31 +2086,30 @@ button.wf-phase-line:hover {
   cursor: pointer;
 }
 
-.agent-head:hover {
+.agent-headrow:hover > .agent-head {
   background: var(--td-hover);
 }
 
-/* Its lines, and Open its chat at the end of the second, under the fold arrow (the room the figures column leaves
-   there): the figures stay in one column with the phases' and the workflow's, and the row as tall as it was */
+/* Its lines, and Open its chat over the first one's end, before the fold arrow, as a row's buttons (on hover or the
+   keyboard's focus, on the hovered line's ground): the figures stay in one column with the phases' and the workflow's */
 .agent-headrow {
   position: relative;
   min-width: 0;
 }
 
-.icon-btn.agent-open-chat {
-  position: absolute;
-  right: -3px;
-  bottom: 0;
-  min-width: 0;
-  width: 22px;
-  height: 1.4em;
-  padding: 0;
-  color: var(--td-muted);
+.agent-headrow > .row-actions {
+  top: 0;
+  right: 20px;
+  background: linear-gradient(var(--agent-shade), var(--agent-shade)),
+    linear-gradient(var(--chat-tint, transparent), var(--chat-tint, transparent)), linear-gradient(var(--td-hover), var(--td-hover)), var(--td-bg);
 }
 
-.icon-btn.agent-open-chat:hover,
-.icon-btn.agent-open-chat:focus-visible {
-  color: inherit;
+.chat-view .agent-headrow > .row-actions {
+  background: linear-gradient(var(--td-hover), var(--td-hover)), var(--pane-ground, var(--td-bg));
+}
+
+.agent-open-chat {
+  height: 1.4em;
 }
 
 .agent-open-chat .icon {
@@ -2167,7 +2172,7 @@ button.wf-phase-line:hover {
   display: flex;
   gap: 6px;
   min-width: 0;
-  min-height: 1.4em;   /* (a line even with nothing in it yet: Open its chat at its end) */
+  min-height: 1.4em;   /* (one at work: a line even with nothing in it yet) */
   margin-top: 1px;
 }
 

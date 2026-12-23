@@ -553,20 +553,22 @@ describe("an agent's own chat", () => {
     assert.equal((await posted("agentClose")).length, 1);
   });
 
-  // Open its chat on an agent's own line, without unfolding it: every agent's line has it, at the end of its second
-  // line
-  test("Open its chat on an agent's line: its panel at once, the agent left folded, under its fold arrow", skip, async () => {
+  // Open its chat on an agent's own line, without unfolding it: every agent's line has it, before its fold arrow
+  test("Open its chat on an agent's line: its panel at once, the agent left folded, before its fold arrow", skip, async () => {
     await show("theme=dark&agents=1&sides=1");
     await listen();
     await page.locator(".pane-agents > .pane-tasks-line").click();
     const line = page.locator(".pane-agents .agent").filter({ has: page.locator(".agent-desc", { hasText: "Find where weeks are computed" }) });
     await line.waitFor({ timeout: 3000 });
     assert.equal(await page.locator(".pane-agents .agent-open-chat").count(), await page.locator(".pane-agents .agent").count(), "one on each agent's line");
-    // (at the end of its second line, under its fold arrow: the figures column and the row's height as they were)
-    const [button, arrow, head, second] = await Promise.all([".agent-open-chat", ".agent-line .icon", ".agent-head", ".agent-line2"]
-      .map((sel) => line.locator(sel).first().boundingBox()));
-    assert.ok(Math.abs((button!.x + button!.width / 2) - (arrow!.x + arrow!.width / 2)) <= 1, `under the arrow: ${button!.x}, ${arrow!.x}`);
-    assert.ok(Math.abs((button!.y + button!.height) - (head!.y + head!.height)) <= 1 && button!.y >= second!.y - 1, "on its second line");
+    // (as a row's buttons: over the first line's end, before its fold arrow, under the pointer or with the keyboard on it)
+    const shown = () => line.locator(".row-actions").evaluate((e) => getComputedStyle(e).opacity);
+    assert.equal(await shown(), "0");
+    await line.locator(".agent-head").hover();
+    assert.equal(await shown(), "1");
+    const [button, arrow] = await Promise.all([".agent-open-chat", ".agent-line .icon"].map((sel) => line.locator(sel).first().boundingBox()));
+    assert.ok(button!.x + button!.width <= arrow!.x + 1, `before the arrow: ${button!.x + button!.width}, ${arrow!.x}`);
+    assert.ok(Math.abs((button!.y + button!.height / 2) - (arrow!.y + arrow!.height / 2)) <= 1.5, "on its first line");
     assert.equal(await line.locator(".agent-open-chat").getAttribute("aria-label"), "Open its chat: Find where weeks are computed");
     await line.locator(".agent-open-chat").click();
     await page.locator(".pane-agent .pane-agent-list [data-key]").first().waitFor();
