@@ -35,7 +35,7 @@ export function barColor(color: ChatColor | null): { "data-bar-color"?: ChatColo
 // its host's watcher can't reach it)
 export function hostTip(host: string, trouble: string): string {
   return (containerOf(host) ? `This chat runs in ${hostLabel(host)}.` : `This chat runs on the SSH host ${host}.`)
-    + (trouble ? `\n\nWhat it asks shows at its next check: Talpy Den can't watch ${host} right now (${trouble === "check" ? "it couldn't be reached" : trouble}).` : "");
+    + (trouble ? `\n\nWhat it asks shows at its next check: Talpy Den can't watch ${hostLabel(host)} right now (${trouble === "check" ? "it couldn't be reached" : trouble}).` : "");
 }
 
 // What it says of its chat: Talpy Chat's icon, its name (the page's heading), its state (tone: its row's colour class,

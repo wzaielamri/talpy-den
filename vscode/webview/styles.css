@@ -745,32 +745,27 @@ button.pane-ctx[aria-expanded="true"] {
   background: color-mix(in srgb, var(--lvl) 14%, transparent);
 }
 
-/* Its menu (a click on it): the numbers, Compact now with what it must keep, Continue in a new chat */
-.pane-ctx-menu {
-  width: 320px;
-  gap: 4px;
-}
-
-.pane-ctx-numbers,
-.pane-ctx-caption {
-  padding: 2px 8px;
-  font-size: 0.85em;
-  opacity: 0.8;
+/* Its menu (a click on it: ContextMenu.tsx): among its rows, in line with their labels, the numbers and captions, and
+   the field for what Compact now must keep */
+.pane-ctx-said {
+  box-sizing: border-box;
+  max-width: 340px;
+  padding: 2px 30px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .pane-ctx-keep {
-  margin: 2px 4px 4px;
+  box-sizing: border-box;
+  width: calc(100% - 60px);
+  margin: 4px 30px;
   padding: 3px 6px;
   border: 1px solid var(--vscode-input-border, var(--td-border));
   border-radius: 2px;
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
   font: inherit;
-}
-
-.pane-ctx-menu button:disabled {
-  opacity: 0.6;
-  cursor: default;
 }
 
 /* "Context 92% used · Compact now…" under the box, once it's close: in its level's colour, not the muted hint's */
@@ -4426,19 +4421,6 @@ body.chat-page > #root > .chat-view {
   outline: none;
 }
 
-/* A tile's menus (ChatView.tsx Popup): a layer over the page, in the window, with the menus'
-   z-index (over the area, 35; under the dialogs, 2000), taking only what's pressed on a menu */
-.chat-popups {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  pointer-events: none;
-}
-
-.chat-popups .pane-chip-menu {
-  pointer-events: auto;
-}
-
 /* The page's own ground (Talpy Chat's, and the doc tab's, doc.tsx: a plan, a run or a memory) */
 body.chat-page {
   background: var(--vscode-editor-background, transparent);
@@ -4446,11 +4428,9 @@ body.chat-page {
 
 /* The chat tab, drawn the way Claude's terminal draws a chat: its orange for
    Claude's dots and headings, your accent for you, inline
-   code in the blue its terminal uses (the side questions panel too, outside its column; a
-   tile's menus too, in the page's layer: .pane-popups) */
+   code in the blue its terminal uses (the side questions panel too, outside its column) */
 .pane,
-.pane-side,
-.pane-popups {
+.pane-side {
   --pane-claude: #d97757;
   /* (its words: headings, a list's numbers, the asked question's header; as it is on a dark theme's grounds, where
      it reads; in a light theme through --td-ink-own, as bold and code are in every theme) */
@@ -4516,9 +4496,7 @@ body.chat-page {
 body.vscode-light .pane,
 body.vscode-high-contrast-light .pane,
 body.vscode-light .pane-side,
-body.vscode-high-contrast-light .pane-side,
-body.vscode-light .pane-popups,
-body.vscode-high-contrast-light .pane-popups {
+body.vscode-high-contrast-light .pane-side {
   --pane-claude: #c15f3c;
   --pane-claude-text: color(from var(--pane-claude) var(--td-ink-own));
   --pane-code: color(from #5769f7 var(--td-ink-own));
@@ -6161,13 +6139,9 @@ html.td-side-resizing * {
   flex: 1 1 auto;
 }
 
-.pane-side-pick-at {
-  position: relative;
-  flex: none;
-}
-
 .pane-side-pick {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 2px;
   padding: 1px 3px 1px 6px;
@@ -6189,20 +6163,6 @@ html.td-side-resizing * {
   width: 1.1em;
   height: 1.1em;
   transform: rotate(90deg);
-}
-
-.pane-chip-menu.pane-side-picks {
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 0;
-  white-space: nowrap;
-}
-
-/* (the one picked: a check before it; the others keep its room) */
-.pane-side-check {
-  display: inline-flex;
-  flex: none;
-  width: 16px;
 }
 
 /* (a narrow panel: on two lines, its number kept) */
@@ -6690,6 +6650,41 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   color: var(--td-muted);
 }
 
+/* A quote stands apart from the lines around it, and what's in it (its paragraphs, a list, code) from each other */
+.md > blockquote:where(:not(:first-child)) {
+  margin-top: 0.7em;
+}
+
+.md > blockquote:where(:not(:last-child)) {
+  margin-bottom: 0.7em;
+}
+
+.md blockquote > :where(:not(:first-child)) {
+  margin-top: 0.4em;
+}
+
+/* A task in a list (- [x], - [ ]): a box where the bullet would be, a check in it once it's done */
+.md li.md-task {
+  list-style: none;
+}
+
+.md-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  margin: 0 0.45em 0 -1.45em;
+  border: 1px solid var(--td-muted);
+  border-radius: 3px;
+  vertical-align: middle; /* (empty or not, at one height) */
+}
+
+.md-check svg {
+  width: 0.85em;
+  height: 0.85em;
+}
+
 .md hr {
   border: none;
   border-top: 1px solid var(--td-border);
@@ -6715,6 +6710,15 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   text-align: left;
   word-break: normal;
   overflow-wrap: break-word;
+}
+
+/* (a column its rule sets to the right, --:, or the middle, :-:) */
+.md-table .md-end {
+  text-align: right;
+}
+
+.md-table .md-mid {
+  text-align: center;
 }
 
 .md-table th {
@@ -7692,67 +7696,6 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 
 .pane-chip.recommended {
   font-weight: 700;
-}
-
-/* A chip's right-click menu: Edit before sending, Don't suggest this */
-.pane-chip-menu {
-  position: fixed;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  min-width: 12em;
-  padding: 4px;
-  border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, var(--td-border)));
-  border-radius: 4px;
-  background: var(--vscode-menu-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
-  color: var(--vscode-menu-foreground, inherit);
-  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
-}
-
-.pane-chip-menu button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
-  border: none;
-  border-radius: 3px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.pane-chip-menu button:hover,
-.pane-chip-menu button:focus-visible {
-  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
-  color: var(--vscode-menu-selectionForeground, inherit);
-}
-
-/* The right-click menu (EditMenu): each item with its key at its right end, as VS Code's menus */
-.pane-edit-menu button {
-  gap: 24px;
-}
-
-.pane-edit-menu button:disabled {
-  opacity: 0.45;
-  cursor: default;
-  background: none;
-}
-
-.pane-edit-menu .grow {
-  flex: 1 1 auto;
-}
-
-.pane-menu-key {
-  opacity: 0.7;
-  text-align: right;
-}
-
-.pane-menu-sep {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--vscode-menu-separatorBackground, var(--td-border));
 }
 
 /* What you type, completed in grey from your usual replies (Tab or → takes it): a copy of the
@@ -10320,6 +10263,12 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   font-size: 11px;
   font-weight: 600;
   color: var(--vscode-descriptionForeground);
+}
+
+/* (a field in it has the keyboard, not the item under the pointer: that one lit all the same) */
+.toolbar-menu:has(input:focus) button:hover:not(:disabled) {
+  background: var(--vscode-list-hoverBackground);
+  color: var(--vscode-list-hoverForeground);
 }
 
 .toolbar-menu .menu-palette {

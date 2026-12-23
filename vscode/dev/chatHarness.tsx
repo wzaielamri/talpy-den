@@ -530,6 +530,8 @@ window.addEventListener("harness-post", (e: Event) => {
   } else if (m.type === "saveMade") {   // (the save dialog, then: saved, under the box)
     const name = (m as unknown as { path: string }).path.split("/").pop();
     setTimeout(() => send({ type: "result", kind: "saveMade", ok: true, message: `Saved as ~/Downloads/${name}` }), 300);
+  } else if (m.type === "picture" && params.get("picture") === "wait") {
+    // (?picture=wait: a pasted picture still on its way: whoever drives the page says when it's there)
   } else if (m.type === "picture") {
     const id = (m as unknown as { id: string }).id;
     setTimeout(() => send({ type: "picture", id, path: `/home/alice/.cache/talpy-den/images/20261026-1015${id.slice(-2)}.png`, error: "" }), 200);
@@ -577,6 +579,8 @@ window.addEventListener("harness-post", (e: Event) => {
       setTimeout(() => send({ type: "chat", chat: { ...chat, state: "working", busy: true, atWork: true, permission: null } }), 350);
       setTimeout(() => send({ type: "chat", chat: { ...chat, state: "waiting", permission: next } }), 900);
     }
+  } else if (m.type === "complete" && params.get("offers") === "wait") {
+    // (?offers=wait: a host's commands, not read yet: whoever drives the page sends them, or none)
   } else if (m.type === "complete") {
     send({ type: "offers", offers: {
       commands: [{ name: "/compact", about: "Free up context by summarizing the conversation so far", kind: "Claude", run: "here" },

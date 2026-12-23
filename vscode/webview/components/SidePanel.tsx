@@ -17,7 +17,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { foldedLine, SIDE_ACTIONS, SIDE_AGAIN, SIDE_FOLD_TIP, SIDE_FROM_SHOW, SIDE_UNFOLD_TIP, SIDE_ASK_WHOLE, SIDE_CLEAR, SIDE_CLEAR_ASK, SIDE_CLOSE, SIDE_COPY, SIDE_EMPTY, SIDE_PENDING, SIDE_PICK_TIP, SIDE_PICKS,
          SIDE_PLACEHOLDER, SIDE_QUOTE, SIDE_REMOVE, SIDE_TITLE, SIDE_WHOLE, SIDE_WHOLE_TIP, sideModelLabel, sidePickLabel, sideSaw, sideState, timeText,
          type ShownSide, type SidePick } from "../../../core/src/shared/pane";
+import { ownEnter } from "../chat/keys";
 import { useResized, type ViewScope } from "../chat/scope";
+import { ViewMenu } from "../chat/ViewMenu";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
 import { IconButton } from "./IconButton";
@@ -89,7 +91,9 @@ export function SidePanel({ items, wide, anchor, scope, shown, still, loaded, as
   // At the newest: when it opens, when you ask, and as answers come in while you're at the end
   useLayoutEffect(() => {
     const el = list.current;
-    if (el && atEnd.current) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (atEnd.current) el.scrollTop = el.scrollHeight;
+    else atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   }, [items]);
   useLayoutEffect(() => {
     const el = list.current;
@@ -105,17 +109,7 @@ export function SidePanel({ items, wide, anchor, scope, shown, still, loaded, as
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  // (the model's menu: a press outside it, the view losing the focus or a scroll closes it; Esc: ChatApp)
-  useEffect(() => {
-    if (!pickOpen) return undefined;
-    const close = () => setPickOpen(false);
-    window.addEventListener("mousedown", close);
-    window.addEventListener("blur", close);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("blur", close);
-    };
-  }, [pickOpen]);
+  const pickButton = useRef<HTMLButtonElement>(null);
 
   const ask = () => {
     const q = text.trim();
@@ -154,7 +148,10 @@ export function SidePanel({ items, wide, anchor, scope, shown, still, loaded, as
             {/* (its chevron, an icon: a click folds it to its question, or unfolds it; turned down while it's open, as the
                 view's other chevrons, never a text turned) */}
             <button type="button" class="pane-gutter pane-side-fold" aria-expanded={!s.folded} title={s.folded ? SIDE_UNFOLD_TIP : SIDE_FOLD_TIP}
-              onClick={() => on.current.onFold(s, !s.folded)}>
+              onClick={() => {
+                if (s.folded) atEnd.current = false;   // (unfolded: it stays where it is, its answer under it)
+                on.current.onFold(s, !s.folded);
+              }}>
               <Icon name={I.folded} class={s.folded ? "" : "open"} />
             </button>
             {s.folded
@@ -203,7 +200,7 @@ export function SidePanel({ items, wide, anchor, scope, shown, still, loaded, as
           <button type="button" class="btn secondary small" onClick={() => setClearAsk(false)}>Cancel</button>
         </div>
       ) : null}
-      {note ? <div class={note.ok ? "pane-info" : "pane-info bad"}>{note.text}</div> : null}
+      {note ? <div class={note.ok ? "pane-info" : "pane-info bad"} role={note.ok ? "status" : "alert"}>{note.text}</div> : null}
       <div class="pane-side-list" ref={list}
         onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {items.length ? rows : loaded ? <div class="pane-side-empty">{SIDE_EMPTY}</div> : null}
@@ -218,32 +215,22 @@ export function SidePanel({ items, wide, anchor, scope, shown, still, loaded, as
               draft.current = v;
             }}
             onKeyDown={(e) => {
-              // (Enter asks, as the reply box sends; Shift+Enter: a new line; Esc closes the panel: ChatApp)
-              if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
-                e.preventDefault();
-                ask();
-              }
+              // (Enter asks, as the reply box sends, Ctrl+Enter too; Shift+Enter: a new line; Esc closes the panel: ChatApp)
+              if (ownEnter(e)) ask();
             }} />
         </div>
       </div>
       <div class="pane-side-foot">
-        <span class="pane-side-pick-at">
-          <button type="button" class="pane-side-pick" aria-haspopup="menu" aria-expanded={pickOpen}
-            title={SIDE_PICK_TIP}
-            onMouseDown={(e) => e.stopPropagation()} onClick={() => setPickOpen(!pickOpen)}>
-            {sidePickLabel(pick)}<Icon name={I.unfolded} />
-          </button>
-          {pickOpen ? (
-            <div class="pane-chip-menu pane-side-picks" role="menu" onMouseDown={(e) => e.stopPropagation()}>
-              {SIDE_PICKS.map((p) => (
-                <button key={p.value} type="button" role="menuitemradio" aria-checked={p.value === pick}
-                  onClick={() => { setPickOpen(false); onPick(p.value); box.current?.focus(); }}>
-                  <span class="pane-side-check">{p.value === pick ? <Icon name={I.picked} /> : null}</span>{p.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </span>
+        <button type="button" class="pane-side-pick" ref={pickButton} aria-haspopup="menu" aria-expanded={pickOpen}
+          title={SIDE_PICK_TIP} onClick={() => setPickOpen(!pickOpen)}>
+          {sidePickLabel(pick)}<Icon name={I.unfolded} />
+        </button>
+        {pickOpen && pickButton.current ? (
+          <ViewMenu label="Model" at={{ under: pickButton.current, start: true }} onClose={() => setPickOpen(false)} groups={[
+            SIDE_PICKS.map((p) => ({ id: p.value || "chat", label: p.label, checked: p.value === pick, radio: true,
+                                     run: () => { onPick(p.value); box.current?.focus(); } })),
+          ]} />
+        ) : null}
         <span class="grow" />
         {line.text && part ? (
           <button type="button" class="pane-side-cost pane-side-from" title={`${line.tip}\n${SIDE_FROM_SHOW}`} onClick={onShowPart}>{line.text}</button>

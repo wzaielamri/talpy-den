@@ -16,7 +16,7 @@ function lineCost(length) {
 
 // Where a long text is folded: null for one that isn't long, else {shown: its first part (a code
 // block cut in two closed again, for Markdown), at: where the rest starts in text, more: about how
-// many lines the rest is}. how: "markdown" (Claude's reply), "plain" (yours), "ansi" (a command's
+// many lines the rest is, fence: the marks of the code block it was cut in, else ""}. how: "markdown" (Claude's reply), "plain" (yours), "ansi" (a command's
 // output: cut only between lines, never inside a colour's code)
 export function foldOf(text, how = "markdown") {
     if (!text)
@@ -47,44 +47,124 @@ export function foldOf(text, how = "markdown") {
             break;
         }
         used += cost;
-        const mark = how === "markdown" ? /^\s{0,3}(```|~~~)/.exec(p) : null;
-        if (mark)
-            fence = fence ? "" : mark[1];
+        if (how === "markdown")
+            fence = fence ? (fenceEnds(p, fence) ? "" : fence) : fenceOf(p);
         at += p.length + 1;
     }
     at = Math.min(at, text.length);
     const shown = text.slice(0, at).replace(/\s+$/, "") + (partly ? " …" : "") + (fence ? "\n" + fence : "");
-    return { shown, at, more: Math.max(1, total - used) };
+    return { shown, at, more: Math.max(1, total - used), fence };
+}
+
+// A fenced code block's first line (``` or ~~~, at any indentation: in a list item too): its marks, else "". A line of
+// ``` with another ` after them is words with code in them, as CommonMark has it (```npm test``` runs the tests)
+export function fenceOf(line) {
+    const m = /^\s*(`{3,}|~{3,})/.exec(line);
+    return m && !(m[1][0] === "`" && line.indexOf("`", m[0].length) >= 0) ? m[1] : "";
+}
+// Whether a line ends the block those marks began: as many of them, or more, and nothing else
+export function fenceEnds(line, marks) {
+    const t = line.trim();
+    return t.startsWith(marks) && !/[^`~]/.test(t);
+}
+
+// A table's rule (|---|:-:|), the line under its head: each cell between its | one or more -, with a : at either end or
+// not; the first and the last | as you like
+export function tableRule(line) {
+    const parts = line.split("|");
+    if (parts.length > 1 && !parts[0].trim())
+        parts.shift();
+    if (parts.length > 1 && !parts[parts.length - 1].trim())
+        parts.pop();
+    return parts.every((c) => /^:?-+:?$/.test(c.trim()));
 }
 
 // Claude's Markdown as the text it shows: the marks that draw it (#, **, `, a link's address, a
-// list's marks, a table's bars) left out, code as it is
-export function plainOf(md) {
-    let fence = false;
-    return String(md || "").split("\n").map((line) => {
-        if (/^\s{0,3}(```|~~~)/.test(line)) {
-            fence = !fence;
-            return "";
+// list's marks, a table's bars) left out, code as it is; a paragraph's lines on one line, as the page
+// draws them (the source breaks a line anywhere). fence: the marks of a code block it starts in (the
+// rest of a text folded in one: foldOf)
+const LIST_MARK = /^\s*(?:[-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/;
+const ACROSS = /^\s*([-*_])(\s*\1){2,}\s*$/;   // (a line across)
+const QUOTE = /^\s*>\s?/;
+export const QUOTES_MAX = 8;   // (quotes in quotes; one deeper is words)
+const JOINED_MAX = 20000;   // (a paragraph past that goes on on a line of its own: each is read by patterns)
+export function plainOf(md, fence = "", depth = 0) {
+    const lines = String(md || "").split("\n"), out = [];
+    let block = null, item = false;   // (the words the next line may go on; whether they're a list item's)
+    let breaks = false, table = false;
+    const close = () => {
+        if (block !== null)
+            out.push(wordsOf(block));
+        block = null;
+    };
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (fence) {
+            const ends = fenceEnds(line, fence);
+            out.push(ends ? "" : line);
+            if (ends)
+                fence = "";
+            continue;
         }
-        if (fence)
-            return line;
-        if (/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line) && line.includes("-"))
-            return "";   // (a table's line under its head)
-        return line
-            .replace(/^\s{0,3}#{1,6}\s+/, "")
-            .replace(/^(\s*>\s?)+/, "")
-            .replace(/^\s*(?:[-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/, "")
-            .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-            .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-            .replace(/<(https?:[^>\s]+)>/g, "$1")
-            .replace(/`([^`]+)`/g, "$1")
-            .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
-            .replace(/~~(?=\S)([\s\S]*?\S)~~/g, "$1")
-            .replace(/(^|[^\w*])\*(?=[^\s*])([^*]*?[^\s*])\*(?![\w*])/g, "$1$2")
-            .replace(/(^|\W)_(?=[^\s_])([^_]*?[^\s_])_(?!\w)/g, "$1$2")
-            .replace(/^\s*\|(.*)\|\s*$/, (_all, row) => row.trim())
-            .replace(/\s*\|\s*/g, " ");
-    }).join("\n");
+        if (depth < QUOTES_MAX && QUOTE.test(line)) {
+            const body = [];
+            for (; i < lines.length && QUOTE.test(lines[i]); i++)
+                body.push(lines[i].replace(QUOTE, ""));
+            i--;
+            close();
+            table = false;
+            out.push(plainOf(body.join("\n"), "", depth + 1));
+            continue;
+        }
+        fence = fenceOf(line);
+        const rule = !fence && line.includes("|") && tableRule(line);
+        if (fence || rule || !line.trim() || ACROSS.test(line)) {
+            close();
+            table = rule;
+            out.push("");
+            continue;
+        }
+        const row = line.includes("|") && (table || /^\s*\|.*\|\s*$/.test(line) || (i + 1 < lines.length && lines[i + 1].includes("|") && tableRule(lines[i + 1])));
+        const heading = /^\s{0,3}#{1,6}\s+/.exec(line), mark = heading ? null : LIST_MARK.exec(line);
+        table = table && row;
+        if (row || heading) {
+            close();
+            out.push(wordsOf(row ? line.trim().replace(/^\||\|$/g, "").trim().replace(/\s*\|\s*/g, " ") : line.slice(heading[0].length)));
+            continue;
+        }
+        if (block !== null && !mark && (!item || /^\s{2}/.test(line)) && block.length < JOINED_MAX)
+            block += (breaks ? "\n" : " ") + line.trim();
+        else {
+            close();
+            block = mark ? line.slice(mark[0].length).trim() : line.trim();
+            item = !!mark;
+        }
+        breaks = line.endsWith("  ") || line.endsWith("\\");   // (a line break asked for)
+        if (breaks && block.endsWith("\\"))
+            block = block.slice(0, -1);
+    }
+    close();
+    return out.join("\n");
+}
+// (a line's marks for bold, italics, code, links, struck text left out; code as it is, whatever marks it holds. Code in
+// two or three backticks can hold fewer of them. No pattern looks past the next mark of its own, as the page's: a
+// reply made of marks that never end takes no time either)
+const CODE = /```(?!`)((?:[^`]|`{1,2}(?!`))+)```(?!`)|``(?!`)((?:[^`]|`(?!`))+)``(?!`)|`([^`]+)`/g;
+function wordsOf(line) {
+    const code = [];
+    return line
+        .replace(CODE, (_all, three, two, one) => {
+            code.push(three || two || one);
+            return "\u0001";
+        })
+        .replace(/!?\[([^\][]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
+        .replace(/<(https?:[^>\s]+)>/g, "$1")
+        .replace(/\*\*(\S(?:(?:(?!\*\*)[\s\S])*?\S)?)\*\*/g, "$1")
+        .replace(/__(\S(?:(?:(?!__)[\s\S])*?\S)?)__/g, "$1")
+        .replace(/~~(\S(?:(?:(?!~~)[\s\S])*?\S)?)~~/g, "$1")
+        .replace(/(^|[^\w*])\*(?=[^\s*])([^*]*?[^\s*])\*(?![\w*])/g, "$1$2")
+        .replace(/(^|\W)_(?=[^\s_])([^_]*?[^\s_])_(?!\w)/g, "$1$2")
+        .replace(/\u0001/g, () => (code.length ? code.shift() : ""));
 }
 
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
@@ -134,7 +214,7 @@ export function findParts(it, steps) {
     }
     case "claude": {
         const f = foldOf(it.text || "");
-        return f ? [plainOf(f.shown), plainOf((it.text || "").slice(f.at))] : [plainOf(it.text), ""];
+        return f ? [plainOf(f.shown), plainOf((it.text || "").slice(f.at), f.fence)] : [plainOf(it.text), ""];
     }
     case "note":
     case "made":   // (what a step made, on both tabs: its name, or Plan: and its title)
@@ -159,6 +239,20 @@ export function findParts(it, steps) {
     }
     }
     return ["", ""];
+}
+
+// Low case, each character where it was: İ, whose low case is two characters, stays as it is, else every match after one
+// would be marked beside its place
+export function lowCase(text) {
+    const low = text.toLowerCase();
+    if (low.length === text.length)
+        return low;
+    let out = "";
+    for (const c of text) {
+        const l = c.toLowerCase();
+        out += l.length === c.length ? l : c;
+    }
+    return out;
 }
 
 // Each item's text, low case, as last searched (by its key). Each read of the chat brings new objects:
@@ -200,7 +294,7 @@ export function lowOf(it, steps) {
         return was;
     }
     const [shown, rest] = findParts(it, steps);
-    const found = { it, low: (shown + "\u0000" + rest).toLowerCase(), cut: shown.length };
+    const found = { it, low: lowCase(shown + "\u0000" + rest), cut: shown.length };
     lowered.delete(key);   // (the newest last: the oldest go first)
     lowered.set(key, found);
     if (lowered.size > 6000)   // (another chat's, long gone)
@@ -213,7 +307,7 @@ export function lowOf(it, steps) {
 // at a time: from (the item to go on from), budget (ms, then it stops at an item's end), hits (the
 // ones so far); next: where to go on, -1 once all are searched
 export function findIn(items, query, steps, from = 0, budget = Infinity, hits = []) {
-    const q = String(query || "").toLowerCase();
+    const q = lowCase(String(query || ""));
     if (!q)
         return { hits: [], next: -1 };
     const start = Date.now();
@@ -260,7 +354,7 @@ export function findStep(hits, at, back, view) {
 // Where the nth match of query is in a shown text (case doesn't count): [start, end], or null when it
 // shows fewer (it's in what's folded, or shown another way)
 export function nthIn(text, query, n) {
-    const low = String(text || "").toLowerCase(), q = String(query || "").toLowerCase();
+    const low = lowCase(String(text || "")), q = lowCase(String(query || ""));
     if (!q)
         return null;
     let k = 0;
@@ -272,7 +366,7 @@ export function nthIn(text, query, n) {
 
 // Every match of query in a shown text: [[start, end]…] (at most max)
 export function allIn(text, query, max = 500) {
-    const low = String(text || "").toLowerCase(), q = String(query || "").toLowerCase();
+    const low = lowCase(String(text || "")), q = lowCase(String(query || ""));
     const out = [];
     if (!q)
         return out;

@@ -127,6 +127,410 @@ describe("Show earlier", () => {
   });
 });
 
+// What you type goes where the keyboard is, and a key answers only what's in sight. VS Code (and the app) hand a chat
+// tab's keys on once the page is done with them, as a message: Ctrl+Enter's here from a listener on the window
+describe("a key does what you'd mean by it", () => {
+  type Posted = { type: string; text?: string; question?: string; message?: string; decision?: string };
+  const hostKeys = () => page.evaluate(() => {
+    const posts: unknown[] = ((window as unknown as { posts: unknown[] }).posts = []);
+    addEventListener("harness-post", (e) => posts.push((e as CustomEvent).detail));
+    addEventListener("keydown", (e) => {
+      const key = e.ctrlKey && e.key === "Enter" ? "sendNow" : e.ctrlKey && e.key === "l" ? "clear" : e.altKey && e.key === "y" ? "allow" : "";
+      if (key) setTimeout(() => window.postMessage({ type: "key", key }, "*"), 0);
+    });
+  });
+  const posted = (...types: string[]) => page.evaluate((t) => (window as unknown as { posts: Posted[] }).posts.filter((p) => t.includes(p.type)), types);
+  const reply = () => page.locator("textarea.pane-reply:not(:is(.pane-side, .pane-agent, .commit-box) *)");
+  const key = (k: string) => page.evaluate((name) => window.postMessage({ type: "key", key: name }, "*"), k);
+
+  test("Ctrl+Enter in another box of the chat is that box's own send; the reply box's draft stays, and Ctrl+L clears only it", skip, async () => {
+    await show("idle=1&where=background&sides=1&side=open", 900);
+    await hostKeys();
+    const side = page.locator(".pane-side textarea.pane-reply");
+    await reply().fill("delete the old branch and");
+    await side.fill("What does week 53 mean?");
+    await side.press("Control+l");
+    await awhile(60);
+    assert.deepEqual([await reply().inputValue(), await side.inputValue()], ["delete the old branch and", "What does week 53 mean?"]);
+    await side.press("Control+Enter");
+    assert.ok(await until(async () => (await posted("sideAsk")).length === 1, 3000), "the side question asked");
+    await awhile(60);
+    assert.deepEqual(await posted("send"), []);
+    assert.equal(await reply().inputValue(), "delete the old branch and");
+    // (in the reply box: its own, as ever)
+    await reply().press("Control+Enter");
+    assert.ok(await until(async () => (await posted("send")).length === 1, 3000));
+    assert.equal((await posted("send"))[0].text, "delete the old branch and");
+  });
+
+  test("on Review the reply box isn't shown: no key sends it; in the commit box Ctrl+Enter commits", skip, async () => {
+    await show("idle=1&where=background&review=1", 720, 800, ".review-file");
+    await hostKeys();
+    await page.locator(".pane-tabs [role=tab]", { hasText: "Chat" }).click();
+    await reply().fill("delete the old branch and");
+    await page.locator(".pane-tabs [role=tab]", { hasText: "Review" }).click();
+    await page.locator("button", { hasText: "Commit these files" }).click();
+    for (const k of ["sendNow", "sendLater", "sendBackground", "clear"]) await key(k);
+    const box = page.locator(".commit-box textarea");
+    await box.fill("Fix week 53");
+    await box.press("Control+Enter");
+    assert.ok(await until(async () => (await posted("commit")).length === 1, 3000));
+    assert.equal((await posted("commit"))[0].message, "Fix week 53");
+    await awhile(60);
+    assert.deepEqual(await posted("send"), []);
+    await page.locator(".pane-tabs [role=tab]", { hasText: "Chat" }).click();
+    assert.equal(await reply().inputValue(), "delete the old branch and");
+  });
+
+  test("a /command sent before the chat's commands are read is sent as it was typed, whatever's typed since; put back if they can't be read", skip, async () => {
+    await show("idle=1&where=background&offers=wait");
+    await hostKeys();
+    const offers = (commands: unknown) => page.evaluate((c) => window.postMessage({ type: "offers", offers: c && { commands: c, files: [], history: [] } }, "*"), commands);
+    const line = () => page.locator(".pane-hint", { hasText: "Reading the chat's commands" });
+    await reply().fill("/compact");
+    await reply().press("Enter");
+    await line().waitFor({ timeout: 2000 });
+    assert.equal(await reply().inputValue(), "");
+    await reply().pressSequentially("keep the notes ab");
+    await reply().press("Enter");   // (another before they're read: it doesn't go ahead of the first, and stays in the box)
+    await offers([{ name: "/compact", about: "", kind: "Claude", run: "here" }]);
+    assert.ok(await until(async () => (await posted("send", "hold")).length === 1, 3000));
+    assert.equal((await posted("send", "hold"))[0].text, "/compact");
+    assert.equal(await reply().inputValue(), "keep the notes ab");
+    assert.equal(await line().count(), 0);
+    // (not read: back before what's typed since, with why; Enter again sends it)
+    await show("idle=1&where=background&offers=wait");
+    await hostKeys();
+    await reply().fill("/compact");
+    await reply().press("Enter");
+    await line().waitFor({ timeout: 2000 });
+    await reply().pressSequentially("later");
+    await offers(null);
+    assert.ok(await until(async () => (await reply().inputValue()) === "/compact\nlater", 2000));
+    assert.match(await page.locator(".pane-info").first().innerText(), /^Couldn't read the chat's commands, so \/compact wasn't sent/);
+    assert.deepEqual(await posted("send", "hold"), []);
+  });
+
+  test("with something over the chat, no key answers what it asks under it: the keys list, the find bar", skip, async () => {
+    await show("agent=acp:gemini&ask=keys");
+    await hostKeys();
+    await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
+    await reply().focus();
+    await key("help");
+    await page.locator(".pane-keys").waitFor();
+    await awhile(ASK_SETTLE_MS + 200);
+    // (the list has the keyboard, on its Close; a click in it takes that away; Enter then does nothing)
+    assert.equal(await page.evaluate(() => document.activeElement?.closest(".pane-keys") !== null), true);
+    await page.locator(".pane-keys dl").click();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Enter");
+    await key("allow");
+    await awhile(100);
+    assert.deepEqual(await posted("answer"), []);
+    await page.keyboard.press("Escape");
+    assert.ok(await until(async () => (await page.locator(".pane-keys").count()) === 0, 2000));
+    assert.deepEqual(await posted("answer"), []);
+    // the find bar over it: Alt+Y answers nothing and says why
+    await key("find");
+    await page.locator(".pane-find").waitFor();
+    await key("allow");
+    assert.ok(await until(async () => /then answer/.test(await page.locator(".pane-info").first().innerText()), 2000));
+    assert.deepEqual(await posted("answer"), []);
+    await page.keyboard.press("Escape");
+    assert.ok(await until(async () => (await page.locator(".pane-find").count()) === 0, 2000));
+    await awhile(60);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Enter");
+    assert.ok(await until(async () => (await posted("answer")).length === 1, 3000), "nothing over it: Enter answers");
+  });
+});
+
+describe("what you attach to your reply", () => {
+  type Posted = { type: string; id: string; text?: string; path?: string };
+  const reply = () => page.locator("textarea.pane-reply:not(:is(.pane-side, .pane-agent, .commit-box) *)");
+  const say = (m: object) => page.evaluate((x) => window.postMessage(x, "*"), m);
+  const listen = () => page.evaluate(() => {
+    const posts: unknown[] = ((window as unknown as { posts: unknown[] }).posts = []);
+    addEventListener("harness-post", (e) => posts.push((e as CustomEvent).detail));
+  });
+  const posted = (...types: string[]) => page.evaluate((t) => (window as unknown as { posts: Posted[] }).posts.filter((p) => t.includes(p.type)), types);
+  // (files made in the page, pasted or dropped on the box, the event's own clipboard or drag data put on it)
+  const give = (how: "paste" | "drop", names: string[]) => page.evaluate(([kind, all]) => {
+    const box = document.querySelector<HTMLTextAreaElement>("textarea.pane-reply")!, data = new DataTransfer();
+    for (const n of all) data.items.add(new File([n], n, { type: n.endsWith(".png") ? "image/png" : "text/plain" }));
+    box.focus();
+    const event = kind === "paste" ? new Event("paste", { bubbles: true, cancelable: true }) : new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data });
+    if (kind === "paste") Object.defineProperty(event, "clipboardData", { value: data });
+    box.dispatchEvent(event);
+  }, [how, names] as const);
+
+  test("Enter while a picture is being copied waits for it, and says so; another word typed, and it doesn't go by itself", skip, async () => {
+    await show("idle=1&where=background&picture=wait&host=lab");
+    await listen();
+    await reply().fill("What is wrong here?");
+    await give("paste", ["shot.png"]);
+    await page.locator(".pane-offer button", { hasText: "Copy" }).click();
+    assert.ok(await until(async () => (await posted("picture")).length === 1, 3000));
+    await reply().press("Enter");
+    await page.locator(".pane-hint", { hasText: "Your message is sent once it's in" }).waitFor({ timeout: 2000 });
+    assert.deepEqual(await posted("send"), []);
+    await say({ type: "picture", id: (await posted("picture"))[0].id, path: "/x/shot.png", error: "" });
+    assert.ok(await until(async () => (await posted("send")).length === 1, 3000));
+    assert.equal((await posted("send"))[0].text, "What is wrong here? [Image: /x/shot.png] ");
+    assert.equal(await reply().inputValue(), "");
+    // (typed on after Enter: it's in the box, to send with Enter)
+    await give("paste", ["two.png"]);
+    await page.locator(".pane-offer button", { hasText: "Copy" }).click();
+    assert.ok(await until(async () => (await posted("picture")).length === 2, 3000));
+    await reply().press("Enter");
+    await reply().pressSequentially("and ");
+    await say({ type: "picture", id: (await posted("picture"))[1].id, path: "/x/two.png", error: "" });
+    assert.ok(await until(async () => (await reply().inputValue()).includes("/x/two.png"), 3000));
+    await awhile(60);
+    assert.deepEqual((await posted("send")).slice(1).map((m) => m.text), []);
+  });
+
+  test("every picture of a drop goes in, in its order; the others are named as left out; on a host each paste is asked about", skip, async () => {
+    await show("idle=1&where=background&picture=wait");
+    await listen();
+    await give("drop", ["red.png", "notes.txt", "blue.png"]);
+    assert.ok(await until(async () => (await posted("picture")).length === 2, 3000));
+    assert.match(await page.locator(".pane-info").first().innerText(), /^Not added: notes\.txt\. /);
+    const [red, blue] = await posted("picture");
+    await say({ type: "picture", id: blue.id, path: "/x/blue.png", error: "" });
+    await say({ type: "picture", id: red.id, path: "/x/red.png", error: "" });
+    assert.ok(await until(async () => (await reply().inputValue()) === "[Image: /x/red.png] [Image: /x/blue.png] ", 3000), await reply().inputValue());
+    await show("idle=1&where=background&picture=wait&host=lab");
+    await listen();
+    await give("paste", ["one.png"]);
+    await give("paste", ["two.png"]);
+    await page.locator(".pane-offer", { hasText: "Copy these 2 pictures to lab?" }).waitFor({ timeout: 2000 });
+    await page.locator(".pane-offer button", { hasText: "Copy" }).click();
+    assert.ok(await until(async () => (await posted("picture")).length === 2, 3000));
+  });
+
+  test("a file dropped in the app is named by its path, in its place among the pictures", skip, async () => {
+    await show("idle=1&where=background&picture=wait");
+    await page.evaluate(() => {
+      (window as unknown as { TALPY_FILES: object }).TALPY_FILES = { pathOf: (f: File) => (f.name === "made.txt" ? "" : `/home/alice/${f.name}`) };
+    });
+    await listen();
+    await give("drop", ["notes.txt", "red.png", "spec.md", "made.txt"]);
+    assert.ok(await until(async () => (await posted("picture")).length === 1, 3000));
+    const [notes, spec] = await posted("attach"), [red] = await posted("picture");
+    assert.deepEqual([notes.path, spec.path, (await posted("attach")).length], ["/home/alice/notes.txt", "/home/alice/spec.md", 2]);
+    assert.match(await page.locator(".pane-info").first().innerText(), /^Not added: made\.txt\. /);
+    for (const [m, type, at] of [[spec, "file", "/home/alice/spec.md"], [red, "picture", "/x/red.png"], [notes, "file", "/home/alice/notes.txt"]] as const)
+      await say({ type, id: m.id, path: at, error: "" });
+    assert.ok(await until(async () => (await reply().inputValue()).includes("notes.txt"), 3000));
+    assert.equal(await reply().inputValue(), "@/home/alice/notes.txt [Image: /x/red.png] @/home/alice/spec.md ");
+  });
+
+  test("words dragged onto the box are the text box's own: no drop frame, nothing taken from it", skip, async () => {
+    await show("idle=1&where=background&picture=wait");
+    assert.deepEqual(await page.evaluate(() => {
+      const box = document.querySelector<HTMLTextAreaElement>("textarea.pane-reply")!, data = new DataTransfer();
+      data.setData("text/plain", "week 53");
+      return ["dragover", "drop"].map((kind) => {
+        const e = new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data });
+        box.dispatchEvent(e);
+        return e.defaultPrevented;
+      });
+    }), [false, false]);
+    assert.equal(await page.locator(".pane-replybox.dropping").count(), 0);
+  });
+});
+
+describe("the chat's own menus are the dashboard's: their keys, the keyboard back where it was", () => {
+  const menu = () => page.locator(".toolbar-menu");
+  const on = () => page.evaluate(() => {
+    const at = document.activeElement as HTMLElement | null;
+    return at?.getAttribute("aria-label") || at?.querySelector(".toolbar-menu-label")?.textContent || at?.className || "";
+  });
+  const press = async (...keys: string[]) => { for (const k of keys) await page.keyboard.press(k); };
+  const gone = () => menu().waitFor({ state: "detached", timeout: 3000 });
+
+  test("the context tag's: ↓ to its field and its items, Esc back on the tag, Enter in the field compacts", skip, async () => {
+    await show("idle=1&where=background&agents=0&tasks=0");
+    await page.evaluate(() => {
+      const posts: unknown[] = ((window as unknown as { posts: unknown[] }).posts = []);
+      addEventListener("harness-post", (e) => posts.push((e as CustomEvent).detail));
+    });
+    const tag = page.locator("button.pane-ctx");
+    await tag.focus();
+    await press("Enter");
+    await menu().waitFor({ timeout: 3000 });
+    await press("ArrowDown");
+    const field = menu().locator("input");
+    assert.equal(await field.evaluate((f) => f === document.activeElement), true, "its field first");
+    await page.keyboard.type("week numbers");
+    await press("Home");
+    await page.keyboard.type("the ");
+    // (the pointer over an item: the field keeps the keyboard)
+    await menu().getByRole("menuitem").first().hover();
+    await page.keyboard.type("5");
+    assert.equal(await field.inputValue(), "the 5week numbers", "its keys are its own");
+    await press("ArrowDown");
+    assert.match(await on(), /^Compact/);
+    await press("Escape");
+    await gone();
+    assert.equal(await tag.evaluate((t) => t === document.activeElement), true, "back on the tag");
+    // (a click on the tag opens it, another closes it)
+    await tag.click();
+    await menu().waitFor({ timeout: 3000 });
+    await tag.click();
+    await gone();
+    await tag.click();
+    await field.click();
+    await press("Enter");
+    await gone();
+    const sent = await page.evaluate(() => (window as unknown as { posts: { type: string; text?: string }[] }).posts.filter((p) => p.type === "send").map((p) => p.text));
+    assert.deepEqual(sent, ["/compact the 5week numbers"]);
+    assert.equal(await tag.evaluate((t) => t === document.activeElement), true);
+  });
+
+  test("a suggested reply's by Shift+F10, the side questions' model by Enter", skip, async () => {
+    await show("theme=dark&chips=yesno&sides=1&side=open", 1000);
+    const chip = page.locator(".pane-chip").first();
+    const words = (await chip.innerText()).trim();
+    await chip.focus();
+    await press("Shift+F10");
+    await menu().waitFor({ timeout: 3000 });
+    await press("ArrowDown");
+    assert.equal(await on(), "Edit before sending");
+    await press("Enter");
+    await gone();
+    assert.equal(await page.locator("textarea.pane-reply:not(.pane-side *)").inputValue(), words);
+    await page.locator(".pane-side-pick").focus();
+    await press("Enter");
+    await menu().waitFor({ timeout: 3000 });
+    await press("ArrowDown", "ArrowDown", "Enter");
+    await gone();
+    assert.equal((await page.locator(".pane-side-pick").innerText()).trim(), "Sonnet");
+    assert.equal(await page.evaluate(() => !!document.activeElement?.closest(".pane-side textarea, .pane-side-box")), true, "back in its box");
+  });
+
+  test("the right-click menu's: what you selected stays selected, in the conversation and in the reply box", skip, async () => {
+    await show("idle=1&where=background");
+    const said = page.locator(".pane-claude .md").first();
+    await said.scrollIntoViewIfNeeded();
+    const picked = await said.evaluate((m) => { getSelection()!.selectAllChildren(m); return getSelection()!.toString(); });
+    await said.click({ button: "right", position: { x: 10, y: 8 } });
+    await menu().waitFor({ timeout: 3000 });
+    await press("ArrowDown", "ArrowDown");
+    assert.equal(await on(), "Quote in reply");
+    assert.equal(await page.evaluate(() => getSelection()!.toString()), picked);
+    await menu().getByRole("menuitem", { name: /^Copy ?Ctrl\+C$/ }).click();
+    await gone();
+    await page.locator(".pane-info", { hasText: "Copied" }).waitFor({ timeout: 2000 });
+    assert.equal(await page.evaluate(() => getSelection()!.toString()), picked, "as you picked Copy too");
+    const reply = page.locator("textarea.pane-reply");
+    await reply.fill("Fix week 53 today");
+    await reply.evaluate((b) => (b as HTMLTextAreaElement).setSelectionRange(11, 17));
+    await reply.click({ button: "right", position: { x: 4, y: 6 } });
+    await menu().waitFor({ timeout: 3000 });
+    const chosen = await reply.evaluate((b) => { const t = b as HTMLTextAreaElement; return t.value.slice(t.selectionStart, t.selectionEnd); });
+    await press("Home", "ArrowDown", "ArrowDown");
+    assert.equal(await on(), chosen ? "Cut" : "Paste");
+    await press("Escape");
+    await gone();
+    assert.equal(await reply.evaluate((b) => b === document.activeElement), true, "back in the box");
+  });
+});
+
+describe("what a screen reader is told", () => {
+  test("whose each message is, what the chat asks as it comes, and what couldn't be sent", skip, async () => {
+    await show("idle=1&where=background");
+    assert.ok(await page.getByRole("article", { name: "You", exact: true }).count() > 0);
+    assert.ok(await page.getByRole("article", { name: "Claude", exact: true }).count() > 0);
+    assert.equal(await page.locator(".pane-asks[aria-live=polite]").textContent(), "", "there before a prompt comes");
+    await page.evaluate(() => window.postMessage({ type: "result", kind: "send", ok: false, message: "Couldn't send it: the chat is gone" }, "*"));
+    await page.getByRole("alert").filter({ hasText: "Couldn't send it" }).waitFor({ timeout: 2000 });
+    await show("ask=question");
+    assert.match((await page.locator(".pane-asks").textContent()) ?? "", /^Claude asks you: .+\?$/);
+    assert.equal(await page.getByRole("group", { name: /^Claude asks you/ }).count(), 1);
+  });
+
+  test("a question's options are one set of radio buttons: ↓ goes to the next and picks it", skip, async () => {
+    await show("ask=question");
+    const question = page.locator(".ask-question").filter({ has: page.locator("input[type=radio]") }).first();
+    const radios = question.locator("input[type=radio]");
+    await radios.first().focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("ArrowDown");
+    assert.deepEqual(await radios.evaluateAll((all) => all.slice(0, 2).map((r) => [(r as HTMLInputElement).checked, r === document.activeElement])), [[false, false], [true, true]]);
+  });
+});
+
+describe("where you read stays put", () => {
+  // (a list of the test's own: a message, its reply and four steps to each turn, and the last step's output long)
+  const turns = (n: number) => page.evaluate((count) => {
+    const items: object[] = [], now = Date.now();
+    for (let i = 0; i < count; i++) {
+      items.push({ kind: i % 2 ? "claude" : "you", key: `k${i}`, text: `Message ${i} about the parser.\n\nMore words here.`, at: now - 900_000 + i * 1000 });
+      for (let j = 0; j < 4; j++) items.push({ kind: "tool", key: `t${i}_${j}`, name: "Bash", line: `Bash: step ${i}.${j}`, status: "ok", summary: "80 lines", input: "$ npm test",
+                                               output: Array.from({ length: 80 }, (_, l) => `line ${l}`).join("\n"), at: now - 900_000 + i * 1000 + j });
+    }
+    window.postMessage({ type: "conversation", answer: { ok: true, items, more: false, stamp: "turns" } }, "*");
+  }, n);
+  const tab = (name: string) => page.locator(".pane-tabs [role=tab]", { hasText: name }).click();
+  const topRow = () => page.evaluate(() => {
+    const l = document.querySelector<HTMLElement>(".pane-list")!, top = l.getBoundingClientRect().top;
+    return [...l.children].find((m) => (m as HTMLElement).dataset.key !== undefined && m.getBoundingClientRect().bottom > top + 1)?.getAttribute("data-key") ?? "";
+  });
+
+  test("a step unfolded at the end of a working chat stays where you clicked it as the chat goes on", skip, async () => {
+    await show("where=background&tab=steps");
+    // (the chat as the harness has it, said again)
+    const chat = await page.evaluate(() => new Promise<unknown>((done) => {
+      addEventListener("message", (e) => { if ((e.data as { type?: string }).type === "chat") done((e.data as { chat: unknown }).chat); });
+      dispatchEvent(new CustomEvent("harness-post", { detail: { type: "ready" } }));
+    }));
+    await awhile(100);
+    await turns(8);
+    await page.locator('.pane-list > [data-key="t7_3"]').waitFor();
+    await awhile(80);
+    const line = page.locator('.pane-list > [data-key="t7_3"] .pane-tool-line').first();
+    const topOf = () => line.evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    const was = await topOf();
+    await line.click();
+    assert.ok(await until(() => page.evaluate(() => {
+      const l = document.querySelector(".pane-list")!;
+      return l.scrollHeight - l.scrollTop - l.clientHeight > 100;
+    }), 3000), "unfolded under it");
+    // (its next step: the list isn't at its end any more)
+    await page.evaluate((c) => window.postMessage({ type: "chat", chat: { ...(c as object), activity: "Editing src/parse.ts" } }, "*"), chat);
+    await page.getByText("Editing src/parse.ts").first().waitFor({ timeout: 3000 });   // (its working line)
+    await awhile(150);
+    assert.ok(Math.abs((await topOf()) - was) < 2, `the line stays (${was}, now ${await topOf()})`);
+    await page.locator(".pane-below").waitFor({ timeout: 2000 });
+  });
+
+  test("from Steps to Chat, by Review or not, and back: the same part of the conversation", skip, async () => {
+    await show("idle=1&where=background&review=1", 720, 800, ".review-file");
+    await tab("Steps");
+    await turns(30);
+    await page.locator('.pane-list > [data-key="t29_3"]').waitFor();
+    await page.locator('.pane-list > [data-key="t6_2"]').evaluate((e) => { e.parentElement!.scrollTop = (e as HTMLElement).offsetTop + 4; });
+    await awhile(80);
+    assert.equal(await topRow(), "t6_2");
+    await tab("Chat");
+    await awhile(80);
+    assert.equal(await topRow(), "k7", "the message after it");
+    await page.locator('.pane-list > [data-key="k11"]').evaluate((e) => { e.parentElement!.scrollTop = (e as HTMLElement).offsetTop + 10; });
+    await awhile(80);
+    const message = await topRow();
+    await tab("Review");
+    await tab("Steps");
+    await awhile(80);
+    assert.equal(await topRow(), message, "by Review");
+    await tab("Review");
+    await tab("Steps");
+    await awhile(80);
+    assert.equal(await topRow(), message, "the same tab again");
+  });
+});
+
 describe("a picture's Open and Save as…", () => {
   // (what the page asked the core for: Open and Save as)
   const listen = () => page.evaluate(() => {
@@ -165,7 +569,7 @@ describe("a picture's Open and Save as…", () => {
     const pic = page.locator('.pane-list > [data-key="w1/made/0"] .pane-made-pic');
     await pic.scrollIntoViewIfNeeded();
     await pic.click({ button: "right", position: { x: 20, y: 20 } });
-    await page.locator(".pane-edit-menu").getByRole("menuitem", { name: "Save picture as…" }).click();
+    await page.locator(".toolbar-menu").getByRole("menuitem", { name: "Save picture as…" }).click();
     assert.ok(await until(async () => (await asked()).length === 4, 2000));
     assert.deepEqual((await asked())[3], { type: "saveMade", path });
     // a picture gone, that Claude didn't read: nothing to open or save, and they say why
@@ -185,7 +589,7 @@ describe("a picture's Open and Save as…", () => {
     const player = row(0).locator("video");
     assert.ok(await until(() => player.evaluate((v) => (v as HTMLVideoElement).videoWidth === 96 && (v as HTMLVideoElement).paused), 10000), "a player, still");
     await player.click({ button: "right", position: { x: 20, y: 10 } });
-    const menu = page.locator(".pane-edit-menu");
+    const menu = page.locator(".toolbar-menu");
     assert.equal(await menu.getByRole("menuitem", { name: "Open video" }).count(), 1);
     await menu.getByRole("menuitem", { name: "Save video as…" }).click();
     assert.ok(await until(async () => (await asked()).length === 3, 2000));
@@ -589,6 +993,11 @@ describe("an agent's own chat", () => {
     await say({ type: "agentShow", agentId: "a2" });
     await box.waitFor();
     assert.equal(await box.inputValue(), "", "they went");
+    // (typed on while they're on their way: only what went leaves the box)
+    await box.fill("Look at calendar.ts too");
+    await box.press("Enter");
+    await box.pressSequentially(" and the tests");
+    assert.ok(await until(async () => (await box.inputValue()) === "and the tests", 3000), await box.inputValue());
   });
 });
 

@@ -26,12 +26,13 @@ import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SID
 import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { TaskList } from "../components/TaskList";
 import { AgentPanel } from "./AgentPanel";
+import { cameIn, type Incoming, putIn } from "./incoming";
 import { agentOf, CLOSED_CHAT, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
 import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, askEnter, boxAfterAnswer, boxAfterSend, boxWith, chatAgentOf, optionPickers, optionValueText, picksAnswered, picksSaid,
          type ChatConfigOption, type OptionPicks } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
-import { AskBox, askKey as askKeyOf } from "../components/AskBox";
+import { AskBox, askKey as askKeyOf, askLine } from "../components/AskBox";
 import { BookmarkList } from "../components/BookmarkList";
 import { CardSummary } from "../area/CardSummary";
 import { GoneNote } from "../components/GoneNote";
@@ -40,15 +41,16 @@ import type { MenuEntry } from "../components/ContextMenu";
 import { onWindowMenu, openBarMenu, WindowControls, windowItems } from "../components/WindowControls";
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
 import { useActionBar } from "../util/actionBar";
-import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
+import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, hostTip, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
 import { Diff, Listing } from "../components/CodeView";
 import type { AgentUsage, Answers, Decision, Session } from "../../../core/src/shared/types";
-import { agentsNow, agentStatusText, agentUsageTitle, clockText, formatTokens, hostWhere, modeTagTitle, modeText, ranFor, setClock, usageLevel, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
+import { agentsNow, agentStatusText, agentUsageTitle, clockText, formatTokens, hostLabel, hostWhere, modeTagTitle, modeText, ranFor, setClock, usageLevel, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
 import { alsoOnTag, alsoOnTitle, APART_TAG, apartTitle, sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
 import { SidePanel } from "../components/SidePanel";
 import { SideGrip, sideWidthCss } from "../components/SideGrip";
+import { ViewMenu } from "./ViewMenu";
 import { KeptTag, SharedTag, Tag, TestsTag } from "../components/Tag";
 import { TalpyIcon } from "../components/TalpyIcon";
 import { beatShown, cancelBeat, withNextBeat } from "../pets/beat";
@@ -59,8 +61,10 @@ import { shell, titleBar } from "../util/shell";
 import { FieldHold, ViewSeen } from "../util/unseen";
 import { fillAgent, words } from "../util/words";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, NEW_SINCE_TIP, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../../core/src/shared/pane";
+import { lowCase } from "../../vendor/find.mjs";
 import { bindingMatches, escTarget, KEY_GROUPS, KEYS, keyText } from "../../vendor/keys.mjs";
-import { type ChatChannel, clearFindMarks, setFindMarks, useViewScope, type ViewPlace } from "./scope";
+import { elsewhere as keyElsewhere, asideOf, ownEnter } from "./keys";
+import { type ChatChannel, clearFindMarks, popupOpen, POPUPS, setFindMarks, useViewScope, type ViewPlace } from "./scope";
 import { ItemRow, keyed, MAC, rowActsOf, rowShown, rowView, type RowActs, type RowPage } from "./ItemRow";
 import { reuseItems } from "./sameItems";
 
@@ -70,6 +74,8 @@ declare global {
     // (kept: where its page was, a chat moved to another place: read by chat.tsx, checked)
     CLAUDE_CHAT: { tab: "chat" | "review"; local: boolean; scale?: number; split?: boolean; font?: string; suggest?: boolean;
                    side?: { open: boolean; pick: string; width?: number }; fresh?: boolean; column?: boolean; still?: boolean; hour12?: boolean; kept?: unknown };
+    // (the app's: where a file you drop is, "" for one that's no file on this computer; VS Code gives its pages none)
+    TALPY_FILES?: { pathOf(file: File): string };
   }
 }
 
@@ -139,36 +145,6 @@ function TurnMeta({ turn, shown }: { turn: TurnSoFar; shown: boolean }) {
   return <span class="pane-working-meta" title={turnHint(turn, now)}>{turnText(turn, now)}</span>;
 }
 
-// A tile's menus (its right-click menu, a chip's, the context tag's): in a layer over the page (.chat-popups, with the
-// menus' z-index), placed in the window's coordinates. A tile's view holds what's fixed in it (its root's layout
-// containment), so a menu there would sit under the tiles drawn after it and be cut at the area's edge; its panels
-// (side questions, bookmarks) stay in it. The chat page's menus are where they were, in its view (the window). style:
-// the view's text size and font, which its menus have (.pane-popups, as .pane)
-let popupLayer: HTMLElement | null = null;
-function Popup({ place, style, children }: { place: ViewPlace; style: Record<string, string>; children: ComponentChildren }) {
-  const host = useMemo(() => (place === "tile" ? document.createElement("div") : null), []);
-  useLayoutEffect(() => {
-    if (!host) return undefined;
-    if (!popupLayer?.isConnected) {
-      popupLayer = document.createElement("div");
-      popupLayer.className = "chat-popups";
-      document.body.appendChild(popupLayer);
-    }
-    host.className = "pane-popups";
-    popupLayer.appendChild(host);
-    return () => {
-      render(null, host);
-      host.remove();
-    };
-  }, []);
-  useLayoutEffect(() => {
-    if (!host) return;
-    for (const [name, value] of Object.entries(style)) host.style.setProperty(name, value);
-    render(<Fragment>{children}</Fragment>, host);
-  });
-  return host ? null : <Fragment>{children}</Fragment>;
-}
-
 // Talpy Chat's right-click menu (Plasma's EditMenu.qml: the same items, words and keys): on the
 // conversation, Copy (what's selected), Copy message (as its Copy button) and Select all (every
 // message); on a picture Claude made or read, its Open and Save as… first (MadeLine's, and why not:
@@ -179,55 +155,35 @@ type EditDo = "copy" | "quote" | "explain" | "askFrom" | "copyMessage" | "bookma
   | "openPicture" | "savePicture";
 const EDIT_KEYS: Record<string, string> = { copy: "Ctrl+C", bookmark: "Ctrl+D", selectAll: "Ctrl+A", undo: "Ctrl+Z", redo: MAC ? "Ctrl+Shift+Z" : "Ctrl+Y", cut: "Ctrl+X", paste: "Ctrl+V" };
 // (explain: the chat can have side questions, Explain this after Quote in reply, then Ask from here on a
-// message of yours or Claude's reply; at: the point in the view's root, room: the view's size)
+// message of yours or Claude's reply)
 // (marks: the chat has bookmarks, Claude Code's chats: another agent's has none)
-function EditMenu({ at, room, marked, explain, onDo, marks = true }: {
-  at: EditAt; room: { width: number; height: number }; marked: boolean; explain: boolean; onDo: (what: EditDo) => void; marks?: boolean;
-}) {
-  const mark = marks && at.where === "list" && !!at.it && canBookmark(at.it);   // (yours, or Claude's reply, once it's in the chat)
-  const from = explain && mark && fromKeyOk(at.it!.key);
-  const tall = at.where === "box" ? 190 : (mark ? 120 : 90) + (explain ? 26 : 0) + (from ? 26 : 0) + (at.picture ? 61 : 0);
-  const item = (what: EditDo, text: string, enabled = true, tip?: string) => (
-    <button type="button" role="menuitem" disabled={!enabled} title={tip} onClick={() => onDo(what)}>
-      <span class="grow">{text}</span>
-      {EDIT_KEYS[what] ? <span class="pane-menu-key">{MAC ? EDIT_KEYS[what].replace(/Ctrl\+/g, "Cmd+") : EDIT_KEYS[what]}</span> : null}
-    </button>
-  );
-  // (no focus taken: the box keeps its cursor and the conversation its selection)
-  return (
-    <div class="pane-chip-menu pane-edit-menu" role="menu" style={{ left: `${Math.min(at.x, room.width - 220)}px`, top: `${Math.min(at.y, room.height - tall)}px` }}
-         onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}>
-      {at.where === "list" ? (
-        <>
-          {at.picture ? (
-            <>
-              {item("openPicture", at.picture.made.video ? "Open video" : "Open picture", !at.picture.cant, at.picture.cant || undefined)}
-              {item("savePicture", at.picture.made.video ? "Save video as…" : "Save picture as…", !at.picture.cant, at.picture.cant || SAVE_PICTURE_TIP)}
-              <div class="pane-menu-sep" role="separator" />
-            </>
-          ) : null}
-          {item("copy", "Copy", at.chosen !== "")}
-          {item("quote", QUOTE_MENU, at.chosen.trim() !== "")}
-          {explain ? item("explain", EXPLAIN_BUTTON, at.chosen.trim() !== "") : null}
-          {from ? item("askFrom", SIDE_FROM_MENU, true, SIDE_FROM_TIP) : null}
-          {at.it ? item("copyMessage", at.it.kind === "claude" ? "Copy message (Markdown)" : "Copy message") : null}
-          {mark ? item("bookmark", marked ? "Remove bookmark" : "Bookmark message") : null}
-          {item("selectAll", "Select all")}
-        </>
-      ) : (
-        <>
-          {item("undo", "Undo")}
-          {item("redo", "Redo")}
-          <div class="pane-menu-sep" role="separator" />
-          {item("cut", "Cut", at.chosen !== "")}
-          {item("copy", "Copy", at.chosen !== "")}
-          {item("paste", "Paste")}
-          <div class="pane-menu-sep" role="separator" />
-          {item("selectAll", "Select all")}
-        </>
-      )}
-    </div>
-  );
+function editGroups(at: EditAt, p: { marked: boolean; explain: boolean; marks: boolean; onDo: (what: EditDo) => void }): MenuEntry[][] {
+  const mark = p.marks && at.where === "list" && !!at.it && canBookmark(at.it);   // (yours, or Claude's reply, once it's in the chat)
+  const from = p.explain && mark && fromKeyOk(at.it!.key);
+  const item = (what: EditDo, label: string, enabled = true, title?: string): MenuEntry => {
+    const key = EDIT_KEYS[what];
+    return { id: what, label, disabled: !enabled, title, ...(key ? { key: MAC ? key.replace(/Ctrl\+/g, "Cmd+") : key } : {}), run: () => p.onDo(what) };
+  };
+  if (at.where === "box")
+    return [[item("undo", "Undo"), item("redo", "Redo")],
+            [item("cut", "Cut", at.chosen !== ""), item("copy", "Copy", at.chosen !== ""), item("paste", "Paste")],
+            [item("selectAll", "Select all")]];
+  const some = at.chosen.trim() !== "";
+  return [
+    ...(at.picture ? [[
+      item("openPicture", at.picture.made.video ? "Open video" : "Open picture", !at.picture.cant, at.picture.cant || undefined),
+      item("savePicture", at.picture.made.video ? "Save video as…" : "Save picture as…", !at.picture.cant, at.picture.cant || SAVE_PICTURE_TIP),
+    ]] : []),
+    [
+      item("copy", "Copy", at.chosen !== ""),
+      item("quote", QUOTE_MENU, some),
+      ...(p.explain ? [item("explain", EXPLAIN_BUTTON, some)] : []),
+      ...(from ? [item("askFrom", SIDE_FROM_MENU, true, SIDE_FROM_TIP)] : []),
+      ...(at.it ? [item("copyMessage", at.it.kind === "claude" ? "Copy message (Markdown)" : "Copy message")] : []),
+      ...(mark ? [item("bookmark", p.marked ? "Remove bookmark" : "Bookmark message")] : []),
+      item("selectAll", "Select all"),
+    ],
+  ];
 }
 
 // On the message under the pointer (yours, or Claude's reply): its time, and Copy (copyText: a
@@ -362,15 +318,36 @@ const AGENT_ASK_KEYS: [string, string][] = [
   ["Enter", "Its first Allow Once choice, if it offers one (outside the reply box)"],
   ["Esc", "Its first Deny choice, if it offers one (outside the reply box)"],
 ];
+// (no words of yours gone to an agent yet: its panel's box, agentRelay)
+const NONE_SENT = { n: 0, text: "" };
+
+// A command's name, of what was typed: "/compact" of "/compact keep the notes"
+const commandName = (typed: string) => typed.trim().split(/\s/)[0];
+
+// What lies over the whole view (the list of keys, a picture shown big) has the keyboard while it's open, on its Close:
+// Enter and Esc close it, and no key acts on what's under it; closed, the keyboard is back where it was
+function useOver(): { current: HTMLButtonElement | null } {
+  const close = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const was = document.activeElement;
+    close.current?.focus({ preventScroll: true });
+    return () => {
+      if (was instanceof HTMLElement && was !== document.body && was.isConnected) was.focus({ preventScroll: true });
+    };
+  }, []);
+  return close;
+}
+
 function KeysHelp({ onClose, place, agent = null }: { onClose: () => void; place: ViewPlace; agent?: { who: string; pictures: boolean } | null }) {
   const shows = (id: string) => !agent || !(AGENT_NO_KEYS.has(id) || (id === "paste" && !agent.pictures));
+  const close = useOver();
   const whatOf = (id: string, what: string) => (agent ? AGENT_KEY_WHAT[id] ?? what.replace(/\bClaude\b/g, agent.who) : what);
   return (
     <div class="pane-keys-at" onClick={onClose}>
       <div class="pane-keys" role="dialog" aria-label="Talpy Chat's keys" onClick={(e) => e.stopPropagation()}>
         <div class="pane-keys-head">
           <strong>Keys</strong>
-          <button type="button" class="icon-btn" title="Close (Esc)" aria-label="Close" onClick={onClose}><Icon name={I.close} /></button>
+          <button type="button" class="icon-btn" ref={close} title="Close (Esc)" aria-label="Close" onClick={onClose}><Icon name={I.close} /></button>
         </div>
         <dl>
           {KEY_GROUPS.map((g) => (
@@ -392,6 +369,24 @@ function KeysHelp({ onClose, place, agent = null }: { onClose: () => void; place
           ))}
         </dl>
         {words(shell).keysNote ? <div class="muted small">{words(shell).keysNote}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+// A picture of yours, big, over the view (its thumbnail clicked): a click, its Close or Esc closes it
+function BigPicture({ src, onOpen, onClose }: { src: string; onOpen: () => void; onClose: () => void }) {
+  const close = useOver();
+  return (
+    <div class="pane-big" role="dialog" aria-label="A picture of yours" onClick={onClose}>
+      <img src={src} alt="" />
+      <div class="pane-big-tools" onClick={(e) => e.stopPropagation()}>
+        <button type="button" class="btn secondary small" title={words(shell).openPicture} onClick={onOpen}>
+          <Icon name={I.openRun} />Open
+        </button>
+        <button type="button" class="btn secondary small" ref={close} title="Close (Esc)" aria-label="Close" onClick={onClose}>
+          <Icon name={I.close} />
+        </button>
       </div>
     </div>
   );
@@ -479,7 +474,7 @@ function rowsOf(list: HTMLElement, key: string): HTMLElement[] {
 // on its own, with a small bar, in the rows' colours (shared/pane.ts contextLevel); Plasma's
 // ContextPill.qml the same
 // (plain: another agent's chat, whose context has no Compact now nor a handoff: its numbers alone, nothing to click)
-function ContextPill({ ctx, open, onOpen, plain = false }: { ctx: ContextLeft; open: boolean; onOpen: (at: DOMRect) => void; plain?: boolean }) {
+function ContextPill({ ctx, open, onOpen, plain = false }: { ctx: ContextLeft; open: boolean; onOpen: (tag: HTMLElement) => void; plain?: boolean }) {
   const used = contextUsed(ctx);
   if (plain)
     return (
@@ -491,7 +486,7 @@ function ContextPill({ ctx, open, onOpen, plain = false }: { ctx: ContextLeft; o
   return (
     <button type="button" class={`pane-ctx lvl-${contextLevel(ctx)}`} aria-expanded={open} aria-haspopup="menu"
       title={open ? undefined : `${contextText(ctx)}\n${contextHint(ctx)}\n\nClick: Compact now, or continue in a new chat`}
-      onMouseDown={(e) => e.stopPropagation()} onClick={(e) => onOpen(e.currentTarget.getBoundingClientRect())}>
+      onClick={(e) => onOpen(e.currentTarget)}>
       <span class="meter" aria-hidden="true"><span style={{ width: `${used}%` }} /></span>
       {contextText(ctx)}
     </button>
@@ -545,14 +540,14 @@ function rangesIn(rows: HTMLElement[], query: string, max: number): Range[] {
       { acceptNode: (n) => (n.parentElement?.closest(FIND_SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
     while (walk.nextNode()) texts.push(walk.currentNode as Text);
   }
-  const q = query.toLowerCase();
+  const q = lowCase(query);
   const starts: number[] = [];
   let length = 0;
   for (const t of texts) {
     starts.push(length);
     length += t.data.length;
   }
-  const whole = texts.map((t) => t.data).join("").toLowerCase();
+  const whole = lowCase(texts.map((t) => t.data).join(""));
   const nodeAt = (pos: number) => {   // (the text node pos is in: the last that starts at or before it)
     let lo = 0, hi = texts.length - 1;
     while (lo < hi) {
@@ -1045,11 +1040,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const agentIdNow = useRef(agentId);
   agentIdNow.current = agentId;
   const agentAnswer = useMemo(() => createStore<AgentConversation | null>(null), []);
-  const [agentRelay, setAgentRelay] = useState<{ sending: boolean; sent: number; note: AgentRelayNote | null }>({ sending: false, sent: 0, note: null });
+  const [agentRelay, setAgentRelay] = useState<{ sending: boolean; sent: { n: number; text: string }; note: AgentRelayNote | null }>({ sending: false, sent: NONE_SENT, note: null });
   // (its box's words, each agent's, kept while the panel is closed or on another agent, as sideDraft keeps the side
   // questions'; your words on their way, each one's agent by its id: an answer is the panel's only while it shows that one)
   const agentDrafts = useRef(new Map<string, string>());
-  const relaysOut = useRef(new Map<number, string>());
+  const relaysOut = useRef(new Map<number, { agentId: string; text: string }>());
   const relaySeq = useRef(0);
   const agentShows =!!agentId && !!chat && !chat.fresh && !chat.starting && !card;
   const panelBeside = (sideShows || agentShows) && sideWide;
@@ -1105,7 +1100,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (!wide) setMarksOn(false);   // (over the chat: their card would be under it)
     if (id !== agentIdNow.current) {
       agentAnswer.set(null);
-      setAgentRelay({ sending: false, sent: 0, note: null });
+      setAgentRelay({ sending: false, sent: NONE_SENT, note: null });
     }
     agentIdNow.current = id;
     setAgentId(id);
@@ -1148,7 +1143,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const relayAgent = (text: string) => {
     if (!agentId || agentRelay.sending) return;
     const id = ++relaySeq.current;
-    relaysOut.current.set(id, agentId);
+    relaysOut.current.set(id, { agentId, text });
     setAgentRelay((was) => ({ ...was, sending: true, note: null }));
     post({ type: "agentRelay", agentId, text, id });
   };
@@ -1248,31 +1243,36 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // Pictures pasted into the reply: saved by the extension (an SSH host's chat
   // gets a copy there once you say so), then named in it as [Image: path]
   const [thumbs, setThumbs] = useState<Record<string, string>>({}); // path -> the picture, to show
-  const [offer, setOffer] = useState<{ id: string; mime: string; data: string; url: string; at: number } | null>(null);
+  // (an SSH host's: those pasted or dropped that wait for your Copy, each with the place it goes to)
+  const [offer, setOffer] = useState<{ url: string; mime: string; at: number }[]>([]);
   const [saving, setSaving] = useState(0);
-  const pending = useRef<Record<string, { at: number; url: string }>>({});
+  const pending = useRef(new Map<string, Incoming>());
+  // Enter while one is on its way: what's in the box goes once it's in (goes: text, the box as it was then with what
+  // came in since; changed by anything else, it doesn't go by itself)
+  const [goes, setGoes] = useState<{ text: string; how: SendHow; afterTurn: boolean; now: boolean } | null>(null);
+  // The one that came goes into the box, at its place (null: it couldn't be had, or you took none: nothing goes by itself)
+  const cameTo = (id: string, words: string | null) => {
+    const at = pending.current.get(id)?.at ?? Infinity;
+    setSaving((n) => Math.max(0, n - 1));
+    if (words === null) {
+      pending.current.delete(id);
+      setGoes(null);
+      return;
+    }
+    setText((t) => {
+      const put = putIn(t, at, words);
+      cameIn(pending.current, id, put);
+      return put.text;
+    });
+    setGoes((w) => w && { ...w, text: putIn(w.text, at, words).text });
+    reply.current?.focus();
+  };
   const pasted = (e: ClipboardEvent) => {
-    const items = [...(e.clipboardData?.items ?? [])];
-    const file = items.find((i) => i.kind === "file" && i.type.startsWith("image/"))?.getAsFile();
-    if (!file || e.clipboardData?.getData("text/plain")) return; // (text pastes as text)
+    const files = [...(e.clipboardData?.items ?? [])].filter((i) => i.kind === "file" && i.type.startsWith("image/"))
+      .map((i) => i.getAsFile()).filter((f): f is File => !!f);
+    if (!files.length || e.clipboardData?.getData("text/plain")) return; // (text pastes as text)
     e.preventDefault();
-    if (!can.pictures) {   // (another agent that takes none)
-      setInfo({ ok: false, message: `${who} doesn't take pictures` });
-      return;
-    }
-    if (!PICTURE_TYPES.includes(file.type)) {
-      setInfo({ ok: false, message: `${who} takes PNG, JPEG, WebP and GIF pictures` });
-      return;
-    }
-    const at = reply.current?.selectionStart ?? text.length;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = String(reader.result);
-      const picture = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, mime: file.type, data: url.slice(url.indexOf(",") + 1), url, at };
-      if (chat?.host) setOffer(picture);
-      else savePicture(picture);
-    };
-    reader.readAsDataURL(file);
+    void attachFiles(files);
   };
   // What the box offers as you type (/ commands and skills, @ files) and ↑ / ↓
   // through your prompts, this chat's first (promptHistory), then your past ones
@@ -1292,11 +1292,18 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   };
   // (what the chat uses now: the conversation's, then each pick of /model or /effort's list as it's set)
   const [chatOptions, setChatOptions] = useState<ChatOptions | null>(null);
-  const picking = useRef<{ kind: "model" | "effort"; value: string } | null>(null);
+  const picking = useRef<{ kind: "model" | "effort"; value: string; said: string } | null>(null);
   const offered = suggestFor(text.slice(0, cursor), offers, dismissed, chat, chatOptions);
-  // A / command sent before the offers (each command's kind) were read: sent once they're in
-  // (else /model would go as a message, and save your default model); null: as a message
-  const waitingOffers = useRef<{ how: SendHow; afterTurn: boolean; given?: string } | null>(null);
+  // A / command sent before the offers (each command's kind) were read (else /model would go as a message, and save your
+  // default model): the words Enter was pressed on, sent once they're in, a line saying so meanwhile. yours: they were in
+  // the box, and are out of it till then (back in it if they can't go: Cancel, the offers couldn't be read, or the command
+  // can't run here). Not read: Enter again sends them as they are
+  const [reading, setReadingNow] = useState<{ typed: string; how: SendHow; afterTurn: boolean; yours: boolean } | null>(null);
+  const readingNow = useRef<typeof reading>(null);   // (as the message handler sees it)
+  const setReading = (w: typeof reading) => {
+    readingNow.current = w;
+    setReadingNow(w);
+  };
   const offersFailed = useRef(false);
   const typedIn = useRef("");   // (a command on its way to its terminal: out of the box once it's there)
   useEffect(() => {
@@ -1373,28 +1380,27 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const sentAt = useRef(0);
   const [focused, setFocused] = useState(false);
   const [chipMenu, setChipMenu] = useState<{ chip: ReplyChip; x: number; y: number } | null>(null);
-  const [editMenu, setEditMenu] = useState<EditAt | null>(null);   // (the right-click menu, EditMenu)
+  const [editMenu, setEditMenu] = useState<EditAt | null>(null);   // (the right-click menu, editGroups)
   // The context tag's menu (a click on it): Compact now, with what it must keep; Continue in a new chat
-  // (handoff: asked, Claude's note awaited; then a new chat in this folder with it in its box)
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
+  // (handoff: asked, Claude's note awaited; then a new chat in this folder with it in its box). What it's under: the
+  // tag, or Compact now… under the box
+  const [ctxMenu, setCtxMenu] = useState<HTMLElement | null>(null);
   const [keep, setKeep] = useState("");
   const [handoff, setHandoff] = useState(false);
   useEffect(() => {
     if (!chipMenu && !editMenu && !ctxMenu) return undefined;
-    const close = () => { setChipMenu(null); setEditMenu(null); setCtxMenu(null); };   // (Esc: escTarget's "menu")
-    // (a press anywhere on the page, the window's focus gone; a scroll in the view: a tile's menu stays while
-    // another tile's chat comes in below. A tile's, in its tile: a tile under its least size scrolls, its view moving
-    // under the menu, placed in the window. Listening once it's drawn, an effect: as a
-    // layout effect, listening as the menu is put in the page, the right-click that opens it closed it at once)
-    const scrolls: Window | HTMLElement | null = place === "page" ? window : root.current?.closest<HTMLElement>(".area-tile") ?? root.current;
-    window.addEventListener("mousedown", close);
-    window.addEventListener("blur", close);
-    scrolls?.addEventListener("scroll", close, true);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("blur", close);
-      scrolls?.removeEventListener("scroll", close, true);
+    // (a press elsewhere, the window's focus gone and Esc close it: ContextMenu.tsx. Here, a scroll in the view (not the
+    // menu's own): a tile's menu stays while another tile's chat comes in below. A tile's, in its tile: a tile under its
+    // least size scrolls, its view moving under the menu, placed in the window)
+    const close = (e: Event) => {
+      if ((e.target as Element | null)?.closest?.(POPUPS)) return;
+      setChipMenu(null);
+      setEditMenu(null);
+      setCtxMenu(null);
     };
+    const scrolls: Window | HTMLElement | null = place === "page" ? window : root.current?.closest<HTMLElement>(".area-tile") ?? root.current;
+    scrolls?.addEventListener("scroll", close, true);
+    return () => scrolls?.removeEventListener("scroll", close, true);
   }, [chipMenu, editMenu, ctxMenu]);
 
   // The microphone: record, then whisper writes it down on this computer
@@ -1413,63 +1419,71 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // paths (a picture goes in as one, a file is named), pictures from
   // elsewhere as pasted ones; the screenshot button: a region you pick
   const [dragging, setDragging] = useState(false);
-  const pendingAt = (id: string) => {
-    pending.current[id] = { at: reply.current?.selectionStart ?? text.length, url: "" };
+  const pendingAt = (at = reply.current?.selectionStart ?? text.length, url = ""): string => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    pending.current.set(id, { at, url });
     setSaving((n) => n + 1);
+    return id;
   };
   // files by their paths (dropped from the Explorer, or picked with +)
   const attachPaths = (paths: string[]) => {
-    for (const path of paths) {
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      pendingAt(id);
-      post({ type: "attach", id, path });
-    }
+    for (const path of paths) post({ type: "attach", id: pendingAt(), path });
   };
+  const savePicture = (id: string, p: { url: string; mime: string }) => post({ type: "picture", id, mime: p.mime, data: p.url.slice(p.url.indexOf(",") + 1) });
+  // Files pasted or dropped, as the page has them (what's in them): each picture in turn, on an SSH host once you say
+  // so; another file by its path, as one picked with +, where the page can tell it (pathOf: the app's, of one you
+  // dropped). The others can't be named from here: the line says which were left out, and why
+  const attachFiles = async (files: File[], pathOf?: (f: File) => string) => {
+    const at = reply.current?.selectionStart ?? text.length;
+    const takes = files.filter((f) => can.pictures && PICTURE_TYPES.includes(f.type));
+    const paths = files.map((f) => (PICTURE_TYPES.includes(f.type) ? "" : pathOf?.(f) ?? ""));
+    const left = files.filter((f, i) => !takes.includes(f) && !paths[i]);
+    if (left.length) {
+      const why = !left.some((f) => f.type.startsWith("image/")) ? words(shell).dropFiles
+        : can.pictures ? `${who} takes PNG, JPEG, WebP and GIF pictures` : `${who} doesn't take pictures`;
+      setInfo({ ok: false, message: left.length < files.length ? `Not added: ${left.map((f) => f.name).join(", ")}. ${why}` : why });
+    }
+    const asks = !!chat?.host;
+    // (their places now, all in the order they came, while the pictures are read: Enter waits for them)
+    const ids: string[] = [];
+    files.forEach((f, i) => {
+      if (paths[i]) post({ type: "attach", id: pendingAt(at), path: paths[i] });
+      else if (!asks && takes.includes(f)) ids.push(pendingAt(at));
+    });
+    const read = await Promise.all(takes.map((f) => new Promise<string>((done) => {
+      const reader = new FileReader();
+      reader.onloadend = () => done(typeof reader.result === "string" ? reader.result : "");
+      reader.readAsDataURL(f);
+    })));
+    const pictures = read.map((url, i) => ({ url, mime: takes[i].type, at }));
+    if (pictures.some((p) => !p.url)) setInfo({ ok: false, message: "A picture couldn't be read" });
+    if (asks) setOffer((was) => [...was, ...pictures.filter((p) => p.url)]);
+    else pictures.forEach((p, i) => {
+      const its = pending.current.get(ids[i]);
+      if (its) its.url = p.url;
+      if (p.url) savePicture(ids[i], p);
+      else cameTo(ids[i], null);
+    });
+  };
+  // What's dragged over the box: files (from VS Code's Explorer, a file manager) are the box's to take; words, a link are
+  // the text box's own, dropped where the caret shows
+  const dragsFiles = (e: DragEvent) => !!e.dataTransfer?.types.some((t) => t === "Files" || t === "CodeFiles" || t === "application/vnd.code.uri-list");
   const dropped = (e: DragEvent) => {
-    e.preventDefault();
     setDragging(false);
     const dt = e.dataTransfer;
-    if (!dt) return;
-    const paths = droppedPaths(dt.getData("text/uri-list") || dt.getData("application/vnd.code.uri-list"));
-    if (paths.length) {
-      attachPaths(paths);
-      return;
-    }
-    const files = Array.from(dt.files ?? []);
-    const picture = files.find((f) => PICTURE_TYPES.includes(f.type));
-    if (picture && !can.pictures) {
-      setInfo({ ok: false, message: `${who} doesn't take pictures` });
-      return;
-    }
-    if (!picture) {
-      if (files.length) setInfo({ ok: false, message: words(shell).dropFiles });
-      return;
-    }
-    const at = reply.current?.selectionStart ?? text.length;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = String(reader.result);
-      const p = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, mime: picture.type, data: url.slice(url.indexOf(",") + 1), url, at };
-      if (chat?.host) setOffer(p);
-      else savePicture(p);
-    };
-    reader.readAsDataURL(picture);
+    const paths = dt ? droppedPaths(dt.getData("text/uri-list") || dt.getData("application/vnd.code.uri-list")) : [];
+    if (!dt || (!paths.length && !dragsFiles(e))) return;
+    e.preventDefault();
+    if (paths.length) attachPaths(paths);
+    else void attachFiles(Array.from(dt.files ?? []), window.TALPY_FILES?.pathOf);
   };
   const screenshot = () => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    pendingAt(id);
-    post({ type: "screenshot", id });
+    post({ type: "screenshot", id: pendingAt() });
   };
   const micText = dictating === "recording" ? `Stop: write it down · ${Math.max(1, Math.round((Date.now() - recordedAt) / 1000))}s`
     : dictating === "starting" ? "Starting the microphone…"
     : dictating === "writing" ? "Writing it down…" : dictating === "model" ? "Downloading the speech model…"
     : dictating === "setup" ? "Setting up dictation (a few minutes)…" : "Dictate";
-  const savePicture = (p: { id: string; mime: string; data: string; url: string; at: number }) => {
-    pending.current[p.id] = { at: p.at, url: p.url };
-    setSaving((n) => n + 1);
-    post({ type: "picture", id: p.id, mime: p.mime, data: p.data });
-  };
-
   // Changes side by side or one after the other: talpyDen.diffSideBySide
   const [split, setSplit] = useState(config.split !== false);
   const sideBySide = (next: boolean) => {
@@ -1502,10 +1516,6 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const zoomNow = useRef(zoom);
   zoomNow.current = zoom;
 
-  // Where a menu goes: a point of the window in the view's root (the chat page's: the window's), a tile's as it is (its
-  // menus are in the page's layer: Popup); and the room it has (the view's; a tile's menus, the window's)
-  const menuPoint = (x: number, y: number) => (place === "tile" ? { x, y } : scope.point(x, y));
-  const menuRoom = () => (place === "tile" ? { width: innerWidth, height: innerHeight } : { width: scope.width(), height: scope.height() });
   // (the page's focused element; a tile's, only while it's in the tile)
   const focusedHere = (): Element | null => {
     const at = document.activeElement;
@@ -1557,31 +1567,24 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       else if (m.type === "clock") setHour12(m.hour12);
       else if (m.type === "picked") attachPaths(m.paths);
       else if (m.type === "picture") {
-        const p = pending.current[m.id];
-        delete pending.current[m.id];
-        setSaving((n) => Math.max(0, n - 1));
+        const url = pending.current.get(m.id)?.url;
         if (!m.path) {
           if (m.error) setInfo({ ok: false, message: m.error });
         } else if (!canNow.current.pictures) {   // (a picture picked for an agent that takes none: not put in)
           setInfo({ ok: false, message: `${whoNow.current} doesn't take pictures` });
-        } else if (p) {
-          if (p.url) setThumbs((t) => ({ ...t, [m.path]: p.url }));
-          setText((t) => {
-            const at = Math.min(p.at, t.length);
-            return t.slice(0, at) + (at > 0 && t.charAt(at - 1).trim() ? " " : "") + `[Image: ${m.path}] ` + t.slice(at);
-          });
-          reply.current?.focus();
-        }
+        } else if (url) setThumbs((t) => ({ ...t, [m.path]: url }));
+        cameTo(m.id, m.path && canNow.current.pictures ? `[Image: ${m.path}]` : null);
       }
       else if (m.type === "offers") {
         setOffers(m.offers);
         offersNow.current = m.offers;
-        const waiting = waitingOffers.current;
-        waitingOffers.current = null;
-        if (waiting) {
-          offersFailed.current = !m.offers;
-          sendNow.current(waiting.how, waiting.afterTurn, waiting.given);
-          offersFailed.current = false;
+        offersFailed.current = !m.offers;
+        const waited = readingNow.current;
+        setReading(null);
+        if (waited && m.offers) sendNow.current(waited.how, waited.afterTurn, waited.typed, false, waited.yours);
+        else if (waited) {
+          if (waited.yours) setText((t) => boxWith(waited.typed, t));
+          setInfo({ ok: false, message: `Couldn't read the chat's commands, so ${commandName(waited.typed)} wasn't sent. Press Enter again to send it as it is` });
         }
       }
       else if (m.type === "replies") setUsual(m.replies);
@@ -1624,15 +1627,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         if (m.message) setInfo({ ok: !!m.ok, message: m.message }); // (set up, downloaded: not an error)
       }
       else if (m.type === "file") {
-        const p = pending.current[m.id];
-        delete pending.current[m.id];
-        setSaving((n) => Math.max(0, n - 1));
-        const at = Math.min(p?.at ?? Infinity, Infinity);
-        setText((t) => {
-          const i = Math.min(at, t.length);
-          return t.slice(0, i) + (i > 0 && t.charAt(i - 1).trim() ? " " : "") + `${fileMention(m.path)} ` + t.slice(i);
-        });
-        reply.current?.focus();
+        cameTo(m.id, fileMention(m.path));
       }
       else if (m.type === "answering") {
         const said = answerText(m.ask, m.decision, m.note, m.answers);
@@ -1716,7 +1711,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         setReviewError(m.error);
       } else if (m.type === "result") {
         if (m.kind.startsWith("tab:")) {
-          showTab(m.kind.slice(4) as Tab);
+          showTabNow.current(m.kind.slice(4) as Tab);
           if (m.kind === "tab:review") setReviewAsked((n) => n + 1); // (compared again, also when it showed already)
           return;
         }
@@ -1728,15 +1723,18 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         if (m.kind === "agentRelay") {   // (the agent panel's words: gone to the main chat, the box empty; else why not)
           // (for the agent the panel shows now, by its id; another's, closed or switched from meanwhile: its kept words went
           // with it, nothing shown)
-          const of = typeof m.id === "number" ? relaysOut.current.get(m.id) : agentIdNow.current;
+          // (what you typed in the box since stays in it)
+          const out = typeof m.id === "number" ? relaysOut.current.get(m.id) : undefined;
           if (typeof m.id === "number") relaysOut.current.delete(m.id);
-          if (of === undefined) return;
-          if (of !== agentIdNow.current) {
-            if (m.ok) agentDrafts.current.delete(of);
+          if (!out) return;
+          if (out.agentId !== agentIdNow.current) {
+            const left = m.ok ? boxAfterSend(agentDrafts.current.get(out.agentId) ?? "", out.text) : "";
+            if (left) agentDrafts.current.set(out.agentId, left);
+            else if (m.ok) agentDrafts.current.delete(out.agentId);
             return;
           }
           // (waits: for its turn's end, said while they're what waits: agentRelayNote)
-          setAgentRelay((was) => ({ sending: false, sent: was.sent + (m.ok ? 1 : 0),
+          setAgentRelay((was) => ({ sending: false, sent: m.ok ? { n: was.sent.n + 1, text: out.text } : was.sent,
                                     note: m.message || !m.ok ? { ok: !!m.ok, text: m.message || "That didn't go", ...(m.ok && m.how === "later" ? { waits: true } : {}) } : null }));
           return;
         }
@@ -1799,11 +1797,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         }
         if (m.kind === "typein" && m.ok) {   // (in its terminal now: out of the box)
           const was = typedIn.current;
-          setText((t) => (t.trim() === was ? "" : t));
+          setText((t) => (t.trim() === was ? "" : boxAfterSend(t, was)));
         }
         if (m.kind === "options" && m.ok) {
-          setText((t) => (pickerOf(t) ? "" : t));   // (set: the /model you picked goes)
           const p = picking.current;
+          setText((t) => (pickerOf(t) ? "" : boxAfterSend(t, p?.said ?? "")));   // (set: the /model you picked goes)
           if (p) setChatOptions((was) => withPick(was, p.kind, p.value, m.how ?? ""));   // (marked at once: what it uses now)
         }
         if (m.kind === "options") picking.current = null;
@@ -1965,6 +1963,15 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const el = list.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
   }, [items, outgoing, chat?.activity]);
+  // Whether the list is at its end (follow), as it stands: as you scroll, and as something you unfolded makes it longer
+  // under what you read (no scroll says so: it would be gone to the end with the next step). Left the end: what's there
+  // now is what you saw; back at it, nothing is new
+  const measure = (el: HTMLElement) => {
+    follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    if (follow.current !== !!seenNow.current) return;
+    seenNow.current = follow.current ? null : new Set(shownNow.current.map((it) => String(it.key)));
+    setSeen(seenNow.current);
+  };
   // The list made shorter (a prompt to answer under it, the queued reply,
   // what the reply box offers) or taller: still at its end if it was
   useEffect(() => {
@@ -1980,15 +1987,23 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // the other: at its end, following it, if it was when you left, else on the
   // message that was at its top (Steps has tool calls between them, so the
   // same place in pixels is another part of the chat), else where you were
+  // (row: the one at its top, for this tab again; message: that one if both tabs have it, else the next one both have,
+  // for the other; kept while Review shows, which has no list)
   const listTop = useRef(0);
-  const topItem = useRef<{ key: string; at: number } | null>(null);
+  const leftAt = useRef<{ tab: Tab; row: { key: string; at: number } | null; message: { key: string; at: number } | null } | null>(null);
   const showTab = (t: Tab) => {
     const el = list.current;
-    topItem.current = null;
     if (el) {
-      const top = el.getBoundingClientRect().top;
-      const it = [...el.querySelectorAll<HTMLElement>("[data-key]")].find((m) => m.getBoundingClientRect().bottom > top);
-      if (it) topItem.current = { key: it.dataset.key ?? "", at: it.getBoundingClientRect().top - top };
+      const row = placeIn(el), both = new Set(shownItems.filter((it) => rowShown(it, false, answeringFor)).map((it) => String(it.key)));
+      let message = row && both.has(row.key) ? row : null, below = false;
+      for (const m of message || !row ? [] : [...el.children] as HTMLElement[]) {
+        if (m.dataset.key === row!.key) below = true;
+        else if (m.dataset.key !== undefined && both.has(m.dataset.key)) {   // (none further down: the last one above)
+          message = { key: m.dataset.key, at: 0 };
+          if (below) break;
+        }
+      }
+      leftAt.current = { tab, row, message };
     }
     setTab(t);
     if (scope.width() < SIDE_WIDE) {   // (side questions or an agent's chat over the chat: the tab you went to shows)
@@ -1996,18 +2011,21 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       closeAgent(false);
     }
   };
+  const showTabNow = useRef(showTab);   // (the message handler's: this render's)
+  showTabNow.current = showTab;
   useLayoutEffect(() => {
     const el = list.current;
     if (!conversation || !el) return;
-    const was = topItem.current;
-    const it = was && !follow.current ? [...el.querySelectorAll<HTMLElement>("[data-key]")].find((m) => m.dataset.key === was.key) : undefined;
+    const left = leftAt.current;
+    const was = left && (left.tab === tab ? left.row : left.message);
+    const it = was && !follow.current ? ([...el.children] as HTMLElement[]).find((m) => m.dataset.key === was.key) : undefined;
     el.scrollTop = follow.current ? el.scrollHeight
       : it && was ? el.scrollTop + it.getBoundingClientRect().top - el.getBoundingClientRect().top - was.at
       : listTop.current;
   }, [tab, card]);
   // (a tile shown as its card has no list: back in full, at its end if it was, else where you were)
   useLayoutEffect(() => {
-    if (card) topItem.current = null;
+    if (card) leftAt.current = null;
   }, [card]);
   // Full and card draw their own box (its place differs): the caret and the selection go into the new one, and the
   // keyboard too where the old one had it (read from the old box as the form changes, before it goes; its own undo
@@ -2031,10 +2049,19 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // the background): in the conversation as being sent, the box empty for the
   // next one (the extension sends each in turn). A copy, one for VS Code's
   // input, Enter for a terminal that takes no text: the box keeps it till then.
-  // (given: a chip's words, sent as if you typed them)
-  const send = (how: SendHow, afterTurn: boolean, given?: string, now = false) => {
+  // (given: a chip's words, sent as if you typed them; yours: words of the box's own, out of it since Enter was pressed:
+  // back in it, before what you typed since, if they can't go)
+  const send = (how: SendHow, afterTurn: boolean, given?: string, now = false, yours = false) => {
     const typed = given ?? text;
     const said = typed.trim();
+    if (given === undefined && saving > 0) {   // (a picture or file of it is on its way: once it's in)
+      setGoes({ text, how, afterTurn, now });
+      return;
+    }
+    if (given === undefined && offer.length) {
+      setInfo({ ok: false, message: `Copy the picture${offer.length > 1 ? "s" : ""} to ${hostLabel(chat?.host ?? "")}, or cancel ${offer.length > 1 ? "them" : "it"}, then send` });
+      return;
+    }
     if (!said) {
       if (how === "enter" && !afterTurn && given === undefined) releaseLast();   // (Enter again in the empty box: the message waiting goes now)
       return;
@@ -2060,37 +2087,56 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     }
     // A command: as its kind says on this chat (commandRun, Plasma's the same)
     const known = offersNow.current;
+    if (readingNow.current) {   // (a command waits for them already: it goes first, this stays where it is)
+      setInfo({ ok: false, message: `${commandName(readingNow.current.typed)} goes first, once the chat's commands are read` });
+      return;
+    }
     if (/^\/\S/.test(said) && !known && !offersFailed.current) {
-      waitingOffers.current = { how, afterTurn, given };
+      setReading({ typed, how, afterTurn, yours: given === undefined });
+      if (given === undefined) {
+        setText("");
+        setCursor(0);
+        historyAt.current = -1;
+      }
       offersAt.current = 0;
       askOffers();
       return;
     }
+    // (words from elsewhere that the box keeps till they went: in it, before what's there)
+    const inBox = () => {
+      if (given !== undefined) setText((t) => (t === given ? t : boxWith(given, t)));
+    };
     const ran = commandRun(said, known, chat);
     if (ran?.run === "off") {
+      if (yours) inBox();
       setInfo({ ok: false, message: ran.why });
       return;
     }
     if (ran?.run === "page") {
-      setText("");
+      if (given === undefined) setText("");
       post({ type: "openPermissions" });
       return;
     }
     if (ran?.run === "picker") {   // (/model, /effort: for this chat alone; with no name, its list)
       const p = pickerOf(said);
       if (!p) return;
+      if (!p.value && given !== undefined && text.trim()) {   // (its list opens on what's in the box: something else, typed since)
+        setInfo({ ok: false, message: `Type /${p.kind} in an empty box to choose from its list` });
+        return;
+      }
       if (!p.value) {
         setDismissed("");
         putText(`/${p.kind} `);
         return;
       }
       setInfo({ ok: true, message: `${pickLabel(p.kind, p.value)} for this chat…` });
-      picking.current = { kind: p.kind, value: p.value };
+      if (yours) inBox();
+      picking.current = { kind: p.kind, value: p.value, said };
       post({ type: "setOptions", [p.kind]: p.value === "default" ? "" : p.value });
       return;
     }
     if (ran?.run === "terminal") {
-      if (given !== undefined) setText(given);   // (the box keeps it till it's in its terminal)
+      inBox();   // (the box keeps it till it's in its terminal)
       typedIn.current = said;
       post({ type: "typeIn", text: said });
       return;
@@ -2101,7 +2147,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       if (sendingNow.current) return;
       sendingNow.current = true;
       setSending(true);
-      if (given !== undefined) setText(given);   // (kept in the box till it went, as typed words are)
+      inBox();   // (kept in the box till it went, as typed words are)
       keptTillSent.current = typed;
       post({ type: "send", text: typed, how, afterTurn });
       return;
@@ -2123,9 +2169,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     setOutgoing((was) => [...was, { id, text: said, at: Date.now(), state: holds ? "held" : "sending", sentAt: 0,
                                     known: items.filter((it) => it.kind === "you").map((it) => String(it.key)),
                                     ...(holds ? { until: Date.now() + HOLD_MS, how } : {}) }]);
-    setText("");
-    setCursor(0);
-    historyAt.current = -1;
+    if (given === undefined) {   // (a chip's words, or ones out of the box already: what's in it since stays)
+      setText("");
+      setCursor(0);
+      historyAt.current = -1;
+    }
     setAskHow(false);
     follow.current = true;
     if (holds) {
@@ -2135,6 +2183,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   };
   const sendNow = useRef(send);   // (the message handler's: this render's)
   sendNow.current = send;
+  useEffect(() => {
+    if (!goes || (saving > 0 && goes.text === text)) return;
+    setGoes(null);
+    if (goes.text === text) send(goes.how, goes.afterTurn, undefined, goes.now);   // (else the box changed since: Enter again)
+  }, [goes, saving, text]);
   useEffect(() => {
     if (startNext.current && text.trim() && chat) {
       startNext.current = false;
@@ -2504,6 +2557,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     setKeep("");
     setCtxMenu(null);
   };
+  // The Review tab's commit box: its button, or Ctrl+Enter in it, as in VS Code's own
+  const canCommit = !!commitText.trim() && !!review?.repos.length;
+  const commitNow = () => { if (canCommit) post({ type: "commit", message: commitText }); };
   const continueNew = () => {
     send("auto", typedLater(chat), HANDOFF_PROMPT);
     setHandoff(true);
@@ -2573,6 +2629,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     keepFold.current = null;
     const b = k && el ? el.querySelector<HTMLElement>(`[data-fold="${CSS.escape(k.key)}"]`) : null;
     if (k && el && b) el.scrollTop += b.getBoundingClientRect().top - k.top;
+    if (el) measure(el);
   }, [open]);
   // (Ctrl+O: every long text and answered question or plan unfolded, not a step's details; again,
   // each back as it was)
@@ -2812,6 +2869,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     fold: (key, now, e) => toggleFold(key, now)(e),
     toggle: (key) => setOpen((was) => ({ ...was, [key]: !was[key] })),
     toggleAsked: (key) => setOpen((was) => ({ ...was, [key]: !(was[key] ?? allOpen) })),
+    grew: () => { if (list.current) measure(list.current); },
     big: setBig,
     release,
     takeBack: (id, edit) => void takeBack(id, edit),
@@ -2822,7 +2880,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const rowActs = useMemo(() => rowActsOf(rowDo), [scope]);
   const steps = useMemo(() => {
     const out: ComponentChildren[] = [];
-    const page: RowPage = { open, allOpen, whole, asking, going, split, local: config.local, answering: answeringFor, now: held ? now : 0, who };
+    const page: RowPage = { open, allOpen, whole, asking, going, split, host: chat?.host ?? "", answering: answeringFor, now: held ? now : 0, who };
     const onSteps = tab === "steps";
     shownItems.forEach((it, i) => {
       const item = rowShown(it, onSteps, answeringFor)
@@ -2852,7 +2910,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       out.push(item);
     });
     return out;
-  }, [shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs, hour12, who]);
+  }, [shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs, hour12, who, chat?.host]);
   // (Show earlier's answer drawn: the row that was first in view back where it was on the screen, the older part above
   // it; from there, with the list no longer at its top, Chromium's scroll anchoring keeps it there as the rows' heights
   // settle: a picture decoded, a diff laid out side by side. Before a bookmark's jump, which goes where it goes)
@@ -2951,6 +3009,19 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (to) el.scrollTop = at(to);
     else if (down) toEnd();
   };
+  // What lies over the view (the list of keys, a picture shown big, a menu, a box of the page's, side questions or an
+  // agent's chat where there's no room beside it): while one does, no key sends, clears or answers what's under it
+  const covered = () => help || !!big || !!chipMenu || !!editMenu || !!ctxMenu || ((sideShows || agentShows) && !sideWide) || popupOpen();
+  // (and what lies over the conversation alone, the find bar and the bookmarks where they cover it: no key answers what it
+  // asks while one is open)
+  const overIt = () => covered() || find.open || !!root.current?.querySelector(".pane-bookmarks:not(.beside, .clear)");
+  const overNow = useRef(overIt);
+  overNow.current = overIt;
+  // (the last key with Ctrl, Alt or Cmd pressed in another box: its command comes a moment later, that box gone by then)
+  const pressedElsewhere = useRef(0);
+  // Whether a key for the reply box is: the box shows (both forms: a card's always does), nothing over it, and the
+  // keyboard isn't in another box, whose key it was
+  const forReply = () => (card || conversation) && !covered() && !keyElsewhere(document.activeElement, reply.current) && Date.now() - pressedElsewhere.current > 1000;
   const onKey = (k: string) => {
     const box = reply.current;
     // (a card draws its row, its last lines, its box and its buttons: a key acts only on those, never sending, allowing
@@ -2963,6 +3034,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       }
       if (!CARD_KEYS.has(k) || (k === "sendNow" && !text.trim())) return;
     }
+    if ((k === "sendNow" || k === "sendLater" || k === "sendBackground" || k === "clear") && !forReply()) return;
     switch (k) {
       case "sendNow": {   // (in an empty box: the message waiting goes now)
         if (text.trim()) send(enterHow, false, undefined, true);
@@ -2991,7 +3063,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       case "allow":
       case "always":
       case "deny":
-        if (chat?.permission && conversation) setAskKey({ key: k, at: Date.now(), ask: askKeyOf(chat.permission) });
+        if (!chat?.permission || !conversation || covered()) return;
+        if (overIt()) setInfo({ ok: false, message: "Close what's open over the conversation (Esc), then answer" });
+        else setAskKey({ key: k, at: Date.now(), ask: askKeyOf(chat.permission) });
         return;
       case "promptUp":
       case "promptDown":
@@ -3048,13 +3122,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         return;
       default: {
         const n = /^(chip|edit)([1-9])$/.exec(k);
-        if (n && chips[Number(n[2]) - 1]) takeChip(chips[Number(n[2]) - 1], n[1] === "edit");
+        if (n && chips[Number(n[2]) - 1] && !covered()) takeChip(chips[Number(n[2]) - 1], n[1] === "edit");
       }
     }
   };
   const keyNow = useRef(onKey);
   keyNow.current = onKey;
-  // The right-click menu's actions (EditMenu)
+  // The right-click menu's actions (editGroups)
   const selectAllNow = useRef((): boolean => false);
   selectAllNow.current = () => {   // (every message, first to last: what's between them too, as a page does)
     const rows = list.current?.querySelectorAll<HTMLElement>(":scope > [data-key]");
@@ -3186,10 +3260,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     };
   }, [quoteAt, card]);
 
-  const editDo = (what: EditDo) => {
-    const at = editMenu;
-    setEditMenu(null);
-    if (!at) return;
+  const editDo = (at: EditAt, what: EditDo) => {
     const box = reply.current;
     if (at.where === "list") {
       if (what === "copy" && at.chosen) {
@@ -3269,11 +3340,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       if (!scope.isActive()) return;
       const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
       const inField = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]");
+      if (e.ctrlKey || e.altKey || e.metaKey) pressedElsewhere.current = keyElsewhere(e.target, reply.current) ? Date.now() : 0;
       if (e.key === "Escape" && plain) {
         if (escapeNow.current()) {
           e.preventDefault();
           e.stopPropagation();
-        } else if (agentAskNow.current.escape && !e.isComposing && !inField(e.target)) {
+        } else if (agentAskNow.current.escape && !e.isComposing && !overNow.current() && !inField(e.target) && !asideOf(e.target)) {
           e.preventDefault();
           e.stopPropagation();
           setAskKey({ key: "escape", at: Date.now(), ask: agentAskNow.current.ask });
@@ -3281,7 +3353,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         return;
       }
       // (a key held down: its repeats never answer, askEnter)
-      if (askEnter(e) && agentAskNow.current.enter && !inField(e.target)
+      if (askEnter(e) && agentAskNow.current.enter && !overNow.current() && !inField(e.target) && !asideOf(e.target)
           && !(e.target as HTMLElement | null)?.closest?.("button, a, video, [role=menuitem], [role=tab]")) {
         e.preventDefault();
         e.stopPropagation();
@@ -3377,13 +3449,16 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     </ul>
   ) : null;
   const editPopup = editMenu ? (
-    <Popup place={place} style={textStyle}>
-      <EditMenu at={editMenu} room={menuRoom()} marked={!!editMenu.it && !!markedKeys[editMenu.it.key]} explain={sideCan} onDo={editDo} marks={!acp} />
-    </Popup>
+    <ViewMenu key={`${editMenu.x},${editMenu.y}`} label={editMenu.where === "box" ? "Reply" : "Conversation"} at={editMenu} onClose={() => setEditMenu(null)}
+      groups={editGroups(editMenu, { marked: !!editMenu.it && !!markedKeys[editMenu.it.key], explain: sideCan, marks: !acp, onDo: (what) => editDo(editMenu, what) })} />
   ) : null;
   const replyBox = (
     <div class={"pane-replybox" + (dragging ? " dropping" : "")}
-      onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+      onDragOver={(e) => {
+        if (!dragsFiles(e)) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
       onDragLeave={() => setDragging(false)}
       onDrop={dropped}>
     <span class="pane-prompt" aria-hidden="true">›</span>
@@ -3414,7 +3489,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         e.preventDefault();
         const box = e.currentTarget;
         setChipMenu(null);
-        setEditMenu({ where: "box", ...menuPoint(e.clientX, e.clientY), it: null, chosen: box.value.slice(box.selectionStart, box.selectionEnd) });
+        setEditMenu({ where: "box", x: e.clientX, y: e.clientY, it: null, chosen: box.value.slice(box.selectionStart, box.selectionEnd) });
       }}
       onKeyDown={(e) => {
         const box = e.target as HTMLTextAreaElement;
@@ -3496,7 +3571,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const attachShown = can.pictures || !chat?.host;
   const attachButton = (
     <IconButton icon={I.attach} class="pane-attach" label="Attach files…"
-      title={chat?.host ? `Attach pictures (copied to ${chat.host})`
+      title={chat?.host ? `Attach pictures (copied to ${hostLabel(chat.host)})`
         : acp ? fillAgent(words(shell)[can.pictures ? "agentAttachTip" : "agentAttachTipFiles"], who) : words(shell).attachTip}
       onClick={() => post({ type: "pickFiles" })} />
   );
@@ -3564,18 +3639,49 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     </>
   );
   // (a picture pasted or dropped in an SSH host's chat: copied there once you say so; one on its way into the box)
-  const pictureOffer = offer ? (
+  const pictureOffer = offer.length ? (
     <div class="confirm pane-offer">
-      <img src={offer.url} alt="" />
-      <span>Copy this picture to {chat?.host}? {who} there can only open it there.</span>
-      <button type="button" class="btn secondary small" onClick={() => { savePicture(offer); setOffer(null); }}>Copy</button>
-      <button type="button" class="btn secondary small" onClick={() => setOffer(null)}>Cancel</button>
+      {offer.map((p) => <img src={p.url} alt="" />)}
+      <span>Copy {offer.length > 1 ? `these ${offer.length} pictures` : "this picture"} to {hostLabel(chat?.host ?? "")}? {who} there can only open {offer.length > 1 ? "them" : "it"} there.</span>
+      <button type="button" class="btn secondary small" onClick={() => {
+        for (const p of offer) savePicture(pendingAt(p.at, p.url), p);
+        setOffer([]);
+        reply.current?.focus();
+      }}>Copy</button>
+      <button type="button" class="btn secondary small" onClick={() => {
+        setOffer([]);
+        reply.current?.focus();
+      }}>Cancel</button>
     </div>
   ) : null;
-  const pictureSaving = saving ? <div class="pane-hint">{chat?.host ? `Copying the picture to ${chat.host}…` : "Adding it to your reply…"}</div> : null;
+  const pictureSaving = saving ? (
+    <div class={"pane-hint" + (goes ? " ask-buttons" : "")}>
+      <span>
+        {chat?.host ? `Copying ${saving > 1 ? `${saving} pictures` : "the picture"} to ${hostLabel(chat.host)}…` : "Adding it to your reply…"}
+        {goes ? ` Your message is sent once ${saving > 1 ? "they're" : "it's"} in.` : ""}
+      </span>
+      {goes ? <button type="button" class="btn secondary small" title="Don't send it yet" onClick={() => setGoes(null)}>Cancel</button> : null}
+    </div>
+  ) : null;
+  // (a / command sent before the chat's commands were read: out of the box, on its way once they are)
+  const readingLine = reading ? (
+    <div class="pane-hint ask-buttons">
+      <span>Reading the chat's commands… {commandName(reading.typed)} is sent once they're in</span>
+      <button type="button" class="btn secondary small" title={reading.yours ? "Don't send it: back into the box" : "Don't send it"}
+        onClick={() => {
+          setReading(null);
+          if (reading.yours) setText((t) => boxWith(reading.typed, t));
+          reply.current?.focus();
+        }}>Cancel</button>
+    </div>
+  ) : null;
   // (a tile's chat that's gone: its conversation missing and nothing runs it, deleted; not a running chat whose
   // transcript isn't written yet. Its note in either form, with the tile's Close)
   const gone = place === "tile" && loadMissing && (chat?.where ?? "closed") === "closed";
+  // (a screen reader says it as it comes, at once when something failed)
+  const infoLine = info ? (
+    <div class={info.ok ? "pane-info" : info.warn ? "pane-info caution" : "pane-info bad"} role={info.ok ? "status" : "alert"}>{info.message}</div>
+  ) : null;
   const goneNote = gone ? <GoneNote onClose={onClose} /> : null;
   // Its bar (chat/ChatBar.tsx): on the chat page, its own, over the view (its name, state, machine, colour, tools and ⋯);
   // in a tile, its frame's (area/Frame.tsx), which has the rest: the view draws its tools into the frame's slot (in
@@ -3704,12 +3810,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           {goneNote}
           <CardSummary items={items} chat={chat} />
           {/* (its machine out of reach: the tag its window's header has) */}
-          {chat?.host && chat.watchTrouble ? <Tag text={chat.host} caution
-            title={`This chat runs on the SSH host ${chat.host}.\n\nWhat it asks shows at its next check: Talpy Den can't watch ${chat.host} right now (${chat.watchTrouble === "check" ? "it couldn't be reached" : chat.watchTrouble}).`} /> : null}
-          {info ? <div class={info.ok ? "pane-info" : info.warn ? "pane-info caution" : "pane-info bad"}>{info.message}</div> : null}
+          {chat?.host && chat.watchTrouble ? <Tag text={hostLabel(chat.host)} caution title={hostTip(chat.host, chat.watchTrouble)} /> : null}
+          {infoLine}
           {offersList}
           {editPopup}
           {replyBox}
+          {readingLine}
           {pictures}
           {pictureOffer}
           {pictureSaving}
@@ -3753,19 +3859,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     ) : null}
     <div class={"pane" + (column ? "" : " pane-fill") + (place === "page" ? " pane-grow" : "") + (panelBeside ? " side-beside" : "")} style={textStyle}>
       {ribbons ? <style>{ribbons}</style> : null}
-      {big ? (
-        <div class="pane-big" role="dialog" aria-label="A picture of yours" onClick={() => setBig(null)}>
-          <img src={big.src} alt="" />
-          <div class="pane-big-tools" onClick={(e) => e.stopPropagation()}>
-            <button type="button" class="btn secondary small" title={words(shell).openPicture} onClick={() => post({ type: "openPicture", path: big.path })}>
-              <Icon name={I.openRun} />Open
-            </button>
-            <button type="button" class="btn secondary small" title="Close (Esc)" aria-label="Close" onClick={() => setBig(null)}>
-              <Icon name={I.close} />
-            </button>
-          </div>
-        </div>
-      ) : null}
+      {big ? <BigPicture src={big.src} onOpen={() => post({ type: "openPicture", path: big.path })} onClose={() => setBig(null)} /> : null}
       {help ? <KeysHelp onClose={() => setHelp(false)} place={place} agent={acp ? { who, pictures: can.pictures } : null} /> : null}
       <div class="pane-folder">
         {/* whose it is, as its row says it: Claude's with the account it goes on with, where there's more than one agent or
@@ -3807,12 +3901,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           <Tag icon={I.plan} text="Plan" title={`${chat.plan.title}\nThe plan this chat made. Click to read it.`} onClick={() => post({ type: "openPlan" })} />
         ) : null}
         {soFar.context && !chat?.fresh ? <ContextPill ctx={soFar.context} open={!!ctxMenu} plain={acp}
-          onOpen={(r) => {
-            const at = menuPoint(r.left, r.bottom + 4);
-            setCtxMenu(ctxMenu ? null : { x: Math.max(4, Math.min(at.x, menuRoom().width - 330)), y: at.y });
-          }} /> : null}
+          onOpen={(tag) => setCtxMenu(ctxMenu ? null : tag)} /> : null}
         {chat?.usage && !chat.fresh ? <UsagePill usage={chat.usage} /> : null}
-        <span class="pane-path">{(chat?.host ? chat.host + ":" : "") + (chat?.fresh ? chat.fresh.folder : chat?.cwd ?? "")}</span>
+        <span class="pane-path">{(chat?.host ? hostLabel(chat.host) + ":" : "") + (chat?.fresh ? chat.fresh.folder : chat?.cwd ?? "")}</span>
       </div>
       {chat?.tasks ? (
         <TaskStrip key={chat.chatId} tasks={chat.tasks} open={strip.tasks} onToggle={() => flipStrip("tasks")} />
@@ -3853,23 +3944,22 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           </button>
         ) : null}
       </div>
-      {info ? <div class={info.ok ? "pane-info" : info.warn ? "pane-info caution" : "pane-info bad"}>{info.message}</div> : null}
+      {infoLine}
       {goneNote}
+      {/* (what it asks, said by a screen reader as it comes, on any tab: there before it, so it's heard) */}
+      <div class="dialog-unseen pane-asks" aria-live="polite">{chat?.permission ? askLine(chat.permission, who) : ""}</div>
 
       {conversation ? (
         <>
+          {/* (its key: never the element Review's list then is, which the chat's own scrolling would move) */}
           <div
+            key="conversation"
             class="pane-list"
             ref={list}
             onScroll={(e) => {
               const el = e.currentTarget;
               listTop.current = el.scrollTop;
-              follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-              // (left the end: what's there now is what you saw; back at it, nothing is new)
-              if (follow.current === !!seenNow.current) {
-                seenNow.current = follow.current ? null : new Set(shownNow.current.map((it) => String(it.key)));
-                setSeen(seenNow.current);
-              }
+              measure(el);
               if (find.open && find.query) {
                 window.clearTimeout(markTimer.current);
                 markTimer.current = window.setTimeout(() => setMarkAgain((n) => n + 1), 120);
@@ -3901,7 +3991,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               const sel = window.getSelection();
               const mine = !!sel && (place === "page" || (!!root.current?.contains(sel.anchorNode) && root.current.contains(sel.focusNode)));
               const chosen = mine ? sel!.toString() : "";
-              setEditMenu({ where: "list", ...menuPoint(e.clientX, e.clientY), it, chosen, picture: made ? { made, cant: pic!.dataset.cant ?? "" } : null });
+              setEditMenu({ where: "list", x: e.clientX, y: e.clientY, it, chosen, picture: made ? { made, cant: pic!.dataset.cant ?? "" } : null });
             }}
           >
             {find.open ? (
@@ -4047,7 +4137,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                 <button key={c.send} type="button" title={i < 4 ? `${c.title} (Alt+${i + 1}; with Shift: in the box first)` : c.title} aria-label={`${c.usual ? "Your usual reply" : "Answer"}: ${c.send}`}
                   class={`btn secondary small pane-chip${c.usual ? "" : " asked"}${c.recommended ? " recommended" : ""}`}
                   onClick={(e) => takeChip(c, e.shiftKey)}
-                  onContextMenu={(e) => { e.preventDefault(); setChipMenu({ chip: c, ...menuPoint(e.clientX, e.clientY) }); }}>
+                  onContextMenu={(e) => { e.preventDefault(); setChipMenu({ chip: c, x: e.clientX, y: e.clientY }); }}>
                   {c.label}
                 </button>
               ))}
@@ -4071,45 +4161,42 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             </div>
           ) : null}
           {ctxMenu && soFar.context ? (
-            <Popup place={place} style={textStyle}>
-            <div class="pane-chip-menu pane-ctx-menu" role="menu" aria-label="Context" style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }}
-              onMouseDown={(e) => e.stopPropagation()}>
-              <div class="pane-ctx-numbers">{contextNumbers(soFar.context)}</div>
-              <input type="text" class="pane-ctx-keep" placeholder={COMPACT_KEEP} value={keep} aria-label={COMPACT_KEEP}
-                onInput={(e) => setKeep(e.currentTarget.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && !text.trim()) { e.preventDefault(); compactNow(); } }} />
-              {text.trim() ? <div class="pane-ctx-caption">{BOX_IN_USE}</div> : null}
-              <button type="button" role="menuitem" disabled={!!text.trim()} onClick={compactNow}><Icon name={I.compact} />{compactLabel(turnWaits(chat))}</button>
-              <div class="pane-menu-sep" />
-              <button type="button" role="menuitem" disabled={handoff || !!text.trim()} onClick={continueNew} title={HANDOFF_CAPTION}>
-                <Icon name={I.newChat} />{handoff ? "Waiting for Claude's handoff note…" : "Continue in a new chat…"}
-              </button>
-              <div class="pane-ctx-caption">{HANDOFF_CAPTION}</div>
-            </div>
-            </Popup>
+            <ViewMenu label="Context" at={{ under: ctxMenu, start: true }} onClose={() => setCtxMenu(null)} groups={[
+              [
+                { part: <div class="pane-ctx-said">{contextNumbers(soFar.context)}</div> },
+                { field: true, part: (
+                  <input type="text" class="pane-ctx-keep" placeholder={COMPACT_KEEP} value={keep} aria-label={COMPACT_KEEP}
+                    onInput={(e) => setKeep(e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                      if (!ownEnter(e) || text.trim()) return;
+                      ctxMenu.focus();
+                      compactNow();
+                    }} />
+                ) },
+                ...(text.trim() ? [{ part: <div class="pane-ctx-said">{BOX_IN_USE}</div> }] : []),
+                { id: "compact", label: compactLabel(turnWaits(chat)), disabled: !!text.trim(), run: compactNow },
+              ],
+              [
+                { id: "continue", label: handoff ? "Waiting for Claude's handoff note…" : "Continue in a new chat…", disabled: handoff || !!text.trim(), run: continueNew },
+                { part: <div class="pane-ctx-said">{HANDOFF_CAPTION}</div> },
+              ],
+            ]} />
           ) : null}
           {chipMenu ? (
-            <Popup place={place} style={textStyle}>
-            <div class="pane-chip-menu" role="menu" style={{ left: `${chipMenu.x}px`, top: `${chipMenu.y}px` }} onMouseDown={(e) => e.stopPropagation()}>
-              <button type="button" role="menuitem" onClick={() => takeChip(chipMenu.chip, true)}><Icon name={I.edit} />Edit before sending</button>
-              {chipMenu.chip.usual ? (
-                <button type="button" role="menuitem" onClick={() => hideChip(chipMenu.chip)}><Icon name={I.hide} />Don't suggest this</button>
-              ) : null}
-            </div>
-            </Popup>
+            <ViewMenu key={`${chipMenu.x},${chipMenu.y}`} label="Suggested reply" at={chipMenu} onClose={() => setChipMenu(null)} groups={[[
+              { id: "edit", label: "Edit before sending", run: () => takeChip(chipMenu.chip, true) },
+              ...(chipMenu.chip.usual ? [{ id: "hide", label: "Don't suggest this", run: () => hideChip(chipMenu.chip) }] : []),
+            ]]} />
           ) : null}
           {replyBox}
+          {readingLine}
           {pictures}
           {pictureOffer}
           {pictureSaving}
-          {soFar.context && !chat?.fresh && !acp && contextLevel(soFar.context) === "high" && !ctxMenu ? (
+          {soFar.context && !chat?.fresh && !acp && contextLevel(soFar.context) === "high" ? (
             <div class={`pane-hint pane-ctx-near lvl-high`}>
               {contextText(soFar.context)} ·{" "}
-              <button type="button" class="linklike" onMouseDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect(), at = menuPoint(r.left, r.top);
-                  setCtxMenu({ x: Math.max(4, Math.min(at.x, menuRoom().width - 330)), y: Math.max(4, at.y - 190) });
-                }}>
+              <button type="button" class="linklike" aria-haspopup="menu" onClick={(e) => setCtxMenu(ctxMenu ? null : e.currentTarget)}>
                 Compact now…
               </button>
             </div>
@@ -4156,7 +4243,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         </>
       ) : (
         <>
-          <div class="pane-list">
+          <div key="review" class="pane-list">
             {!review ? (
               <div class={`muted${reviewError ? " bad" : ""}`}>
                 {reviewLoading ? "Comparing its files with how they were before the chat…" : reviewError || "Nothing to review yet"}
@@ -4238,15 +4325,17 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               <textarea
                 class="pane-reply mono"
                 rows={6}
+                aria-label="Commit message"
                 value={commitText}
                 onInput={(e) => {
                   setCommitText((e.target as HTMLTextAreaElement).value);
                   setCommitEdited(true);
                 }}
+                onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && ownEnter(e)) commitNow(); }}
               />
               <div class="pane-buttons">
                 <button type="button" class="btn secondary" onClick={() => setCommitOpen(false)}>Cancel</button>
-                <button type="button" class="btn" disabled={!commitText.trim() || !review.repos.length} onClick={() => post({ type: "commit", message: commitText })}>
+                <button type="button" class="btn" title={`Commit (${MAC ? "Cmd" : "Ctrl"}+Enter)`} disabled={!canCommit} onClick={commitNow}>
                   Commit
                 </button>
               </div>
@@ -4292,7 +4381,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         it's laid out alone; made only while open) */}
     {agentShows ? (
       <AgentPanel agentId={agentId} answers={agentAnswer} row={agentOf(chat, agentId)} chat={chat} wide={sideWide} anchor={tabsRow} scope={scope}
-        local={config.local} drafts={agentDrafts} sending={agentRelay.sending} sent={agentRelay.sent} note={agentRelay.note} style={textStyle} onRelay={relayAgent}
+        drafts={agentDrafts} sending={agentRelay.sending} sent={agentRelay.sent} note={agentRelay.note} style={textStyle} onRelay={relayAgent}
         onClose={() => closeAgent()} onCopyCode={copyCode} onBig={setBig} post={post} />
     ) : sideShows ? (
       <SidePanel items={shownSides} wide={sideWide} anchor={tabsRow} scope={scope} shown={shown} still={still} loaded={loaded} asked={askedCount} draft={sideDraft}

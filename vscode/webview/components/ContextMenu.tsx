@@ -25,6 +25,7 @@
 // `toolbar-menu-keybinding` and `[role=separator]` stay beside VS Code's (`monaco-menu`, `action-item`, `keybinding`)
 // for the app's smoke tests.
 
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CODICONS } from "../util/dialogs";
 import { I, Icon } from "../util/icons";
@@ -41,9 +42,12 @@ export interface MenuEntry { id: string; label: string; key?: string; checked?: 
 // (a part's name over its rows, as the filter's menu has several: no row, the keyboard goes past it)
 export interface MenuHeading { heading: string }
 export interface MenuPalette { label?: string; palette: { id: string; label: string; color: string | null; checked: boolean; run(): void }[] }
-// at the pointer; under its button, its end at the button's; or at a row (Shift+F10, the ContextMenu key), as VS Code's
+// (a part of the caller's own among its rows: words the keyboard goes past, or, with field, a text field ↑ ↓ go to: while
+// it has the keyboard, every key but ↑ ↓ Tab Escape is its own, and the pointer doesn't take the keyboard from it)
+export interface MenuPart { part: ComponentChildren; field?: boolean }
+// at the pointer; under its button, its end at the button's (start: its start at the button's); or at a row (Shift+F10, the ContextMenu key), as VS Code's
 // lists open theirs at the focused row
-export type MenuAt = { x: number; y: number } | { under: HTMLElement } | { row: HTMLElement };
+export type MenuAt = { x: number; y: number } | { under: HTMLElement; start?: boolean } | { row: HTMLElement };
 
 // A menu's width (the menu's or a submenu's, its height capped already): its widest row's, read at the window's top left
 // (where it was, the room to the window's edge could squeeze it), then a pixel more. Sized to the pixel, the widest row
@@ -58,9 +62,9 @@ function roomy(menu: HTMLElement): void {
 
 const ROW = "[data-row]"; // (an entry, or a palette row: the keyboard's stops, ↑ ↓)
 const SUB_ROW = "[data-sub-row]"; // (a submenu's entries)
-const STOP = "button:not(:disabled)"; // (what takes the keyboard in a row)
+const STOP = ":is(button:not(:disabled), input)"; // (what takes the keyboard in a row)
 
-export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette | MenuHeading)[][]; at: MenuAt; onClose(): void }) {
+export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette | MenuHeading | MenuPart)[][]; at: MenuAt; onClose(): void }) {
   const box = useRef<HTMLDivElement>(null);
   // the entry whose submenu is open (its id), the submenu, and whether its first row takes the keyboard as it opens
   const [sub, setSub] = useState<string | null>(null);
@@ -109,7 +113,7 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
   const anchorOf = () => ("under" in props.current.at ? props.current.at.under : null); // (read as used: the button may be drawn again)
   const under = "under" in p.at ? p.at.under : null;
   // (its rows as drawn: they change while it's open, it's placed again)
-  const shape = JSON.stringify(p.groups.map((g) => g.map((r) => ("heading" in r ? r.heading : "palette" in r ? r.palette.length : r.id || r.label))));
+  const shape = JSON.stringify(p.groups.map((g) => g.map((r) => ("part" in r ? "" : "heading" in r ? r.heading : "palette" in r ? r.palette.length : r.id || r.label))));
   const hadKeyboard = useRef(false); // (the menu had the keyboard as it was last drawn)
 
   // Open: where it goes, inside the window, as VS Code's context view places it (util/menuPlace.ts); its size read once
@@ -123,7 +127,7 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     roomy(menu);
     const rect = menu.getBoundingClientRect();
     const size = { width: Math.min(rect.width, room.width), height: Math.min(rect.height, room.height) };
-    const spot = "under" in at ? placeUnder(at.under.getBoundingClientRect(), size, room)
+    const spot = "under" in at ? (at.start ? placeAtElement : placeUnder)(at.under.getBoundingClientRect(), size, room)
       : "row" in at ? placeAtElement(at.row.getBoundingClientRect(), size, room) : placeAtPoint(at, size, room);
     menu.style.left = `${spot.left}px`;
     menu.style.top = `${spot.top}px`;
@@ -172,7 +176,9 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
     document.addEventListener("mousedown", outside, true);
     const rows = () => [...menu.querySelectorAll<HTMLElement>(ROW)].filter((r) => r.matches(STOP) || r.querySelector(STOP));
     const stopOf = (row: HTMLElement) => (row.matches(STOP) ? row : row.querySelector<HTMLElement>(`${STOP}[aria-checked=true]`) ?? row.querySelector<HTMLElement>(STOP));
+    const inField = () => document.activeElement instanceof HTMLInputElement && menu.contains(document.activeElement);
     const none = () => {
+      if (inField()) return;
       if (document.activeElement !== menu) menu.focus({ preventScroll: true });
     };
     none();
@@ -185,6 +191,7 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
       if (!over || !menu.contains(over)) return;
       if (over.matches(ROW)) openSub(over.dataset.sub && over.matches(STOP) ? over.dataset.sub : null);
       if (over.matches(STOP)) {
+        if (inField()) return;
         if (document.activeElement !== over) over.focus({ preventScroll: true });
       } else none();
     };
@@ -202,6 +209,7 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
       key: (e) => {
         if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return false;
         const now = document.activeElement as HTMLElement | null;
+        if (inField() && !["ArrowUp", "ArrowDown", "Tab", "Escape"].includes(e.key)) return false;
         // in a submenu: ↑ ↓ Home End round its rows, Enter and Space run one, ← and Escape back to its entry
         const inSub = subBox.current;
         if (inSub && now && inSub.contains(now)) {
@@ -275,7 +283,9 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
       }}>
       {p.groups.flatMap((group, g) => [
         ...(g ? [<div key={`line-${g}`} class="action-label separator toolbar-menu-separator" role="separator" />] : []),
-        ...group.map((row, i) => "heading" in row ? (
+        ...group.map((row, i) => "part" in row ? (
+          <div key={`part-${g}-${i}`} class="menu-part" data-row={row.field ? "" : undefined}>{row.part}</div>
+        ) : "heading" in row ? (
           <div key={`heading-${g}-${i}`} class="menu-heading" role="presentation">{row.heading}</div>
         ) : "palette" in row ? (
           <div key={`palette-${g}-${i}`} class="action-item menu-palette" role="group" aria-label={row.label} data-row data-palette>

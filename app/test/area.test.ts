@@ -878,13 +878,13 @@ describe("tiles", () => {
     const list = tile(SHORT).locator(".pane-list");
     const at = (await list.boundingBox())!;
     await list.click({ button: "right", position: { x: at.width - 6, y: at.height - 30 } });
-    const menu = dash.locator(".pane-edit-menu");
+    const menu = dash.locator(".toolbar-menu");
     await menu.waitFor({ timeout: 5000 });
     const m = (await menu.boundingBox())!;
     const size = await dash.evaluate(() => [innerWidth, innerHeight]);
     assert.ok(m.x >= 0 && m.y >= 0 && m.x + m.width <= size[0] && m.y + m.height <= size[1], `in the window: ${JSON.stringify(m)}`);
     assert.ok(m.x + m.width > at.x + at.width, "over the next tile");
-    const top = await dash.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".pane-edit-menu"), [m.x + m.width - 4, m.y + m.height / 2]);
+    const top = await dash.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".toolbar-menu"), [m.x + m.width - 4, m.y + m.height / 2]);
     assert.equal(top, true, "drawn over it");
     await dash.keyboard.press("Escape");
     assert.ok(await until(async () => (await menu.count()) === 0, 5000));
@@ -3061,7 +3061,7 @@ describe("the frame and the card, on a page of their own", () => {
     const list = tileEl().locator(".pane-list");
     await list.waitFor({ timeout: 10000 });
     await list.click({ button: "right", position: { x: 20, y: 10 } });
-    const menu = hp.locator(".pane-edit-menu");
+    const menu = hp.locator(".toolbar-menu");
     await menu.waitFor({ timeout: 5000 });
     await hp.waitForTimeout(300); // (it listens once it's drawn: an effect, up to 100 ms on a window that draws nothing)
     await tileEl().evaluate((t) => {

@@ -6,6 +6,8 @@
 //   and shell "app"), from the window's config, asked once as the page begins ("talpy:config"); with titleBar where the
 //   window draws its own title bar (how the window is as the page begins: main/titleBar.ts), none where it has the
 //   desktop's.
+// - window.TALPY_FILES.pathOf(file): where a file you dropped on a chat is, to name it there (Electron's
+//   webUtils.getPathForFile: "" for one the page made itself). The page can ask it only of a file you gave it.
 // - What the main process sends ("talpy:message") is posted to the page's window (window.postMessage), so the pages'
 //   message listeners take it as they take VS Code's.
 // - The app's theme (your VS Code theme): html[data-theme] its palette's key (theme.css), before the first
@@ -21,7 +23,7 @@
 // Electron is the only module (the bundle's one external): a sandboxed preload can require nothing else (the theme's
 // classes, core/src/shared/theme.ts, and links.ts are bundled in).
 
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { TitleBarStart } from "../../../core/src/shared/app";
 import { type PageTheme, THEME_CLASSES, themeClasses } from "../../../core/src/shared/theme";
 import { middleClickOnLink } from "./links";
@@ -41,6 +43,8 @@ contextBridge.exposeInMainWorld("acquireVsCodeApi", () => ({
     ipcRenderer.send("talpy:state", next);
   },
 }));
+
+contextBridge.exposeInMainWorld("TALPY_FILES", { pathOf: (file: File) => webUtils.getPathForFile(file) });
 
 const config = start?.config && typeof start.config === "object" ? start.config : {};
 const titleBar = start?.titleBar ? { titleBar: { focused: start.titleBar.focused === true, maximized: start.titleBar.maximized === true } } : {};
