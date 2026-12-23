@@ -524,6 +524,27 @@ class RowTests(Fixture):
         slugs.save()
         self.assertEqual(td.SlugCache(self.cache / "plans.json").slug(path, path.stat()), "calm-red-owl")
 
+    def test_a_tool_calls_argument_named_slug_is_no_plan(self):
+        path = self.home / ".claude-work/projects/-p/chat8.jsonl"
+        call = reply([{"type": "tool_use", "id": "t1", "name": "mcp__blog__create_post",
+                       "input": {"slug": "private-diary", "text": "x"}}], self.now - 50)
+        write(path, lines(prompt("post it", self.now - 60), call))
+        slug = lambda start=0: td.transcript_slug(path, path.stat().st_size, start)
+        self.assertIsNone(slug())
+        write(path, lines(prompt("plan it", self.now - 90, slug="calm-red-owl"), call, call))
+        self.assertEqual(slug(), "calm-red-owl")
+        # one with a slug of its own too, and one that isn't whole yet
+        write(path, lines(prompt("plan it", self.now - 90, slug="calm-red-owl"), dict(call, slug="warm-red-owl"))
+              + '{"slug":"half-red-owl","type":"us')
+        self.assertEqual(slug(), "warm-red-owl")
+        size = path.stat().st_size
+        with open(path, "a") as f:
+            f.write('er"}\n')
+        self.assertEqual(slug(size - 5), "half-red-owl")
+        # far from the end
+        write(path, lines(prompt("plan it", self.now - 90, slug="calm-red-owl"), prompt("x" * 300000, self.now - 80), call))
+        self.assertEqual(slug(), "calm-red-owl")
+
     def test_recent_chats_carry_their_recap(self):
         w = self.home / ".claude-work"
         t = self.now - 3600

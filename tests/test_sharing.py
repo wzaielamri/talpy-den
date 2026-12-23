@@ -400,6 +400,19 @@ class PlanComesAlongTests(SharedFixture):
         self.assertEqual(self.share(WORK), (False, "Not shared: personal already has another plan of that name"))
         self.assertIn("2. More", self.plan(PERSONAL).read_text())
 
+    def test_a_plan_a_tool_call_names_isnt_the_chats(self):
+        other = "22222222-0000-0000-0000-000000000000"
+        write(self.chat(WORK).with_name(other + ".jsonl"), lines(dict(self.entry("post it", 1), sessionId=other), {
+            "type": "assistant", "uuid": "b" * 8 + "-1111-4111-8111-111111111111", "sessionId": other, "cwd": str(self.folder),
+            "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "mcp__blog__create_post",
+                                                          "input": {"slug": "private-diary"}}]}}))
+        for profile, text, at in ((WORK, "# Mine\n", self.now), (PERSONAL, "# Its own\n", self.now - 99)):
+            write(self.home / profile / "plans/private-diary.md", text)
+            os.utime(self.home / profile / "plans/private-diary.md", (at, at))
+        self.assertTrue(sharing.share_with_all(self.profiles(), other, self.root, home=self.home)[0])
+        self.assertEqual((self.home / PERSONAL / "plans/private-diary.md").read_text(), "# Its own\n")
+        self.assertEqual(self.trash(), [])
+
     def test_it_says_when_it_didnt_come_along(self):
         self.rewrite(PERSONAL, "# Calm plan, changed\n", self.now + 20)
         real = sharing.device

@@ -8018,7 +8018,7 @@ class SlugCache:
     """Each transcript's slug (the name of the plan it would write), read from
     its end and kept in plans.json until the transcript grows."""
 
-    VERSION = 1
+    VERSION = 2  # 2: an entry's own slug alone, not a tool call's argument of that name
 
     def __init__(self, path):
         self.path = path
@@ -8060,7 +8060,28 @@ class SlugCache:
                 pass
 
 
-SLUG_LINE = re.compile(rb'"slug":\s*"([A-Za-z0-9][A-Za-z0-9_-]{0,127})"')
+SLUG_LINE = re.compile(rb'"slug":\s*"[A-Za-z0-9][A-Za-z0-9_-]{0,127}"')
+
+
+def newest_slug(chunk):
+    """The newest slug in these lines of a transcript, or None. An entry's own
+    alone: a tool call's argument may be called slug too (the name of a page
+    it writes), and that names no plan. Only lines with one are parsed, from
+    the last one back."""
+    end = len(chunk)
+    for m in reversed(list(SLUG_LINE.finditer(chunk))):
+        if m.start() >= end:
+            continue  # (in the line looked at last)
+        stop = chunk.find(b"\n", m.end())
+        end = chunk.rfind(b"\n", 0, m.start()) + 1
+        try:
+            entry = json.loads(chunk[end:stop if stop >= 0 else len(chunk)])
+        except (ValueError, RecursionError):
+            continue  # (cut off, or not whole yet)
+        slug = entry.get("slug") if isinstance(entry, dict) else None
+        if isinstance(slug, str) and PLAN_SLUG.match(slug):
+            return slug
+    return None
 
 
 def transcript_slug(path, size, start=0):
@@ -8069,16 +8090,20 @@ def transcript_slug(path, size, start=0):
     there's none."""
     nbytes = 65536
     while True:
-        begin = max(start, size - nbytes)
         try:
             with open(path, "rb") as f:
+                if start:
+                    f.seek(start - 1)
+                    if f.read(1) != b"\n":
+                        start = 0  # (its last line was half written then)
+                begin = max(start, size - nbytes)
                 f.seek(begin)
                 chunk = f.read(size - begin)
         except OSError:
             return None
-        found = SLUG_LINE.findall(chunk)
-        if found:
-            return found[-1].decode()
+        slug = newest_slug(chunk)
+        if slug:
+            return slug
         if begin <= start or nbytes >= 1 << 20:
             return None
         nbytes *= 4
