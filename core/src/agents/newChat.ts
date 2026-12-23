@@ -197,7 +197,7 @@ export class AgentChats {
         }
         return [...list, { label: "", separator: true }, { label: `$(add) ${ADD_AGENT}`, add: true }];
       };
-      const same = (a: Item, b: Item) => a.label === b.label && a.offer?.machine === b.offer?.machine && a.claude?.group === b.claude?.group;
+      const same = (a: Item, b: Item) => a.label === b.label && a.offer?.id === b.offer?.id && a.offer?.machine === b.offer?.machine && a.claude?.group === b.claude?.group;
       const picked = await this.livePick(search, { ...(here?.title ? { title: here.title } : {}), placeHolder: "New chat with…" }, items, same, () => false, (i) => !!(i.claude || i.offer || i.add), { start: byDefault });
       if (picked === "over" || !picked) return null;
       if (picked.claude) return { claude: picked.claude, alone: false };

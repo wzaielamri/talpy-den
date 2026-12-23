@@ -77,6 +77,9 @@ const ACCOUNT = /^\.claude[^/\0\r\n]{0,250}$/; // (a Claude account's folder in 
 const LOCAL_KINDS = Object.keys(LOCAL_NAMES) as LocalKind[];
 const REFUSED = "That request isn't valid.";
 
+// (a server's name as two are compared: "Work models" and "work  Models" read alike)
+const plainName = (name: string) => name.replace(/\s+/g, "").toLowerCase();
+
 // What an edit that's done has to say all the same (a key left where it was)
 interface Note { note: string }
 
@@ -761,8 +764,12 @@ export class AgentsPage {
     if (!checked.ok) return checked.message;
     const id = serverId(checked.url);
     const label = name || new URL(checked.url).host;
+    // (every list names a server by its name alone)
+    const alike = mine.find((x) => x.id !== (ask.act === "edit" ? ask.id : "") && plainName(x.name) === plainName(label));
+    const taken = alike ? `There's a server called ${shortLine(alike.name, NAME_MAX)} already.` : "";
     if (ask.act === "add") {
       if (mine.some((x) => x.id === id)) return "That server is listed already.";
+      if (taken) return taken;
       if (ask.key) await keyring.store(id, label, ask.key);
       try {
         await this.writeServers((items) => [...items, { name: label, url: checked.url }]);
@@ -776,6 +783,7 @@ export class AgentsPage {
     if (!was) return "That server isn't listed any more.";
     const moved = id !== was.id;
     if (moved && mine.some((x) => x.id === id)) return "That address is listed already.";
+    if (taken && plainName(label) !== plainName(was.name)) return taken; // (two alike in the settings file: each can still be edited)
     // (the key it has, read before anything changes: it moves with a new address; shownKey: as the page last read it)
     const shownKey = this.servers.find((x) => x.id === was.id)?.key;
     const reached = await keyring.available().catch(() => true); // (not there at all: a server without a key moves all the same)

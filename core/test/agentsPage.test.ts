@@ -430,6 +430,23 @@ test("model servers: a key the keyring didn't give says so (it may be locked), n
   assert.deepEqual([s.keyring, s.servers[0].key], [false, "The desktop keyring can't be reached."]);
 });
 
+test("model servers: a name another one has is refused, however it's spaced or capitalized; one that keeps its name is saved", async () => {
+  const [a, b] = ["https://a.example/v1", "https://b.example/v1"];
+  const { hear, fake } = pageOf();
+  await hear({ type: "agentServers", act: "add", name: "Work models", url: a, key: "" });
+  let s = lastServers(await hear({ type: "agentServers", act: "add", name: " work  Models", url: b, key: "" }));
+  assert.deepEqual([s.said, s.ok, fake.values.get("modelServers")], ["There's a server called Work models already.", undefined, [{ name: "Work models", url: a }]]);
+  await hear({ type: "agentServers", act: "add", name: "Home", url: b, key: "" });
+  s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "WorkModels", url: b, key: null }));
+  assert.deepEqual([s.said, (fake.values.get("modelServers") as unknown[])[1]], ["There's a server called Work models already.", { name: "Home", url: b }]);
+  s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "home", url: b, key: null }));
+  assert.deepEqual([s.said, (fake.values.get("modelServers") as unknown[])[1]], [undefined, { name: "home", url: b }]);
+  // (two alike in the settings file: each can still get a key or another address)
+  fake.values.set("modelServers", [{ name: "Same", url: a }, { name: "Same", url: b }]);
+  s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "Same", url: "https://c.example/v1", key: null }));
+  assert.deepEqual((fake.values.get("modelServers") as unknown[])[1], { name: "Same", url: "https://c.example/v1" });
+});
+
 // No secret-tool or session bus at all (VS Code alone on a desktop without libsecret's tools): a server that needs no
 // key works all the same; one that has a key can't be kept
 test("model servers: without a keyring, one is added, moved and removed, saying a key may be there; a key typed is refused", async () => {
