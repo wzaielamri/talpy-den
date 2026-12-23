@@ -4,16 +4,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentsPage, AgentsAsk, AgentsTold, ServersAsk, ServersTold } from "../src/agents/agentsPage";
+import { serverId } from "../src/agents/acp/servers";
 import { AgentsMenu } from "../src/agents/agentsMenu";
 import type { ClaudeRow } from "../src/agents/newChat";
 import type { PickItem } from "../src/host";
 import type { AgentRow, Group, ServerRow } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 
-const ID = "a".repeat(64);
+const ID = serverId("https://models.example.com/v1"); // (the setting's server, by its address)
 const MODELS = { models: [{ value: "", label: "Default model" }, { value: "m-large", label: "M Large" }], efforts: [], modes: [] };
 
-function menuOf(o: { claude?: ClaudeRow[]; opencode?: { own: string; copy: string }; servers?: ServerRow[]; saidOn?: Record<string, string>;
+function menuOf(o: { claude?: ClaudeRow[]; opencode?: { own: string; copy: string; checked?: object }; opencodeOn?: Record<string, object>; servers?: ServerRow[]; saidOn?: Record<string, string>;
                   auth?: Record<string, Partial<AgentRow>>; install?: ((tell: (t: unknown) => void) => Promise<void>) } = {}) {
   const fake = new FakeHost();
   fake.values.set("agents", { "codex-acp": true });
@@ -27,7 +28,7 @@ function menuOf(o: { claude?: ClaudeRow[]; opencode?: { own: string; copy: strin
   } as unknown as AgentsTold;
   const page = {
     // (auth: what's known of Codex's login, by machine)
-    now: (host: string | null = null) => ({ agents: { ...agents, agents: agents.agents.map((r) => (r.id === "codex-acp" ? { ...r, ...o.auth?.[host ?? ""] } : r)) }, servers: { servers: o.servers ?? [] } as unknown as ServersTold }),
+    now: (host: string | null = null) => ({ agents: { ...agents, agents: agents.agents.map((r) => (r.id === "codex-acp" ? { ...r, ...o.auth?.[host ?? ""] } : r)), opencode: { ...agents.opencode, ...o.opencodeOn?.[host ?? ""] } }, servers: { servers: o.servers ?? [] } as unknown as ServersTold }),
     optionsOf: () => ({ models: [], efforts: [], modes: [] }),
     hear: async (m: AgentsAsk | ServersAsk, tell: (t: unknown) => void) => (asked.push(m), m.act === "installOpenCode" && o.install ? o.install(tell) : tell({ said: o.saidOn?.[m.act] ?? "", opencode: agents.opencode })),
   } as unknown as AgentsPage;
@@ -93,6 +94,70 @@ test("Agents…: Sign In… only where it isn't signed in, Sign Out… only wher
   const [into, out] = [await signs(both, "Sign In"), await signs(both, "Sign Out")];
   assert.deepEqual([into.asked, into.picks], [{ type: "agentsPage", act: "signIn", host: "lab", agent: "codex-acp" }, 2]);
   assert.deepEqual([out.asked, out.picks], [{ type: "agentsPage", act: "signOut", host: null, agent: "codex-acp" }, 2]);
+});
+
+test("Agents…: a command found that may be another program is allowed from its list, and asked about before its sign-in", async () => {
+  const ASK = { found: "/home/u/bin/codex", ask: true, askWhy: "Other programs use this name too.", command: "" };
+  const asks = (m: ReturnType<typeof menuOf>) => m.fake.recorded.messages.map((x) => [x.text, x.options?.detail]);
+  const Q = ["Start Codex with /home/u/bin/codex on lab?", "Other programs use this name too. Start it only if it's Codex. Talpy Den doesn't ask again for this command."];
+  const allow = menuOf({ auth: { lab: ASK } });
+  allow.fake.answer.message = (_, actions) => actions[0];
+  allow.choose("Codex", "Allow");
+  await allow.menu.open();
+  assert.deepEqual([asks(allow), allow.asked], [[Q], [{ type: "agentsPage", act: "trust", host: "lab", agent: "codex-acp" }]]);
+  const sign = async (yes: boolean) => {
+    const m = menuOf({ auth: { "": { signedIn: true }, lab: { ...ASK, signedIn: false } } });
+    m.fake.answer.message = (_, actions) => (yes ? actions[0] : undefined);
+    m.choose("Codex", "Sign In");
+    await m.menu.open();
+    return [asks(m), m.asked.map((a) => a.act)];
+  };
+  assert.deepEqual([await sign(true), await sign(false)], [[[Q], ["load", "trust", "signIn"]], [[Q], ["load"]]]);
+  const none = menuOf({ auth: { "": { ...ASK, command: "/my/codex" } } });
+  none.choose("Codex");
+  await none.menu.open();
+  assert.equal(none.labels(-1).some(([l]) => l.includes("Allow")), false, "your own command isn't asked about");
+});
+
+test("Agents…: a model server's key removed, and Talpy Den's copy of OpenCode installed where its chats have none they can use", async () => {
+  const row = (key: string) => [{ id: ID, agent: `server-${ID}`, name: "Work models", url: "https://models.example.com/v1", key, models: [], problem: "" }];
+  const listed = async (o: Parameters<typeof menuOf>[0]) => {
+    const m = menuOf(o);
+    m.choose("Work models");
+    await m.menu.open();
+    return m.labels(-1).map(([l]) => l).filter((l) => !/Default|Start With|Starred/.test(l));
+  };
+  const [EDIT, KEY, INSTALL, REMOVE] = ["$(edit) Edit…", "$(key) Remove Key", "$(cloud-download) Install Talpy Den's Copy…", "$(trash) Remove…"];
+  const OWN = { own: "/usr/bin/opencode", copy: "" }, OLD = { ...OWN, checked: { version: "1.0.12", usable: false, why: "your OpenCode 1.0.12 is older than 2.5.1" } };
+  assert.deepEqual(await listed({ opencode: OWN }), [EDIT, KEY, REMOVE], "not known yet whether it has a key");
+  assert.deepEqual(await listed({ opencode: OWN, servers: row("stored") }), [EDIT, KEY, REMOVE]);
+  assert.deepEqual(await listed({ opencode: OWN, servers: row("No key was found in the keyring.") }), [EDIT, REMOVE]);
+  assert.deepEqual(await listed({ opencode: OLD, servers: row("none") }), [EDIT, INSTALL, REMOVE]);
+  assert.deepEqual(await listed({ opencode: { ...OLD, copy: "/c/opencode" }, servers: row("none") }), [EDIT, REMOVE]);
+
+  const key = menuOf({ saidOn: { edit: "No key was found in the keyring." } });
+  key.choose("Work models", "Remove Key");
+  await key.menu.open();
+  assert.deepEqual([key.asked, key.fake.recorded.messages.map((m) => m.text)],
+    [[{ type: "agentServers", act: "edit", id: ID, name: "Work models", url: "https://models.example.com/v1", key: "" }], ["No key was found in the keyring."]]);
+
+  // (on the machine picked, looked at first: one that has it by then is said)
+  const install = menuOf({ opencode: OWN, opencodeOn: { lab: { own: "" } } });
+  install.choose("Work models", "Install");
+  await install.menu.open();
+  assert.deepEqual(install.asked, [{ type: "agentsPage", act: "load", host: "lab" }, { type: "agentsPage", act: "installOpenCode", host: "lab" }]);
+  const on: Record<string, object> = { lab: { own: "" } };
+  const there = menuOf({ opencode: OWN, opencodeOn: on });
+  there.fake.progress = async (_, task) => ((on.lab = { own: "", copy: "/c/opencode" }), task());
+  there.choose("Work models", "Install");
+  await there.menu.open();
+  assert.deepEqual([there.asked.map((a) => a.act), there.fake.recorded.messages.map((m) => m.text)], [["load"], ["Talpy Den's copy of OpenCode is installed on lab already."]]);
+
+  // (one just added, where the OpenCode here is known to be too old)
+  const added = menuOf({ opencode: OLD });
+  added.fake.answer.input = (() => { const texts = ["https://b.example/v1", "Mine", ""]; return () => texts.shift(); })();
+  await added.menu.server();
+  assert.deepEqual(added.fake.recorded.messages.map((m) => [m.text, m.actions]), [["Mine is added. Its chats run through OpenCode, and your OpenCode 1.0.12 is older than 2.5.1.", ["Install Talpy Den's Copy…"]]]);
 });
 
 test("Default Agent…: each Claude account, each agent added, each model server; an account picked is made this computer's default too", async () => {
