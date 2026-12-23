@@ -948,7 +948,8 @@ describe("tiles", () => {
     const closed = chat.waitForEvent("close", { timeout: 15000 });
     await chat.locator(".chat-menu-button").first().click();
     await chat.getByRole("menuitem", { name: "Open In", exact: true }).click();
-    await chat.getByRole("menuitem", { name: "Chat Area, Side by Side" }).click();
+    // (the click closes its own window, maybe before it's through)
+    await chat.getByRole("menuitem", { name: "Chat Area, Side by Side" }).click().catch(() => undefined);
     await closed;
     assert.equal(await tile(LONG).count(), 1, "the tile stays");
   });
