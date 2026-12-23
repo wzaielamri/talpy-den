@@ -1896,6 +1896,9 @@ def tmux_type(entry, text, enter=True):
                        (["send-keys", "-t", target, "Enter"], None))[:3 if enter else 2]:
         if args[0] == "send-keys":
             time.sleep(0.3)  # (Claude takes the paste in first)
+            ok, out = td.leave_tmux_mode(lambda args: tmux_run(base, args), target)
+            if not ok:
+                return False, f"{out}. Your message waits in its prompt, unsent"
             why = not_typed_now(entry, base, target)
             if why:
                 return False, ASKS_FIRST if why == ASKING else AGENT_VIEW_FIRST
@@ -1955,6 +1958,9 @@ def answer_with_keys(entry, decision, note="", still=None):
         key = next((n for n, t in sorted(options.items()) if t == "No" or t.startswith("No,") or t.startswith("No ")), None)
     if key is None:
         return False, "That answer isn't one of the choices it shows"
+    ok, out = td.leave_tmux_mode(lambda args: tmux_run(base, args), target)
+    if not ok:
+        return False, out
     if still is not None and not still():
         return False, ASKS_ELSE
     ok, out = tmux_run(base, ["send-keys", "-t", target, key])

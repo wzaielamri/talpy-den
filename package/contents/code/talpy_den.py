@@ -11157,6 +11157,23 @@ def note_attached(groups, profiles):
             s["attached"] = attached_in(s, rows, clients, reals)
 
 
+TMUX_MODE = "Its tmux pane is scrolled back, which keeps keys from Claude, and it didn't leave that: press q there, then try again"
+
+
+def leave_tmux_mode(run, target):
+    """Bring a chat's tmux pane out of copy mode, where a turn of the mouse
+    wheel puts it (or another mode of tmux's): keys sent to it go to the mode,
+    never to Claude, and tmux says they went. Before each key Talpy Den
+    presses there. run(args): tmux's (ok, output). (ok, why not)"""
+    for leave in (["send-keys", "-t", target, "-X", "cancel"], ["copy-mode", "-t", target, "-q"], None):  # (-q: any mode, tmux 3.2)
+        ok, mode = run(["display-message", "-p", "-t", target, "#{pane_in_mode}"])
+        if not ok or mode.strip() in ("", "0"):
+            return ok, "" if ok else mode
+        if leave:
+            run(leave)
+    return False, TMUX_MODE
+
+
 def interrupt_chat(entry):
     """Interrupt a working or waiting chat in tmux: Ctrl+C in its pane, as if
     you pressed it there (the turn and its subagents stop; the chat stays).
@@ -11177,14 +11194,22 @@ def interrupt_chat(entry):
         return False, "tmux isn't installed here"
     socket = tmux_socket(entry["pid"])
     target = pane.rsplit(".", 1)[-1] if "." in pane else pane  # its pane id, e.g. %3
-    try:
-        r = subprocess.run([tmux, *(["-S", socket] if socket else []), "send-keys", "-t", target, "C-c"],
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return False, f"tmux didn't answer: {exc}"
-    if r.returncode != 0:
+
+    def run(args):
+        try:
+            r = subprocess.run([tmux, *(["-S", socket] if socket else []), *args], stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return False, f"tmux didn't answer: {exc}"
         lines = [l for l in (r.stderr + "\n" + r.stdout).splitlines() if l.strip()]
-        return False, f"tmux: {lines[-1].strip() if lines else f'exit {r.returncode}'}"
+        if r.returncode != 0:
+            return False, f"tmux: {lines[-1].strip() if lines else f'exit {r.returncode}'}"
+        return True, r.stdout
+    ok, said = leave_tmux_mode(run, target)
+    if ok:
+        ok, said = run(["send-keys", "-t", target, "C-c"])
+    if not ok:
+        return False, said
     return True, "Interrupted (Ctrl+C in its tmux pane); the chat stays open there"
 
 

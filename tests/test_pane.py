@@ -1040,11 +1040,11 @@ class AgentViewTests(unittest.TestCase):
 
     def test_not_typed(self):
         self.assertEqual(self.typed([MAIN_SCREEN]), ((True, ""), ["capture-pane", "load-buffer", "paste-buffer",
-                                                                 "capture-pane", "send-keys"]))
+                                                                 "display-message", "capture-pane", "send-keys"]))
         self.assertEqual(self.typed([AGENT_SCREEN]), ((False, pane.AGENT_VIEW), ["capture-pane"]))
         # (gone to an agent as it was pasted: no Enter, it waits in the prompt)
         self.assertEqual(self.typed([MAIN_SCREEN, AGENT_SCREEN]),
-                         ((False, pane.AGENT_VIEW_FIRST), ["capture-pane", "load-buffer", "paste-buffer", "capture-pane"]))
+                         ((False, pane.AGENT_VIEW_FIRST), ["capture-pane", "load-buffer", "paste-buffer", "display-message", "capture-pane"]))
         # (a command put in its prompt for your Enter there: as before, you see where it is)
         self.assertEqual(self.typed([AGENT_SCREEN], enter=False)[0], (True, ""))
 
@@ -1144,6 +1144,35 @@ class EnterRaceTests(unittest.TestCase):
         real_sleep(0.3)
         log = self.folder / "log"
         return answer, log.read_text() if log.exists() else ""
+
+    def tmux(self, *args):
+        r = subprocess.run(["tmux", "-S", str(self.folder / "tmux.sock"), *args], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def test_keys_reach_claude_in_a_pane_scrolled_back(self):
+        # (the mouse wheel puts a pane in tmux's copy mode, which takes the keys: tmux says they went all the same)
+        target = self.entry["tmux"].rsplit(".", 1)[-1]
+        self.tmux("copy-mode", "-t", target)
+        self.assertEqual(self.typed("and the docs"), ((True, ""), "ENTER dialog=False typed=and the docs\n"))
+        self.assertEqual(self.tmux("display-message", "-p", "-t", target, "#{pane_in_mode}"), "0")
+        # Stop: its Ctrl+C (the stand-in has it in its prompt); a mode that isn't copy mode's is left too
+        for mode in ("copy-mode", "choose-tree"):
+            self.tmux(mode, "-t", target)
+            self.assertTrue(td.interrupt_chat(self.entry)[0])
+        self.assertEqual(self.typed("go on")[1].splitlines()[1:], ["ENTER dialog=False typed=\x03\x03go on"])
+        # an answer to its dialog: No, by its key (what's logged at the next Enter)
+        (self.folder / "dialog").touch()
+        for _ in range(200):
+            if (self.folder / "shown").exists():
+                break
+            time.sleep(0.01)
+        time.sleep(0.05)
+        self.tmux("copy-mode", "-t", target)
+        self.assertEqual(pane.answer_with_keys(self.entry, "deny"), (True, "Denied"))
+        self.tmux("send-keys", "-t", target, "Enter")
+        time.sleep(0.3)
+        self.assertEqual((self.folder / "log").read_text().splitlines()[2:], ["ENTER dialog=True typed=4"])
 
     def test_sent_with_no_dialog(self):
         self.assertEqual(self.typed("also update the changelog"), ((True, ""), "ENTER dialog=False typed=also update the changelog\n"))
