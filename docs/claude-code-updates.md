@@ -889,7 +889,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Used in: talpy_den.py chat_options, EFFORT_LEVELS, ULTRACODE, PERMISSION_MODES, GO_ON_MODES,
     go_on_options, picture_options, go_on_with; chatpick.py pick_value, label, MODEL_ALIASES; pane.py
     start_chat; core/src/shared/pane.ts CHAT_MODELS, CHAT_EFFORTS, NEW_CHAT_EFFORTS, CHAT_MODES, ULTRACODE, modelKey,
-    withPick, pickerItems, nowText; core/src/actions.ts MODELS, EFFORTS, MODES; ChatPane.qml,
+    withPick, pickerItems, nowText; core/src/shared/agentOptions.ts CLAUDE_OPTIONS; ChatPane.qml,
     NewChatOptions.qml, NewChatBox.qml.
   - Check: `claude --help | grep -A4 -E -- '--(model|effort|permission-mode|allowedTools)'`; `has ultracode`;
     `jq -r 'select(.type=="assistant").message.model' $C/projects/*/*.jsonl 2>/dev/null | sort -u | tail`
@@ -1646,7 +1646,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Used in: talpy_den.py describe_tool, tool_call_md, EDIT_TOOLS, EDIT_LINE, SUBAGENT_TOOLS, fold_tests,
     WRITE_CALL, BASH_CALL, FILE_PATH_VALUE, COMMAND_VALUE; pane.py EDITS, tool_summary, tool_input_text,
     edit_lines; made.py STEP_TOOLS, TOOLS, Collector.step; week.py USER_TOOLS, EDIT_TOOLS, FILE_TOOLS,
-    SUBAGENT_TOOLS, COUNTED_TOOLS; live_hook.py describe, lines_changed.
+    SUBAGENT_TOOLS; live_hook.py describe, lines_changed.
   - Check: ask a throwaway chat for one Bash, Read, Grep, Edit, Write and WebFetch call and one subagent,
     then:
 
@@ -1843,7 +1843,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   `--resume <id>` in its arguments that has no session file yet counts as having the chat open.
   - Used in: sharing.py share, keep_only, link_into, link_folders, move_folder, swap, join_copies, share_plan,
     bring_plan, bring_beside, give_to, continue_command, moved_options, settle, chat_to_delete, chat_jobs;
-    talpy_den.py LinkCache, discover_profiles, starting_with, ran_with; cleanup.py tidy_store.
+    talpy_den.py LinkCache, discover_profiles, starting_chats, ran_with; cleanup.py tidy_store.
   - Check: share a throwaway chat (`python3 -I $TD/jump.py --share <id>`), continue it on the other account
     (`python3 -I $TD/jump.py --continue <id> --profile <other>`) and send one prompt there.
     `stat -c '%i %h %s %n' ~/.claude*/projects/<key>/<id>.jsonl` should show one inode with 2 or more links,
@@ -2544,7 +2544,7 @@ main="$ext/$(jq -r .main "$ext/package.json")"
   - Test: PeekTests.test_what_stopped_it, test_a_network_block_or_an_old_claude_code_isnt_a_login,
     RowTests.test_a_background_session_the_network_blocked_isnt_a_login, LimitStopTests.test_time_in_the_message,
     test_resets_with_its_window, test_login_and_unknown_limits_dont_reset,
-    KeepGoingTests.test_it_goes_on_after_each_limit_until_its_done (test_tasks.py);
+    KeepGoingTests.test_it_goes_on_after_every_limit_until_you_switch_it_off (test_tasks.py);
     RecapTests.test_limits_hit_by_several_chats_are_one_time (test_week.py).
 - [ ] **The interruption note.** A user entry whose text starts with `[Request interrupted` (`… by user]`,
   `… by user for tool use]`).
@@ -2556,7 +2556,7 @@ main="$ext/$(jq -r .main "$ext/package.json")"
     on by itself, and chips, subagents' "stopped" state and Recap's turn ends go wrong.
   - Test: ConversationTests.test_items, SuggestedRepliesTests.test_how_the_turn_ended (test_pane.py);
     TurnTests.test_a_stopped_turn_ends_where_you_stopped_it (test_week.py);
-    KeepGoingTests.test_a_chat_you_interrupted_is_let_go (test_tasks.py).
+    KeepGoingTests.test_a_chat_you_interrupted_stays_kept (test_tasks.py).
 - [ ] **Unknown commands.** An unknown command becomes a system entry with subtype `informational` and content
   `Unknown command: /x` (plus `. Did you mean /y?` when there's a guess). Talpy Chat also matches
   `Unknown skill: /`, which isn't a literal in 2.1.318 or 2.1.322 (it is built as `Unknown skill: ${name}`),
