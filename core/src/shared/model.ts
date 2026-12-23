@@ -1293,7 +1293,8 @@ export function tooltipLines(groups: Group[], counts: Counts, hosts: HostState[]
       (g.host ? hostLabel(g.host) + ": " : "") + g.title + ": " + g.limits.windows.map((w) => `${w.label} ${Math.round(w.pct)}%`).join(" · "),
     );
   }
-  for (const h of hosts) if (h.error) lines.push(`${hostLabel(h.name)}: not reachable`);
+  const why = (h: HostState) => (h.stopped ? "stopped" : h.login ? "log in to check it" : h.unreachable ? "not reachable" : "couldn't be checked");
+  for (const h of hosts) if (h.error) lines.push(`${hostLabel(h.name)}: ${why(h)}`);
   return lines;
 }
 

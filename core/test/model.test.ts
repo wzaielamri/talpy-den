@@ -237,6 +237,10 @@ test("this computer hidden: an account it shares with a host shows its usage the
   assert.deepEqual([here.limits, here.limitsHidden, here.accountLimits?.windows[0].pct], [null, true, 80]);
   const groups = allGroups(shown.status, shown.hosts);
   assert.deepEqual(tooltipLines(groups, countStates(groups), shown.hosts).slice(1), ["lab: work: 5h 80%"]);
+  // a machine that couldn't be checked: why, as the dashboard has it
+  const down = (name: string, why: Partial<HostState>) => ({ name, ok: false, error: "x", result: null, ...why }) as HostState;
+  assert.deepEqual(tooltipLines([], countStates([]), [down("docker:web", { stopped: true }), down("lab", { login: true }), down("far", { unreachable: true }), down("old", {})]).slice(1),
+                   ["web: stopped", "lab: log in to check it", "far: not reachable", "old: couldn't be checked"]);
   assert.equal(panelWindow(groups, here.id)?.window.pct, 80);
   // (no usage on hosts: this computer's copy shows it, as when shown)
   const none = shareUsage(status, hosts, "none", true);
