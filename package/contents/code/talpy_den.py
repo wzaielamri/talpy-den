@@ -1373,6 +1373,24 @@ def process_config_dir(pid):
         return None
 
 
+# {a sessions folder: {file name: the entry last read of it}}, for session_entry
+_SESSION_ENTRIES = {}
+
+
+def session_entry(path, last):
+    """The entry of a session file, or None. Claude writes it at every change,
+    also in place, and a check runs right then: one caught half written, of a
+    process that runs, is read again a moment later, and is as it was last
+    read (last) if it still isn't whole. (Else the chat's row went for one
+    check, and one that waits for you notified again.)"""
+    entry = read_json(path)
+    if entry is None and path.stem.isdigit() and is_alive({"pid": int(path.stem)}):
+        time.sleep(0.005)
+        entry = read_json(path)
+        return last if entry is None else entry
+    return entry
+
+
 def live_entries_all(profiles):
     """[(entry, profile it runs on, profile whose sessions/ holds the entry)]
     of every live session process.
@@ -1391,10 +1409,13 @@ def live_entries_all(profiles):
             files = sorted((p.path / "sessions").glob("*.json"))
         except OSError:
             continue
+        last, now = _SESSION_ENTRIES.get(str(p.path)) or {}, {}
+        _SESSION_ENTRIES[str(p.path)] = now
         for f in files:
-            entry = read_json(f)
+            entry = session_entry(f, last.get(f.name))
             if not isinstance(entry, dict) or not is_alive(entry):
                 continue
+            now[f.name] = entry
             key = (entry.get("pid"), str(entry.get("procStart")), f.stem)
             stamp = max(number(entry.get("statusUpdatedAt")) or 0, number(entry.get("updatedAt")) or 0,
                         int((mtime(f) or 0) * 1000))

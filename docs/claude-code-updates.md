@@ -321,7 +321,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
 - [ ] **Session files are written at every change.** Claude rewrites `sessions/<pid>.json` (close-write or
   rename) when a chat starts or ends, starts working, waits or ends its turn, and after you answer or
   interrupt it in its terminal. live.py, its host watcher and the VS Code extension wake on those writes.
-  - Used in: live.py session_dirs, Watch (WATCH_MASK), wait; core/src/agents/claudeCode/live.ts sessionDirs, LiveWatch.
+  - Used in: live.py session_dirs, Watch (WATCH_MASK), wait; core/src/agents/claudeCode/live.ts sessionDirs, LiveWatch;
+    talpy_den.py session_entry (one caught half written is read again).
   - Check: `inotifywait -m -e close_write,moved_to,delete $C/sessions` (from inotify-tools) while a throwaway
     chat starts, works, asks a permission, ends its turn and quits: one event at each step. Without
     inotify-tools, run `python3 -I $TD/live.py --wait --timeout 60` in a loop.
