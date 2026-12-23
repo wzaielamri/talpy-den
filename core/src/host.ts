@@ -1,10 +1,10 @@
 // What the core asks of whatever hosts it (the VS Code extension, the desktop app): dialogs, settings,
 // the clipboard, the window's focus. Paths cross as plain strings, never as a host's own types.
 //
-// Texts may carry codicon markup, $(name) (VS Code's icon font: "$(check) Use it", "$(person-add) Add
+// Texts may carry codicon markup, $(name) (VS Code's icon font: "$(check) Use It", "$(person-add) Add
 // Account…"): the labels and descriptions of pick, pickMany and quickPick's items (accounts, accountSwitch,
 // dictation, relay, actions' findChat) and statusMessage's text (actions' "$(check) The card is copied…"). A
-// host shows the icon, or strips the markup ("$(check) Use it" -> "Use it").
+// host shows the icon, or strips the markup ("$(check) Use It" -> "Use It").
 
 import type { Event } from "./events";
 import type { ClientKind } from "./protocol/hello";

@@ -131,7 +131,7 @@ test("pick and pickMany: the caller's items; dismissed: undefined", async () => 
   const items: Item[] = [
     { label: "SSH hosts", separator: true },
     { label: "lab", icon: "server", description: "me@lab", detail: "Remote-SSH", host: "lab" },
-    { label: "$(check) Use it", picked: true, alwaysShow: true, host: "here" },
+    { label: "$(check) Use It", picked: true, alwaysShow: true, host: "here" },
   ];
   const picked = dialogs.pick(items, { title: "Hosts", placeHolder: "A host", matchOnDescription: true, ignoreFocusOut: true });
   await turns();
@@ -141,7 +141,7 @@ test("pick and pickMany: the caller's items; dismissed: undefined", async () => 
     items: [
       { label: "SSH hosts", separator: true },
       { label: "lab", icon: "server", description: "me@lab", detail: "Remote-SSH" },
-      { label: "$(check) Use it", picked: true, alwaysShow: true },
+      { label: "$(check) Use It", picked: true, alwaysShow: true },
     ],
   }, "what a pick list shows of each item, nothing of the caller's own");
   page.say({ type: "dialogAnswer", id: shown.id, index: 1 });
