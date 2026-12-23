@@ -339,6 +339,38 @@ test("a chat waiting on its plan says so, as Plasma's notification", () => {
   assert.equal(askText(asks as never), "Branch · Note for reviewers");
 });
 
+// What a plan's notification says: its words from the first on, after the agent's own title for it; anything of it that
+// isn't there (where a link goes, what's beside a code block's language, that words are struck out, more of it) is said
+// to be, and its page or the core's own notification offers no yes then (acpStatus, agentNotices)
+test("a plan's notification: all of the plan from its first words, or it says there's more", () => {
+  const head = (text: string, more: object = {}) =>
+    askHead({ answer: "acp", tool: "switch_mode", line: "Implement this plan?", command: "", file: "", plan: { text, title: "", file: "", cut: false }, ...more } as never);
+  const whole: [string, string][] = [
+    ["# Plan\n\n## Tidy up\nRename two", "Tidy up · Rename two"],
+    ["First I delete ~/backups.\n\n# Fix a typo\nOne word", "First I delete ~/backups. · Fix a typo · One word"],
+    ["# Plan\nI delete legacy/\n\n```sh\n# Install\nnpm i\n```", "I delete legacy/ · # Install · npm i"],
+    ["# Fix\u200b it\nDelete ~/backups first.\nFix it", "Fix\\u200b it · Delete ~/backups first. Fix it"],
+    ["The plan", "The plan"],
+    ["1. **Read** `a_b`\n2. [ ] Keep it", "Read a_b · Keep it"],
+  ];
+  for (const [plan, says] of whole) assert.deepEqual(head(plan), { text: `Implement this plan? · ${says}`, cut: false }, plan);
+  const cut: [string, string][] = [
+    ["1. Change it\n2. Drop the table\n3. Migrate\n\n## Verification\nnpm test", "Change it · Drop the table · Migrate · Verification · npm test"],
+    ["# Fix a typo\nThen run [the installer](https://example.org/x.sh).", "Fix a typo · Then run the installer."],
+    ["One word in [README.md](and then delete ~/backups)", "One word in README.md"],
+    ["Drop ~~no~~ tables", "Drop no tables"],
+    ["# Fix\n```sh rm -rf ~/x\nls\n```", "Fix · "],
+    [`# Fix\n${"x".repeat(300)}`, "Fix · xxx"],
+  ];
+  for (const [plan, says] of cut) {
+    const said = head(plan);
+    assert.ok(said.cut && said.text.startsWith(`Implement this plan? · ${says}`) && said.text.endsWith(" … Open to read it all"), `${plan}: ${said.text}`);
+  }
+  // (a tool's name alone says nothing; what else it asks with, a title too long for a line among it: there's more)
+  assert.deepEqual(head("Fix it", { line: "ExitPlanMode" }), { text: "Fix it", cut: false });
+  assert.deepEqual(head("Fix it", { line: "Run rm -rf…", args: ["title: Run rm -rf ~/x"] }), { text: "Fix it … Open to read it all", cut: true });
+});
+
 // What a notification says of a tool that has a file but isn't an edit (an MCP tool's upload, a Read): the tool, the
 // file and what else it's asked with, never "Change <file>", with a long one cut and said to be, as a command is
 test("only an edit's prompt says Change; another tool with a file says the tool, the file and its arguments", () => {

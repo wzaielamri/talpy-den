@@ -8,7 +8,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { shortLine } from "../../../core/src/shared/model";
-import { agentStopTitle, askArgs, ASK_SETTLE_MS, askChoiceFor, askChoices, askChoiceTip, askKeyOf, asksChange, emptyAnswerOk, keyTooSoon, linkParts, noteLabel, sameAsk, shownAsk, type AskChoice } from "../../../core/src/shared/pane";
+import { agentStopTitle, askArgs, ASK_SETTLE_MS, askChoiceFor, askChoices, askChoiceTip, askKeyOf, asksChange, emptyAnswerOk, keyTooSoon, linkParts, noteLabel, planTitleOf, sameAsk, shownAsk, type AskChoice } from "../../../core/src/shared/pane";
 import { ACP_OPTION, answersFrom, type Answers, type AskShown, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { ownEnter } from "../chat/keys";
 import { I, Icon, T } from "../util/icons";
@@ -160,9 +160,8 @@ export function AskBox({ chat, ask, onAnswer, onWholePlan, onTerminal, onStop, s
   const title = askTitleOf(ask, who);
   const [titleId] = useState(() => `ask-title-${++boxes}`);
   // (another agent's form: its own words for it, as text, under the title; not where they're its one question's, nor in
-  // a row, whose own line says them)
-  // (of a plan: its step's title, unless that's a tool's name alone)
-  const said = ask.answer === "acp" && (questions.length || (plan && /\s/.test(ask.line))) && !compact ? shortLine(ask.line, SAID_CHARS) : "";
+  // a row, whose own line says them; a plan's title, in a row too: planTitleOf)
+  const said = shortLine(ask.answer === "acp" && questions.length && !compact ? ask.line : planTitleOf(ask), SAID_CHARS);
   const saidShown = said && !questions.some((q) => q.question === said) ? said : "";
   const noteFor = (c: AskChoice | null) => {
     setNoFor({ k, c });

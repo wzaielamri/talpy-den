@@ -15,10 +15,10 @@ import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, type AcpAgentId } from "../../agents";
 import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showControls, showLines, showUnseen } from "../../shared/model";
 import { cantDeleteText, STORES, storeOf, unofferedText } from "../../shared/oldChats";
-import { linkLine, plainOf } from "../../shared/pane";
+import { linkLine, plainOf, planLines } from "../../shared/pane";
 import type { ChangeSummary, ChatCost, Group, Peek, PermissionAsk, PlanAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
 import { agentInfo, serverAgentNameIn } from "../info";
-import { modelOption } from "./chat";
+import { cut, modelOption } from "./chat";
 import type { AcpAsk, AcpChatView } from "./host";
 import { chatIdOf, chatKeyOf, profileDirOf, toolKey } from "./ids";
 import { reviewedPaths } from "./items";
@@ -32,6 +32,7 @@ const REPLY_CHARS = 1500;
 const LABEL_CHARS = 40; // of an ask's choice, a button
 const WHOLE_CHARS = 600; // of a longer one's words, beside its button (what an "always" lets through stands at their end)
 const MODEL_CHARS = 60;
+export const ARG_CHARS = 1200; // of one of an ask's arguments
 const PLAN_START_CHARS = 4000; // of a plan an ask is about, as its row and its notification have it (its chat's page: whole, read.ts)
 const CHANGES_LISTED = 12; // of the files a chat changed, by name (talpy_den.py's)
 const RECENT_MAX = 10; // the recent chats a group lists when the dashboard doesn't say
@@ -61,8 +62,8 @@ const PLAIN: Record<AskChoice["kind"], RegExp> = {
 function choicesOf(ask: AcpAsk): AskChoice[] {
   const own = ask.options.map((o): AskChoice => {
     const label = ask.url && o.id === "open" ? "Open Link" : rowText(o.label, LABEL_CHARS);
-    const cut = o.label.length > LABEL_CHARS && label !== rowText(o.label, WHOLE_CHARS);
-    return { id: o.id, label, kind: o.kind, ...(cut ? { whole: shortLine(showControls(o.label), WHOLE_CHARS) } : {}) };
+    const long = o.label.length > LABEL_CHARS && label !== rowText(o.label, WHOLE_CHARS);
+    return { id: o.id, label, kind: o.kind, ...(long ? { whole: shortLine(showControls(o.label), WHOLE_CHARS) } : {}) };
   });
   const said = own.map((o) => (PLAIN[o.kind].test(o.label) ? CHOICE_WORDS[o.kind] : o.label));
   return own.map((o, i) => ({ ...o, label: said.indexOf(said[i]) === said.lastIndexOf(said[i]) ? said[i] : o.label || said[i] }));
@@ -292,18 +293,23 @@ function modelOf(st: State): string | null {
 }
 
 /** The plan an ask is about, as a prompt has it: its Markdown, what reorders or hides text in it written out: its start
- * for a row and a notification (cut: there's more), all of it for its chat's page (whole). Its title: its first
- * heading that says more than "Plan", else its first line. Made once each: a push makes every row again */
+ * for a row and a notification (cut: there's more), all of it for its chat's page (whole). Its title: its first line
+ * with words (planLines), as Claude's plan's is. Made once each: a push makes every row again */
 export function planShown(ask: AcpAsk, whole = false): PlanAsk {
   const made = PLANS.get(ask) ?? {};
   PLANS.set(ask, made);
   return (made[whole ? "whole" : "start"] ??= (() => {
     const plan = ask.plan ?? "", start = plan.slice(0, PLAN_START_CHARS).replace(/[\ud800-\udbff]$/, "");
-    const heading = start.split("\n").find((l) => /^#{1,6}\s+\S/.test(l) && !/^#+\s+(?:the )?plan\W*$/i.test(l));
-    return { text: showUnseen(whole ? plan : start), cut: !whole && plan.length > start.length, file: "", title: firstLine(plainOf(heading ?? start)) };
+    return { text: showUnseen(whole ? plan : start), cut: !whole && plan.length > start.length, file: "", title: firstLine(planLines(start).join("\n")) };
   })());
 }
 const PLANS = new WeakMap<AcpAsk, { start?: PlanAsk; whole?: PlanAsk }>();
+
+/** What an ask's tool says as it asks (asked.ts saysOf), as a line of its arguments, cut as they are; whole: all of it, as
+ * its chat's page has it */
+export function saysLine(says: string, whole = false): string {
+  return showLines(`says: ${whole ? says : cut(says, ARG_CHARS)}`);
+}
 
 /** An ask as a row's permission (answer "acp": through the agents' host, by its id): the agent's choices (choicesOf)
  * (a link's Open: Open Link), its step's command and change, the start of the plan it's about; a form's questions as
@@ -317,7 +323,7 @@ export function permissionOf(ask: AcpAsk): PermissionAsk {
     command: showLines(ask.command),
     file: "",
     diff: ask.diff.slice(),
-    ...(ask.url ? { args: [linkLine(ask.url)] } : ask.args?.length ? { args: ask.args.map(showLines) } : {}),
+    ...(ask.url ? { args: [linkLine(ask.url)] } : ask.args?.length || ask.says ? { args: [...(ask.args ?? []).map(showLines), ...(ask.says ? [saysLine(ask.says)] : [])] } : {}),
     always: "",
     ...(ask.plan ? { plan: planShown(ask) } : {}),
     ...(ask.questions ? { questions: ask.questions.map((q) => ({ ...q, options: q.options.map((o) => ({ ...o })) })) } : {}),

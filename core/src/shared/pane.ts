@@ -1039,6 +1039,25 @@ export function askArgs(p: Pick<PermissionAsk, "tool" | "file" | "args">): strin
   return [...(p.file && !asksChange(p) ? [`file: ${p.file}`] : []), ...(p.args ?? [])];
 }
 
+// Another agent's plan to approve: its step's title, said before the plan's words wherever it can be approved ("": a
+// tool's name alone, "ExitPlanMode"; one a line can't show is among its args, whole)
+export function planTitleOf(p: Pick<PermissionAsk, "answer" | "plan" | "line" | "args">): string {
+  return p.answer === "acp" && p.plan && /\s/.test(p.line) && !p.args?.[0]?.startsWith("title: ") ? p.line : "";
+}
+// A plan's lines with words, its Markdown's marks out: all of them but a first one that only says "Plan"
+export function planLines(plan: string): string[] {
+  const all = plainText(plan).split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => l);
+  return all.length > 1 && /^(?:the )?plan[\s:.!…-]*$/i.test(all[0]) ? all.slice(1) : all;
+}
+// Whether those lines leave out more of it than marks: where a link goes, what's beside a code block's language, that
+// words are struck out. By its letters and digits, but a list's numbers and that language: whatever drops some counts
+const PLAN_MARKS = /^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|(?:`{3,}|~{3,})[ \t]*[\w+#.-]*[ \t]*$)/gm;
+export function planLeavesOut(plan: string): boolean {
+  const letters = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, "");
+  const words = plan.replace(PLAN_MARKS, "");
+  return words.includes("~~") || letters(words) !== letters(plainText(plan));
+}
+
 // The prompt a notification, row or tab shows, as its answer names it (null: none)
 export function shownAsk(p: PermissionAsk | null | undefined): AskShown | null {
   if (!p) return null;

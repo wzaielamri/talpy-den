@@ -4,7 +4,7 @@
 // its own memory, so one poll never decides for another.
 
 import { chatOf, chatRows, duration, hostLabel, markIdOf, petKeyOf, plural, reasonText, shortLine, showControls, showUnseen, stopOf, stopText, stopWords } from "./shared/model";
-import { askArgs, asksChange, plainOf, sameAsk, shownAsk } from "./shared/pane";
+import { askArgs, asksChange, planLeavesOut, planLines, planTitleOf, sameAsk, shownAsk } from "./shared/pane";
 import type { AskShown, Group, PermissionAsk, PetEventKind, PlanAsk, Session, SessionState, Stop } from "./shared/types";
 
 export interface Notice {
@@ -95,17 +95,17 @@ export function askHead(p: PermissionAsk): { text: string; cut: boolean } {
   return { text: `${p.command ? shown : shown.split("\n").join(" · ")} ${rest}`, cut: true };
 }
 
-// A plan to approve, in a line: from its title on, as words (its Markdown's marks out), its lines with a · between them;
-// cut as a command's is (another agent's: then no choice that always allows, nor a yes where nothing opens it)
+// A plan to approve, in a line: from its first words on (its Markdown's marks out), its lines with a · between them, an
+// agent's own title for it first; cut as a command's is, and where those words leave out any of it (planLeavesOut):
+// then another agent's has no choice that allows it (askNotice.ts noticeChoices)
 const PLAN_READ = 2000; // (of its text: enough for a notification's words)
-const letters = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, ""); // (a title is cut, and without what's hidden)
 function planHead(p: PermissionAsk, plan: PlanAsk): { text: string; cut: boolean } {
-  const all = plainOf(plan.text.slice(0, PLAN_READ)).split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => l);
-  const lines = all.slice(Math.max(0, all.findIndex((l) => letters(l).startsWith(letters(plan.title)))));
-  if (!lines.length) return { text: showUnseen(plan.title), cut: plan.cut };
-  const whole = lines.join(" · ");
-  if (!plan.cut && plan.text.length <= PLAN_READ && !p.args?.length && lines.length <= 3 && whole.length <= 200) return { text: showUnseen(whole), cut: false };
-  return { text: `${shortLine(showUnseen(whole), 200).replace(/…$/, "").trimEnd()} … ${READ_ALL}`, cut: true };
+  const start = plan.text.slice(0, PLAN_READ), title = planTitleOf(p);
+  const lines = planLines(start);
+  const whole = [...(title ? [title] : []), ...lines].join(" · ") || plan.title;
+  if (!plan.cut && plan.text.length <= PLAN_READ && !p.args?.length && lines.length <= 3 && whole.length <= 200 && !planLeavesOut(start))
+    return { text: showUnseen(whole), cut: false };
+  return { text: `${shortLine(showUnseen(whole), 200).replace(/…$/, "").trimEnd()} … ${READ_ALL}`.trimStart(), cut: true };
 }
 
 // The title of its notification (as Plasma's askText)

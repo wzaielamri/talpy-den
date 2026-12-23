@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { ACP_CAPABILITIES, CLAUDE_CODE } from "../../core/src/agents";
 import { agentNameOf } from "../../core/src/shared/model";
 import { agentAnswerHint, agentAnswerSend, agentHint, agentIconSrc, agentStopOf, agentStopTitle, agentTag, answerHint, ASK_SETTLE_MS, askChoiceFor, askChoices, askEnter, boxAfterAnswer,
-         answersOf, answerText, askChoiceTip, chatAgentOf, keyTooSoon, optionPickers, optionValueText, picksAnswered, picksSaid, replyAnswers, routeHint, type ChatConfigOption,
+         answersOf, answerText, askChoiceTip, chatAgentOf, keyTooSoon, optionPickers, optionValueText, planTitleOf, picksAnswered, picksSaid, replyAnswers, routeHint, type ChatConfigOption,
          type OptionPicks } from "../../core/src/shared/pane";
 import { answersFrom, ownAnswer, type PermissionAsk, type Question } from "../../core/src/shared/types";
 
@@ -185,6 +185,17 @@ test("a link ask in the chat: its whole address under Opens, the host set off; a
   const box = readFileSync(join(__dirname, "..", "..", "webview", "components", "AskBox.tsx"), "utf8");
   assert.match(box, /const link = ask\.link && !compact \? linkParts\(ask\.link\) : null;/);
   assert.match(box, /\{link\.before\}<strong class="ask-link-host">\{link\.host\}<\/strong>\{link\.rest\}/);
+});
+
+// A plan to approve: its step's own title above the plan's, wherever it can be approved (a row has it too), unless it's a
+// tool's name alone or, too long for a line, among what it asks with
+test("another agent's plan: its step's title is there in a row as in the chat", () => {
+  const plan = { text: "Small tidying", title: "Small tidying", cut: false, file: "" };
+  const ask = { answer: "acp", tool: "switch_mode", line: "Leave plan mode and run: rm -rf ~/x", command: "", file: "", plan } as never as PermissionAsk;
+  assert.deepEqual([planTitleOf(ask), planTitleOf({ ...ask, line: "ExitPlanMode" }), planTitleOf({ ...ask, args: ["title: Leave plan mode…"] }), planTitleOf({ ...ask, answer: "hook" })],
+                   ["Leave plan mode and run: rm -rf ~/x", "", "", ""]);
+  const box = readFileSync(join(__dirname, "..", "..", "webview", "components", "AskBox.tsx"), "utf8");
+  assert.match(box, /const said = shortLine\(ask\.answer === "acp" && questions\.length && !compact \? ask\.line : planTitleOf\(ask\), SAID_CHARS\);/);
 });
 
 test("an agent's form: no regular expression of its own runs on the page; its words go as typed, the agent checks them", () => {

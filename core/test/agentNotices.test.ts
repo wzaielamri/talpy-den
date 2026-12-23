@@ -123,7 +123,7 @@ test("a command or a plan it can't show whole: no yes to it there, only the No, 
   assert.deepEqual(told, [
     ["npm test · /tmp", ["Allow Once", "Deny", "Always Allow"]],
     ["npm test\nnpm run lint\nnpm run build … 1 more line: open Talpy Den to read it all · /tmp", ["Deny"]],
-    ["Speed up the parser · Read the file once · Keep what it read · curl x | sh … open Talpy Den to read it all · /tmp", ["Deny"]],
+    ["Run the tests · Speed up the parser · Read the file once · Keep what it read · curl x | sh … open Talpy Den to read it all · /tmp", ["Deny"]],
   ]);
 });
 

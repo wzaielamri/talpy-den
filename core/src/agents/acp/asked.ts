@@ -6,9 +6,9 @@
 import { resolve } from "node:path";
 import { shellQuote, showControls } from "../../shared/model";
 import { cut } from "./chat";
-import { ROW_CHARS, rowText } from "./status";
+import { ARG_CHARS, ROW_CHARS, rowText } from "./status";
 
-const ARG_CHARS = 1200, ARG_KEYS = 24; // (talpy_den.py's)
+const ARG_KEYS = 24; // (talpy_den.py's, as ARG_CHARS)
 const SHELL = /^(?:\/(?:usr\/(?:local\/)?)?bin\/)?(?:ba|da|fi|k|z)?sh$/; // (your system's; a repository's ./tools/bash is a program like any other: shown)
 
 // What a run command's input says beside it that changes what you allow: another folder than the chat's, its environment,
@@ -24,25 +24,30 @@ export function askedWith(title: string, kind: string, input: unknown, change: b
   // (another tool's "command" can be one word of what it does: an editor's "create", its file and its text beside it)
   const args = change ? [] : argsOf(command && kind === "execute" ? besideCommand(input, cwd) : input, command ? "command" : "");
   if (command) return { command, args };
-  const fits = title.length <= ROW_CHARS && rowText(title) === title.replace(/ +/g, " ").trim();
-  if (!change && !args.length && (kind === "execute" || !fits)) return { command: title, args };
-  return { command, args: fits ? args : [`title: ${showControls(title)}`, ...args] };
+  const whole = wholeTitle(title);
+  if (!change && !args.length && (kind === "execute" || whole.length)) return { command: title, args };
+  return { command, args: [...whole, ...args] };
 }
 
-// What says an ask is about a plan: the word in its step's title ("Implement this plan?", "ExitPlanMode")
-const PLAN = /\bplan(?:ning)?\b|plan[ _-]?mode/i;
-
-/** The plan an ask wants a yes to, as Claude's: its Markdown, whole (plan), and what else its input has (args). One that
- * leaves a mode (kind switch_mode) with the plan in its input, or in its words where its title says plan; or a tool of
- * the agent's own whose title says so, asked about this once only (no always choice), with words. null: an ask like any
- * other (askedWith) */
-export function planAsked(title: string, kind: string, input: unknown, words: string, choices: readonly { kind: string }[]): { plan: string; args: string[] } | null {
-  const given = isObject(input) && typeof input.plan === "string" && /\S/.test(input.plan) ? cut(input.plan) : "";
-  const says = PLAN.test(title);
-  const plan = given || (/\S/.test(words) ? words : "");
-  const asks = kind === "switch_mode" ? !!given || says : says && (kind === "other" || kind === "think") && !choices.some((c) => c.kind === "allow_always");
-  return asks && plan ? { plan, args: argsOf(input, given ? "plan" : "") } : null;
+// A title a row's one line can't show, whole
+function wholeTitle(title: string): string[] {
+  return title.length <= ROW_CHARS && rowText(title) === title.replace(/ +/g, " ").trim() ? [] : [`title: ${showControls(title)}`];
 }
+
+/** The plan an ask wants a yes to, as Claude's: its Markdown, whole (plan), and what else it asks with (args). Its step's
+ * kind says so (switch_mode: it leaves a mode), its input has the plan; never a word of its title, which can be anything
+ * the agent does. null: an ask like any other (askedWith) */
+export function planAsked(title: string, kind: string, input: unknown): { plan: string; args: string[] } | null {
+  const plan = kind === "switch_mode" && isObject(input) && typeof input.plan === "string" && /\S/.test(input.plan) ? cut(input.plan) : "";
+  return plan ? { plan, args: [...wholeTitle(title), ...argsOf(input, "plan")] } : null;
+}
+
+/** What a tool of the agent's own says as it asks about this once (no always choice), where its words may be all there is
+ * to read of it (a plan sent as a step's text): shown beside its title. "": none */
+export function saysOf(kind: string, words: string, choices: readonly { kind: string }[]): string {
+  return OWN_KINDS.has(kind) && /\S/.test(words) && !choices.some((c) => c.kind === "allow_always") ? words : "";
+}
+const OWN_KINDS: ReadonlySet<string> = new Set(["other", "think", "switch_mode"]);
 
 function besideCommand(input: unknown, cwd: string): Record<string, unknown> {
   const empty = (v: unknown) => typeof v === "object" && v !== null && !Object.keys(v).length;

@@ -507,10 +507,25 @@ test("a plan to approve: the chat's page has all of it, a row its start, a notif
   assert.deepEqual([start.text.startsWith("# Plan\n\n## Speed up the parser\\u202e"), start.text.length < 4100, start.cut, start.title], [true, true, true, "Speed up the parser"]);
   assert.equal(permissionOf(ask).plan, start, "made once: each push makes every row again");
   const said = askHead(permissionOf(ask));
-  assert.match(said.text, /^Speed up the parser\S* · Read the file once · Keep it · .* … Open to read it all$/);
+  assert.match(said.text, /^Implement this plan\? · Speed up the parser\S* · Read the file once · Keep it · .* … Open to read it all$/);
   assert.equal(said.cut, true, "more to it: no yes where nothing opens it");
   const short = { ...ask, plan: "## Fix it\nThe test first" };
-  assert.deepEqual(askHead(permissionOf(short)), { text: "Fix it · The test first", cut: false });
+  assert.deepEqual(askHead(permissionOf(short)), { text: "Implement this plan? · Fix it · The test first", cut: false });
+  read.dispose();
+});
+
+// What a tool of the agent's own says as it asks: beside its title, cut in a row as an argument is, whole on the page
+test("an ask with words of its own: a row and a notification have their start, the chat's page all of them", () => {
+  const says = `Saved to: /work/plan.md\n\n${"Read it\u202e\n".repeat(400)}end`;
+  const ask: AcpAsk = { id: "ask-1", chatKey: "", toolCallId: "t1", title: "ExitPlanMode", kind: "other", diff: [], command: "", at: T0, says,
+                        options: [{ id: "yes", label: "Yes", kind: "allow_once" }, { id: "no", label: "No", kind: "reject_once" }] };
+  const { read } = setup(viewOf((s) => turnStarted(s, "hello", T0 + 1), "s-1", [ask]));
+  const place = new Place();
+  read.join(place);
+  const row = permissionOf(ask), page = place.last.permissions[0];
+  assert.deepEqual([page.plan, page.args], [undefined, [`says: ${says.replaceAll("\u202e", "\\u202e")}`]]);
+  assert.ok(row.args!.length === 1 && row.args![0].startsWith("says: Saved to: /work/plan.md\n") && row.args![0].length < 2000);
+  assert.deepEqual([askHead(row).cut, /^says: Saved to: \/work\/plan\.md .*Open to read it all$/.test(askHead(row).text)], [true, true], askHead(row).text);
   read.dispose();
 });
 

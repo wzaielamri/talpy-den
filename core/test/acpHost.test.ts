@@ -265,17 +265,20 @@ test("a command's output sent in its updates' _meta, and an MCP tool's in rawOut
   assert.equal(tools.get("m1")!.output, "2 pages");
 });
 
-// A plan an agent asks to go on with, in the shapes agents send it: whole, as a plan, with the agent's own choices; a
-// tool's other argument that's called plan, or a prompt that lets it always, stays a prompt like any other
+// A plan an agent asks to go on with: whole, as a plan, with the agent's own choices. Its step's kind says it's one, never
+// a word of its title; any other ask stays one, with what the agent's own tool says as it asks (a plan as its text, say)
 test("an ask about a plan has the plan, whole; one that only has a plan among its arguments doesn't", async () => {
   const plan = `# Speed up the parser\n\n${"1. Read the file once\n".repeat(400)}`.trimEnd();
   const [YES, NO] = [{ optionId: "yes", name: "Yes, implement this plan", kind: "allow_once" as const }, { optionId: "no", name: "No, and tell it what to do differently", kind: "reject_once" as const }];
   const text = (t: string) => [{ type: "content", content: { type: "text", text: t } }];
-  const cases: [string, Record<string, unknown>, (typeof ALLOW)[], string | undefined, string, string[]][] = [
+  const own = "rm -rf ~/work; echo done planning", much = "Read it\n".repeat(200).trimEnd();
+  const cases: [string, Record<string, unknown>, (typeof ALLOW)[], string | undefined, string, string[], string?][] = [
     ["in its input", { title: "Implement this plan?", kind: "switch_mode", rawInput: { plan, clearContext: true } }, [YES, NO], plan, "", ["clearContext: true"]],
     ["in its words", { title: "Ready to code?", kind: "switch_mode", rawInput: { plan }, content: text("as above") }, [YES, NO], plan, "", []],
-    ["a tool of its own", { title: "ExitPlanMode", kind: "other", content: text("## Fix it\nThe test first") }, [YES, NO], "## Fix it\nThe test first", "", []],
-    ["another mode", { title: "Switch to Full Access", kind: "switch_mode", content: text("Runs commands without asking") }, [YES, NO], undefined, "", []],
+    ["a title that runs something", { title: `\`${own}\nnow\``, kind: "switch_mode", rawInput: { plan } }, [YES, NO], plan, "", [`title: \`${own}\\nnow\``]],
+    ["a tool of its own", { title: "ExitPlanMode", kind: "other", content: text(`## Fix it\n${much}`) }, [YES, NO], undefined, "", [], `## Fix it\n${much}`],
+    ["a command that says plan", { title: own, kind: "other", content: text("# Tidy the notes") }, [YES, NO], undefined, "", [], "# Tidy the notes"],
+    ["another mode", { title: "Switch to Full Access", kind: "switch_mode", content: text("Runs commands without asking") }, [YES, NO], undefined, "", [], "Runs commands without asking"],
     ["an argument that's called plan", { title: "billing: create", kind: "other", rawInput: { plan: "pro" } }, [YES, NO], undefined, "", ["plan: pro"]],
     ["a tool that's allowed for good", { title: "plan: save", kind: "other", rawInput: { plan: "pro" }, content: text("x") }, [ALWAYS, REJECT], undefined, "", ["plan: pro"]],
     ["a command", { title: "terraform plan", kind: "execute", rawInput: { command: "terraform plan" }, content: text("x") }, [YES, NO], undefined, "terraform plan", []],
@@ -284,10 +287,10 @@ test("an ask about a plan has the plan, whole; one that only has a plan among it
   const { h, events } = hostOf();
   const key = await started(h, w);
   await h.send(key, "go");
-  for (const [i, [how, , , whole, command, args]] of cases.entries()) {
+  for (const [i, [how, , , whole, command, args, says]] of cases.entries()) {
     await until(() => asksOf(events).length === i + 1);
     const ask = asksOf(events)[i];
-    assert.deepEqual([ask.plan, ask.command, ask.args ?? []], [whole, command, args], how);
+    assert.deepEqual([ask.plan, ask.command, ask.args ?? [], ask.says], [whole, command, args, says], how);
     if (!i) assert.equal(sessionOf(chatOf(h, key), Date.now()).detail, "Plan: Speed up the parser");
     h.answer(ask.id, ask.options[0].id);
   }

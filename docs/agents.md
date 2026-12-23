@@ -142,7 +142,7 @@ An agent that gives its earlier messages again when a chat reopens gets their li
 
 **The files a chat changed** are in its **Review** tab, and counted on its row (**±3**; click it for that tab), once each edit is done. They're the changes the agent sends with its steps: a file a command wrote isn't among them. Undo, a commit from the review and comparing in VS Code work for Claude's chats alone, whose files as they were before are kept.
 
-**A plan an agent asks you to approve** (Codex in its Plan mode, say) shows as Claude's does: its start in the chat's row and its notification, all of it in Talpy Chat, with the agent's own choices (*Yes, implement this plan*). A note you add to a No goes to the agent as your next message.
+**A plan an agent asks you to approve** (Codex in its Plan mode, say) shows as Claude's does: its start in the chat's row and its notification, all of it in Talpy Chat, with the agent's own choices (*Yes, implement this plan*). A notification that can't show all of it, down to where its links go, says so and has no yes: **Open** has the rest. What a tool of the agent's own says as it asks, a plan too, is in its prompt as *says*. A note you add to a No goes to the agent as your next message.
 
 **What a chat cost so far**, where its agent says so, is in the tooltip of its context (*Context 31% used*), in Talpy Chat and on its row, and in the row's unfolded box: *This chat cost $0.42 so far, as OpenCode counts it.* It's the agent's own number, in its own currency or unit; Talpy Den doesn't check or convert it. One that says nothing, or 0, has no such line.
 
