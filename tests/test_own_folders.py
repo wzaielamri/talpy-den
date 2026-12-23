@@ -97,7 +97,9 @@ class OwnFolderTests(unittest.TestCase):
         self.assertEqual(Path(kept["file"]).read_bytes(), PNG)
 
     def test_dictation(self):
-        self.planted(dictate.tidy, "dictation")
+        # (not in the cache at all: a recording, and which program records it)
+        self.planted(dictate.tidy, "dictation", real=False)
+        self.assertEqual(dictate.paths("r1")[0].parent, self.home / ".local/state/talpy-den/dictation")
 
     def test_status_line_snapshots(self):
         now = time.time()

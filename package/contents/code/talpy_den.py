@@ -14230,7 +14230,7 @@ def own_root(root):
 # its name, would stop every check.
 STATE_FILES = ("queue.json", "keep.json", "settings.json", "rules.json", "containers.json")
 STATE_LISTS = ("stars.json", "hidden.json")
-LEFT_BEHIND = ("claude.json", "hosts", "packed", "cleanup-noted", "cleanup-ran")
+LEFT_BEHIND = ("claude.json", "hosts", "packed", "cleanup-noted", "cleanup-ran", "dictation")
 STATE_MOVED, STATE_MOVED_LISTS = ".moved", ".moved-lists"  # (once each: the marks that they were)
 ROOT_NOTE = "cache-folder.json"  # (what the cache folder was then: {"link": where the link to it leads, or null})
 _STATE = {}  # (state_dir's answers)
