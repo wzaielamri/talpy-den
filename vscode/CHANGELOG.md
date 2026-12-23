@@ -265,6 +265,8 @@
 - Sending to a chat in a terminal is safer: Talpy Den no longer ends Claude there when the chat can't go on in the
   background (the home folder, a removed folder), reaches a tmux pane that's scrolled back, and never adds your words
   to a command it had typed into the prompt there.
+- Talpy Chat stays at the end of a chat that asks you something: when a message came in at the moment the prompt opened
+  under it, the chat stopped there, its newest lines hidden and *Latest* shown.
 - Talpy Chat sends the box you're in: Ctrl+Enter in a side question, a subagent's box or the commit message sent the
   draft in the reply box. A `/` command sent before the chat's commands are read goes as you typed it, a message waits
   for its picture, and words you type in a subagent's box while the last ones are sent stay.

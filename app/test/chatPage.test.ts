@@ -304,6 +304,33 @@ test("a picture left unfolded near the list's end: Review and back, the list is 
   assert.ok((await fromEnd()) <= 1, `${await fromEnd()} px from the end after a new reply`);
 });
 
+test("a prompt to answer and a new message at the same moment: a list at its end stays there, one you scrolled up stays where you read", skip, async () => {
+  for (const up of [0, 300]) {
+    await show("long=30&idle=1&where=background&theme=dark", 700, 640);
+    await page.evaluate((px) => { const l = document.querySelector(".pane-list")!; l.scrollTop = l.scrollHeight - l.clientHeight - px; }, up);
+    await awhile(150);
+    const was = await page.evaluate(() => document.querySelector(".pane-list")!.scrollTop);
+    // (the message comes as soon as the prompt is drawn under the list, before anything is laid out again)
+    await page.evaluate(() => {
+      const told = (window as unknown as { told: { chat: { chat: object }; conversation: { answer: { items: object[] } } } }).told, c = told.conversation;
+      const say = (data: unknown) => window.dispatchEvent(new MessageEvent("message", { data }));
+      const permission = { tool: "Bash", line: "Bash: git push", command: "git push", file: "", diff: [], request: "r1", key: "k1", answer: "hook", toolUse: null };
+      new MutationObserver((_, drawn) => {
+        if (!document.querySelector(".ask-box")) return;
+        drawn.disconnect();
+        say({ ...c, answer: { ...c.answer, items: [...c.answer.items, { kind: "claude", key: "z1", text: "One more thing before that", at: Date.now() }], stamp: "z" } });
+      }).observe(document.body, { childList: true, subtree: true });
+      say({ type: "chat", chat: { ...told.chat.chat, state: "waiting", stateText: "Needs input", stateShort: "Needs input", atWork: false, permission } });
+    });
+    await page.locator('.pane-list > [data-key="z1"]').waitFor({ timeout: 3000 });
+    await awhile(200);
+    const [end, top] = await page.evaluate(() => { const l = document.querySelector(".pane-list")!; return [Math.round(l.scrollHeight - l.scrollTop - l.clientHeight), l.scrollTop]; });
+    if (up) assert.ok(Math.abs(top - was) < 1, `where you read: ${was}, now ${top}`);
+    else assert.ok(end <= 1, `${end} px from the end`);
+    assert.equal(await page.locator(".pane-below").count(), up ? 1 : 0, "Latest");
+  }
+});
+
 describe("what you attach to your reply", () => {
   type Posted = { type: string; id: string; text?: string; path?: string };
   const reply = () => page.locator("textarea.pane-reply:not(:is(.pane-side, .pane-agent, .commit-box) *)");

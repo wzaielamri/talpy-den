@@ -887,6 +887,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [shown, setShown] = useState(true); // (the tab in front: its working Talpy moves only then)
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  // Whether the list is at its end. One just made shorter (a prompt to answer under it) is measured as tall as it was till
+  // the ResizeObserver below has taken it to its end again: it didn't leave it
+  const listTall = useRef(0);
+  const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - Math.max(el.clientHeight, listTall.current) < 40;
   // Show Earlier: the first item when it was clicked (null: none on its way), and the row to keep in its place on the
   // screen as the answer is drawn (placeIn: the first one in view, its top from the list's)
   const earlierFrom = useRef<string | null>(null);
@@ -1651,7 +1655,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             firstRead.current = { at: a.past ? Infinity : Math.max(...a.items.map((it) => it.at ?? 0)),
                                   last: firstRead.current?.last ?? lastReply(a.items)?.key ?? "" };
           const el = list.current;
-          if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; // (on another tab: as when you left)
+          if (el) follow.current = atEnd(el); // (on another tab: as when you left)
           // (Show Earlier asked: what you read now stays where it is as this answer is drawn, the older part above it;
           // the answer that brings it, a first item other than the one at the click, ends the wait)
           if (earlierFrom.current !== null && el) {
@@ -1964,7 +1968,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // under what you read (no scroll says so: it would be gone to the end with the next step). Left the end: what's there
   // now is what you saw; back at it, nothing is new
   const measure = (el: HTMLElement) => {
-    follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    follow.current = atEnd(el);
     if (follow.current !== !!seenNow.current) return;
     seenNow.current = follow.current ? null : new Set(shownNow.current.map((it) => String(it.key)));
     setSeen(seenNow.current);
@@ -1974,7 +1978,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   useEffect(() => {
     const el = list.current;
     if (!el || typeof ResizeObserver === "undefined") return undefined;
+    listTall.current = el.clientHeight;
     const watch = new ResizeObserver(() => {
+      listTall.current = el.clientHeight;
       if (follow.current) el.scrollTop = el.scrollHeight;
     });
     watch.observe(el);
