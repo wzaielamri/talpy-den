@@ -127,14 +127,15 @@ What follows is about ACP agents' chats; [What only Claude Code's chats have, so
 Claude Code keeps its chats, its backups of the files it changes and its settings in files Talpy Den can read. These need them, so they're there for its chats alone:
 
 - **Chats started anywhere, live:** a chat started in a terminal, in the Claude Code panel or in the background shows while it runs. One started in an ACP agent's own terminal shows in **Recent chats**, where the agent lists its chats. **Open In ▸ Terminal** and **Claude Code Panel** are Claude's too: an ACP agent's chat opens in Talpy Chat.
-- **Changes:** **Undo**, **Undo All**, **Commit These Files…**, **Mark Reviewed** and VS Code's diff editor. The Review tab of any agent's chat lists the files it changed, with their diffs.
-- **In the chat:** bookmarks, side questions (**Explain This** and **Ask from Here**), suggested replies, a subagent's own conversation, workflows, **What Claude made** (its pictures, videos and pages), **Compact Now** and **Continue in a New Chat…**, and Remote Control.
+- **Changes:** the **±3** tag in the list, **Undo**, **Undo All**, **Commit These Files…**, **Mark Reviewed** and VS Code's diff editor. The Review tab of any agent's chat lists the files it changed, with their diffs.
+- **In the chat:** bookmarks, side questions (**Explain This** and **Ask from Here**), suggested replies, the project's files as you type `@`, *Since you last looked*, a subagent's own conversation, workflows, **What Claude made** (its pictures, videos and pages), **Compact Now** and **Continue in a New Chat…**, and Remote Control.
 - **Starting a chat** in a terminal or the Claude Code panel, in the background without a window, or later (when a limit resets, or at a time you pick).
 - **Limits:** going on by itself once a limit resets, and the usage cap. **Continue With…** works after any agent's limit.
 - **Accounts:** several accounts of one agent, with chats shared or moved between them.
 - **Plans and memories:** the list of the plans its chats wrote, and its memories. An ACP agent's plan shows as its chat's task list.
 - **Find a Chat** searches the replies of all of Claude's chats. An ACP agent's chat is found by its name and folder, and by what was said in it while it's open.
 - **The Recap's** tokens, what they'd cost at API prices, commits, changed files and chat recaps.
+- **Around it:** the keyboard answers from anywhere on Plasma, and the [jobs file](how-it-works.md#the-jobs-file) for other programs (such as [Talpy Den Display](https://github.com/wzaielamri/talpy-den-display)), which lists Claude Code's chats alone.
 - **Delete This Chat…** An ACP agent's chat stays in that agent's own history; **Hide** takes it off Talpy Den's list.
 
 ### Continue with another agent

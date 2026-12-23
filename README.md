@@ -50,7 +50,7 @@ Using VS Code? Install [Talpy Den from the Marketplace](https://marketplace.visu
 - **Find it again:** search chats by their words; star, color or hide chats; see everything by project.
 - **Look back:** the **Recap** has your day, week or month with all your agents: time, prompts and what got done. **Permissions** lists what you allowed them, to revoke.
 - **Notifications** when a chat needs you or finishes, answered right there.
-- **On your desk:** [Talpy Den Display](https://github.com/wzaielamri/talpy-den-display), a small touch screen beside your keyboard, shows which chats work, which need you and your plan usage, fed by your PC over USB.
+- **On your desk:** [Talpy Den Display](https://github.com/wzaielamri/talpy-den-display), a small touch screen beside your keyboard, shows which of Claude Code's chats work, which need you and how much of your plan is used, fed by your PC over USB.
 
 <p align="center">
   <img src="docs/screenshots/new-chat.png" alt="New Chat, its agent list open: two Claude accounts, GitHub Copilot, Codex, Gemini CLI, a model server through OpenCode, and Add Agent…" width="410" align="top">

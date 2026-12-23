@@ -12,16 +12,18 @@ model servers.
 - **One list for every agent's chats**, per machine: here, on your SSH hosts
   and in your Docker, Podman or nerdctl containers (also from a Remote-SSH or
   Dev Containers window). The chats that need you come first. Filter them by
-  agent, machine, state or color.
+  agent, machine, state or color. Chats you start in Talpy Den show live,
+  whatever the agent. One started in an agent's own terminal shows live for
+  Claude Code, and in **Recent chats** for the agents that list theirs.
 - **Start any agent the same way**: pick the agent and the machine, then its
   model, effort and permission mode. **Add Agent…** walks you through
   installing and signing in.
 - **Answer without switching**: click a chat for **Talpy Chat** to follow the
   conversation, reply, answer its permission prompts and questions, stop it
   and review what it changed.
-- **Keep working when a limit stops you**: see how much of your Claude and
-  GitHub Copilot plans is used, and use **Continue With…** to go on in a new
-  chat with another agent, with a summary you can edit first.
+- **Keep working when a limit stops you**: **Continue With…** goes on in a new
+  chat with another agent, with a summary you can edit first. How much of your
+  plan is used, and when it resets, shows for Claude and GitHub Copilot.
 - **Find it again**: Find a Chat, recent and starred chats, and everything by
   project on the Projects tab.
 - **Recap and Permissions**: your day, week or month with all your agents, and
@@ -29,14 +31,15 @@ model servers.
 - **Notifications** when a chat needs you or finishes, and one key
   (Ctrl+Alt+Shift+C) for the chat that needs you.
 - **On your desk**: [Talpy Den Display](https://github.com/wzaielamri/talpy-den-display),
-  a small touch screen beside your keyboard, shows which chats work, which
-  need you and your plan usage, fed by your Linux PC over USB.
+  a small touch screen beside your keyboard, shows which of Claude Code's chats
+  work, which need you and how much of your plan is used, fed by your Linux PC
+  over USB.
 
-Some things work only with Claude Code, whose files Talpy Den can read: chats
-started in a terminal show live, a chat can go on by itself after a limit, or
-move to another account. [What works with which
-agent](https://github.com/wzaielamri/talpy-den#what-works-with-which-agent)
-has the list.
+Claude Code writes its chats to files Talpy Den can read, so a few things work
+with it alone so far: a chat can go on by itself after a limit or move to
+another account, and the changes it made can be undone or committed.
+[What works with which agent](https://github.com/wzaielamri/talpy-den#what-works-with-which-agent)
+says more.
 
 <!-- Screenshots show demo data only (Talpy Den: Toggle Demo Data (for Screenshots), or dev/harness.html), never real chats. -->
 <p>
@@ -59,9 +62,9 @@ by itself, so install a newer release the same way.
 
 **Needs** Linux (not Windows yet), VS Code 1.90 or newer, Python 3.7+ and at
 least one coding agent; for Claude's plan usage bars, `jq` and a small
-status-line snippet (**Talpy Den: Set Up Plan Usage Bars…** adds it). An SSH
-host needs key-based login (or **Log In…** where it wants a password) and
-`python3`; nothing is installed there.
+status-line snippet (**Talpy Den: Set Up Claude's Plan Usage Bars…** adds it).
+An SSH host needs key-based login (or **Log In…** where it wants a password)
+and `python3`; nothing is installed there.
 
 ## Everything else
 
@@ -71,9 +74,9 @@ troubleshooting are in the
 for VS Code in [In VS Code](https://github.com/wzaielamri/talpy-den/blob/main/docs/vscode.md).
 Talpy Den is a desktop app for Linux too.
 
-Not affiliated with Anthropic or any other agent's maker. Claude and Claude
-Code are Anthropic's, Codex OpenAI's, Gemini Google's, GitHub Copilot
-GitHub's, goose LF Projects', Kimi Code Moonshot AI's, Mistral Vibe Mistral
-AI's, OpenCode Anomaly's, pi Earendil's and Qwen Code Alibaba's.
+An independent project: not affiliated with or endorsed by any agent's maker.
+Claude and Claude Code are Anthropic's, Codex OpenAI's, Gemini Google's, GitHub
+Copilot GitHub's, goose LF Projects', Kimi Code Moonshot AI's, Mistral Vibe
+Mistral AI's, OpenCode Anomaly's, pi Earendil's and Qwen Code Alibaba's.
 Made by [Wadhah Zai El Amri](https://wzaielamri.github.io/).
 [MIT](LICENSE) © 2026 Wadhah Zai El Amri
