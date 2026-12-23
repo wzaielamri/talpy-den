@@ -28,6 +28,7 @@ const TEMPLATES = path.join(APP, "node_modules", "app-builder-lib", "templates",
 const SOCKET = "talpy-den-core.socket";
 const SERVICE = "talpy-den-core.service";
 const DEB = process.env.TALPY_DEN_DEB ? path.resolve(process.env.TALPY_DEN_DEB) : undefined;
+const VSCODE_ONLY = " Also in Remote-SSH windows."; // (VS Code's description ends with it; the app has no such windows)
 const NO_DEB = "TALPY_DEN_DEB names no built deb (npm run deb, then TALPY_DEN_DEB=release/talpy-den_<version>_amd64.deb npm test)";
 
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-deb-")));
@@ -416,7 +417,7 @@ test("its desktop entry and its AppArmor profile", { skip: DEB ? false : NO_DEB 
   const desktop = entry(read(path.join(payload(DEB!), "usr/share/applications", `${APP_ID}.desktop`)));
   const vscode = JSON.parse(read(path.join(ROOT, "vscode", "package.json")));
   assert.equal(desktop.get("Name"), "Talpy Den");
-  assert.equal(desktop.get("Comment"), vscode.description);
+  assert.equal(`${desktop.get("Comment")}${VSCODE_ONLY}`, vscode.description);
   assert.equal(desktop.get("StartupWMClass"), APP_ID);
   assert.equal(desktop.get("Icon"), entry(autostartEntry("/opt/talpy-den/talpy-den")).get("Icon"));
   assert.equal(path.basename(desktop.get("Exec")?.split(" ")[0] ?? ""), EXECUTABLE);
