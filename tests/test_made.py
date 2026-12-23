@@ -526,6 +526,17 @@ class ShowMadeTests(MadeFixture):
         with mock.patch("remote.host_answer", return_value=dict(answer)):   # (VS Code's: the bytes)
             self.assertEqual(self.cli("--made", SID, "--path", "/srv/app/shot.png", "--host", "devbox")["data"], answer["data"])
 
+    def test_a_hosts_answer_never_names_a_file_here(self):
+        # (Save As… would copy it, Open would open it)
+        key = self.folder / "secret.key"
+        write(key, "SECRET")
+        for said in ({}, {"mime": "image/png"}, {"mime": "image/x", "data": ""}, {"mime": ["image/png"], "data": ""},
+                     {"mime": "image/png", "data": 5}, {"type": "plan", "text": "x"}):
+            for more in ((), ("--step", "r1")):
+                with mock.patch("remote.host_answer", return_value={"ok": True, "message": "", "file": str(key), **said}):
+                    got = self.cli("--made", SID, "--path", "/srv/app/shot.png", "--host", "devbox", "--as-file", *more)
+                self.assertEqual(got, {"ok": False, "message": "The picture didn't come whole"})
+
 
     def test_a_pdf_comes_as_its_bytes(self):
         paper, fake, other, key = (self.folder / n for n in ("paper.pdf", "fake.pdf", "link.pdf", "secret.key"))

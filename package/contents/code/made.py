@@ -752,12 +752,15 @@ def keep_copy(folder, key, answer):
     (td.images_dir: the pictures there go after IMAGES_KEEP_DAYS), yours alone; the answer
     with "file" (its path here) in place of "data"."""
     import hashlib
-    ext = dict(PICTURE_MIMES, **{"image/svg+xml": ".svg"}).get(answer.get("mime"))
-    if not answer.get("ok") or ext is None or not isinstance(answer.get("data"), str):
+    if not answer.get("ok"):
         return answer
+    mime = answer.get("mime")
+    ext = dict(PICTURE_MIMES, **{"image/svg+xml": ".svg"}).get(mime) if isinstance(mime, str) else None
     try:
-        data = base64.b64decode(answer["data"], validate=True)
-    except ValueError:
+        data = base64.b64decode(answer.get("data"), validate=True) if ext else None
+    except (TypeError, ValueError):
+        data = None
+    if data is None:   # (never the answer as it is: a "file" of the host's own would be one of this computer's)
         return {"ok": False, "message": "The picture didn't come whole"}
     target = os.path.join(folder, "made-" + hashlib.sha256(key.encode("utf-8", "replace")).hexdigest()[:24] + ext)
     try:

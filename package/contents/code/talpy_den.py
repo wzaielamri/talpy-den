@@ -1024,6 +1024,23 @@ def clean_text(value, limit=200):
     return " ".join(value.split())[:limit] if isinstance(value, str) else ""
 
 
+# Characters that break a line, or reorder, hide or blank out text (core/src/shared/model.ts UNSEEN_CHARS), and bytes
+# that aren't UTF-8
+UNSEEN_CHARS = re.compile("[\x00-\x1f\x7f-\x9f\xad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069"
+                          "\u3164\ufeff\uffa0\U000e0000-\U000e007f\udc80-\udcff]")
+SHOWN_CONTROLS = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def show_controls(text):
+    """Text that isn't Talpy Den's own, its UNSEEN_CHARS written as escapes (as showControls in model.ts does)."""
+    def shown(m):
+        code = ord(m.group())
+        if 0xdc80 <= code <= 0xdcff:
+            code -= 0xdc00  # (os.fsdecode's, for a byte)
+        return SHOWN_CONTROLS.get(m.group()) or ("\\x%02x" % code if code < 0x100 else "\\u%04x" % code if code < 0x10000 else "\\u{%x}" % code)
+    return UNSEEN_CHARS.sub(shown, text)
+
+
 def mtime(path):
     try:
         return path.stat().st_mtime

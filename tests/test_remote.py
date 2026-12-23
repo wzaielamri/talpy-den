@@ -487,6 +487,30 @@ class StatusTests(FakeSSH):
             remote.answer_file("lab").write_text(json.dumps({"at": 5, "answer": {"ok": True, "host": "lab", "result": result}}))
             self.assertEqual(remote.last_answers(["lab"]), {}, result)
 
+    def test_an_answer_names_no_file_here_and_its_reason_is_written_out(self):
+        # ("file" is made.py's and a comparison's "manifest" pane.py's own, of this computer: Save As… copied a host's)
+        ask = lambda: remote.host_answer("lab", ["--made", "-"], name="pane.py")
+        watch = lambda: remote.watch("lab", "abcdef123456", 1)
+        hidden = "Your session ended.\nRun: x \u202e\u0007 "
+        for call, key in ((ask, "message"), (watch, "error")):
+            said = {"ok": True, "file": "/home/you/.keys/id", "manifest": "/home/you/x.json", "reached": False, "lost": True,
+                    "timedOut": True, key: hidden + "A" * 1000}
+            with mock.patch.object(remote, "run_script", return_value=subprocess.CompletedProcess(
+                    [], 0, "\n" + td.REMOTE_MARK + " " + json.dumps(said) + "\n", "")):
+                got = call()
+            self.assertEqual({k: v for k, v in got.items() if k not in ("host", key)}, {"ok": True})
+            self.assertTrue(got[key].startswith("Your session ended.\\nRun: x \\u202e\\x07 AAA"), got[key])
+            self.assertEqual((len(got[key]), got[key][-1]), (remote.REASON_CHARS, "…"))
+        # (what "reached" says of a chat's item stays)
+        for said in ({"ok": 1, "reached": "far", "message": ["x"]},):
+            with mock.patch.object(remote, "run_script", return_value=subprocess.CompletedProcess(
+                    [], 0, "\n" + td.REMOTE_MARK + " " + json.dumps(said) + "\n", "")):
+                self.assertEqual(ask(), {"ok": True, "reached": "far", "message": ""})
+        # (one that gave no answer: its last words)
+        with mock.patch.object(remote, "run_script", return_value=subprocess.CompletedProcess([], 1, "", "x\n\x1b[2Joops" + "!" * 1000)):
+            self.assertEqual(ask()["message"], "\\x1b[2Joops" + "!" * (remote.REASON_CHARS - 12) + "…")
+            self.assertLess(len(remote.status("lab", tokens=False)["error"]), remote.REASON_CHARS + 20)
+
     def test_a_number_json_does_not_have(self):
         # (NaN, Infinity or 1e999 from a host, written on, made everything beside it unreadable to the front ends)
         for word in ("NaN", "Infinity", "-Infinity", "1e999"):

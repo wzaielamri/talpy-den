@@ -28,8 +28,12 @@ export class VsCodeEditor implements EditorPort {
 
   // (rendered in Talpy Den's tab, not VS Code's Markdown preview, which loads the web pictures it names; its
   // Open as text edits the file)
-  showDoc(path: string, options?: { onWindowHost?: boolean }): Promise<string> {
-    return showDoc(fileUri(path, options), this.settings);
+  async showDoc(path: string, options?: { onWindowHost?: boolean }): Promise<string> {
+    try {
+      return await showDoc(fileUri(path, options), this.settings);
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
+    }
   }
 
   // (unsaved: VS Code makes the file, and its folder, as you save it)
@@ -76,8 +80,11 @@ export class VsCodeEditor implements EditorPort {
   }
 }
 
-// A file of the window's host as the window names it (vscode-remote), when it's connected to one; else, and
-// for this computer's, file: (in a Remote-SSH window too: this extension runs on this computer)
+// A file of the window's host as the window names it (vscode-remote); this computer's, file: (in a Remote-SSH window
+// too: this extension runs on this computer). A host's path is never opened as one of this computer
 function fileUri(path: string, options?: { onWindowHost?: boolean }): vscode.Uri {
-  return (options?.onWindowHost && windowHostFile(vscode, path)) || vscode.Uri.file(path);
+  if (!options?.onWindowHost) return vscode.Uri.file(path);
+  const there = windowHostFile(vscode, path);
+  if (!there) throw new Error("open a folder of that host in this window first");
+  return there;
 }

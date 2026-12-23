@@ -696,11 +696,12 @@ test("Open and Save as on a picture: this computer's file, else its copy here; s
     ({ kind: "made", key, of: key.split("/made/")[0], at: NOW, text: path.basename(file),
        made: { type: "picture", name: path.basename(file), size: 4, path: file, ...(step ? { step } : {}) } }) as PaneItem;
   const asked: string[][] = [];
-  const shot = path.join(home, "plot.png"), kept = path.join(home, "kept.png"), gone = path.join(home, "gone.png");
+  const shot = path.join(home, "plot.png"), kept = path.join(home, ".cache", "talpy-den", "images", "made-1.png"), gone = path.join(home, "gone.png");
   const copyHere = (args: string[]) => (asked.push(args), { ok: true, type: "picture", mime: "image/png", file: kept, size: 13 });
   const opened = (world: ReturnType<typeof setup>, ref: Partial<ChatRef>) => {
     world.fake.environment.variables.HOME = home;
     delete world.fake.environment.variables.XDG_CONFIG_HOME;
+    delete world.fake.environment.variables.XDG_CACHE_HOME;
     world.panes.open({ profileDir: ".claude", name: "x", ...ref } as ChatRef);
     const surface = world.surfaces.opened[0];
     surface.say({ type: "ready" });
@@ -711,6 +712,7 @@ test("Open and Save as on a picture: this computer's file, else its copy here; s
     fs.writeFileSync(path.join(home, ".config", "user-dirs.dirs"), 'XDG_DESKTOP_DIR="$HOME/Desktop"\nXDG_DOWNLOAD_DIR="$HOME/Fetched"\n');
     fs.mkdirSync(path.join(home, "Fetched"));
     fs.writeFileSync(shot, "here");
+    fs.mkdirSync(path.dirname(kept), { recursive: true });
     fs.writeFileSync(kept, "from the host");
     // This computer's chat
     const here = setup([made("w1/made/0", shot), made("r1/made/0", gone, "r1")], copyHere);
@@ -756,6 +758,24 @@ test("Open and Save as on a picture: this computer's file, else its copy here; s
       assert.equal(fs.readFileSync(path.join(home, "Fetched", "curve.png"), "utf8"), "from the host");
     } finally {
       lab.panes.dispose();
+    }
+    // (an answer that names another file of this computer: never opened, nor copied)
+    const other = path.join(home, "id_ed25519"), beside = path.join(path.dirname(kept), "..", "x.png");
+    for (const file of [other, beside]) fs.writeFileSync(file, "secret");
+    for (const file of [other, beside, "/etc/passwd"]) {
+      const bad = setup([made("p1/made/0", "/srv/run/curve.png")], () => ({ ok: true, file }));
+      bad.fake.answer.saveTo = (o) => path.join(path.dirname(o.defaultPath), "stolen.png");
+      try {
+        const surface = opened(bad, { key: "lab|h-1", chatId: "h-1", sessionId: "h-1", host: "lab" });
+        await tick();
+        surface.say({ type: "openMade", path: "/srv/run/curve.png" });
+        surface.say({ type: "saveMade", path: "/srv/run/curve.png" });
+        await until(() => surface.of("result").length === 2, 3000);
+        assert.deepEqual([bad.fake.recorded.files, bad.fake.recorded.saves, fs.existsSync(path.join(home, "Fetched", "stolen.png"))], [[], [], false], file);
+        assert.deepEqual(surface.of("result").map((r) => r.message).sort(), ["Couldn't open it: it couldn't be read", "Couldn't save it: it couldn't be read"]);
+      } finally {
+        bad.panes.dispose();
+      }
     }
     // (too big to bring here: why, under the box, and no dialog)
     const big = setup([made("p1/made/0", "/srv/run/huge.png")], () => ({ ok: false, big: true, message: "It's too big to show here (a file of 40 MB)" }));

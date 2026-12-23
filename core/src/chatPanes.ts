@@ -1143,6 +1143,9 @@ function inPictures(file: string, env: Readonly<NodeJS.ProcessEnv>): boolean {
 export function videosDir(env: Readonly<NodeJS.ProcessEnv>): string {
   return path.join(xdgDir(env, "XDG_STATE_HOME", path.join(".local", "state")), "talpy-den", "videos");
 }
+function inVideos(file: string, env: Readonly<NodeJS.ProcessEnv>): boolean {
+  return MADE_VIDEO.test(file) && path.resolve(file).startsWith(videosDir(env) + path.sep);
+}
 // (how long a chat that changed files rests before its review is compared ahead: Pane.reviewAhead)
 const REVIEW_AHEAD_MS = 1500;
 // (how long a chat started here is Starting… while no check lists it: a host that doesn't answer)
@@ -1781,7 +1784,7 @@ class Pane implements Disposable, ReadPlace {
           : `It may have started ${this.host ? hostWhere(this.host) : "on this computer"}: look for it in the list (sending again here won't start another)`;
         this.owner.refresh(this.host);
       }
-      if (this.disposed || !r.ok || typeof r.chat !== "string") return { ok: false, message: String(r.message ?? "It didn't start") };
+      if (this.disposed || !r.ok || typeof r.chat !== "string") return { ok: false, message: String(r.message || "It didn't start") };
       const from = this.chatId;
       this.fresh = null;
       this.startedAt = Date.now();
@@ -1830,7 +1833,9 @@ class Pane implements Disposable, ReadPlace {
     if (!this.host && (!step || (await fs.promises.stat(file).catch(() => null))?.isFile())) return { file };
     if (!MADE_PICTURE.test(file) && !MADE_VIDEO.test(file)) return { message: `it's ${hostWhere(this.host)}` };
     const r = await this.owner.ext.backend.pane(this.madeArgs(file, ...(step ? ["--step", step] : []), "--as-file"), !this.host ? 20000 : MADE_VIDEO.test(file) ? VIDEO_BRING_MS : 60000);
-    if (r.ok && typeof r.file === "string") return { file: r.file };
+    // (a copy pane.py made here, in one of its two folders: never a path an SSH host or a container may have put in)
+    if (r.ok && typeof r.file === "string" && (inPictures(r.file, this.env) || inVideos(r.file, this.env))) return { file: r.file };
+    if (r.ok) return { message: "it couldn't be read" };
     const why = String(r.message ?? "it couldn't be read");
     return { message: why.charAt(0).toLowerCase() + why.slice(1) };
   }
@@ -2366,7 +2371,7 @@ class Pane implements Disposable, ReadPlace {
         const video = MADE_VIDEO.test(m.path);
         const r = await backend.pane(this.madeArgs(m.path, ...(step ? ["--step", step] : []), ...(video ? ["--as-file"] : [])), video ? VIDEO_BRING_MS : this.host ? 60000 : 20000);
         if (video && r.ok) {
-          const there = typeof r.file === "string" && path.resolve(r.file).startsWith(videosDir(this.env) + path.sep);
+          const there = typeof r.file === "string" && inVideos(r.file, this.env);
           this.post(there ? { type: "made", id: m.id, ok: true, src: this.surface.resourceUri(path.resolve(r.file)), ...(r.sound ? { sound: true } : {}) }
             : { type: "made", id: m.id, ok: false, message: "It couldn't be read" });
           break;

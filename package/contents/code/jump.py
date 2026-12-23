@@ -1644,24 +1644,12 @@ def pick_files(home, start):
     return True, "", {"paths": paths}
 
 
-# Characters that break a line, or reorder, hide or blank out text (core/src/shared/model.ts UNSEEN_CHARS), and bytes
-# that aren't UTF-8
-UNSEEN_CHARS = re.compile("[\x00-\x1f\x7f-\x9f\xad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069"
-                          "\u3164\ufeff\uffa0\U000e0000-\U000e007f\udc80-\udcff]")
-SHOWN_CONTROLS = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
-
-
 def shown_name(folder, home):
-    """A folder's path for a question to answer, its UNSEEN_CHARS written as
-    escapes (as showControls in model.ts does): a name may hold line breaks,
-    and one you downloaded could say the question's answer itself, and push
-    the rest of it out of sight."""
-    def shown(m):
-        code = ord(m.group())
-        if 0xdc80 <= code <= 0xdcff:
-            code -= 0xdc00  # (os.fsdecode's, for a byte)
-        return SHOWN_CONTROLS.get(m.group()) or ("\\x%02x" % code if code < 0x100 else "\\u%04x" % code if code < 0x10000 else "\\u{%x}" % code)
-    return UNSEEN_CHARS.sub(shown, td.short_folder(folder, home))
+    """A folder's path for a question to answer, what breaks, reorders or
+    hides text written as escapes (td.show_controls): a name may hold line
+    breaks, and one you downloaded could say the question's answer itself, and
+    push the rest of it out of sight."""
+    return td.show_controls(td.short_folder(folder, home))
 
 
 def trust_question(place, folder, home):

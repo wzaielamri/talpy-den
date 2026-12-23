@@ -289,6 +289,29 @@ def answer_after_mark(stdout):
     return answer if isinstance(answer, dict) else None
 
 
+# What a host or a container gives as its reason, at most: its scripts' own longest (claude isn't found there, and how to
+# install it) fit
+REASON_CHARS = 400
+
+
+def reason(said):
+    """What a host or a container gives as its reason, as a line shown here: what breaks, reorders or hides text
+    written out (td.show_controls), REASON_CHARS of it at most; "" for what isn't text."""
+    said = td.show_controls(said.strip()[:REASON_CHARS + 1]) if isinstance(said, str) else ""
+    return said if len(said) <= REASON_CHARS else said[:REASON_CHARS - 1] + "…"
+
+
+# What only this computer says of an answer: a file of its own (made.keep_copy, pane.compared_there: a front end opens
+# or copies it), and whether the host was reached at all
+SAID_HERE = ("file", "manifest", "lost", "timedOut")
+
+
+def said_there(answer):
+    """The answer a host or a container gave, its reasons as reason() has them, nothing in it that only this computer says."""
+    return {k: reason(v) if k in ("message", "error") else v for k, v in answer.items()
+            if k not in SAID_HERE and not (k == "reached" and v is False)}
+
+
 def ssh(host, command, stdin=None, timeout=RUN_TIMEOUT, binary=False):
     """Run command on host, an SSH host or a container (run_on): the CompletedProcess."""
     return run_on(host, command, stdin, timeout, binary)
@@ -852,7 +875,7 @@ def container_problem(p, code, stderr):
     if code == 127 or "python3: not found" in low or "python3: command not found" in low:
         return f"python3 isn't installed in {p.label}; Talpy Den needs it there.", ""
     if "unable to find user" in low:
-        return f"{p.label}: {last_line(stderr)}", ""
+        return f"{p.label}: {reason(last_line(stderr))}", ""
     return None, ""
 
 
@@ -1630,7 +1653,7 @@ def host_containers(host, days=td.CONTAINER_DAYS, picked=()):
     found = [host_container(dict(c, id=c["id"] + "@" + host), host) for c in listed
              if isinstance(c, dict) and isinstance(c.get("id"), str)]
     out = {"containers": [c for c in found if c],
-           "notes": [n for n in answer.get("notes") or [] if isinstance(n, dict)],
+           "notes": [dict(n, message=reason(n.get("message"))) for n in answer.get("notes") or [] if isinstance(n, dict)],
            "at": int(time.time() * 1000)}
     remember_users(out["containers"])
 
@@ -1682,7 +1705,7 @@ def hosts_and_containers(days=td.CONTAINER_DAYS, picked=(), containers=True):
 def explain(host, code, stderr):
     """A sentence for why talking to host (or working in a container) failed."""
     text = stderr.strip()
-    last = text.splitlines()[-1] if text else ""
+    last = reason(text.splitlines()[-1]) if text else ""
     low = text.lower()
     p = place(host)
     if p.container:
@@ -1847,7 +1870,7 @@ def host_status(host, done_hours=None, recent=None, tokens=True, usage_refresh=N
     if result is None or result.get("ok") and not readable(result):
         return {"ok": False, "host": host, "error": f"{p.label} sent an answer Talpy Den can't read.", "elapsedMs": elapsed}
     if not result.get("ok"):
-        return {"ok": False, "host": host, "error": f"{p.label}: {result.get('error') or 'status failed'}", "elapsedMs": elapsed}
+        return {"ok": False, "host": host, "error": f"{p.label}: {reason(result.get('error')) or 'status failed'}", "elapsedMs": elapsed}
     if result.pop("cleanupNoted", False):
         cleanup_noted(host, note)
     out = {"ok": True, "host": host, "result": chats_with_ids(result), "elapsedMs": elapsed,
@@ -1978,8 +2001,8 @@ def outcome(host, r):
         p = place(host)
         if r.returncode == 255 or (p.container and container_problem(p, r.returncode, r.stderr)[0]):
             return False, explain(host, r.returncode, r.stderr)
-        return False, last_line(r.stderr) or last_line(r.stdout) or f"exit {r.returncode}"
-    return True, last_line(r.stdout) or "Done"
+        return False, reason(last_line(r.stderr) or last_line(r.stdout)) or f"exit {r.returncode}"
+    return True, reason(last_line(r.stdout)) or "Done"
 
 
 def run(host, command, stdin=None):
@@ -2021,7 +2044,7 @@ def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT):
         return {"ok": False, "reached": False, "message": cant_run(p, exc)}
     answer = answer_after_mark(r.stdout)
     if answer is not None:
-        return {**answer, "ok": bool(answer.get("ok")), "message": answer.get("message") or ""}
+        return {"message": "", **said_there(answer), "ok": bool(answer.get("ok"))}
     ok, message = outcome(host, r)
     if ok:  # it ran, but didn't answer as the script does
         return {"ok": False, "message": f"{p.label} sent an answer Talpy Den can't read."}
@@ -2195,7 +2218,7 @@ def watch(host, name, timeout=WATCH_S, chats=()):
                 pass   # (then the next run tells it again: one read more)
         if chats:
             answer["wrote"] = [c for c in answer.get("wrote") or [] if c in chats]
-        return {**answer, "ok": bool(answer.get("ok")), "host": host}
+        return {**said_there(answer), "ok": bool(answer.get("ok")), "host": host}
     unreached = r.returncode == 255 or (p.container and container_problem(p, r.returncode, r.stderr)[0])
     return {"ok": False, "host": host, "error": explain(host, r.returncode, r.stderr), **({"reached": False} if unreached else {})}
 

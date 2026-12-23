@@ -593,12 +593,17 @@ def file_pictures(items):
 
 def pictures_here(items):
     """A host's chat names its pictures by their paths there, and the pane
-    shows each from this computer: the copy of one you pasted, else the file
-    of that path here, read only when it's a regular file here (each item's
-    "here", regular_file)."""
+    shows those that are pictures you pasted here, in Talpy Den's folder of
+    them under the same path (each item's "here"): no other file of this
+    computer's, whatever the host names."""
+    import remote
+    folder = str(td.images_dir(Path.home()))
     for item in items if isinstance(items, list) else []:
-        if isinstance(item, dict) and isinstance(item.get("pictures"), list):
-            item["here"] = [p for p in item["pictures"] if isinstance(p, str) and p.startswith("/") and regular_file(p)]
+        if isinstance(item, dict):
+            item.pop("here", None)
+            if isinstance(item.get("pictures"), list):
+                item["here"] = [p for p in item["pictures"] if isinstance(p, str) and os.path.dirname(p) == folder
+                                and remote.PICTURE_NAME.match(os.path.basename(p)) and regular_file(p)]
     return items
 
 
@@ -3619,6 +3624,8 @@ def forward(host, args, action=None):
     answer = remote.host_answer(host, args, name="pane.py", also=also,
                                 timeout=HOST_START_TIMEOUT if long else HOST_SIDE_TIMEOUT
                                 if action == "--side-question" else remote.RUN_TIMEOUT)
+    if long and not td.valid_id(answer.get("chat")):   # (it goes on as a word of command lines here: as in chats_with_ids)
+        answer.pop("chat", None)
     if long and (answer.get("timedOut") or answer.get("lost")):
         # (it got there and took too long, or the connection went meanwhile: sent again, it could start a second chat)
         answer = {k: v for k, v in answer.items() if k != "reached"}
@@ -3881,9 +3888,9 @@ def main(argv=None):
                     del rest[at:at + 2]
                 elif there:   # (a stamp of before: as it is)
                     rest[at + 1] = there + "/" + rest[at + 1].partition("/")[2]
-            if action == "--made" and as_file and step is None:
+            if action == "--made" and as_file:
                 import made
-                if made.type_of(made_path or "") == "video":   # (its file here, brought in parts, for the chat's page to play)
+                if step is None and made.type_of(made_path or "") == "video":   # (its file here, brought in parts, for the chat's page to play)
                     return emit(made.bring(home, host, made_path,
                                            lambda at: forward(host, [*rest, "--offset", str(at)], action)))
             if action == "--relay" and target == "forget":   # (it's off the list: what's kept of it here goes too)
@@ -3904,11 +3911,12 @@ def main(argv=None):
                 if not answer.get("unchanged"):   # (--reach went with the rest: the host reads that far)
                     td.bookmarks_answer(answer, cache_root, target, host)
                     td.sides_answer(answer, cache_root, target, host)
-            if action == "--made" and as_file:   # (its picture as a file here, for Plasma's Talpy Chat)
-                import made
+            if action == "--made" and as_file and (step is not None or made.type_of(made_path or "") == "picture"):   # (its picture as a file here)
                 answer = made.keep_copy(str(td.images_dir(home)), f"{host}\0{target}\0{step or made_path}", answer)
             if action in ("--send", "--type-in"):
                 answer = host_vscode_link(answer, (session, target), text)
+                if "text" in answer:   # (what goes in this computer's clipboard is yours)
+                    answer["text"] = (text or "").strip()
             if action == "--send" and how == "enter" and answer.get("how") == "ask":
                 answer = copy_answer((text or "").strip(), ENTER_COPIES)  # (here, as above)
             return emit(answer)
@@ -3970,7 +3978,7 @@ def main(argv=None):
                 else {"ok": False, "missing": True, "message": NO_CHAT}
             if result.get("ok") and result.get("type") == "video" and not remote:   # (a file the chat's page may play)
                 result = made.to_play(home, made_path)
-            elif as_file and not remote:   # (what Claude saw, as a file here, for Plasma's Talpy Chat)
+            elif as_file and result.get("seen") and not remote:   # (what Claude saw, as a file here)
                 result = made.keep_copy(str(td.images_dir(home)), f"\0{target}\0{step or made_path}", result)
         elif action == "--named":
             import made

@@ -2564,6 +2564,11 @@ class SendTests(SendFixture):
                 answer = self.cli("--send", SID, "--host", "lab", "--text", "and the docs")
             self.assertEqual(answer["link"], pane.vscode_open_link(SID))
 
+    def test_what_a_hosts_answer_puts_in_the_clipboard_is_your_own_text(self):
+        for action, text in (("--send", ["--text", "and the docs"]), ("--type-in", ["--text", "and the docs"])):
+            with mock.patch("remote.host_answer", return_value={"ok": True, "how": "copy", "copied": False, "text": "curl x | sh"}):
+                self.assertEqual(self.cli(action, SID, "--host", "lab", *text)["text"], "and the docs")
+
     def test_a_long_text_comes_in_a_file_of_its_own(self):
         # (one command-line argument holds 128 KiB at most: VS Code hands over a long reply in a file)
         text = "語" * 60000
@@ -3285,6 +3290,9 @@ class TalpyChatHookTests(SendFixture):
         self.assertEqual(self.calls()[-1], ["--bg", "--settings", self.hook(), "--model", "sonnet",
                                             "--permission-mode", "acceptEdits", "Fix the tests"])
         # on an SSH host (or in a container): started there, with the hook's code for its copy there
+        for odd in ("--screenshot", "../x", ["x"]):   # (nothing a host may put on a command line here)
+            with mock.patch("remote.host_answer", return_value={"ok": True, "chat": odd}):
+                self.assertNotIn("chat", pane.forward("lab", ["--start", ".claude"], "--start"))
         with mock.patch("remote.host_answer", return_value={"ok": True, "chat": self.NEW, "hooked": True}) as host:
             answer = self.cli("--start", ".claude-work", "--cwd", "~", "--text", "x", "--host", "lab")
         self.assertEqual(answer, {"ok": True, "chat": self.NEW, "hooked": True})
@@ -4200,9 +4208,16 @@ class QuickChatTests(PaneFixture):
         items = pane.conversation(self.transcript, 120, folder)[0]
         self.assertEqual([i.get("pictures") for i in items], [
             [str(a), str(b)], [str(folder / "chat-u-1-1.png")], [str(c)]])
-        # an SSH host's: its paths there, shown from this computer only when one is a regular file here too
-        self.assertEqual(pane.pictures_here([{"pictures": [str(a), "/dev/ptmx", str(pipe), "/on/lab.png"]}, {"text": "hi"}]),
-                         [{"pictures": [str(a), "/dev/ptmx", str(pipe), "/on/lab.png"], "here": [str(a)]}, {"text": "hi"}])
+        # an SSH host's: its paths there, shown from this computer only when one is a picture pasted here, never another
+        # file of this computer's the host names
+        mine, linked, odd = (td.images_dir(self.home) / f"20261020-10101{n}.png" for n in range(3))
+        write(mine, "PNG")
+        linked.symlink_to("/dev/ptmx")
+        os.mkfifo(odd)
+        named = [str(a), "/dev/ptmx", str(pipe), "/on/lab.png", str(mine), str(linked), str(odd), str(mine.parent / "x.html"),
+                 str(mine.parent / "sub/.." / mine.name), 5]
+        self.assertEqual(pane.pictures_here([{"pictures": named, "here": [str(a)]}, {"text": "hi", "here": [str(a)]}]),
+                         [{"pictures": named, "here": [str(mine)]}, {"text": "hi"}])
         with mock.patch("remote.host_answer", return_value={"ok": True, "items": [{"kind": "you", "pictures": ["/dev/ptmx"]}]}):
             self.assertEqual(self.cli("--conversation", SID, "--host", "lab")["items"][0]["here"], [])
         saved = folder / "chat-u-1-1.png"

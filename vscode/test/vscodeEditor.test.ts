@@ -83,14 +83,15 @@ test("a file of the window's host opens as the window names it, in the doc tab o
     // (this computer's: file:, in a Remote-SSH window too)
     assert.equal(await editor.showDoc(file), "");
     await editor.editFile(file);
-    // (a window with no remote: file:)
+    // (the host's, in a window that has nothing of it open: refused, never the file of that path here)
     stub.env.remoteName = undefined;
     stub.setWorkspaceFolders(undefined);
-    await editor.editFile(file, { onWindowHost: true });
+    assert.match(await editor.showDoc(file, { onWindowHost: true }), /folder of that host/);
+    await assert.rejects(editor.editFile(file, { onWindowHost: true }), /folder of that host/);
     const there = `vscode-remote:ssh-remote+lab:${file}`;
     const here = `file::${file}`;
     assert.deepEqual(read.map(named), [there, here]);
-    assert.deepEqual(shown.map(([u, o]) => [named(u as vscode.Uri), o]), [[there, { preview: false }], [here, { preview: false }], [here, { preview: false }]]);
+    assert.deepEqual(shown.map(([u, o]) => [named(u as vscode.Uri), o]), [[there, { preview: false }], [here, { preview: false }]]);
     // (one that isn't there yet: unsaved, VS Code makes it as you save it)
     await editor.editFile("/home/me/.codex/AGENTS.md", { unsaved: true });
     assert.equal(named(shown.at(-1)![0] as vscode.Uri), "untitled::/home/me/.codex/AGENTS.md");
