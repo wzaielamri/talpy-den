@@ -9541,8 +9541,10 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
   cursor: default;
 }
 
+/* (what can't be picked says why, whole: "Codex needs its adapter…") */
 .nc-menu-row.disabled .nc-menu-label {
   opacity: 0.55;
+  white-space: normal;
 }
 
 .nc-menu-tick {

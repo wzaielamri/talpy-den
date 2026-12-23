@@ -278,6 +278,23 @@ test("a machine with nothing ready: it says so, with Add Agent…", skip, async 
   assert.deepEqual((await answers()).map((a) => [a?.go, a?.add, a?.machine, a?.entry, a?.task]), [[false, true, "docker:web@gpu-lab", "", "Fix the flaky test"]]);
 });
 
+// An agent you added that waits for its adapter: said where nothing is ready, and in the Agent menu beside what is, whole
+test("an agent whose adapter isn't there: said, with Add Agent… to install it, whole at 380 px too", skip, async () => {
+  const needs = "Codex needs its adapter before it can start on this computer. Choose Add Agent… to install it.";
+  await load("none=1&needs=1", 380);
+  assert.equal(await page.locator(".nc-nobody .nc-hint").textContent(), needs);
+  assert.equal(await page.locator(".nc-nobody .nc-pick", { hasText: "Add Agent…" }).count(), 1);
+  for (const w of [380, 900]) {
+    await load("needs=1", w);
+    await page.locator('[data-menu="agent"]').click();
+    const row = page.locator(".nc-menu-row.disabled .nc-menu-label");
+    assert.deepEqual([await row.allTextContents(), await page.locator(".nc-menu-row .nc-menu-label").last().textContent()], [[needs], "Add Agent…"]);
+    assert.ok(await row.evaluate((e) => e.scrollWidth <= e.clientWidth), `cut off at ${w} px`);
+    await row.click();
+    assert.equal(await page.locator(".nc-menu").count(), 1, "nothing to pick");
+  }
+});
+
 // Agents that come in while it's open (a newer form): what's typed and picked stays; nothing picked yet: the default
 test("a newer form: what's typed and picked stays; with nothing ready before, the default comes in", skip, async () => {
   await load("accounts=1");

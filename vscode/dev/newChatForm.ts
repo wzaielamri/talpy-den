@@ -5,7 +5,7 @@
 // models; folders=0: no folder known here yet; accounts=1: one Claude account here and nothing else; plan=1: a plan it
 // carries out; limit=1: the account at its usage limit; effort=ultracode (or another): the effort Claude starts with
 // (Extra high); entry=N: it opens on that one of them; gone=1: that one can't start any more; checking=1: that one is
-// still looked for; none=1: nothing ready anywhere; more=1: Codex and Gemini CLI on this computer too; mix=1: Claude
+// still looked for; none=1: nothing ready anywhere; needs=1: Codex added on this computer, its adapter not there; more=1: Codex and Gemini CLI on this computer too; mix=1: Claude
 // (one account), Codex, Gemini CLI, GitHub Copilot, goose and the model server on this computer, and build-server beside
 // it; title=, task=: its title and its task (Continue With…'s); vscode=NAME: a VS Code window's, NAME the folder it has open (none: ""),
 // host=1: connected to gpu-lab, whose folders its own dialog shows
@@ -82,7 +82,8 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
   if (opens && params.get("gone") === "1") opens.problem = `${opens.name} isn't installed ${opens.machine ? `on ${opens.machine}` : "on this computer"} anymore.`;
   return {
     title: params.get("title") ?? (plan ? "Carry out “Split the parser in two”" : "New Chat"), plan, task: params.get("task") ?? "",
-    machines: [{ id: "", label: "This computer", note: "" }, ...(one ? [] : mix ? [{ id: "build-server", label: "build-server", note: "" }] : [{ id: "gpu-lab", label: "gpu-lab", note: "" }, { id: "build-box", label: "build-box", note: "Checking…" }, { id: "docker:web@gpu-lab", label: "web on gpu-lab", note: "" }])],
+    machines: [{ id: "", label: "This computer", note: "", ...(params.get("needs") === "1" ? { needs: "Codex needs its adapter before it can start on this computer. Choose Add Agent… to install it." } : {}) },
+      ...(one ? [] : mix ? [{ id: "build-server", label: "build-server", note: "" }] : [{ id: "gpu-lab", label: "gpu-lab", note: "" }, { id: "build-box", label: "build-box", note: "Checking…" }, { id: "docker:web@gpu-lab", label: "web on gpu-lab", note: "" }])],
     entries: plan ? entries.slice(0, 1) : entries, entry: opens?.id ?? "", machine: opens?.machine ?? "", fixed: plan, place: "talpy",
   };
 }
