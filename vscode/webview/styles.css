@@ -2869,6 +2869,11 @@ body.vscode-high-contrast .top.scrolled {
   border-top: 1px solid var(--td-border);
 }
 
+/* (a part of the documentation: a link in a line of text) */
+.week-section a.link {
+  color: var(--td-link);
+}
+
 /* (the first thing in the Permissions tab: no line above it, as Projects' first machine) */
 .week > :is(.week:first-child, .filter-bar + .week) > .week-section:first-child {
   margin-top: 0;

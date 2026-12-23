@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { ChatFilter, Choice } from "../../../core/src/shared/machine";
 import { hostWhere, thisWindowFirst } from "../../../core/src/shared/model";
 import type { Group, PermsData, ViewState, WeekGrant, WeekRule } from "../../../core/src/shared/types";
-import { claudeShown, GRANTED_FEW, grantedIntro, grantMeaning, grantMeta, grantOwners, grantShown, grantTag, ownLists, promptsText, promptsTitle, ruleMeaning, ruleMeta, waitText } from "../../../core/src/shared/week";
+import { GRANTED_FEW, grantedIntro, grantMeaning, grantMeta, grantOwners, grantShown, grantTag, ownLists, promptsNone, promptsShown, promptsText, promptsTitle, ruleMeaning, ruleMeta, waitText } from "../../../core/src/shared/week";
 import { I, Icon, T } from "../util/icons";
 import { post } from "../env";
 import { useAsk } from "../util/ask";
@@ -19,14 +19,16 @@ import { HereHiddenLine } from "./ThisComputer";
 
 const COPILOT = "acp:github-copilot-cli"; // (its list is the one that's read: what of it isn't listed is said)
 const REFRESH_MS = 10 * 60000; // while the tab is in sight
+// (an agent's part of the documentation: its heading there is its name)
+const AGENT_DOCS = "https://github.com/wzaielamri/talpy-den/blob/main/docs/agents.md#";
 
 // The Permissions tab: on each machine, in the Chats tab's order, the
 // permissions you gave, every agent's in one list: every rule and mode that
 // lets Claude's chats there go without asking, GitHub Copilot's own Always
 // allow list, and (on this computer) your yeses in Talpy Den to start an
-// agent, each to revoke; then the permission prompts of Claude's you answered
-// in the last 7 days with the rules that would have let the most of them
-// through (talpyDen.recapRules can leave those out). The extension runs the
+// agent, each to revoke; then, where there's a Claude account, the permission
+// prompts of Claude's you answered in the last 7 days with the rules that would
+// have let the most of them through (talpyDen.recapRules can leave those out). The extension runs the
 // widget's week.py --permissions for it (only while this tab is open): read
 // from the settings and the chats' transcripts, no tokens used.
 export function PermsView({ state }: { state: ViewState }) {
@@ -120,7 +122,7 @@ export function PermsView({ state }: { state: ViewState }) {
           <div key={src.host} class="week">
             <Granted {...granted} title={"Permissions you gave" + (src.host ? ` ${hostWhere(src.host)}` : first.length ? " on this computer" : "")}
               intro granted={src.granted ?? []} host={src.host} notes={src.agentNotes} own={ownLists(groupsOn(src.host), filter)} />
-            {claudeShown(filter) ? (
+            {promptsShown(src.prompts, groupsOn(src.host), filter) ? (
               <Prompts prompts={src.prompts ?? null} host={src.host} many={many} rules={state.settings.recapRules !== false} reload={ask} change={change}
                 setChange={(key) => { setChange(key); if (key) setLast("rule"); }} said={last === "rule"} />
             ) : null}
@@ -181,7 +183,7 @@ function Prompts({ prompts: p, host, many, rules: suggest, reload, change: busyK
   return (
     <section class="week-section">
       <h2>{promptsTitle(host, many)}</h2>
-      <div>{p.answered ? promptsText(p) : `You answered no permission prompts ${host ? hostWhere(host) : "on this computer"} in the last 7 days.`}</div>
+      <div>{p.answered ? promptsText(p) : promptsNone(host)}</div>
       {p.byTool.length ? <div class="small muted">For: {p.byTool.map(([tool, n]) => `${tool} ${n}`).join(" · ")}</div> : null}
       {rules.length ? (
         <div class="small muted">
@@ -218,6 +220,18 @@ function Prompts({ prompts: p, host, many, rules: suggest, reload, change: busyK
         <div class={"small" + (ruleAnswer.ok ? "" : " error")} role="status">{ruleAnswer.ok ? ruleAnswer.message : `Nothing changed: ${ruleAnswer.message}`}</div>
       ) : null}
     </section>
+  );
+}
+
+// The agents whose permissions are set in them alone, each name a link to its part of the documentation
+function OwnLists({ names }: { names: string[] }) {
+  return (
+    <div class="small muted">
+      What {names.map((name, i) => [
+        i ? (i === names.length - 1 ? " and " : ", ") : "",
+        <a key={name} class="link" href={AGENT_DOCS + name.toLowerCase().replace(/ /g, "-")} title="Open this agent's part of the documentation">{name}</a>,
+      ])} may do without asking is set in {names.length === 1 ? names[0] : "each agent"} itself; Talpy Den doesn't list it yet.
+    </div>
   );
 }
 
@@ -292,7 +306,7 @@ function Granted({ title, intro, granted, host, notes, own, filter, owners, many
         <MoreButton shown={shown.length} count={kept.length} size={kept.length} title={`${shown.length} of ${kept.length} show.`} onClick={() => setAll(true)} />
       ) : null}
       {notes?.length && (!filter.agents.length || filter.agents.includes(COPILOT)) ? notes.map((n) => <div key={n} class="small muted">{n}</div>) : null}
-      {own?.map((name) => <div key={name} class="small muted">{name} keeps its own list.</div>)}
+      {own?.length ? <OwnLists names={own} /> : null}
       {said && answer?.message && answer.host === host ? (
         <div class={"small" + (answer.ok ? "" : " error")} role="status">{answer.ok ? answer.message : `Nothing changed: ${answer.message}`}</div>
       ) : null}

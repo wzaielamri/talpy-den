@@ -10,7 +10,7 @@ import { NO_FILTER } from "../../core/src/shared/machine";
 import type { Group, Session, Status, Stop, WeekDay, WeekLane } from "../../core/src/shared/types";
 import {
   amountOf, claudesNamed, lineFigures, limitsTitle, mondayText, othersNote, planTitle, recapFilter, tipsTitle, weekTag, tipShareText, tipShareTip, currencyOf, dayTip, deltaText, fillPaths, footText, hoursText, hoverText, moneyText, periodText, planText, promptsText, ruleMeta,
-  weekAsked, weekRevokeAsked, weekRuleAsked, weekTiles, RECAP_SECTIONS, windowSpan, workText, claudeShown, grantMeta, grantedIntro, grantOwners, grantShown, grantTag, ownLists, promptsTitle, ruleMeaning, waitText,
+  weekAsked, weekRevokeAsked, weekRuleAsked, weekTiles, RECAP_SECTIONS, windowSpan, workText, claudeShown, grantMeta, grantedIntro, grantOwners, grantShown, grantTag, ownLists, promptsNone, promptsShown, promptsTitle, ruleMeaning, waitText,
   shareText, tipMeaning, tipSource, guessedCostText, guessedModelTip, modelValue, tokensLabel,
   dateText, periodWaiting, rowDay, shortDay, stepText, weekRows, dayLanes, laneNumbers,
   limitChartText, limitChartTip, limitDots, limitEventText, limitFillText, limitFitText, limitFootText, limitKeys, limitLabel, limitMix, limitMoney,
@@ -397,6 +397,11 @@ test("a permission's tag and the filter: its agent's, its Claude account's, or j
   const there = [group("personal"), group("GitHub Copilot", "acp:github-copilot-cli"), group("OpenCode", "acp:opencode")];
   assert.deepEqual([ownLists(there, NO_FILTER), ownLists(there, { ...NO_FILTER, agents: ["claude|personal"] })], [["OpenCode"], []]);
   assert.deepEqual([promptsTitle("", false), promptsTitle("lab", true)], ["Permission prompts, last 7 days", "Claude's permission prompts on lab, last 7 days"]);
+  // (Claude's prompts: only where there's a Claude account, or its chats answered some; never while other agents alone are picked)
+  const none = { answered: 0 };
+  assert.deepEqual([promptsShown(none, there, NO_FILTER), promptsShown(none, there.slice(1), NO_FILTER), promptsShown({ answered: 2 }, [], NO_FILTER),
+    promptsShown({ answered: 2 }, there, { ...NO_FILTER, agents: ["acp:opencode"] })], [true, false, true, false]);
+  assert.deepEqual(["", "lab"].map(promptsNone), ["Claude asked for no permission you had to answer on this computer in the last 7 days.", "Claude asked for no permission you had to answer on lab in the last 7 days."]);
   assert.deepEqual([waitText(1), waitText(2)], ["Waits for 1 chat to finish", "Waits for 2 chats to finish"]);
   assert.equal(grantedIntro(all, "lab", true), "What lets chats on lab go without asking you: Claude's settings and the folders you trusted, GitHub Copilot's own list " +
     "and the agents you allowed to start. Revoke takes one back.");

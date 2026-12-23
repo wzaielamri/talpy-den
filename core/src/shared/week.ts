@@ -932,6 +932,14 @@ export function claudeShown(f: ChatFilter): boolean {
   return !f.agents.length || f.agents.some((id) => !isAcp(id as Group["agent"]));
 }
 
+// Whether a machine has a section for them: it has a Claude account (groups: those it shows), or its chats answered some
+export function promptsShown(p: { answered: number } | null | undefined, groups: readonly Group[], f: ChatFilter): boolean {
+  return claudeShown(f) && (!!p?.answered || groups.some((g) => !isAcp(g.agent)));
+}
+export function promptsNone(host: string): string {
+  return `Claude asked for no permission you had to answer ${host ? hostWhere(host) : "on this computer"} in the last 7 days.`;
+}
+
 // The other agents used on a machine whose own list Talpy Den doesn't read, by name (listed: the agents whose list it does)
 export function ownLists(groups: readonly Group[], f: ChatFilter): string[] {
   return groups.filter((g) => isAcp(g.agent) && g.agent !== LISTED && (!f.agents.length || f.agents.includes(agentIdOf(g)))).map((g) => g.agentName ?? g.name);
