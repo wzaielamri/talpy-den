@@ -69,6 +69,7 @@ export type FakeStep =
   | { askLate: { toolCallId: string; options: { optionId: string; name: string; kind: string }[] } } // doesn't wait: its answer recorded as {answered} when it comes
   | { usage: { used: number; size: number } }
   | { commands: { name: string; description: string }[] }
+  | { update: acp.SessionUpdate } // an update as it is (what no other step says: a step's _meta, its rawOutput)
   | { raw: string } // a line on stdout as it is, not a message (a debug line)
   | { hugeLine: number } // a JSON line of this many bytes on stdout (past the SDK's limit, it closes the connection)
   | { closeStdout: true } // its stdout closed, and it stays (only a signal ends it)
@@ -303,6 +304,7 @@ function requestAsk(client: acp.AgentContext, ownId: acp.RequestId, ask: FakeReq
 
 // A step that is only an update, as that update (null: a step of another kind)
 function updateOf(step: FakeStep): acp.SessionUpdate | null {
+  if ("update" in step) return step.update;
   if ("say" in step) return { sessionUpdate: "agent_message_chunk", content: { type: "text", text: step.say } };
   if ("you" in step) return { sessionUpdate: "user_message_chunk", content: { type: "text", text: step.you } };
   if ("think" in step) return { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: step.think } };

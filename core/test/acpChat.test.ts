@@ -216,6 +216,81 @@ test("a diff update records the file's path, old text and new text", () => {
   assert.equal(t.diffs.length, 2);
 });
 
+test("a command's output sent beside its step's content, in _meta as terminals have it, is added up as it comes", () => {
+  // (one agent's: a terminal in its content, each piece under terminal_output_delta, its end content of the terminal alone)
+  const piece = (id: string, meta: Record<string, unknown>, more: Partial<acp.ToolCallUpdate> = {}): acp.SessionUpdate =>
+    ({ sessionUpdate: "tool_call_update", toolCallId: id, _meta: meta, ...more });
+  const terminal: acp.ToolCallContent[] = [{ type: "terminal", terminalId: "c1" }];
+  const s = apply(fresh(),
+    { sessionUpdate: "tool_call", toolCallId: "c1", title: "npm test", kind: "execute", status: "in_progress", content: terminal, _meta: { terminal_info: { cwd: "/home/u/proj", terminal_id: "c1" } } },
+    piece("c1", { terminal_output_delta: { data: "\x1b[32mok\x1b[0m 1\n", terminal_id: "c1" } }),
+    piece("c1", { terminal_output_delta: { data: "10%\r100%\r\n", terminal_id: "c1" } }, { content: terminal }));
+  const t = s.tools.get("c1")!;
+  assert.match(t.output, /ok.* 1\n10%/s);
+  apply(s, piece("c1", { terminal_output_delta: { data: "not ok 2", terminal_id: "c1" }, terminal_exit: { exit_code: 1, signal: null, terminal_id: "c1" } }, { status: "failed", content: terminal }));
+  assert.equal(t.output, "ok 1\n100%\nnot ok 2\nExit code 1");
+  assert.ok(s.chars >= t.output.length);
+  // (another's: terminal_output, a replayed command's whole output as it ends; one that ended well says no code)
+  apply(s, piece("c2", { terminal_output: { data: "3 passing\n", terminal_id: "c2" }, terminal_exit: { exit_code: 0 } }, { status: "completed" }));
+  assert.equal(s.tools.get("c2")!.output, "3 passing\n");
+  // (anything else under those names: nothing)
+  apply(s, piece("c3", { terminal_output: { data: 3 }, terminal_output_delta: "x", terminal_exit: null }, { status: "completed" }));
+  assert.equal(s.tools.get("c3")!.output, "");
+  // (bounded as content is)
+  for (let i = 0; i < 9; i++) apply(s, piece("c4", { terminal_output: { data: "z".repeat(10_000) } }));
+  assert.equal(s.tools.get("c4")!.output.length, MAX_TEXT);
+});
+
+test("a step that ends without words of its own has its rawOutput's; a command that sent only its newest piece, the whole", () => {
+  const end = (id: string, rawOutput: unknown, more: Partial<acp.ToolCallUpdate> = {}): acp.SessionUpdate =>
+    ({ sessionUpdate: "tool_call_update", toolCallId: id, status: "completed", rawOutput, ...more });
+  const text = (t: string): acp.ToolCallContent[] => [{ type: "content", content: { type: "text", text: t } }];
+  const s = fresh();
+  const said = (id: string, rawOutput: unknown, more: Partial<acp.ToolCallUpdate> = {}): string => {
+    apply(s, end(id, rawOutput, more));
+    return s.tools.get(id)!.output;
+  };
+  assert.equal(said("a", "User approved the plan."), "User approved the plan.");
+  assert.equal(said("b", { formatted_output: "2 files", exit_code: 0 }), "2 files");
+  assert.equal(said("c", { stdout: "out", stderr: "err" }), "out\nerr");
+  assert.equal(said("d", { result: { content: [{ type: "text", text: "one" }, { type: "text", text: "two" }] }, error: null }), "one\ntwo");
+  assert.equal(said("e", { result: null, error: { message: "No such server" } }, { status: "failed" }), "No such server");
+  assert.equal(said("f", { exit_code: 2 }, { status: "failed" }), "Exit code 2");
+  assert.equal(said("g", { changed: true }), "");
+  assert.equal(said("h", "y".repeat(MAX_TEXT + 9)).length, MAX_TEXT);
+  // (its own words stay; a change needs none, unless it failed)
+  assert.equal(said("i", "raw, and longer than its own", { content: text("its own") }), "its own");
+  const diff: acp.ToolCallContent[] = [{ type: "diff", path: "/home/u/proj/a.txt", oldText: "a", newText: "b" }];
+  assert.equal(said("j", "done", { content: diff }), "");
+  assert.equal(said("k", "It changed since", { content: diff, status: "failed" }), "It changed since");
+  // (each update of a command its newest piece alone: its end has them all)
+  apply(s, { sessionUpdate: "tool_call", toolCallId: "v", title: "make", kind: "execute", status: "in_progress", content: text("cc a.c\n") },
+    { sessionUpdate: "tool_call_update", toolCallId: "v", content: text("cc b.c\n") });
+  assert.equal(said("v", { stdout: "cc a.c\ncc b.c\n", stderr: "" }), "cc a.c\ncc b.c\n");
+});
+
+test("a picture, a sound or a file's bytes an agent sends aren't dropped unsaid: a line says it isn't shown here", () => {
+  const image: acp.ContentBlock = { type: "image", data: "AAAA", mimeType: "image/png" };
+  const reply = (content: acp.ContentBlock): acp.SessionUpdate => ({ sessionUpdate: "agent_message_chunk", content });
+  const s = apply(fresh(), reply(image));
+  const r = s.entries[0];
+  assert.ok(r.kind === "reply");
+  assert.equal(r.text.trim(), "(A picture, not shown here yet)");
+  apply(s, chunk("agent_message_chunk", "Here it is."), reply({ type: "audio", data: "AAAA", mimeType: "audio/wav" }));
+  assert.equal(r.text, "(A picture, not shown here yet)\n\nHere it is.\n\n(A sound, not played here yet)\n\n");
+  // (in a step too, beside its words; a link by its address, unless that is the file itself)
+  apply(s, { sessionUpdate: "tool_call", toolCallId: "p", title: "Read a.png", content: [
+    { type: "content", content: { type: "text", text: "a.png" } }, { type: "content", content: image },
+    { type: "content", content: { type: "resource_link", name: "a", uri: "file:///home/u/a.pdf" } },
+    { type: "content", content: { type: "resource_link", name: "b", uri: `data:application/pdf;base64,${"A".repeat(99)}` } }] });
+  assert.equal(s.tools.get("p")!.output, "a.png\n(A picture, not shown here yet)\nfile:///home/u/a.pdf\n(A file, not shown here yet)");
+  // (your own, repeated by the agent as it takes your message: nothing new)
+  turnStarted(s, "look at this", s.lastAt + 1);
+  const before = s.entries.length;
+  apply(s, chunk("user_message_chunk", "look at this"), { sessionUpdate: "user_message_chunk", content: image });
+  assert.equal(s.entries.length, before);
+});
+
 test("an update for a step not seen yet makes it; a second tool_call for one step adds no entry", () => {
   const s = apply(fresh(), { sessionUpdate: "tool_call_update", toolCallId: "late", status: "in_progress" });
   assert.deepEqual(s.entries.map((e) => [e.kind, e.id]), [["tool", "late"]]);

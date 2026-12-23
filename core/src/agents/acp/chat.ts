@@ -16,7 +16,9 @@
 //   works on it, chunks that only repeat it (an agent echoing the prompt) are dropped.
 // - A step's update changes only what it carries. Its content, as the SDK has it, replaces the step's: its texts
 //   are the step's whole output so far; its diffs replace the step's when it has any (a text after an edit keeps
-//   the edit's change, for the chat and the Review tab).
+//   the edit's change, for the chat and the Review tab). Some agents send what a command prints beside the content, in
+//   _meta as terminals have it (printed), or only as the step ends, in rawOutput (rawText): read where it's there,
+//   never needed.
 // - A change is kept whole while both its sides fit in MAX_TEXT. A longer one keeps only the lines that differ, with
 //   CONTEXT lines around them, and the count of lines left out before them (`from`); still too long, it's cut at
 //   whole lines (`cut`). So a change past the first MAX_TEXT of a file still shows, at its line, and a cut never
@@ -56,7 +58,8 @@ export interface AcpToolCall {
   kind: string; // ACP's ToolKind ("read", "edit", "execute", …), "other" when it sent none
   status: "pending" | "in_progress" | "completed" | "failed";
   input?: unknown; // its rawInput
-  output: string; // the text of its content
+  output: string; // the text of its content, or what it printed (printed)
+  printed?: true; // its output came piece by piece in _meta: content with no text leaves it
   diffs: AcpDiff[];
   moreDiffs?: number; // how many more changes its content had, past MAX_LIST: not kept
   locations: { path: string; line?: number }[];
@@ -463,22 +466,33 @@ function valueChars(value: unknown): number {
   return n;
 }
 
-// A chunk's words: its text; a link or a resource by its address; a picture or a sound adds none
+// A chunk's words: its text; a link or a resource by its address; what isn't shown says so (unshown)
 function chunkText(c: acp.ContentBlock): string {
   switch (c.type) {
     case "text":
       return c.text;
     case "resource_link":
-      return c.uri;
+      return unshown(c) || c.uri;
     case "resource":
-      return c.resource.uri;
+      return unshown(c) || c.resource.uri;
     default:
-      return "";
+      return unshown(c);
   }
 }
 
+// What an agent sent that isn't drawn here, said in words, so a reply that's only a picture isn't an empty one
+function unshown(c: acp.ContentBlock): string {
+  if (c.type === "text") return "";
+  if (c.type === "image") return "(A picture, not shown here yet)";
+  if (c.type === "audio") return "(A sound, not played here yet)";
+  // (a file as its own address: all of its bytes)
+  const uri = c.type === "resource_link" ? c.uri : c.type === "resource" ? c.resource.uri : "";
+  return /^data:/i.test(uri) ? (/^data:image\//i.test(uri) ? "(A picture, not shown here yet)" : "(A file, not shown here yet)") : "";
+}
+
 function said(s: AcpChatState, as: "you" | "reply" | "thinking", u: acp.ContentChunk, now: number): void {
-  const text = chunkText(u.content);
+  const own = u.content.type !== "text" && !!unshown(u.content); // (in a reply: a paragraph of its own; your own picture, repeated by the agent: none)
+  const text = own && as === "you" ? "" : chunkText(u.content);
   if (!text) return;
   const messageId = u.messageId ?? null;
   const last = s.entries[s.entries.length - 1];
@@ -500,7 +514,10 @@ function said(s: AcpChatState, as: "you" | "reply" | "thinking", u: acp.ContentC
     push(s, r);
   }
   const reply = r;
-  grown(s, reply, () => (as === "reply" ? (reply.text = append(reply.text, text)) : (reply.thinking = append(reply.thinking, text))));
+  grown(s, reply, () => {
+    if (as === "thinking") reply.thinking = append(reply.thinking, text);
+    else reply.text = append(reply.text, own ? `${reply.text && !reply.text.endsWith("\n\n") ? "\n\n" : ""}${text}\n\n` : text);
+  });
 }
 
 // An entry that takes more words, counted in the chat's
@@ -535,8 +552,10 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
     let more = 0;
     let left = STEP_DIFF_CHARS;
     for (const c of u.content) {
-      if (c.type === "content" && c.content.type === "text") texts.push(c.content.text);
-      else if (c.type === "diff" && c.oldText !== c.newText) { // (one that changes nothing isn't kept)
+      if (c.type === "content") {
+        const text = chunkText(c.content);
+        if (text) texts.push(text);
+      } else if (c.type === "diff" && c.oldText !== c.newText) { // (one that changes nothing isn't kept)
         if (diffs.length === MAX_LIST) {
           more++;
           continue;
@@ -546,17 +565,72 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
         diffs.push(d);
       }
     }
-    t.output = cut(texts.join("\n"));
+    if (texts.length || !t.printed) t.output = cut(texts.join("\n"));
     if (diffs.length) {
       t.diffs = diffs;
       if (more) t.moreDiffs = more;
       else delete t.moreDiffs;
     }
   }
+  printed(t, u);
   const was = t.chars;
   t.chars = stepChars(t);
   s.chars += t.chars - was;
   makeRoom(s);
+}
+
+// What a command printed, where its update's content doesn't say it. Beside it, as terminals have it (a convention, not
+// the schema's): _meta.terminal_output_delta.data or _meta.terminal_output.data, a piece more to add, and
+// _meta.terminal_exit.exit_code. As the step ends: rawOutput's words when it has none of its own (nor a change: an
+// edit's "done"), and a command's when they're more of the same (one that sent only its newest piece each time)
+function printed(t: AcpToolCall, u: acp.ToolCall | acp.ToolCallUpdate): void {
+  const meta = objectOf(u._meta);
+  const piece = meta && (objectOf(meta.terminal_output_delta) ?? objectOf(meta.terminal_output))?.data;
+  if (typeof piece === "string" && piece) {
+    t.output = append(t.printed || !t.output ? t.output : `${t.output}\n`, piece);
+    t.printed = true;
+  }
+  if (t.status !== "completed" && t.status !== "failed") return;
+  if (t.printed && /[\r\x1b]/.test(t.output)) t.output = plainPrinted(t.output);
+  const raw = u.rawOutput === undefined ? "" : rawText(u.rawOutput);
+  if (raw && !/\S/.test(t.output)) t.output = !t.diffs.length || t.status === "failed" ? cut(raw) : t.output;
+  else if (raw.length > t.output.length && t.kind === "execute" && !t.printed && raw.includes(lastLineOf(t.output))) t.output = cut(raw);
+  const code = objectOf(meta?.terminal_exit)?.exit_code ?? objectOf(u.rawOutput)?.exit_code;
+  if (Number.isSafeInteger(code) && code !== 0 && (t.printed || !t.output)) {
+    const said = `Exit code ${code}`;
+    if (!t.output.endsWith(said)) t.output = append(t.output && !t.output.endsWith("\n") ? `${t.output}\n` : t.output, said);
+  }
+}
+
+// A step's rawOutput as its words: a text; an object's text by the names agents give it, what it wrote to both its
+// outputs, or its content's, its result's or its error's; a list's texts. "" for anything else
+const RAW_TEXTS = ["formatted_output", "aggregated_output", "output", "text", "message"];
+function rawText(raw: unknown, deep = 4): string {
+  if (typeof raw === "string") return raw;
+  if (!deep) return "";
+  if (Array.isArray(raw)) return raw.slice(0, MAX_LIST).map((x) => rawText(x, deep - 1)).filter((x) => x).join("\n");
+  const o = objectOf(raw);
+  if (!o) return "";
+  const words = (v: unknown): v is string => typeof v === "string" && /\S/.test(v);
+  const named = RAW_TEXTS.find((k) => words(o[k]));
+  if (named) return o[named];
+  return [o.stdout, o.stderr].filter(words).join("\n") || rawText(o.content, deep - 1) || rawText(o.result, deep - 1) || rawText(o.error, deep - 1);
+}
+
+// The last line of text with words, as it is
+function lastLineOf(text: string): string {
+  const t = text.trimEnd();
+  return t.slice(t.lastIndexOf("\n") + 1);
+}
+
+// What a terminal was sent, as it reads there: its escapes (colors, titles, links) left out, a line written over again
+// (a progress bar's, after a \r) as it was left
+function plainPrinted(text: string): string {
+  return text.replace(/\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\|(?=\x1b)|$)|\[[0-?]*[ -/]*[@-~])/g, "").split("\n").map((l) => {
+    let end = l.length;
+    while (end && l[end - 1] === "\r") end--;
+    return l.slice(l.lastIndexOf("\r", end - 1) + 1, end);
+  }).join("\n");
 }
 
 // A change as kept: whole while both its sides fit in MAX_TEXT and in what's left of the step's budget (left); else
