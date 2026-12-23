@@ -5,6 +5,7 @@ import type { AgentId, Capabilities } from "../agents";
 import type { SettingAction } from "../app/schema";
 import type { AgentOptions, OptionKind, StartsWith } from "./agentOptions";
 import type { ChatAct } from "./chatMenu";
+import type { CleanupRun, OldChatsChoice, StoredRow, StoredUnused } from "./oldChats";
 import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
 
 export type SessionState = "waiting" | "working" | "idle" | "done";
@@ -1476,7 +1477,7 @@ export type WebviewMessage =
   | { type: "dismissDigest" }
   | { type: "newChat"; groupId?: string; host?: string }
   | { type: "addAgent" }
-  | { type: "openSettings" } // (Talpy Den: Open Settings)
+  | { type: "openSettings"; key?: "oldChats" } // (Talpy Den: Open Settings; key: that setting)
   | { type: "handOver"; chat: ChatRef; profile: string }
   | { type: "openPlan"; chat?: ChatRef; groupId?: string; host?: string; plan?: string; edit?: boolean } // a chat's plan, or an account's (edit: its file, to change it)
   | { type: "sendPlanFeedback"; chat?: ChatRef; groupId?: string; host?: string; plan?: string } // your changes and comments, to the chat that made it
@@ -1533,6 +1534,10 @@ export type WebviewMessage =
   | { type: "accountsPage"; act: "load"; host: string | null }
   | { type: "accountsPage"; act: AccountAct; host: string | null; key: string }
   | { type: "accountsPage"; act: "add"; host: string | null; add: AccountAdd }
+  // (the stored chats under the Old chats setting, on this computer (host null) or a host shown: load, each agent's
+  // numbers there; delete, what hasn't been used for days, asked first: core/src/oldChats.ts)
+  | { type: "storedChats"; act: "load"; host: string | null }
+  | { type: "storedChats"; act: "delete"; host: string | null; days: number }
   // (the app's settings page's Agents section, on this computer (host null) or a host or container shown: load, the
   // agents there as last found, then found again; refresh, found again now; an act on one agent, by its registry id
   // (install: Claude Code's too); command, your own command for it (this computer's; [] none); installOpenCode, Talpy
@@ -1680,6 +1685,11 @@ export type HostMessage =
   // (a row of the app's settings page the core fills in, all of it as it is now: its choices, a system row's value, what
   // its last ask came to, whether one runs: core/src/settingRows.ts)
   | { type: "settingRow"; key: string; choices?: SettingChoice[]; value?: boolean; said?: string; busy?: boolean }
+  // (the stored chats: the machines it offers, each agent's chats on host as read last (null: not yet), what a limit
+  // would delete there, the last cleanup and the setting (days: its custom period); reading: they're being read (the
+  // numbers are the last ones); busy: a run you asked for goes on)
+  | { type: "storedChats"; host: string | null; on: AccountsOn[]; rows: StoredRow[] | null; unused: StoredUnused[]; run: CleanupRun | null;
+      choice: OldChatsChoice; days: number; reading: boolean; busy: boolean; problem?: string }
   // (the app's settings page's Accounts section: the machines it offers, and the accounts on host as accounts.py said
   // them last (null: not listed yet, or the list failed: problem says why); linked: ~/.claude there is a link, so
   // plain claude follows the default; canDefault: Make Default can point something there; canCheck: Claude's own

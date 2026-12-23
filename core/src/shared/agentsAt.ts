@@ -10,4 +10,7 @@ export function agentsAt(query: string | undefined): { add?: string } | null {
   return query?.startsWith(ADD_AGENT_ON) ? { add: query.slice(ADD_AGENT_ON.length) } : null;
 }
 
+// The Old Chats page asked for (VS Code's, in a tab; the app shows it under its setting)
+export const AT_OLD_CHATS = "oldChats:";
+
 export type AgentsAt = NonNullable<ReturnType<typeof agentsAt>>;

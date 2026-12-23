@@ -42,10 +42,11 @@ import { gotAgentsPage } from "./components/AgentsPage";
 import { AgentsTab, gotShowAgents } from "./components/AgentsTab";
 import { gotAccountsPage } from "./components/ClaudeCard";
 import { gotAgentServers } from "./components/ModelServers";
+import { gotStoredChats, OldChatsTab } from "./components/StoredChats";
 import { gotSettingRow, SettingsPage, settingsShown, settingsTold, themeTold } from "./components/SettingsPage";
 import { TitleBar } from "./components/TitleBar";
 import { followWindow } from "./components/WindowControls";
-import { agentsTab, isDark, post, postApp, postTile, postWindow } from "./env";
+import { isDark, ownTab, post, postApp, postTile, postWindow } from "./env";
 import { pets } from "./pets";
 import { beatShown } from "./pets/beat";
 import { commandsTold, openCommandMenu } from "./util/appCommands";
@@ -326,6 +327,9 @@ window.addEventListener("message", (event: MessageEvent) => {
     case "agentsPage":
       gotAgentsPage(msg);
       break;
+    case "storedChats":
+      gotStoredChats(msg);
+      break;
     case "agentServers":
       gotAgentServers(msg);
       break;
@@ -416,7 +420,7 @@ function start(): void {
   // drew it; then as it changes)
   narrowRules(root.getBoundingClientRect().width);
   new ResizeObserver((entries) => narrowRules(entries[entries.length - 1].contentRect.width)).observe(root);
-  render(agentsTab ? <AgentsTab post={post} /> : <App />, root);
+  render(ownTab === "agents" ? <AgentsTab post={post} /> : ownTab === "oldChats" ? <OldChatsTab post={post} /> : <App />, root);
   // (VS Code doesn't say which view has the keyboard: the page does, so a dialog shows on the one you're in,
   // vscode/src/pageDialogs.ts)
   if (shell === "vscode") {

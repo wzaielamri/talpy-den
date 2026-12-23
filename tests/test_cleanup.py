@@ -369,6 +369,62 @@ class ChatTests(Home):
         self.assertEqual((r["mode"], r["raised"]), ("claude", False))
 
 
+class StoredTests(Home):
+    def test_what_each_account_keeps_and_a_limit_would_free(self):
+        old, stays = self.chat(A, 100), self.chat(S, 100)
+        self.chat(B, 40)
+        self.chat(D, 1)
+        self.chat(D, 1, "personal")  # (shared between the two: one chat, at the first)
+        os.unlink(str(self.home / ".claude-personal/projects/-w" / (D + ".jsonl")))
+        os.link(str(self.work / "projects/-w" / (D + ".jsonl")), str(self.home / ".claude-personal/projects/-w" / (D + ".jsonl")))
+        self.chat(X, 200, "personal")
+        self.thing("file-history/" + A, 100, folder=True)
+        self.thing("projects/-w/memory/notes.md", 100)
+        td.change_stars(self.cache, "chats", S)
+        profiles = td.discover_profiles(self.home)
+        with mock.patch.object(td, "shown_profiles", side_effect=lambda ps, _c: [p for p in ps if p.label == "work"]):
+            st = cleanup.stored(self.home, self.cache, profiles, (90, 30, cleanup.FOREVER), now=self.now)
+        rows = {r["account"]: r for r in st["rows"]}
+        self.assertEqual({k: (r["agent"], r["hidden"]) for k, r in rows.items()}, {"work": ("claude", False), "personal": ("claude", True)})
+        self.assertEqual(rows["work"]["chats"] + rows["personal"]["chats"], 5)
+        size = sum(p.stat().st_size for p in {x.stat().st_ino: x for x in self.home.glob(".claude-*/projects/-w/*.jsonl")}.values())
+        self.assertEqual(rows["work"]["bytes"] + rows["personal"]["bytes"], size + 10)  # (its undo history; no memory)
+        # (the account you hid is left alone, and what you starred stays)
+        self.assertEqual([(u["days"], u["chats"], u["keptChats"]) for u in st["unused"]], [(30, 2, 1), (90, 1, 1)])
+        self.assertTrue(old.exists() and stays.exists())
+
+    def test_forever_deletes_nothing_and_keeps_claude_from_cleaning(self):
+        old = self.chat(A, 5000)
+        r = cleanup.set_mode(self.home, self.cache, (), "talpy", cleanup.FOREVER, start=False)
+        self.assertEqual((r["ok"], r["message"]), (True, "All chats are kept"))
+        with mock.patch.object(cleanup, "entries", side_effect=AssertionError("looked at the chats")), \
+                mock.patch.object(cleanup, "kept_notes", return_value=([], [])), mock.patch.object(cleanup, "claude_overrides", return_value=[]):
+            self.assertEqual(self.run_here()["chats"], 0)
+        self.assertTrue(old.exists())
+        self.assertEqual(json.loads(self.shared_settings.read_text())["cleanupPeriodDays"], 3650)
+
+    def test_deleting_once_leaves_the_setting_and_claudes_own_as_they_are(self):
+        old, newer = self.chat(A, 100), self.chat(B, 40)
+        td.change_bookmark(self.cache, A, "", "msg_1", True, "claude", 1000, "here")
+        r = cleanup.delete_once(self.home, self.cache, td.discover_profiles(self.home), 90, now=self.now)
+        self.assertEqual((r["ok"], r["chats"], old.exists(), newer.exists()), (True, 1, False, True), r)
+        self.assertEqual(td.load_bookmarks(self.cache, A)[0], [])
+        self.assertEqual(cleanup.load_setting(self.cache)["mode"], "claude")
+        self.assertEqual(json.loads(self.shared_settings.read_text()), {"theme": "dark"})
+        self.assertEqual(cleanup.load_runs(self.cache)[""]["chats"], 1)
+
+    def test_asked_once_and_only_where_claude_code_deletes_chats(self):
+        ask = lambda: cleanup.ask(self.home, self.cache, td.discover_profiles(self.home))
+        self.assertEqual(ask(), {"ok": True, "ask": True, "days": 30})
+        self.shared_settings.write_text(json.dumps({"cleanupPeriodDays": 3650}))
+        self.assertFalse(ask()["ask"])
+        self.shared_settings.write_text("{}")
+        cleanup.change_setting(self.cache, lambda s: s.update(asked=True), chosen=False)
+        self.assertFalse(ask()["ask"])
+        self.assertTrue(cleanup.set_mode(self.home, self.cache, (), "talpy", 30, start=False)["ok"])
+        self.assertTrue(cleanup.load_setting(self.cache)["asked"])  # (a choice doesn't lose it)
+
+
 class PlanTests(Home):
     def test_old_plans_go_to_the_trash_once_starred_queued_and_living_ones_stay(self):
         one = self.thing("plans/old-plan.md", 40)
@@ -414,8 +470,8 @@ class ClaudeSettingTests(Home):
     def test_kept_from_cleaning_through_the_link_and_put_back(self):
         r = self.talpy()
         self.assertTrue(r["ok"], r)
-        self.assertEqual(r["message"], "Talpy Den cleans up from now on: chats you haven't used for 30 days, and old plans "
-                                       "to the Trash; the starred ones stay")
+        self.assertEqual(r["message"], "Chats not used for 30 days are now deleted once a day. Starred chats stay, and old plans go to "
+                                       "the Trash")
         self.assertEqual(self.settings(), {"theme": "dark", "cleanupPeriodDays": 3650})
         self.assertTrue(self.work.joinpath("settings.json").is_symlink())  # (written through it)
         self.assertEqual(list(cleanup.load_changed(self.cache)), [str(self.shared_settings)])  # (once: one real file)

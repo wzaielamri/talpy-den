@@ -8,7 +8,7 @@
 // writes, its log, its links) never reaches here.
 
 import * as path from "node:path";
-import { Accounts } from "./accounts";
+import { Accounts, machinesOn } from "./accounts";
 import { type AccountShown, AccountSwitch } from "./accountSwitch";
 import { Actions } from "./actions";
 import { isAcp } from "./agents";
@@ -30,9 +30,10 @@ import { findJobRef, OpenWatch } from "./openRequests";
 import type { LockState } from "./platform/linux/lock";
 import type { EditorPort, PaneSurfaces, TerminalPort, ViewSurfaces, WindowPort } from "./ports";
 import { answerPermissionsHere, liveModeHere } from "./relay";
+import { askToKeep, OldChats } from "./oldChats";
 import { SettingRows } from "./settingRows";
 import { settingsOf } from "./settings";
-import { AT_AGENTS } from "./shared/agentsAt";
+import { AT_AGENTS, AT_OLD_CHATS } from "./shared/agentsAt";
 import { asWords } from "./shared/dialogs";
 import { chatRefOf, findChatRef, findPaneRow, hereChecked, type HiddenKind, placeKeyOf, recentRef } from "./shared/model";
 import { type MondayRecap, mondayText } from "./shared/week";
@@ -219,6 +220,13 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   const accounts = new Accounts(host, backend, dash, terminals, account);
   // (the app's settings page's rows the core fills in: told to every page; its picker of hosts is the session's)
   const rows = new SettingRows(host, backend, (m) => pages.broadcast(m), (call) => session.run(call));
+  // (the setting Old chats, and what the page under it shows; whether to keep every chat asked once in VS Code, by the
+  // window that notifies: the app's setup asks it there)
+  const oldChats = new OldChats({ host, backend, settings, demo: () => dash.demo, on: () => machinesOn(dash) });
+  if (dash.platform !== "win32") {
+    held.push(host.settings.onDidChange((keys) => oldChats.changed(keys)), host.focus.onDidChangeUse(() => host.focus.focused && oldChats.focused()));
+    void oldChats.sync();
+  }
   // (what Open Settings shows; the game bests in the host's state; what the app's settings page asks)
   // (the Agents page, the app's and VS Code's: its code, and the registry it reads, loaded as it first asks)
   let agentsPage: AgentsPage | undefined;
@@ -241,7 +249,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     return pick({ host, page: agentsPageOf(), claude: () => actions.claudeRows(true), makeDefaultAccount: async (group) => void (await account.switchTo(group)) });
   };
   const pages = new DashboardPages(host, viewSurfaces, dash, actions, window, options.settingsQuery, options.lock,
-    { rows, accounts, ...(options.agents ? { agents: agentsPageOf } : {}) });
+    { rows, accounts, oldChats, ...(options.agents ? { agents: agentsPageOf } : {}) });
   held.push(pages);
   // The Monday recap: once a week, the last 7 days in a few words; Open the Recap shows the view on its Recap
   // tab (week.py marks the week: the widget and other windows don't show it again)
@@ -257,7 +265,11 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     }
   };
   const mondayTimer = setInterval(() => void mondayRecap(), MONDAY_EVERY_MS);
-  const mondayFirst = setTimeout(() => void mondayRecap(), MONDAY_FIRST_MS);
+  const mondayFirst = setTimeout(() => {
+    void mondayRecap();
+    if (host.environment.client === "vscode" && dash.platform !== "win32" && !dash.demo && notifier.isLeader())
+      void askToKeep(host, backend, settings.configDirArgs());
+  }, MONDAY_FIRST_MS);
   held.push({ dispose: () => (clearInterval(mondayTimer), clearTimeout(mondayFirst)) });
   // What the window shows outside the pages (windowView.ts), worked out again whenever a part of it may have
   // changed: the state, what finished or began to need you unseen, the settings (the plans folders, the usage in the status bar), the
@@ -405,7 +417,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
         case "forgetRecapHistory":
           return dash.forgetRecapHistory();
         case "oldChats":
-          return dash.showOldChats();
+          return host.openSettings(host.environment.client === "app" ? "talpyDen.oldChats" : AT_OLD_CHATS);
         case "pickHosts":
           return actions.pickHosts();
         case "hideThisComputer":

@@ -285,7 +285,7 @@ test("no setting the app shows has VS Code in the text the app shows", () => {
   assert.deepEqual(SETTINGS.filter((s) => s.hidden).map((s) => s.key), ["reopenIn", "clickOpensPane"]);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "app").includes("screen"), true);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "vscode").includes("window"), true);
-  assert.equal(SETTINGS.filter((s) => s.descriptionApp !== undefined).length, 3);
+  assert.equal(SETTINGS.filter((s) => s.descriptionApp !== undefined).length, 4);
   // (the hosts row names its own button, not VS Code's command: one name for one action)
   assert.match(descriptionFor(specOf("sshHosts")!, "app"), /Pick them with Show SSH Hosts and Containers… below/);
   assert.equal(descriptionFor(specOf("sshHosts")!, "app").includes("Talpy Den: Show Claude"), false);

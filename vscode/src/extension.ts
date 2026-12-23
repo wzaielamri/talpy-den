@@ -83,6 +83,7 @@ export function activate(context: vscode.ExtensionContext): void {
   host.shows({
     dialogPage: () => dialogPage([...viewHost.dialogPages, ...surfaces.dialogPages], () => viewHost.sideBarDialogs()),
     showAgents: (at) => viewHost.showAgents(at),
+    showOldChats: () => viewHost.showOldChats(),
   });
   context.subscriptions.push(surfaces.sideBar()); // (Talpy Chat's view in the secondary side bar: talpyDen.chatPlace)
   // The window's Python worker for its status checks when it runs the core itself (one Python that stays, not

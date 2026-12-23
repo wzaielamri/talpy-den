@@ -9,7 +9,6 @@ import { isComparison, type Comparison } from "../../comparisons";
 import { agentUmask } from "../../platform/linux/agentUmask";
 import { absolutePath, onPath } from "../../platform/linux/searchPath";
 import { applePython, NO_PYTHON_ON_MAC } from "../../platform/mac/tools";
-import { cleanupSettingOf, cleanupStatusOf, type CleanupSetting, type CleanupStatus } from "./oldChats";
 import { hostLabel, onHour12, shellQuote } from "../../shared/model";
 import type { ProjectFolder } from "../../shared/projects";
 import type { ContainerInfo, ContainerNote, FoundChat, FoundMemory, FoundPlan, FoundProject, HostProjects, LimitHistory, PermsData, ProjectRow, ProjectsData, Status, WeekRecap } from "../../shared/types";
@@ -468,15 +467,9 @@ export class Backend {
       : null;
   }
 
-  // Old chats (cleanup.py --status [--days N]): who deletes them, each place's last run, and what a
-  // run would delete here now at those days (nothing is deleted; it reads every account's chats)
-  async cleanupStatus(configArgs: string[], days?: number): Promise<CleanupStatus | null> {
-    return cleanupStatusOf(await this.json(["cleanup.py", "--status", ...(days ? ["--days", String(days)] : []), ...configArgs], 120000));
-  }
-
-  // Only the choice (cleanup.py --setting): no run, dry or not
-  async cleanupSetting(): Promise<CleanupSetting | null> {
-    return cleanupSettingOf(await this.json(["cleanup.py", "--setting"], 30000));
+  // Old chats (cleanup.py: the setting, what's stored, a run): its answer as it is (oldChats.ts reads it)
+  cleanup(args: string[], timeoutMs = 30000): Promise<Record<string, any> | null> {
+    return this.json(["cleanup.py", ...args], timeoutMs);
   }
 
   async mondayRecap(args: string[]): Promise<Record<string, any> | null> {
@@ -511,7 +504,7 @@ export class Backend {
   // jump.py / remote.py actions; they print {"ok": bool, "message": str}. texts: your own words (a new chat's task, comments
   // on a plan) and a chat's, on its stdin (--stdin-texts), never in its command line, which every user of the computer
   // can read
-  async action(scriptName: "jump.py" | "remote.py" | "talpy_den.py" | "week.py" | "cleanup.py", args: string[], timeoutMs = 90000, texts?: ActionTexts): Promise<Answer> {
+  async action(scriptName: "jump.py" | "remote.py" | "talpy_den.py" | "week.py", args: string[], timeoutMs = 90000, texts?: ActionTexts): Promise<Answer> {
     const r = await this.withTexts([scriptName, ...args], timeoutMs, texts);
     if (!r) return { ok: false, message: "the helper gave no answer" };
     return {

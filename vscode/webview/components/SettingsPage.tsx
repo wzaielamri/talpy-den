@@ -32,12 +32,13 @@
 // - the rows the core fills in (core/src/settingRows.ts: the phones' drop-down and Send a Test, keyboard
 //   answers, Show SSH Hosts and Containers…): each asked for once each time the page is shown, as it comes into view
 //   (settingRow load, to the window's session, not the app's host), drawn from what the session tells (settingRow),
-//   each ask of theirs the session's to decide;
+//   each ask of theirs the session's to decide; under Old chats, how many chats each agent has stored (StoredChats.tsx);
 // - before Chats, the Agents section (AgentsPage.tsx: Claude and its accounts, the agents you added on each machine, the
 //   model servers), the window's session's too (a file that can't be read leaves its sign-ins on); a search lists it when
 //   its words are about it, counted as one; Agents… and Add Agent… open the page at it (AT_AGENTS, ADD_AGENT_ON).
 // VS Code's page never shows it: VS Code never sends appShow or appSettings (its gear opens VS Code's own editor).
 
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { agentsAt as agentsAsked } from "../../../core/src/shared/agentsAt";
 import type { AppHostMessage, AppPageMessage } from "../../../core/src/shared/app";
@@ -45,6 +46,7 @@ import { AGENTS_SECTION, agentsMatch } from "../util/agentsPage";
 import { CODICONS } from "../util/dialogs";
 import { AgentsPage } from "./AgentsPage";
 import { ContextMenu } from "./ContextMenu";
+import { StoredChats } from "./StoredChats";
 import { I, Icon } from "../util/icons";
 import { shell } from "../util/shell";
 import {
@@ -81,6 +83,8 @@ const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringi
 
 // (the setting whose row says which theme the app's colours are: schema.ts colorTheme)
 const THEME_SETTING = "colorTheme";
+// (the setting whose row shows how many chats are stored: StoredChats.tsx)
+const STORED_SETTING = "oldChats";
 
 // (VS Code's name for its Settings editor's table of contents)
 const TOC_LABEL = "Settings Table of Contents";
@@ -257,7 +261,9 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
           onMenu={(open) => setMenu(open ? row.spec.key : null)}
           onSet={(value) => set(row.spec.key, value)}
           onAsk={postCore}
-          onProblem={(why) => problem(row.spec.key, why)} />
+          onProblem={(why) => problem(row.spec.key, why)}>
+          {row.spec.key === STORED_SETTING ? <StoredChats shown={shown} post={postCore} disabled={broken !== null} /> : null}
+        </SettingItem>
       ))}
     </section>
   );
@@ -469,6 +475,7 @@ interface ItemProps {
   disabled: boolean; // (the file can't be read)
   live?: LiveRow; // (a row the core fills in, as it last told it)
   note?: string; // (a line under its control: the Color theme's, which theme that gives)
+  children?: ComponentChildren; // (what the row shows under all that: Old chats' stored chats)
   focused: boolean;
   menuOpen: boolean;
   onFocus(): void;
@@ -549,6 +556,7 @@ function SettingItem(p: ItemProps) {
       ) : null}
       {live?.said ? <div class="setting-item-said" aria-live="polite">{live.said}</div> : null}
       {p.note ? <div class="setting-item-note settings-theme" aria-live="polite">{p.note}</div> : null}
+      {p.children}
       {/* (last, as VS Code's toolbar: the keyboard goes to the control, then the gear; it's drawn at the row's left; a
           system row has none: nothing of the file's to reset) */}
       {menu.length ? <SettingGear row={row} disabled={p.disabled} open={p.menuOpen} onMenu={p.onMenu} onReset={() => p.onSet(undefined)} /> : null}

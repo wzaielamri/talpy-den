@@ -8,7 +8,7 @@ import type {
   QuickPickOptions, SaveOptions, WindowFolder,
 } from "../../core/src/host";
 import { noLinks } from "../../core/src/notify";
-import { type AgentsAt, agentsAt } from "../../core/src/shared/agentsAt";
+import { type AgentsAt, agentsAt, AT_OLD_CHATS } from "../../core/src/shared/agentsAt";
 import type { NewChatAnswer, NewChatEntry, NewChatForm } from "../../core/src/shared/newChat";
 import { currentRemoteAuthority } from "./remoteHost";
 
@@ -31,6 +31,7 @@ function inUse(state: vscode.WindowState): boolean {
 export interface HostPages {
   dialogPage(): Promise<DialogTarget | undefined>;
   showAgents(at: AgentsAt): void;
+  showOldChats(): void;
 }
 
 // HostServices over the VS Code API: the one place paths and vscode.Uri turn into each other. Its message boxes, pick lists
@@ -242,10 +243,11 @@ export class VsCodeHost implements HostServices {
     await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(path));
   }
 
-  // (the Agents page: Talpy Den's own, in a tab; anything else: VS Code's Settings)
+  // (the Agents page and Old Chats: Talpy Den's own, each in a tab; anything else: VS Code's Settings)
   async openSettings(query: string): Promise<void> {
     const at = agentsAt(query);
     if (at && this.pages) return this.pages.showAgents(at);
+    if (query === AT_OLD_CHATS && this.pages) return this.pages.showOldChats();
     await vscode.commands.executeCommand("workbench.action.openSettings", query);
   }
 

@@ -8,14 +8,15 @@
          the app's dashboard window's (its shell "app") showing its settings page (settingsHarness.tsx sends it what the
          app's host would). ?theme=<a theme.css palette's key>: dark-plus (the default), light-plus, dark, light,
          dark-2026, light-2026, hc-black, hc-light; ?mode=dark|light (the Color theme setting); ?q= (a search);
-         ?scroll=N; ?shell=vscode: VS Code's Agents page instead (its tab), ?q=addAgent:<machine> with Add Agent… open.
+         ?scroll=N; ?shell=vscode: VS Code's Agents page instead (its tab), ?q=addAgent:<machine> with Add Agent… open;
+         &page=oldChats: its Old Chats tab.
          What it would post to the app's host goes into window.hostPosts. -->
     <script>
       (function () {
         const params = new URLSearchParams(location.search);
         const theme = params.get("theme") || "dark-plus";
         document.documentElement.dataset.theme = theme;
-        window.TALPY_DEN = params.get("shell") === "vscode" ? { editorTab: true, page: "agents" } : { shell: "app", editorTab: false };
+        window.TALPY_DEN = params.get("shell") === "vscode" ? { editorTab: true, page: params.get("page") || "agents" } : { shell: "app", editorTab: false };
         window.hostPosts = [];
         window.acquireVsCodeApi = () => ({ postMessage: (m) => window.hostPosts.push(m), getState: () => undefined, setState: () => undefined });
       })();

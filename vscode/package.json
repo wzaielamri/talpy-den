@@ -1296,16 +1296,20 @@
             },
             "talpyDen.oldChats": {
               "type": "string",
-              "enum": ["claude", "talpyDen"],
-              "enumItemLabels": ["Claude Code's own cleanup", "Talpy Den, keeping what you starred"],
+              "enum": ["notSet", "forever", "365", "90", "30", "custom"],
+              "enumItemLabels": ["Not set", "Keep all", "Delete after 1 year", "Delete after 90 days", "Delete after 30 days", "Delete after a custom period"],
               "markdownEnumDescriptions": [
-                "When it starts, Claude Code deletes every chat, and every plan of an account's plans folder, older than its `cleanupPeriodDays` (30 days unless set): starred or not, for good.",
-                "Once a day Talpy Den deletes the chats you haven't used for **Old Chats Days**, with their undo history and files, and finished background chats; old plans go to the Trash. What you starred stays, and so do chats that are open, queued or keep going, and a plan while its chat stays. Meanwhile Claude Code's own cleanup is off on every account, here and on the SSH hosts and containers shown (`cleanupPeriodDays` 3650); choosing it again puts it back."
+                "Talpy Den deletes nothing, and each agent goes by its own rule: Claude Code deletes chats after 30 days unless its `cleanupPeriodDays` says otherwise.",
+                "No chat is deleted unless you delete it. Claude Code's own cleanup is turned off (`cleanupPeriodDays` 3650).",
+                "Chats that haven't been used for a year are deleted. Claude Code's own cleanup is turned off.",
+                "Chats that haven't been used for 90 days are deleted. Claude Code's own cleanup is turned off.",
+                "Chats that haven't been used for 30 days are deleted. Claude Code's own cleanup is turned off.",
+                "Chats that haven't been used for the days set in **Old Chats Days** are deleted. Claude Code's own cleanup is turned off."
               ],
-              "default": "claude",
+              "default": "notSet",
               "scope": "application",
               "ignoreSync": true,
-              "markdownDescription": "Who deletes old chats and plans. Choosing Talpy Den first says what its first run deletes and asks. One choice for Talpy Den here and on Plasma or GNOME; **Talpy Den: Old Chats** shows its last runs and what its next one would delete.",
+              "markdownDescription": "How long chats you haven't used are kept, for every agent, on this computer and on the SSH hosts and containers shown. Older ones are deleted once a day and can't be restored; old plans go to the Trash. Starred, open and queued chats are always kept. Choosing a limit first shows what it deletes and asks. **Talpy Den: Old Chats** shows how many chats each agent has stored, their size, and what each limit would delete. One choice for every copy of Talpy Den on this computer.",
               "order": 11
             },
             "talpyDen.oldChatsDays": {
@@ -1315,7 +1319,7 @@
               "maximum": 3649,
               "scope": "application",
               "ignoreSync": true,
-              "markdownDescription": "With **Old Chats** set to Talpy Den: the days a chat you haven't used stays. Fewer days are asked first, with what the next run deletes.",
+              "markdownDescription": "The custom period for Old chats, in days. A shorter one first shows what it deletes and asks.",
               "order": 12
             },
             "talpyDen.recapRules": {

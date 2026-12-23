@@ -12,7 +12,7 @@ interface VsCodeApi {
 
 declare global {
   interface Window {
-    TALPY_DEN: { editorTab: boolean; page?: "agents" };
+    TALPY_DEN: { editorTab: boolean; page?: "agents" | "oldChats" };
   }
   function acquireVsCodeApi(): VsCodeApi;
 }
@@ -39,8 +39,9 @@ export function postWindow(message: WindowPageMessage): void {
 }
 
 export const editorTab: boolean = window.TALPY_DEN.editorTab;
-// (VS Code's Agents page, in a tab of its own: components/AgentsTab.tsx in the dashboard's place)
-export const agentsTab: boolean = window.TALPY_DEN.page === "agents";
+// (VS Code's pages in a tab of their own, in the dashboard's place: Agents, components/AgentsTab.tsx; Old Chats,
+// components/StoredChats.tsx)
+export const ownTab: "agents" | "oldChats" | undefined = window.TALPY_DEN.page;
 
 export function isDark(): boolean {
   return document.body.classList.contains("vscode-dark") || document.body.classList.contains("vscode-high-contrast")

@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Old chats and plans: Claude Code's own cleanup, or Talpy Den's in its
-place (Settings → Chats → Old chats).
+"""Old chats and plans: how many are stored, and how long they're kept
+(Settings → Chats → Old chats): not set (Talpy Den deletes nothing), all of
+them, or the ones used in the last so many days.
 
 Claude Code deletes what's older than its cleanupPeriodDays (30 by default)
 when it starts, at most once a day: chats, the plans of an account's plans/
 folder, undo history, finished background chats and its caches, by their
-last change, starred or not, for good. Choosing Talpy Den's cleanup sets
-cleanupPeriodDays to 3650 (Claude's own "~10 years") on every account, here
-and on the SSH hosts and containers shown, and Talpy Den deletes once a day
-what you haven't used for the days you picked, as Claude would (the same
-files, by the same dates), but never:
+last change, starred or not, for good. Once you choose how long chats are
+kept, cleanupPeriodDays is 3650 (Claude's own "~10 years") on every account,
+here and on the SSH hosts and containers shown, and Talpy Den deletes once a
+day what you haven't used for the days you picked, if you picked some, as
+Claude would (the same files, by the same dates), but never:
 
   - a chat you starred, nor one that keeps going, has a go-on queued, or is
     open now (its process runs), nor one Claude Desktop still has (Claude's
@@ -25,9 +26,9 @@ the store has of a chat that no account has any more goes (once it's as old
 as Claude's cleanup, or Talpy Den's, lets a chat be), and what it has of one
 that's a single account's goes back to that account.
 
-Choosing Claude Code's cleanup again puts cleanupPeriodDays back as it was
-on each account where Talpy Den changed it (cleanup-claude.json in the
-state folder notes what it was), unless you changed it since.
+Not set again, cleanupPeriodDays is put back as it was on each account where
+Talpy Den changed it (cleanup-claude.json in the state folder notes what it
+was), unless you changed it since.
 
 The status check of one copy starts the daily run (talpy_den.cleanup_due,
 start_cleanup): this computer first, then each SSH host and container that
@@ -45,8 +46,13 @@ folder aren't touched.
                                                 delete here now, at N days (nothing is deleted)
     cleanup.py --setting                        only the choice (no run, dry or not)
     cleanup.py --set claude | --set talpy DAYS  choose; it takes effect at once
+    cleanup.py --stored [--host HOST] [--days N,…]
+                                                how many chats each agent keeps here (or on HOST), their size, and
+                                                what a run would delete at each of these days (nothing is deleted)
+    cleanup.py --delete DAYS [--host HOST]      a run at DAYS, now and once, whatever the setting
+    cleanup.py --ask | --asked                  whether to ask, once, if every chat is to be kept; it was asked
     cleanup.py --run [--config-dir DIR]...      the run: here, then the SSH hosts and containers
-    cleanup.py --place claude|DAYS [--keep-chats IDS] [--keep-plans SLUGS] [--dry-run] [--remote]
+    cleanup.py --place claude|DAYS [--keep-chats IDS] [--keep-plans SLUGS] [--dry-run] [--once] [--remote]
                  [--cleanup-note NOTE]          one computer's (an SSH host's: run there over ssh;
                                                 NOTE: what the asking computer keeps of it, left there)
     cleanup.py --uninstall                      Claude Code's own cleanup again, here and on the
@@ -72,6 +78,8 @@ import talpy_den as td  # noqa: E402
 MODES = ("claude", "talpy")
 DEFAULT_DAYS = 30  # (Claude Code's own)
 MAX_DAYS = 3649
+FOREVER = MAX_DAYS  # (every chat stays; the most days, so an older Talpy Den beside this one keeps them too)
+UNUSED_DAYS = (30, 90, 365)  # what the stored chats' page says a limit would free
 CLAUDE_KEEPS = 3650  # cleanupPeriodDays while Talpy Den cleans: Claude's "3650 for ~10 years"
 SETTING_KEY = "cleanupPeriodDays"
 CHANGED_FILE = td.CLEANUP_CHANGED_FILE  # (state folder: the settings files changed, and what they said before)
@@ -99,8 +107,9 @@ COMPANIONS = (".ccr-tip.json", ".precompact.json")  # (beside a transcript: Clau
 SET_ASIDE = re.compile(r"^([0-9a-fA-F-]{36})\.jsonl\.superseded-")  # (a transcript Claude Code put another in the place of)
 # (on an SSH host this file comes on stdin after talpy_den.py: no __doc__ there)
 USAGE = ("usage: cleanup.py --status [--days N] | --setting | --set claude | --set talpy DAYS | --run | --uninstall\n"
+         "                  | --stored [--host HOST] [--days N,...] | --delete DAYS [--host HOST] | --ask | --asked\n"
          "                  [--config-dir DIR]...\n"
-         "       cleanup.py --place claude|DAYS [--keep-chats IDS] [--keep-plans SLUGS] [--cleanup-note NOTE] [--dry-run] [--remote]")
+         "       cleanup.py --place claude|DAYS [--keep-chats IDS] [--keep-plans SLUGS] [--cleanup-note NOTE] [--dry-run] [--once] [--remote]")
 
 
 # ---------------------------------------------------------------- the setting
@@ -110,16 +119,17 @@ def setting_path(cache_root):
 
 
 def load_setting(cache_root):
-    """{"mode": "claude" | "talpy", "days", "pending" (Claude Code's own
-    cleanup isn't back everywhere yet), "at"}: Claude Code's when it was
-    never set."""
+    """{"mode": "claude" (not set: Talpy Den deletes nothing, each agent goes
+    by its own rule) | "talpy", "days" (FOREVER: every chat stays), "pending"
+    (Claude Code's own cleanup isn't back everywhere yet), "asked" (whether to
+    keep every chat was asked once), "at"}."""
     data = td.read_json(setting_path(cache_root))
     data = data if isinstance(data, dict) else {}
     days = data.get("days")
     ok_days = isinstance(days, int) and not isinstance(days, bool) and 1 <= days <= MAX_DAYS
     return {"mode": data.get("mode") if data.get("mode") in MODES else "claude",
             "days": days if ok_days else DEFAULT_DAYS, "pending": data.get("pending") is True,
-            "at": int(td.number(data.get("at")) or 0)}
+            "asked": data.get("asked") is True, "at": int(td.number(data.get("at")) or 0)}
 
 
 def change_setting(cache_root, change, chosen=True):
@@ -490,6 +500,8 @@ def sweep(home, cache_root, profiles, days, keep_chats, keep_plans, now, dry=Fal
     the module's list): a Tally. The accounts you hid (accounts.py --hide)
     are left as they are."""
     t = Tally()
+    if days >= FOREVER:
+        return t
     try:
         chats_kept, plans_kept = kept_by_all(cache_root, now)
     except OSError as exc:
@@ -805,9 +817,10 @@ def settle_store(home, profiles):
         return [f"shared chats: {exc.strerror or exc}"]
 
 
-def place(home, cache_root, profiles, mode, days, keep_chats, keep_plans, now, dry=False):
+def place(home, cache_root, profiles, mode, days, keep_chats, keep_plans, now, dry=False, once=False):
     """One computer's run: Talpy Den's cleanup (mode "talpy": Claude's kept
-    from cleaning first), or Claude Code's own put back ("claude")."""
+    from cleaning first, but not once: a run you asked for, whatever the
+    setting), or Claude Code's own put back ("claude")."""
     out = {"ok": True, "at": int(now * 1000), "mode": mode, "days": days, "message": "", "dry": dry}
     for path in [] if dry else kept_notes(cache_root, now)[1]:  # (of a computer that hasn't shown this one for a year)
         with contextlib.suppress(OSError):
@@ -817,7 +830,7 @@ def place(home, cache_root, profiles, mode, days, keep_chats, keep_plans, now, d
         store = [] if dry else tidy_store(home, profiles, max([a["days"] for a in claude_days(home, profiles)] or [DEFAULT_DAYS]), now)
         store += [] if dry else settle_store(home, profiles)
         return dict(out, ok=not problems, raised=left, errors=problems, message="; ".join(problems), store=store)
-    problems = [] if dry else keep_claude_from_cleaning(home, cache_root, profiles)
+    problems = [] if dry or once else keep_claude_from_cleaning(home, cache_root, profiles)
     problems += [] if dry else settle_store(home, profiles)
     t = sweep(home, cache_root, profiles, days, keep_chats, keep_plans, now, dry)
     for p in problems:
@@ -881,9 +894,10 @@ def has_store(path):
     return found is True
 
 
-def on_host(host, cache_root, mode, days, dry=False):
+def on_host(host, cache_root, mode, days, dry=False, once=False):
     """A host's run, over ssh (its starred chats and plans are kept here:
-    they go with it, and stay noted there for the other computers' runs)."""
+    they go with it, and stay noted there for the other computers' runs).
+    mode "stored": only what's stored there, days the limits asked about."""
     import remote
     try:
         chats, plans = kept_here(cache_root, host)
@@ -891,14 +905,16 @@ def on_host(host, cache_root, mode, days, dry=False):
         if mode != "claude":  # (Claude Code's put back deletes none of them)
             return {"ok": False, "message": str(exc)}
         chats, plans = set(), set()
-    args = ["--place", "claude" if mode == "claude" else str(days)]
+    args = ["--stored", "--days", str(days)] if mode == "stored" else ["--place", "claude" if mode == "claude" else str(days)]
     if chats:
         args += ["--keep-chats", ",".join(sorted(chats))]
     if plans:
         args += ["--keep-plans", ",".join(sorted(plans))]
     if dry:
         args.append("--dry-run")
-    note = "" if dry else remote.cleanup_note(host, always=True)
+    if once:
+        args.append("--once")
+    note = "" if dry or mode == "stored" else remote.cleanup_note(host, always=True)
     if note:
         args += ["--cleanup-note", note]
     answer = remote.host_answer(host, args, name="cleanup.py", also=HOST_MODULES, timeout=HOST_TIMEOUT)
@@ -987,12 +1003,79 @@ def set_mode(home, cache_root, extra_dirs, mode, days=None, start=True):
     problems = keep_claude_from_cleaning(home, cache_root, profiles) if mode == "talpy" else let_claude_clean(home, cache_root, profiles)[0]
     if start:
         td.start_cleanup(cache_root, extra_dirs)
-    if mode == "talpy":
-        message = ("Talpy Den cleans up from now on: chats you haven't used for %d days, and old plans to the Trash; "
-                   "the starred ones stay" % s["days"])
+    if mode == "claude":
+        message = "Talpy Den no longer deletes old chats, and Claude Code's own cleanup is as it was before"
+    elif s["days"] >= FOREVER:
+        message = "All chats are kept"
     else:
-        message = "Claude Code cleans up again, as before"
+        message = ("Chats not used for %d %s are now deleted once a day. Starred chats stay, and old plans go to the Trash"
+                   % (s["days"], "day" if s["days"] == 1 else "days"))
     return {"ok": not problems, "message": "; ".join(problems) if problems else message, "mode": s["mode"], "days": s["days"]}
+
+
+def ask(home, cache_root, profiles):
+    """Whether to ask, once, if every chat is to be kept ("ask"): nothing is
+    set, it wasn't asked before, and Claude Code deletes chats of an account
+    shown here ("days": the soonest)."""
+    s = load_setting(cache_root)
+    days = min([a["days"] for a in claude_days(home, td.shown_profiles(profiles, cache_root))] or [CLAUDE_KEEPS])
+    return {"ok": True, "ask": s["mode"] == "claude" and not s["asked"] and days < CLAUDE_KEEPS, "days": days}
+
+
+# ---------------------------------------------------------------- what's stored
+
+def stored(home, cache_root, profiles, days=(), keep_chats=(), keep_plans=(), now=None):
+    """How many chats each agent keeps here and the room they take ("rows":
+    Claude's an account each, one two accounts share at the first), and what
+    a run would delete at each of the days ("unused"). Nothing is deleted."""
+    now = now if now is not None else time.time()
+    shown = {str(p.real) for p in td.shown_profiles(profiles, cache_root)}
+    rows, seen, t = [], set(), Tally()
+    for p in profiles:
+        root = str(p.real)
+        if root in seen or not td.is_dir(p.real):
+            continue
+        seen.add(root)
+        chats, size = stored_in(home, root, t)
+        rows.append({"agent": "claude", "account": p.label, "hidden": root not in shown, "chats": chats, "bytes": size})
+    unused = [dict(sweep(home, cache_root, profiles, d, keep_chats, keep_plans, now, dry=True).out(), days=d)
+              for d in sorted({d for d in days if d < FOREVER})]
+    for u in unused:
+        u.pop("goneChats")
+    return {"ok": True, "rows": rows, "unused": unused}
+
+
+def stored_in(home, root, t):
+    """(the chats an account has, the bytes of what a run would look at of it), each once (t: Tally)."""
+    chats, size = 0, 0
+    for d in entries(os.path.join(root, "projects")):
+        for e in entries(d.path) if d.is_dir(follow_symlinks=False) else ():
+            chat = e.name[:-6] if e.name.endswith(".jsonl") else None
+            if chat and CHAT_ID.match(chat):
+                chats += t.first(("chat", chat))
+            elif lead_id(e.name) is None:  # (its memory/, …: not a chat's)
+                continue
+            size += t.size(e.path)
+    size += sum(t.size(e.path) for name, _folders in AGED + (("jobs", True),) for e in entries(os.path.join(root, name)))
+    return chats, size
+
+
+def delete_once(home, cache_root, profiles, days, host="", now=None):
+    """What a run deletes at days, now and once, here or on host: the
+    setting stays as it is."""
+    now = now if now is not None else time.time()
+    with td.own_lock(cache_root, LOCK_NAME, True):
+        if host:
+            r = on_host(host, cache_root, "talpy", days, once=True)
+        else:
+            chats, plans = kept_here(cache_root)
+            r = place(home, cache_root, profiles, "talpy", days, chats, plans, now, once=True)
+        forget_bookmarks(cache_root, r.pop("goneChats", None), host)
+        if "chats" in r:  # (it ran)
+            runs = load_runs(cache_root)
+            runs[host] = {k: v for k, v in r.items() if k != "reached"}
+            td.write_json_atomic(Path(cache_root) / RUNS_FILE, runs)
+    return r
 
 
 def status(home, cache_root, extra_dirs=(), now=None, days=None):
@@ -1008,11 +1091,11 @@ def status(home, cache_root, extra_dirs=(), now=None, days=None):
         chats, plans = set(), set()  # (the preview says it: kept_by_all)
     days = days if days is not None else setting["days"]
     preview = sweep(home, cache_root, profiles, days, chats, plans, now, dry=True).out()
-    risk = None  # (Talpy Den's: what Claude Code's own cleanup would delete of what it keeps, if chosen again)
+    risk = None  # (Talpy Den's: what Claude Code's own cleanup would delete here, once it's back)
     if setting["mode"] == "talpy":
         back = claude_days_back(cache_root)
         at = preview if back == days else sweep(home, cache_root, profiles, back, chats, plans, now, dry=True).out()
-        risk = {"days": back, "chats": at["keptChats"], "plans": at["keptPlans"]}
+        risk = {"days": back, "chats": at["chats"] + at["keptChats"], "plans": at["plans"] + at["keptPlans"]}
     try:
         ran = os.stat(str(td.state_dir(cache_root) / td.CLEANUP_STAMP)).st_mtime
     except OSError:
@@ -1037,8 +1120,8 @@ def ids(text, check):
 
 def main(argv=None):
     args = sys.argv[1:] if argv is None else list(argv)
-    config_dirs, action, value, days, keep_chats, keep_plans = [], None, None, None, set(), set()
-    dry, remote_run, note = False, False, None
+    config_dirs, action, value, days, limits, keep_chats, keep_plans = [], None, None, None, (), set(), set()
+    dry, once, remote_run, note, host = False, False, False, None, ""
     usage = USAGE
     while args:
         arg = args.pop(0)
@@ -1046,10 +1129,15 @@ def main(argv=None):
             config_dirs.append(args.pop(0))
         elif arg.startswith("--config-dir="):
             config_dirs.append(arg.partition("=")[2])
-        elif arg in ("--status", "--setting", "--run", "--uninstall"):
+        elif arg in ("--status", "--setting", "--run", "--uninstall", "--stored", "--ask", "--asked"):
             action = arg
-        elif arg == "--days" and args and args[0].isdigit() and 1 <= int(args[0]) <= MAX_DAYS:
-            days = int(args.pop(0))
+        elif arg == "--days" and args and all(d.isdigit() and 1 <= int(d) <= MAX_DAYS for d in args[0].split(",")):
+            limits = tuple(int(d) for d in args.pop(0).split(","))
+            days = limits[0]
+        elif arg == "--delete" and args and args[0].isdigit() and 1 <= int(args[0]) < FOREVER:
+            action, days = arg, int(args.pop(0))
+        elif arg == "--host" and args:
+            host = args.pop(0)
         elif arg in ("--set", "--place") and args:
             action, value = arg, args.pop(0)
             if arg == "--set" and value == "talpy" and args and args[0].isdigit():
@@ -1062,6 +1150,8 @@ def main(argv=None):
             note = args.pop(0)
         elif arg == "--dry-run":
             dry = True
+        elif arg == "--once":
+            once = True
         elif arg == "--remote":
             remote_run = True
         else:
@@ -1077,6 +1167,23 @@ def main(argv=None):
         elif action == "--setting":  # (only the choice: no run, dry or not)
             s = load_setting(cache_root)
             result = {"ok": True, "mode": s["mode"], "days": s["days"], "pending": s["pending"], "maxDays": MAX_DAYS}
+        elif action == "--ask":
+            result = ask(home, cache_root, td.discover_profiles(home, config_dirs))
+        elif action == "--asked":
+            change_setting(cache_root, lambda s: s.update(asked=True), chosen=False)
+            result = {"ok": True, "message": ""}
+        elif action == "--stored":
+            limits = limits or UNUSED_DAYS
+            if host:
+                result = on_host(host, cache_root, "stored", ",".join(str(d) for d in limits))
+            else:
+                if not remote_run:  # (a host's are kept on the computer that asks, and come with its ask)
+                    keep_chats, keep_plans = kept_here(cache_root)
+                result = stored(home, cache_root, td.discover_profiles(home, config_dirs), limits, keep_chats, keep_plans)
+            if not remote_run:
+                result["run"] = load_runs(cache_root).get(host)
+        elif action == "--delete":
+            result = delete_once(home, cache_root, td.discover_profiles(home, config_dirs), days, host)
         elif action == "--set":
             result = set_mode(home, cache_root, config_dirs, value, days)
         elif action == "--run":
@@ -1098,7 +1205,7 @@ def main(argv=None):
             mode, n = ("claude", DEFAULT_DAYS) if value == "claude" else ("talpy", int(value))
             noted = note is not None and not dry and td.note_kept(cache_root, note)
             result = place(home, cache_root, td.discover_profiles(home, config_dirs), mode, n, keep_chats, keep_plans,
-                           time.time(), dry)
+                           time.time(), dry, once)
             if noted:
                 result["cleanupNoted"] = True
     except Exception as exc:  # (the front ends and the computer that asks must get an answer)

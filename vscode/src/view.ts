@@ -94,6 +94,8 @@ class WebviewPage implements ViewPage {
 // How long VS Code may take to make the side bar's view once it's asked for
 const MADE_MS = 5000;
 
+type OwnPage = "agents" | "oldChats"; // (a page in a tab of its own)
+
 export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscode.Disposable {
   static readonly viewId = "talpyDen.view";
   static readonly badgeId = "talpyDen.badge";
@@ -104,6 +106,7 @@ export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscod
   private holding = false; // (the window has no session: what the pages say waits)
   private panel: vscode.WebviewPanel | undefined; // (the dashboard's tab)
   private agentsPanel: { panel: vscode.WebviewPanel; page: WebviewPage } | undefined;
+  private oldChatsPanel: vscode.WebviewPanel | undefined;
   private view: vscode.WebviewView | undefined;
   // The Activity Bar badge's: a tree view nobody sees (package.json: when
   // talpyDen.never) badges the container from startup; a webview view's badge
@@ -143,6 +146,7 @@ export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscod
   dispose(): void {
     this.panel?.dispose();
     this.agentsPanel?.panel.dispose();
+    this.oldChatsPanel?.dispose();
     this.badgeTree.dispose();
     this.opened.dispose();
   }
@@ -177,8 +181,14 @@ export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscod
     if (at.add !== undefined) void page.dialogs.shown().then((there) => there && page.post({ type: "showAgents", add: at.add }));
   }
 
+  // Old Chats, in its tab
+  showOldChats(): void {
+    if (this.oldChatsPanel) this.oldChatsPanel.reveal();
+    else this.oldChatsPanel = this.tab("talpyDen.oldChats", "Talpy Den: Old Chats", "oldChats", () => (this.oldChatsPanel = undefined)).panel;
+  }
+
   // A page in an editor tab of its own; closed: once its tab is
-  private tab(viewType: string, title: string, kind: "tab" | "agents", closed: () => void): { panel: vscode.WebviewPanel; page: WebviewPage } {
+  private tab(viewType: string, title: string, kind: "tab" | OwnPage, closed: () => void): { panel: vscode.WebviewPanel; page: WebviewPage } {
     const panel = vscode.window.createWebviewPanel(viewType, title, vscode.ViewColumn.Active, {
       enableScripts: true,
       retainContextWhenHidden: true,
@@ -214,17 +224,18 @@ export class ViewHost implements ViewSurfaces, vscode.WebviewViewProvider, vscod
     return [vscode.Uri.joinPath(this.extensionUri, "dist"), vscode.Uri.joinPath(this.extensionUri, "vendor", "pets")];
   }
 
-  private setUp(webview: vscode.Webview, kind: "view" | "tab" | "agents", at: { visible(): boolean; show(): void }): WebviewPage {
+  private setUp(webview: vscode.Webview, kind: "view" | "tab" | OwnPage, at: { visible(): boolean; show(): void }): WebviewPage {
     webview.options = { enableScripts: true, localResourceRoots: this.roots() };
-    webview.html = this.html(webview, { editorTab: kind !== "view", ...(kind === "agents" ? { page: kind } : {}) });
-    const page = new WebviewPage(`${kind}-${++this.made}`, kind !== "view", kind === "agents", webview, at);
+    const own = kind === "agents" || kind === "oldChats";
+    webview.html = this.html(webview, { editorTab: kind !== "view", ...(own ? { page: kind } : {}) });
+    const page = new WebviewPage(`${kind}-${++this.made}`, kind !== "view", own, webview, at);
     if (this.holding) page.hold(true);
     this.open.add(page);
     page.onDidClose(() => this.open.delete(page));
     return page;
   }
 
-  private html(webview: vscode.Webview, start: { editorTab: boolean; page?: "agents" }): string {
+  private html(webview: vscode.Webview, start: { editorTab: boolean; page?: OwnPage }): string {
     const nonce = crypto.randomBytes(16).toString("base64");
     const asset = (...p: string[]) => webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, ...p)).toString();
     const config = JSON.stringify(start);

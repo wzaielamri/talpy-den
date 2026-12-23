@@ -58,6 +58,16 @@ export function accountsAsk(m: unknown): AccountsAsk | null {
   return null;
 }
 
+// The hosts and containers shown that answered their last check; the machines a page's "On:" offers: this computer first
+type Shown = Pick<Dashboard, "demo" | "state">;
+const answeringHosts = (dash: Shown) => (dash.demo ? [] : dash.state().hosts.filter((h) => h.result && !h.error));
+export function machinesOn(dash: Shown): AccountsOn[] {
+  return [
+    { host: null, label: "This computer", container: false },
+    ...answeringHosts(dash).map((h) => ({ host: h.name, label: hostLabel(h.name), container: !!containerOf(h.name) })),
+  ];
+}
+
 type Item<T> = PickItem & { run?: T };
 
 export class Accounts {
@@ -158,8 +168,7 @@ export class Accounts {
 
   // The SSH hosts and containers the view shows that answered (a host down has no accounts to list; demo data's are made up)
   private shownHosts() {
-    if (this.dash.demo) return [];
-    return this.dash.state().hosts.filter((h) => h.result && !h.error);
+    return answeringHosts(this.dash);
   }
 
   // This computer, or one of the SSH hosts the view shows
@@ -316,10 +325,7 @@ export class Accounts {
 
   // The machines the settings page's "On:" offers
   private on(): AccountsOn[] {
-    return [
-      { host: null, label: "This computer", container: false },
-      ...this.shownHosts().map((h) => ({ host: h.name, label: hostLabel(h.name), container: !!containerOf(h.name) })),
-    ];
+    return machinesOn(this.dash);
   }
 
   // A machine's accounts listed for the settings page: one list at a time for it (a load while one runs gets that

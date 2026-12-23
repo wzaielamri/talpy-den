@@ -16,6 +16,7 @@ import type { Disposable } from "./events";
 import type { HostServices } from "./host";
 import type { LockState } from "./platform/linux/lock";
 import type { ViewPage, ViewSurfaces, WindowPort } from "./ports";
+import { type OldChats, storedAsk } from "./oldChats";
 import { rowAsk, type SettingRows } from "./settingRows";
 import { type Settings, settingsOf } from "./settings";
 import { isDialogPageMessage } from "./shared/dialogs";
@@ -71,9 +72,10 @@ export function chatProfileOf(state: Pick<ViewState, "status" | "hosts">, host: 
 }
 
 // What the pages ask of the window's session besides the dashboard: the app's settings page's rows the core fills in
-// (settingRows.ts; the settings themselves are the app's host's), and the Agents page's accounts and agents (the app's
-// Settings → Agents, VS Code's Agents… tab; agents: made, and its code loaded, as the page first asks: agents/agentsPage.ts)
-export interface PageExtras { rows?: SettingRows; accounts?: Accounts; agents?: () => Pick<AgentsPage, "hear"> }
+// (settingRows.ts; the settings themselves are the app's host's), the stored chats (oldChats.ts), and the Agents page's
+// accounts and agents (the app's Settings → Agents, VS Code's Agents… tab; agents: made, and its code loaded, as the page
+// first asks: agents/agentsPage.ts)
+export interface PageExtras { rows?: SettingRows; accounts?: Accounts; oldChats?: Pick<OldChats, "hear">; agents?: () => Pick<AgentsPage, "hear"> }
 
 export class DashboardPages implements Disposable {
   private chatPanes?: ChatPanes;
@@ -659,7 +661,7 @@ export class DashboardPages implements Disposable {
         this.window.setUpUsageBars();
         break;
       case "openSettings":
-        void this.host.openSettings(this.settingsQuery);
+        void this.host.openSettings(m.key === "oldChats" ? "talpyDen.oldChats" : this.settingsQuery);
         break;
       case "week": {
         const asked = weekAsked(m.back, m.accounts, m.span, m.machines);
@@ -790,6 +792,11 @@ export class DashboardPages implements Disposable {
         // (the Agents page's Claude accounts: answered to the page that asked)
         const ask = accountsAsk(m);
         if (ask && this.extras.accounts) void this.extras.accounts.page(ask, (told) => page.post(told));
+        break;
+      }
+      case "storedChats": {
+        const ask = storedAsk(m);
+        if (ask && this.extras.oldChats) void this.extras.oldChats.hear(ask, (told) => page.post(told));
         break;
       }
       case "agentsPage":

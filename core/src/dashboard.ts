@@ -37,7 +37,6 @@ import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoW
 import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, NOT_ON_WINDOWS, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
 import { foldersOf, withAgentChats, type ProjectChat } from "./shared/projects";
 import { chatRef, noLinks } from "./notify";
-import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
 import { oldestAsk, type OldestAsk } from "./oldest";
 import { OpenedChats, openedKey, openedSince } from "./openedChats";
 import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermissionAsk, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, RuleNote, RuleWait, Status, ViewState, WeekRecap, WeekSpan, FoundChat } from "./shared/types";
@@ -250,15 +249,9 @@ export class Dashboard implements Disposable {
       // use, as VS Code's window state tells both: heard after away's, as before; the window that notifies
       // claims the lead on the focus, before either)
       host.focus.onDidChangeUse(() => {
-        const focused = this.host.focus.focused;
         if (this.looking) this.clearUnseen();
         else this.seenInFront();
         this.noteInFront();
-        // (the old-chats settings follow a choice made on Plasma or GNOME meanwhile: once a minute at most)
-        if (focused && Date.now() - this.oldChatsSyncedAt > 60000) {
-          this.oldChatsSyncedAt = Date.now();
-          void this.syncOldChats();
-        }
       }),
       // (unlocked with the view shown: checked at once, then at its pace; locked: the next check at the hidden pace)
       lock?.onDidChange((locked) => {
@@ -271,11 +264,9 @@ export class Dashboard implements Disposable {
       this.onRuleWaitsEmitter,
       this.onProjectsReadEmitter,
       { dispose: () => clearTimeout(this.usageTimer) },
-      // (the talpyDen keys that changed: oldChats isn't oldChatsDays)
       host.settings.onDidChange((keys) => {
         if (keys.includes("clock")) setClock(this.settings.clock());
         if (keys.includes("recapHistory")) void this.setRecapHistory(this.settings.recapHistory());
-        if (keys.includes("oldChats") || keys.includes("oldChatsDays")) this.oldChatsChanged(keys.includes("oldChats"));
         this.settingsChanged();
       }),
       // the Claude Code extension installed, removed or (in a new folder) enabled
@@ -356,7 +347,6 @@ export class Dashboard implements Disposable {
     if (this.platform === "win32") return this.emit();
     void this.checkClaudeCode();
     void this.syncRecapHistory();
-    void this.syncOldChats();
     const problem = await this.backend.checkPython();
     if (this.disposed) return;
     if (problem) {
@@ -1610,100 +1600,6 @@ export class Dashboard implements Disposable {
     } catch {
       // (no answer: the setting stays as it is)
     }
-  }
-
-  // Old chats (cleanup.py): who deletes them. A change of the settings in the window it was made in;
-  // one at a time (changing both settings is one change), and asked first when it deletes sooner
-  // (Talpy Den's, or fewer days), with what its first run deletes
-  private oldChatsChain: Promise<void> = Promise.resolve();
-  private oldChatsSyncing = false; // (the settings changed by syncOldChats: not a choice of yours)
-  private oldChatsSyncedAt = 0;
-
-  private oldChatsChanged(choice: boolean): void {
-    if (this.oldChatsSyncing) return;
-    this.oldChatsChain = this.oldChatsChain.then(() => this.setOldChats(choice)).catch(() => undefined);
-  }
-
-  // choice: the choice itself changed (else only the days: they never switch it, whatever the
-  // setting says, which another window or Plasma may have left behind)
-  async setOldChats(choice = true): Promise<void> {
-    if (this.demoPhase !== null || !this.host.focus.focused) return;
-    const days = this.settings.oldChatsDays(), dirs = this.settings.configDirArgs();
-    const now = await this.backend.cleanupSetting(); // (only the choice: a run's preview only when it's asked)
-    if (!now) return;
-    const want = choice ? this.settings.oldChats() : SETTING_OF[now.mode];
-    if (!choice && now.mode !== "talpy") return; // (the days of Talpy Den's cleanup, which isn't chosen: kept for when it is)
-    let args: string[];
-    if (want === "claude") {
-      if (now.mode === "claude") return; // (the setting caught up with cleanup.py's choice: syncOldChats)
-      // it would delete what Talpy Den keeps (starred, queued…): asked first
-      const risk = (await this.backend.cleanupStatus(dirs))?.claudeRisk;
-      if (risk && risk.chats + risk.plans > 0) {
-        const pick = await this.host.message("warning", "Let Claude Code delete old chats again?", {
-          modal: true,
-          detail: `When it next starts, Claude Code deletes what's older than ${risk.days} ${risk.days === 1 ? "day" : "days"}, ` +
-            `starred or not, for good: here that's ${riskText(risk)}.`,
-        }, "Let Claude Code Delete");
-        if (pick !== "Let Claude Code Delete") return void this.syncOldChats();
-      }
-      args = ["--set", "claude"];
-    } else {
-      if (now.mode === "talpy" && now.days === days) return;
-      if (now.mode !== "talpy" || days < now.days) {
-        const preview = await this.backend.cleanupStatus(dirs, days);
-        const pick = await this.host.message("warning",
-          `Delete chats you haven't used for ${days} ${days === 1 ? "day" : "days"}?`, {
-            modal: true,
-            detail: `Talpy Den's first run deletes ${preview ? cleanupText(preview.preview) : "what's that old"} here, then once a day ` +
-              "what you haven't used for that long, on the SSH hosts and containers shown too; old plans go to the Trash. What you " +
-              "starred stays, and so do chats that are open, queued or keep going. Claude Code's own cleanup is off meanwhile." +
-              (preview && preview.overrides.length ? `\n\n${overridesNote(preview.overrides)}` : ""),
-          }, "Use It");
-        if (pick !== "Use It") return void this.syncOldChats();
-      }
-      args = ["--set", "talpy", String(days)];
-    }
-    const { ok, message } = await this.backend.action("cleanup.py", [...args, ...dirs], 120000);
-    if (ok) void this.host.message("info", noLinks(`Talpy Den: ${message}.`));
-    else void this.host.message("warning", noLinks(`Talpy Den: old chats: ${message}`));
-    void this.syncOldChats();
-  }
-
-  // The settings show the choice cleanup.py keeps (Talpy Den's settings on Plasma or GNOME may have changed it)
-  async syncOldChats(): Promise<void> {
-    if (this.demoPhase !== null) return;
-    let now = null;
-    try {
-      now = await this.backend.cleanupSetting();
-    } catch {
-      // (no answer: the settings stay as they are)
-    }
-    if (!now) return;
-    this.oldChatsSyncing = true;
-    try { // (the days first: a change of the choice read with the days of before could set those)
-      if (now.mode === "talpy" && now.days !== this.settings.oldChatsDays())
-        await this.host.settings.update("oldChatsDays", now.days, "global");
-      if (SETTING_OF[now.mode] !== this.settings.oldChats())
-        await this.host.settings.update("oldChats", SETTING_OF[now.mode], "global");
-    } catch {
-      // (it can't be written: the settings stay as they are)
-    } finally {
-      this.oldChatsSyncing = false;
-    }
-  }
-
-  // Talpy Den: Old Chats: who deletes them, what the next run deletes here, each place's last run
-  async showOldChats(): Promise<void> {
-    const now = this.demoPhase !== null ? null : await this.backend.cleanupStatus(this.settings.configDirArgs());
-    if (!now) {
-      void this.host.message("warning", "Talpy Den: couldn't ask about old chats.");
-      return;
-    }
-    const when = (ms: number) => `${dateText(ms)} ${clockText(ms)}`;
-    const pick = await this.host.message("info",
-      now.mode === "talpy" ? "Talpy Den deletes old chats, keeping what you starred" : "Claude Code deletes old chats",
-      { modal: true, detail: oldChatsDetail(now, when) }, "Settings");
-    if (pick === "Settings") void this.host.openSettings("talpyDen.oldChats");
   }
 
   async forgetRecapHistory(): Promise<void> {

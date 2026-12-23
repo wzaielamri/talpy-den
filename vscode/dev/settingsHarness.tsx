@@ -15,7 +15,8 @@
 // for, Ollama found here; OpenCode not installed here, so Install Talpy Den's Copy… shows, which is told running, then
 // Talpy Den's copy found; ?servers=0: none; ?orphans=N: keys of servers no longer listed; ?own=old|new: your own
 // OpenCode here too, its version read at a chat's start: 1.1.1, which
-// can't run them, or 2.6.3, which can). ?shell=vscode: VS Code's Agents page (settings.html). What the page posts is kept in window.hostPosts.
+// can't run them, or 2.6.3, which can). The stored chats under Old chats (core/src/oldChats.ts) are made up too (?old=:
+// the setting). ?shell=vscode: VS Code's Agents page, with ?page=oldChats its Old Chats (settings.html). What the page posts is kept in window.hostPosts.
 
 import "../webview/styles.css";
 import "../webview/main";
@@ -29,6 +30,7 @@ import type { AccountInfo, AgentRow, HostMessage, ServerRow } from "../../core/s
 type AccountsTold = Extract<HostMessage, { type: "accountsPage" }>;
 type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
 type ServersTold = Extract<HostMessage, { type: "agentServers" }>;
+type StoredTold = Extract<HostMessage, { type: "storedChats" }>;
 
 const params = new URLSearchParams(location.search);
 const send = (m: AppHostMessage | HostMessage) => window.postMessage(m, "*");
@@ -37,8 +39,9 @@ const ownHere = ({ old: { version: "1.1.1", usable: false, why: "your OpenCode 1
   Record<string, { version: string; usable: boolean; why: string }>)[params.get("own") ?? ""];
 
 const mode = params.get("mode");
+const oldChats = (params.get("old") ?? "forever") as StoredTold["choice"];
 const values: Record<string, unknown> = {
-  recentChats: 7, notifySound: false, sshHosts: ["build-server"], phoneWhileAway: true, phoneDevice: "pixel-8", ...(mode ? { colorTheme: mode } : {}),
+  recentChats: 7, oldChats, notifySound: false, sshHosts: ["build-server"], phoneWhileAway: true, phoneDevice: "pixel-8", ...(mode ? { colorTheme: mode } : {}),
 };
 const light = /light/.test(document.documentElement.dataset.theme ?? "");
 const theme: AppTheme = mode === "dark" || (!mode && !light)
@@ -138,6 +141,19 @@ const serversAnswer = (busy: boolean): ServersTold => ({
   addresses: { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" },
 });
 
+// (the stored chats, as oldChats.ts gives them; ?old=notSet|forever|90…: the setting)
+const MB = 1024 * 1024;
+let deleted = false;
+const storedAnswer = (host: string | null, more: Partial<StoredTold> = {}): StoredTold => ({
+  type: "storedChats", host, on: params.get("machines") === "1" ? machines.slice(0, 1) : machines, choice: oldChats, days: 30, reading: false, busy: false,
+  run: oldChats === "notSet" || oldChats === "forever" ? null : { ok: true, at: Date.UTC(2026, 11, 14, 8, 2), mode: "talpy", chats: 3, bytes: 41 * MB },
+  rows: host ? [{ agent: "claude", account: "team", chats: 86, bytes: 212 * MB }, { agent: "opencode", name: "OpenCode", chats: 12, bytes: 9.4 * MB }] : [
+    { agent: "claude", account: "personal", chats: deleted ? 412 : 1284, bytes: (deleted ? 1100 : 2867) * MB }, { agent: "claude", account: "work", chats: 341, bytes: 902 * MB, hidden: true },
+    { agent: "codex-acp", name: "Codex", chats: 96, bytes: 148 * MB }, { agent: "gemini", name: "Gemini CLI", chats: 41, bytes: 22 * MB },
+    { agent: "goose", name: "goose", chats: 18, bytes: 6.2 * MB, keeps: "Talpy Den doesn't delete these chats. Delete them in the agent itself." }],
+  unused: deleted ? [{ days: 30 }, { days: 90 }, { days: 365 }] : [{ days: 30, chats: 1003, files: 212, bytes: 1902 * MB }, { days: 90, chats: 640, files: 96, bytes: 1210 * MB, plans: 4 }, { days: 365 }], ...more,
+});
+
 const posts = (window as unknown as { hostPosts: unknown[] }).hostPosts;
 posts.push = (...ms: unknown[]) => {
   for (const m of ms) {
@@ -178,6 +194,15 @@ posts.push = (...ms: unknown[]) => {
         }, 400);
       }
     }
+    if (ask.type === "storedChats") {
+      const host = ask.host ?? null;
+      if (ask.act === "load") {
+        if (params.get("wait") !== "1") setTimeout(() => send(storedAnswer(host)), 20);
+      } else {
+        setTimeout(() => send(storedAnswer(host, { busy: true })), 20);
+        if (params.get("acting") !== "1") setTimeout(() => (deleted = true, send(storedAnswer(host))), 400);
+      }
+    }
     if (ask.type === "agentServers") {
       if (ask.act === "load" || ask.act === "refresh") setTimeout(() => send(serversAnswer(false)), 20);
       else {
@@ -192,8 +217,8 @@ posts.push = (...ms: unknown[]) => {
 };
 
 const query = params.get("q");
-if (params.get("shell") === "vscode") setTimeout(() => send({ type: "showAgents", ...(query?.startsWith(ADD_AGENT_ON) ? { add: query.slice(ADD_AGENT_ON.length) } : {}) }), 50);
-else setTimeout(() => {
+if (params.get("shell") === "vscode" && params.get("page") !== "oldChats") setTimeout(() => send({ type: "showAgents", ...(query?.startsWith(ADD_AGENT_ON) ? { add: query.slice(ADD_AGENT_ON.length) } : {}) }), 50);
+else if (params.get("shell") !== "vscode") setTimeout(() => {
   send({ type: "appSettings", settings: [...SETTINGS], values, set: Object.keys(values), broken: null, problems: {} });
   send({ type: "appTheme", theme });
   send({ type: "appShow", what: "settings", ...(query ? { key: query } : {}) });

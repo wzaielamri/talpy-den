@@ -191,7 +191,7 @@ export interface ChatPlace {
 export interface ViewPage {
   readonly id: string; // (the host's own name for it, one per page)
   readonly editorTab: boolean; // an editor tab's (Open in Editor Tab), not the side bar's view
-  readonly agents?: boolean; // the Agents page alone (VS Code's Agents…), not the dashboard
+  readonly agents?: boolean; // a page of its own alone (VS Code's Agents… and Old Chats), not the dashboard
   readonly visible: boolean; // on screen
   readonly ready: boolean; // its script said "ready" (a page shown before this core began)
   post(message: HostMessage): void; // (nothing once it's closed)

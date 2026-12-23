@@ -435,11 +435,12 @@ test("openFile, revealFile, openSettings and showView run their VS Code commands
   assert.deepEqual(last().args, ["talpyDen.view.focus"]);
   // the Agents page: Talpy Den's own, in a tab
   const asked: unknown[] = [];
-  host.shows({ dialogPage: async () => undefined, showAgents: (at) => void asked.push(at) });
+  host.shows({ dialogPage: async () => undefined, showAgents: (at) => void asked.push(at), showOldChats: () => void asked.push("old chats") });
   const calls = stub.calls.length;
   await host.openSettings("agents:");
   await host.openSettings("addAgent:lab");
-  assert.deepEqual([asked, stub.calls.length], [[{}, { add: "lab" }], calls]);
+  await host.openSettings("oldChats:"); // (and Old Chats)
+  assert.deepEqual([asked, stub.calls.length], [[{}, { add: "lab" }, "old chats"], calls]);
 });
 
 // New Chat… on one of the window's pages (which one: pageDialogs.test.ts). Its Choose a Folder…: VS Code's folder dialog,
@@ -449,7 +450,7 @@ test("New Chat… is drawn on a page; its folder dialog is on the machine picked
   const page = new PageDialogs("dashboard", { tab: () => false, visible: () => true, show() {}, send: (m) => void sent.push(m) });
   const sent: DialogHostMessage[] = [];
   page.take({ type: "ready" });
-  host.shows({ dialogPage: async () => page, showAgents() {} });
+  host.shows({ dialogPage: async () => page, showAgents() {}, showOldChats() {} });
   const entry = (id: string, machine: string, homeDir: string) => ({ id, machine, account: { other: "choose", homeDir } });
   const form = { title: "New Chat", entries: [entry("a", "", "/home/me"), entry("b", "box", "/home/you")] } as unknown as NewChatForm;
   const remote = (p: string) => vscode.Uri.from({ scheme: "vscode-remote", authority: "ssh-remote+box", path: p });

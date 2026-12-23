@@ -9,6 +9,7 @@ import { CLAUDE_CODE } from "./agents";
 import type { ModelServer } from "./agents/acp/servers";
 import type { HostServices, HostSettings, SettingScope } from "./host";
 import type { StartsWith } from "./shared/agentOptions";
+import { type OldChatsChoice, oldChatsChoice } from "./shared/oldChats";
 import { zoomOf } from "./shared/pane";
 import { type ChatsOpenIn, type Clock, type ReopenIn, type SshUsage, TALPY_LEVELS, type TalpyLevel, type ViewSettings } from "./shared/types";
 
@@ -230,8 +231,9 @@ export class Settings {
   }
   recapRules(): boolean { return this.values.get<boolean>("recapRules", true) !== false; }
   recapHistory(): boolean { return this.values.get<boolean>("recapHistory", true) !== false; }
-  // Old chats: Claude Code's own cleanup ("claude") or Talpy Den's ("talpyDen"), at oldChatsDays (cleanup.py)
-  oldChats(): "claude" | "talpyDen" { return this.values.get<string>("oldChats", "claude") === "talpyDen" ? "talpyDen" : "claude"; }
+  // How long chats that aren't used are kept, and the days of "custom" (oldChats.ts); an older version's value there
+  oldChats(): OldChatsChoice { return oldChatsChoice(this.values.get<string>("oldChats", "notSet")); }
+  oldChatsOlder(): boolean { return ["claude", "talpyDen"].includes(this.values.get<string>("oldChats", "notSet")); }
   oldChatsDays(): number { return Math.round(this.num("oldChatsDays", 30, 1, 3649)); }
   notifyWaiting(): boolean { return this.values.get<boolean>("notifyWaiting", true); }
   notifyDone(): boolean { return this.values.get<boolean>("notifyDone", true); }
