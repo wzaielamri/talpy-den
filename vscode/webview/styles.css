@@ -3847,6 +3847,14 @@ body.vscode-high-contrast .top.scrolled {
   white-space: nowrap;
 }
 
+/* (the keyboard's ring around the button, not over its own border, which can have the same colour) */
+.btn:focus-visible,
+.chip:focus-visible,
+.tag.clickable:focus-visible,
+button.pane-ctx:focus-visible {
+  outline-offset: 1px;
+}
+
 .btn:hover:not(:disabled) {
   background: var(--vscode-button-hoverBackground, #1177bb);
 }
