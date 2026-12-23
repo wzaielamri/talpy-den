@@ -23,8 +23,8 @@
 //   pid the sleep's), so Talpy Den can answer it there (pane.py --answer writes <id>.answer.json beside it: answers());
 //   end(id) and work(id) turn one idle, or working again; ask(id) turns one waiting for a permission its hook asks
 //   (the request first, then its state, as the hook writes it before Claude says it waits);
-// - the app's state saying its first start ran (app.setUp), so its first message doesn't ask over the dashboard;
-//   setUp: false, a state with none;
+// - the app's state saying its first start ran (app.setUp) and that keeping every chat was asked (cleanup.json), so
+//   neither message lies over the dashboard; setUp: false, a state with none;
 // - no tray (gdbus says no StatusNotifierWatcher has the bus's name); tray: true, one (the app makes no icon on the
 //   headless platform all the same: tray.ts);
 // - agent: a gemini command on PATH that's the fake coding agent (core/test/support/fakeAcpAgent.ts, bundled as
@@ -319,6 +319,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
     const state = path.join(home, ".local", "state", "talpy-den");
     fs.mkdirSync(state, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(state, "app-state.json"), JSON.stringify({ "app.setUp": "smoke" }) + "\n", { mode: 0o600 });
+    fs.writeFileSync(path.join(state, "cleanup.json"), JSON.stringify({ asked: true }) + "\n", { mode: 0o600 });
   }
   if (o.settings) {
     const config = path.join(home, ".config", "talpy-den");

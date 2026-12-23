@@ -83,10 +83,14 @@ after(async () => {
   if (go) fs.rmSync(path.dirname(go), { recursive: true, force: true });
 });
 
-// New chat's folder: the home folder, whether it knows others or not
+// New chat's folder: the home folder, whether it knows others or not (it may learn of them right here: its button turns
+// into a menu)
 async function inHome(): Promise<void> {
-  if (await dash.locator(".nc-select").count()) await dash.locator('[data-menu="folder"]').click();
-  await dash.locator(".nc-pick:not(.nc-select), .nc-menu-row").filter({ hasText: "Home (~)" }).click();
+  const home = dash.locator(".nc-pick:not(.nc-select), .nc-menu-row").filter({ hasText: "Home (~)" });
+  assert.ok(await until(async () => {
+    if (await dash.locator(".nc-select").count() && !(await home.count())) await dash.locator('[data-menu="folder"]').click();
+    return home.click({ timeout: 2000 }).then(() => true, () => false);
+  }, 30000), "the home folder picked");
 }
 const agentShown = () => dash.locator('[data-menu="agent"] .nc-text').innerText();
 
@@ -192,14 +196,15 @@ step("4. the app and its core started again: the chat reopened from Recent chats
   await chat.locator(".pane-claude", { hasText: "The flaky test is fixed." }).waitFor({ timeout: 60000 });
   assert.deepEqual(await chat.locator(".pane-you-text").allInnerTexts(), [TASK]);
   assert.deepEqual(got("session/load").map((m) => m.params.sessionId), [got("session/prompt")[0].params.sessionId], "the chat started, loaded");
-  // its row says whose it is, not that it's in Talpy Chat; its peek line (its plan, replayed) says
-  // it unfolds the tasks, all an agent's chat has there: no prompt or reply of Claude's
+  // its row says whose it is, not that it's in Talpy Chat; its peek line (its reply and its plan, replayed) says what
+  // it unfolds
   const row = group.locator(".session", { hasText: TASK }).first();
   await row.waitFor({ timeout: 60000 });
   assert.deepEqual(await row.locator(".session-line").first().locator(".tag").allInnerTexts(), ["Gemini CLI"]);
   const peek = row.locator(".peek-line");
   await peek.waitFor({ timeout: 60000 });
-  assert.match((await peek.getAttribute("title")) ?? "", /^Tasks: 2 of 2 done\n✓ Find the flaky test\n✓ Fix it\n\nClick to show the tasks\.$/);
+  assert.match((await peek.getAttribute("title")) ?? "", new RegExp("^Gemini CLI: The flaky test is fixed\\.\n\nTasks: 2 of 2 done\n✓ Find the flaky test\n✓ Fix it\n\n" +
+    "Click to show your last prompt, Gemini CLI's reply and the tasks\\.$"));
 });
 
 step("5. started again with its Recent chats open: the agent asked for its list once the window shows, with no click", async () => {

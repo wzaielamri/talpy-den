@@ -629,13 +629,15 @@ test("the settings page lists its sections: a click shows one, the keys go throu
     await page.locator('.settings-toc-entry[data-section="Hosts"]').click();
     assert.ok(await until(() => atTop("Hosts"), 5000), "Hosts at the top");
     assert.equal(await marked(), "Hosts");
-    // (the page scrolled: a row's gear still opens its menu under the gear, placed by the window's coordinates)
+    // (the page scrolled: a row's gear still opens its menu at the gear, placed by the window's coordinates)
     const hostRow = page.locator('.setting-item[data-key="remotePollSeconds"]');
     await hostRow.hover();
     await hostRow.getByRole("button", { name: "More Actions..." }).click();
     await page.getByRole("menu").waitFor({ timeout: 5000 });
     const [gearBox, menuBox] = [await hostRow.locator(".setting-gear").boundingBox(), await page.getByRole("menu").boundingBox()];
-    assert.ok(gearBox && menuBox && Math.abs(menuBox.y - (gearBox.y + gearBox.height)) < 12, `the menu under its gear: ${JSON.stringify([gearBox, menuBox])}`);
+    // (over it where the row stands at the window's foot)
+    assert.ok(gearBox && menuBox && Math.min(Math.abs(menuBox.y - (gearBox.y + gearBox.height)), Math.abs(menuBox.y + menuBox.height - gearBox.y)) < 12,
+      `the menu at its gear: ${JSON.stringify([gearBox, menuBox])}`);
     await page.keyboard.press("Escape");
     assert.ok(await until(async () => (await page.getByRole("menu").count()) === 0, 5000));
     await page.locator('.settings-toc-entry[data-section="Hosts"]').click();
