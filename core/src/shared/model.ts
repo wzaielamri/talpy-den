@@ -2168,10 +2168,12 @@ export function changesTag(c: ChangeSummary): string {
 }
 
 // (a click opens its Review tab in Talpy Chat; pending: not marked reviewed since it last changed files, the tag
-// highlighted)
-export function changesTitle(c: ChangeSummary, host?: string, pending = false): string {
+// highlighted; agent: another agent's chat, whose steps say what they changed: nothing to undo or commit from here)
+export function changesTitle(c: ChangeSummary, host?: string, pending = false, agent = false): string {
   const more = c.count > c.files.length ? `\n…and ${c.count - c.files.length} more` : "";
-  const what = host
+  const what = agent
+    ? "\nClick to review them in Talpy Chat: each file's changes in this chat."
+    : host
     ? "\nClick to review them in Talpy Chat: each file's changes against how it was before the chat, to undo or commit."
     : "\nClick to review them in Talpy Chat: each file's changes against how it was before the chat, to undo or commit, or all of them in VS Code's changes view.";
   const seen = pending ? "\nNot marked reviewed yet (the Review tab's Mark Reviewed)." : "";

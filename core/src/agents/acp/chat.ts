@@ -92,6 +92,7 @@ export interface AcpChatState {
   tools: Map<string, AcpToolCall>;
   droppedTools: Set<string>; // the steps whose entries were dropped (makeRoom): their updates are ignored
   chars: number; // of its entries (but the note on earlier ones) and their steps together: CHAT_CHARS at most
+  edits: number; // counts each time what its finished steps changed may be another: a step with a change that ended, or was dropped (status.ts changesOf)
   plan: { content: string; status: string }[];
   commands: { name: string; description: string; hint?: string }[];
   mode: string | null;
@@ -156,6 +157,7 @@ export function newChatState(sessionId: string, cwd: string, now: number): AcpCh
     tools: new Map(),
     droppedTools: new Set(),
     chars: 0,
+    edits: 0,
     plan: [],
     commands: [],
     mode: null,
@@ -417,6 +419,7 @@ function makeRoom(s: AcpChatState): void {
   const gone = list.splice(from, to - from);
   for (const g of gone) {
     if (g.kind !== "tool") continue;
+    if (s.tools.get(g.id)?.diffs.length) s.edits++;
     s.tools.delete(g.id);
     s.droppedTools.add(g.id);
     if (s.droppedTools.size > MAX_ENTRIES) s.droppedTools.delete(s.droppedTools.values().next().value!);
@@ -537,6 +540,7 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
     s.tools.set(t.id, t);
     push(s, { kind: "tool", id: t.id, at: now });
   }
+  const before = t.status, had = t.diffs;
   if (u.title != null) t.title = cut(u.title);
   if (u.kind != null) t.kind = cut(u.kind, KIND_CHARS);
   if (u.status != null) t.status = u.status;
@@ -572,6 +576,7 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
       else delete t.moreDiffs;
     }
   }
+  if (t.diffs.length && (t.status !== before || t.diffs !== had) && (t.status === "completed" || before === "completed")) s.edits++;
   printed(t, u);
   const was = t.chars;
   t.chars = stepChars(t);

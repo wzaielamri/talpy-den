@@ -80,6 +80,8 @@ test("task and changed-file tooltips list them", () => {
   assert.equal(changesTag(c), "±14");
   // (a host's chat: reviewed in Talpy Chat too, its files compared there; not marked reviewed yet: said)
   assert.doesNotMatch(changesTitle(c, "lab"), /VS Code/);
+  // (another agent's: no undo or commit from here)
+  assert.match(changesTitle(c, "lab", false, true), /…and 12 more\nClick to review them in Talpy Chat: each file's changes in this chat\.$/);
   assert.match(changesTitle(c, "lab", true), /\nNot marked reviewed yet \(the Review tab's Mark Reviewed\)\.$/);
 });
 

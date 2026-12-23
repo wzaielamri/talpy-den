@@ -1,3 +1,4 @@
+import { isAcp } from "../../../core/src/agents";
 import { agentNameOf, hostWhere, plural, recapText, recapTitle } from "../../../core/src/shared/model";
 import { TaskList } from "./TaskList";
 import type { ChatRef, Session } from "../../../core/src/shared/types";
@@ -37,7 +38,14 @@ export function PeekPanel({ session: s, host, chat }: { session: Session; host?:
       {tasks?.items.length ? (
         <TaskList class="peek-tasks" items={tasks.items} more={tasks.total - tasks.items.length} />
       ) : null}
-      {changes ? (
+      {/* (another agent's chat: its changes are its steps' own, with no earlier files kept to compare) */}
+      {changes && isAcp(s.agent) ? (
+        <div class="peek-actions">
+          <button type="button" class="link" title="Each file's changes in this chat, in Talpy Chat's Review tab" onClick={() => post({ type: "openPane", chat, tab: "review" })}>
+            Review Changes ({plural(changes.count, "%1 file", "%1 files")})
+          </button>
+        </div>
+      ) : changes ? (
         <div class="peek-actions">
           <button
             type="button"

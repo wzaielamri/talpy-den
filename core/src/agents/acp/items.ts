@@ -90,22 +90,7 @@ export function toPaneItems(s: AcpChatState, agentName: string): PaneItem[] {
  * files listed (all back as they were): under its last file, listed for that alone. Never a file without its path: the
  * Review tab lists files by their paths. */
 export function reviewOf(s: AcpChatState): ReviewedFile[] {
-  const files = new Map<string, { created: boolean; parts: { was: string; now: string; from: number; cut: boolean; whole: boolean }[] }>();
-  const more: { paths: string[]; n: number }[] = []; // (each such step's: its files, and how many more it had)
-  for (const e of s.entries) {
-    const t = e.kind === "tool" ? s.tools.get(e.id) : undefined;
-    if (t?.status !== "completed") continue;
-    for (const d of t.diffs) {
-      let file = files.get(d.path);
-      if (!file) files.set(d.path, (file = { created: d.oldText === null, parts: [] }));
-      const parts = file.parts;
-      const whole = d.from === undefined && !d.cut;
-      const last = parts[parts.length - 1];
-      if (whole && last?.whole && d.oldText === last.now) last.now = d.newText;
-      else parts.push({ was: d.oldText ?? "", now: d.newText, from: d.from ?? 0, cut: !!d.cut, whole });
-    }
-    if (t.moreDiffs && t.diffs.length) more.push({ paths: t.diffs.map((d) => d.path), n: t.moreDiffs });
-  }
+  const { files, more } = partsOf(s);
   const out: ReviewedFile[] = [];
   for (const [path, file] of files) {
     const diff = file.parts.flatMap((p) => changeLines(path, p.was, p.now, p.from, p.cut));
@@ -124,6 +109,38 @@ export function reviewOf(s: AcpChatState): ReviewedFile[] {
     under.notShown = (under.notShown ?? 0) + n;
   }
   return out;
+}
+
+/** The files reviewOf lists, by their paths alone (nothing is compared but a file's whole texts), in its order: a row's
+ * ±N, which opens the Review tab */
+export function reviewedPaths(s: AcpChatState): string[] {
+  const { files, more } = partsOf(s);
+  const out = new Set([...files].filter(([, f]) => f.parts.some((p) => p.cut || p.was !== p.now)).map(([path]) => path));
+  for (const { paths } of more) if (!paths.some((p) => out.has(p))) out.add(paths[paths.length - 1]);
+  return [...out];
+}
+
+// Each file its finished steps changed: whether the chat made it, and its changes in turn (reviewOf); more: a step's
+// files, and how many changes it had past those kept
+interface Changed { created: boolean; parts: { was: string; now: string; from: number; cut: boolean; whole: boolean }[] }
+function partsOf(s: AcpChatState): { files: Map<string, Changed>; more: { paths: string[]; n: number }[] } {
+  const files = new Map<string, Changed>();
+  const more: { paths: string[]; n: number }[] = [];
+  for (const e of s.entries) {
+    const t = e.kind === "tool" ? s.tools.get(e.id) : undefined;
+    if (t?.status !== "completed") continue;
+    for (const d of t.diffs) {
+      let file = files.get(d.path);
+      if (!file) files.set(d.path, (file = { created: d.oldText === null, parts: [] }));
+      const parts = file.parts;
+      const whole = d.from === undefined && !d.cut;
+      const last = parts[parts.length - 1];
+      if (whole && last?.whole && d.oldText === last.now) last.now = d.newText;
+      else parts.push({ was: d.oldText ?? "", now: d.newText, from: d.from ?? 0, cut: !!d.cut, whole });
+    }
+    if (t.moreDiffs && t.diffs.length) more.push({ paths: t.diffs.map((d) => d.path), n: t.moreDiffs });
+  }
+  return { files, more };
 }
 
 /** The files its finished steps changed, whole paths: each change's, and where a step that edits, deletes or moves

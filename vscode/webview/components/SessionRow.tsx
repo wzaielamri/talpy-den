@@ -280,7 +280,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
             <Tag
               text={changesTag(changes)}
               active={toReview}
-              title={changesTitle(changes, host, toReview)}
+              title={changesTitle(changes, host, toReview, !!agent)}
               onClick={() => post({ type: "openPane", chat, tab: "review" })}
             />
           ) : null}

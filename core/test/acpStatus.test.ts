@@ -12,6 +12,7 @@ import { applyUpdate, newChatState, turnEnded, turnStarted, type AcpChatState } 
 import { noticeChoices } from "../src/agents/acp/askNotice";
 import { AcpHost, type AcpAsk, type AcpChatView, type AgentOffers } from "../src/agents/acp/host";
 import { chatIdOf, chatKeyOf, toolKey } from "../src/agents/acp/ids";
+import { reviewOf } from "../src/agents/acp/items";
 import { HERE, machineOf, type Machine } from "../src/agents/acp/machine";
 import type { ChatRecord } from "../src/agents/acp/records";
 import type { Launch } from "../src/agents/acp/registry";
@@ -143,6 +144,28 @@ test("a turn that failed says why on its row, before what was said last", () => 
     st.stoppedWhy = "Gemini CLI's process ended.";
   }, state: "stopped" });
   assert.deepEqual(peekLine(sessionOf(c, NOW)), { kind: "stopped", text: "Gemini CLI's process ended." });
+});
+
+test("a chat's row has the files its finished steps changed, as its Review tab lists them, found again only once one ends", () => {
+  const cwd = `${os.homedir()}/src/parser`;
+  const c = chatOf({ build: (st) => turnStarted(st, "fix it", NOW), state: "working" });
+  const edit = (id: string, status: "in_progress" | "completed" | "failed", path: string, oldText: string | null, newText: string) =>
+    applyUpdate(c.state, { sessionUpdate: "tool_call_update", toolCallId: id, status, content: [{ type: "diff", path, oldText, newText }] }, NOW);
+  assert.equal(sessionOf(c, NOW).changes, null);
+  edit("e1", "in_progress", `${cwd}/src/lex.ts`, "a\n", "b\n");
+  assert.equal(sessionOf(c, NOW).changes, null, "not before its step ends");
+  edit("e1", "completed", `${cwd}/src/lex.ts`, "a\n", "b\n");
+  edit("e2", "completed", "/etc/hosts.d/a", null, "x\n");
+  edit("e3", "failed", `${cwd}/README.md`, "a\n", "b\n");
+  const made = sessionOf(c, NOW).changes;
+  assert.deepEqual(made, { count: 2, files: ["/etc/hosts.d/a", "src/lex.ts"] });
+  assert.equal(made!.count, reviewOf(c.state).length);
+  applyUpdate(c.state, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } }, NOW);
+  assert.equal(sessionOf(c, NOW).changes, made, "the same, not looked for again");
+  // (a file back as it was isn't one)
+  edit("e4", "completed", `${cwd}/src/lex.ts`, "b\n", "a\n");
+  assert.deepEqual(sessionOf(c, NOW).changes, { count: 1, files: ["/etc/hosts.d/a"] });
+  assert.equal(reviewOf(c.state).length, 1);
 });
 
 test("an agent's words in a row: one line, its unseen characters left out, at most 120 characters", () => {

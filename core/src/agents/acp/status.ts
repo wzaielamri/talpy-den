@@ -15,10 +15,11 @@ import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, type AcpAgentId } from "../../agents";
 import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showControls, showLines, showUnseen } from "../../shared/model";
 import { linkLine, plainOf } from "../../shared/pane";
-import type { Group, Peek, PermissionAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
+import type { ChangeSummary, Group, Peek, PermissionAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
 import { agentInfo, serverAgentNameIn } from "../info";
 import type { AcpAsk, AcpChatView } from "./host";
 import { chatIdOf, chatKeyOf, profileDirOf, toolKey } from "./ids";
+import { reviewedPaths } from "./items";
 import { machineKey, machineOf } from "./machine";
 import type { ChatRecord } from "./records";
 import { FEATURED } from "./registry";
@@ -29,6 +30,7 @@ const REPLY_CHARS = 1500;
 const LABEL_CHARS = 40; // of an ask's choice, a button
 const WHOLE_CHARS = 600; // of a longer one's words, beside its button (what an "always" lets through stands at their end)
 const MODEL_CHARS = 60;
+const CHANGES_LISTED = 12; // of the files a chat changed, by name (talpy_den.py's)
 const RECENT_MAX = 10; // the recent chats a group lists when the dashboard doesn't say
 export const LISTED_MAX = 50; // of an agent's own list of its chats, the newest its group's recent chats take
 // (the longest tool use id an answer from a page carries: shared/pane.ts askShownOf's)
@@ -158,6 +160,7 @@ export function sessionOf(c: AcpChatView, now: number): Session {
     agents: null,
     tasks: tasksOf(st),
     peek: peekOf(st, state === "working"),
+    changes: changesOf(st, machine),
     shared: null,
     jobId: null,
     jobSessionId: null,
@@ -177,6 +180,20 @@ function tasksOf(st: State): TaskProgress | null {
     current: items.find((e) => e.status === "in_progress")?.subject ?? "",
     items,
   };
+}
+
+// The files its Review tab lists (items.ts), as a Claude chat's ±N counts its own: looked for again only once a step
+// that changed something ended (chat.ts edits), as each push makes each row again
+const CHANGES = new WeakMap<State, { edits: number; cwd: string; made: ChangeSummary | null }>();
+function changesOf(st: State, machine: string): ChangeSummary | null {
+  if (!st.edits) return null;
+  const kept = CHANGES.get(st);
+  if (kept && kept.edits === st.edits && kept.cwd === st.cwd) return kept.made;
+  const paths = reviewedPaths(st);
+  const home = homeOf(machine);
+  const made = paths.length ? { count: paths.length, files: paths.map((p) => fileLabel(p, st.cwd, home)).sort().slice(0, CHANGES_LISTED) } : null;
+  CHANGES.set(st, { edits: st.edits, cwd: st.cwd, made });
+  return made;
 }
 
 type State = AcpChatView["state"];
