@@ -20,6 +20,7 @@ import { colorName, colorVar } from "../../../core/src/shared/model";
 import type { ChatColor } from "../../../core/src/shared/types";
 import { deleteHint, hideHint, NOT_RUNNING_HIDE, stopTitle } from "../util/chat";
 import { CODICONS } from "../util/dialogs";
+import { onHostMessage } from "../util/hostMessages";
 import { Icon } from "../util/icons";
 import { shell } from "../util/shell";
 import { createStore, useStore } from "../util/store";
@@ -56,8 +57,8 @@ export function chatActTold(id: number, ok: boolean): void {
   answered.set(next);
 }
 if (typeof window !== "undefined") {
-  window.addEventListener("message", (e: MessageEvent) => {
-    const m = e.data as { type?: unknown; id?: unknown; ok?: unknown } | null;
+  onHostMessage((message) => {
+    const m = message as { type?: unknown; id?: unknown; ok?: unknown } | null;
     if (m?.type !== "chatActDone" || typeof m.id !== "number") return;
     chatActTold(m.id, m.ok === true);
   });

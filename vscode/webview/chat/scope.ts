@@ -16,6 +16,7 @@
 
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { PageKept, PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane";
+import { onHostMessage } from "../util/hostMessages";
 import { createStore, type Store } from "../util/store";
 
 export interface ChatChannel {
@@ -33,12 +34,9 @@ export function pageChannel(api: { postMessage(m: unknown): void }): ChatChannel
   return {
     post: (m) => api.postMessage(m),
     listen(fn) {
-      const heard = (event: MessageEvent) => {
-        const m = event.data as PaneHostMessage | null;
-        if (m && typeof m === "object") fn(m);
-      };
-      window.addEventListener("message", heard);
-      return () => window.removeEventListener("message", heard);
+      return onHostMessage((message) => {
+        if (message && typeof message === "object") fn(message as PaneHostMessage);
+      });
     },
   };
 }

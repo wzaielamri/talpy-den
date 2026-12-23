@@ -20,6 +20,7 @@
 import type { JSX } from "preact";
 import { render } from "preact";
 import type { TitleBarStart, WindowAct, WindowPageMessage } from "../../../core/src/shared/app";
+import { onHostMessage } from "../util/hostMessages";
 import { WindowGlyph, type WindowGlyphName } from "../util/icons";
 import { titleBar } from "../util/shell";
 import { createStore, type Store, useStore } from "../util/store";
@@ -51,8 +52,8 @@ export function followWindow(to: (m: WindowPageMessage) => void): void {
   };
   classes();
   windowState.subscribe(classes);
-  window.addEventListener("message", (event: MessageEvent) => {
-    const m = event.data as { type?: unknown; focused?: unknown; maximized?: unknown; x?: unknown; y?: unknown } | null;
+  onHostMessage((message) => {
+    const m = message as { type?: unknown; focused?: unknown; maximized?: unknown; x?: unknown; y?: unknown } | null;
     if (!m || typeof m !== "object") return;
     if (m.type === "appWindow") {
       const now = windowState.get();

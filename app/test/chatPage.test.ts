@@ -313,7 +313,7 @@ test("a prompt to answer and a new message at the same moment: a list at its end
     // (the message comes as soon as the prompt is drawn under the list, before anything is laid out again)
     await page.evaluate(() => {
       const told = (window as unknown as { told: { chat: { chat: object }; conversation: { answer: { items: object[] } } } }).told, c = told.conversation;
-      const say = (data: unknown) => window.dispatchEvent(new MessageEvent("message", { data }));
+      const say = (data: unknown) => window.dispatchEvent(new MessageEvent("message", { data, source: window }));
       const permission = { tool: "Bash", line: "Bash: git push", command: "git push", file: "", diff: [], request: "r1", key: "k1", answer: "hook", toolUse: null };
       new MutationObserver((_, drawn) => {
         if (!document.querySelector(".ask-box")) return;

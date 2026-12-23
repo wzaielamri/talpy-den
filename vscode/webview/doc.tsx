@@ -9,6 +9,7 @@
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { clipboardCode } from "../../core/src/shared/pane";
+import { onHostMessage } from "./util/hostMessages";
 import { Markdown } from "./util/markdown";
 
 declare global {
@@ -24,14 +25,10 @@ const look = { "--pane-scale": String(config.scale ?? 1.15), ...(config.font ? {
 
 function Doc() {
   const [text, setText] = useState(config.text);
-  useEffect(() => {
-    const listener = (e: MessageEvent) => {
-      const m = e.data as { type?: string; text?: unknown };
-      if (m?.type === "doc" && typeof m.text === "string") setText(m.text);
-    };
-    window.addEventListener("message", listener);
-    return () => window.removeEventListener("message", listener);
-  }, []);
+  useEffect(() => onHostMessage((message) => {
+    const m = message as { type?: string; text?: unknown } | null;
+    if (m?.type === "doc" && typeof m.text === "string") setText(m.text);
+  }), []);
   return (
     <div class="pane doc-page" style={look}>
       <div class="pane-head">

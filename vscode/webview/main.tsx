@@ -51,6 +51,7 @@ import { pets } from "./pets";
 import { beatShown } from "./pets/beat";
 import { commandsTold, openCommandMenu } from "./util/appCommands";
 import { HeldView } from "./util/heldView";
+import { onHostMessage } from "./util/hostMessages";
 import { pageScrollbarWidth, pageScrollTo, pageScrollTop } from "./util/pageScroll";
 import { shell, titleBar } from "./util/shell";
 import { boxesFollowText } from "./util/textDirection";
@@ -246,8 +247,8 @@ function narrowRules(rootWidth: number): void {
 }
 
 // Listen before saying "ready": the first state comes right after it
-window.addEventListener("message", (event: MessageEvent) => {
-  const msg = event.data as HostMessage | AppHostMessage | TileHostMessage | null;
+onHostMessage((message) => {
+  const msg = message as HostMessage | AppHostMessage | TileHostMessage | null;
   if (!msg || typeof msg !== "object") return;
   // (the app's: the window won't take the view's size, a maximized one keeps it; the switch ends at once, the layout the
   // window's as it is)

@@ -14,6 +14,7 @@ import { pageChannel } from "./chat/scope";
 import { CommandMenu } from "./components/CommandMenu";
 import { followWindow } from "./components/WindowControls";
 import { commandsTold } from "./util/appCommands";
+import { onHostMessage } from "./util/hostMessages";
 import { keeping } from "./util/keptPlace";
 import { shell, titleBar } from "./util/shell";
 import { boxesFollowText } from "./util/textDirection";
@@ -31,8 +32,8 @@ function start(): void {
   }
   // (the app's commands, for its command menu: listened for before the page says "ready")
   if (shell === "app") {
-    window.addEventListener("message", (event: MessageEvent) => {
-      const m = event.data as AppHostMessage | null;
+    onHostMessage((message) => {
+      const m = message as AppHostMessage | null;
       if (m && typeof m === "object" && m.type === "appCommands") commandsTold.set(m);
     });
   }

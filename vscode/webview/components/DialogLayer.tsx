@@ -34,6 +34,7 @@ import { CODICONS, fuzzyMatch, inputMessage, modalButtons, PROGRESS_FRAMES, PROG
   wheelScrolls, WORDS } from "../util/dialogs";
 import { ariaAlert, ariaRegions } from "../util/aria";
 import { type InputOpen, type Of, type PickOpen, Shown, type ToastOpen } from "../util/dialogState";
+import { onHostMessage } from "../util/hostMessages";
 import { I, Icon, type IconName } from "../util/icons";
 import { quickInputOpened, quickInputShown } from "../util/quickInput";
 import { NewChatDialog } from "./NewChatDialog";
@@ -81,13 +82,12 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
   // may post a dialog at once, as the app's first start does; an effect would listen only after the next frame, and a
   // dialog posted before then would be lost, its caller waiting for an answer that never comes)
   useLayoutEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      const m = event.data as DialogHostMessage | null;
+    const deaf = onHostMessage((message) => {
+      const m = message as DialogHostMessage | null;
       if (m && typeof m === "object" && typeof m.type === "string" && m.type.startsWith("dialog")) s.told(m);
-    };
+    });
     // (a toast counts its time only while the page shows)
     const onVisibility = () => s.changed();
-    window.addEventListener("message", onMessage);
     document.addEventListener("visibilitychange", onVisibility);
     // (the page's live regions, there before anything is said: util/aria.ts)
     ariaRegions();
@@ -96,7 +96,7 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
       if (quickInputShown.get()?.by === "commands") s.giveWay();
     });
     return () => {
-      window.removeEventListener("message", onMessage);
+      deaf();
       document.removeEventListener("visibilitychange", onVisibility);
       off();
       s.dispose();
