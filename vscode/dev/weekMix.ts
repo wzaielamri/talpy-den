@@ -1,12 +1,41 @@
-// The demo's Recap with other coding agents' turns in it, as week.py --agents answers it (the drawing harness's
-// ?agent=1, and the tests): GitHub Copilot here, Gemini CLI on a host. alone: only theirs, as with a
-// filter that keeps no Claude account: nothing only Claude tells (amounts, tokens, its plan, commits).
+// The Recap's data for the tests: the demo's Claude chats alone, on two accounts (demoWeek, demoPerms, demoLimits), and
+// that with other coding agents' turns kept only since the day before the last one (withOthers), as week.py --agents
+// answers it then: GitHub Copilot here, Gemini CLI on a host. alone: only theirs, as with a filter that keeps no Claude
+// account: nothing only Claude tells (amounts, tokens, its plan, commits). The demo's own recap has every agent's
+// (core/src/shared/demo.ts demoWeek).
 
-import type { WeekChat, WeekDay, WeekLane, WeekRecap } from "../../core/src/shared/types";
+import * as demo from "../../core/src/shared/demo";
+import type { LimitHistory, PermsData, WeekChat, WeekDay, WeekLane, WeekRecap, WeekShare, WeekSpan } from "../../core/src/shared/types";
 
 const MIN = 60000;
+const PERSONAL = "0123456789ab", WORK = "ba9876543210";
 export const COPILOT = "acp:github-copilot-cli";
 export const GEMINI = "acp:gemini";
+
+export function demoWeek(now: number, back = 0, _account = "", span: WeekSpan = "week"): WeekRecap {
+  const r = demo.demoClaudeWeek(now, back, span), [use] = r.planUse!;
+  const work = (x: { weekShare?: WeekShare[] }, id = WORK) => ({ accounts: [id], weekShare: x.weekShare?.map((w) => ({ ...w, account: id })) });
+  const personal = { ...use, account: PERSONAL, fiveFull: 0, fiveUsed: 9, ranOut: 0, stopped: 0, heldMs: 0, ...(span === "week" ? { weeks: { seven_day: 41 } } : {}) };
+  return {
+    ...r,
+    accounts: [{ id: PERSONAL, name: "personal", plan: "Max", hosts: [""] }, { id: WORK, name: "work", plan: "Team", hosts: ["", "build-server"] }],
+    days: r.days.map((d) => ({ ...d, weekShare: d.weekShare?.length ? [{ account: WORK, pct: 11 }, { account: PERSONAL, pct: 6 }] : d.weekShare })),
+    projects: r.projects.map((p, i) => ({ ...p, ...work(p, i % 2 ? PERSONAL : WORK) })),
+    planUse: [personal, { ...use, account: WORK, name: "work", plan: "Team", ...(span === "week" ? { weeks: { seven_day: 66, seven_day_opus: 23 } } : {}) }],
+  };
+}
+
+// (a rule of both accounts', and a host's of a third)
+export function demoPerms(now: number): PermsData {
+  const p = demo.demoPerms(now);
+  return { ...p, granted: p.granted.map((g, i) => (i ? g : { ...g, account: ["personal", "work"], place: "every chat of personal, work" })) };
+}
+
+// (the Team one has a weekly limit from its fourth week and 5-hour windows too far apart for one number: a range)
+export function demoLimits(now: number, account = ""): LimitHistory {
+  return demo.demoLimits(now, account, [{ ...demo.DEMO_PLAN, id: PERSONAL },
+    { id: WORK, name: "work", plan: "Team · standard seat", five: [51, 50, 52, 49, 50, 49], week: [null, null, null, 297, 291, 288], opus: false, changed: -1, before: "", share: null, rough: true, fills: [41, 58, 77], ranOut: [] }]);
+}
 
 const chat = (name: string, chatId: string, agent: string, workedMs: number, prompts: number, folder: string, host = ""): WeekChat =>
   ({ name, chatId, agent, host, profileDir: agent, folder, cwd: folder.replace("~", "/home/alice"), workedMs, cost: null, prompts });

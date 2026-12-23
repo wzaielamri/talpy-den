@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { activate, AREA_FULL, AREA_VIEWS, addTile, areaMinWidth, fullTile, type AreaNode, type AreaState, closeTile, type DropEdge, dropChat, dropEdgeAt, EMPTY_AREA, evenSplits, expandTile, isExpanded, isTilePageMessage, maximize, movedTile, moveTile, nextView, rects, resizeSplit, rowOf, sashDragged, sashDraggedOn, sashes, sashRange, setCard, tileChatOf, tileKey, tileRow, tilesOf, validArea, withoutTiles, withView } from "../src/shared/area";
-import { demoState } from "../src/shared/demo";
+import { demoState } from "./support/claudeState";
 import { chatRefOf, recentRef } from "../src/shared/model";
 import type { ChatRef } from "../src/shared/types";
 

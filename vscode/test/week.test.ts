@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as vscode from "vscode";
-import { demoLimits, demoPerms, demoState, demoWeek } from "../../core/src/shared/demo";
+import { demoState } from "../../core/src/shared/demo";
 import { clockText } from "../../core/src/shared/model";
 import { NO_FILTER } from "../../core/src/shared/machine";
 import type { Group, Session, Status, Stop, WeekDay, WeekLane } from "../../core/src/shared/types";
@@ -20,7 +20,7 @@ import {
   daysBack, laneHoverText, laneTicks, mixLabel, mixTip, mixValue, modelRowText, modelTip, tipChatAct, tipChatFigure, tipsShown, tipShareShown, tipWas,
 } from "../../core/src/shared/week";
 import { DashboardPages } from "../../core/src/dashboardPages";
-import { COPILOT, GEMINI, withOthers } from "../dev/weekMix";
+import { COPILOT, demoLimits, demoPerms, demoWeek, GEMINI, withOthers } from "../dev/weekMix";
 import { host as windowHost } from "./useHost";
 import { ViewHost } from "../src/view";
 import { recorded } from "./vscode-stub";
@@ -542,7 +542,6 @@ test("a week's chat opens only with an id and account folder that are ones; a ti
 
 test("the Recap's card draws the period shown, the projects named only when asked", async () => {
   const { drawCard, CARD_W } = await import("../webview/util/card");
-  const { demoWeek } = await import("../../core/src/shared/demo");
   const texts: string[] = [];
   const ctx = new Proxy({} as Record<string | symbol, unknown>, {
     get: (t, k) => (k in t ? t[k] : k === "createLinearGradient" || k === "createRadialGradient" ? () => ({ addColorStop() {} })

@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { LiveWatch, sessionDirs, type LiveChange } from "../src/agents/claudeCode/live";
 import { Dashboard } from "../src/dashboard";
-import { demoState } from "../src/shared/demo";
+import { demoState } from "./support/claudeState";
 import { doingText, liveFromRows, liveOf, peekLine, tickerItems, TickerTurns, withLive, type TickerItem } from "../src/shared/model";
 import type { Group, LiveView, Session } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";

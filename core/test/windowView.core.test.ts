@@ -12,7 +12,7 @@ import { test } from "node:test";
 import type { AccountShown } from "../src/accountSwitch";
 import type { WindowFolder } from "../src/host";
 import { settingsOf } from "../src/settings";
-import { demoState } from "../src/shared/demo";
+import { demoState } from "./support/claudeState";
 import { statusBarText } from "../src/shared/model";
 import type { Group, SessionState, ViewState } from "../src/shared/types";
 import { statusBarView, trayChats, windowView } from "../src/windowView";

@@ -5,8 +5,9 @@
 // models; folders=0: no folder known here yet; accounts=1: one Claude account here and nothing else; plan=1: a plan it
 // carries out; limit=1: the account at its usage limit; effort=ultracode (or another): the effort Claude starts with
 // (Extra high); entry=N: it opens on that one of them; gone=1: that one can't start any more; checking=1: that one is
-// still looked for; none=1: nothing ready anywhere; more=1: Codex and Gemini CLI on this computer too; title=, task=:
-// its title and its task (Continue With…'s); vscode=NAME: a VS Code window's, NAME the folder it has open (none: ""),
+// still looked for; none=1: nothing ready anywhere; more=1: Codex and Gemini CLI on this computer too; mix=1: Claude
+// (one account), Codex, Gemini CLI, GitHub Copilot, goose and the model server on this computer, and build-server beside
+// it; title=, task=: its title and its task (Continue With…'s); vscode=NAME: a VS Code window's, NAME the folder it has open (none: ""),
 // host=1: connected to gpu-lab, whose folders its own dialog shows
 
 import { CLAUDE_OPTIONS, NOTHING_SET, type AgentOptions, type Choice } from "../../core/src/shared/agentOptions";
@@ -54,9 +55,18 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
   // (id: the account's own, the same whatever it's called; one alone is just Claude)
   const claude = (machine: string, id: string, account: NewChatAccount, isDefault = false, name = id): NewChatEntry =>
     ({ id: entryId(machine, id), agent: "claude-code", name, machine, isDefault, account, options: CLAUDE_OPTIONS, starts, starred: [] });
-  const one = params.get("accounts") === "1";
+  const one = params.get("accounts") === "1", mix = params.get("mix") === "1";
   const plan = params.get("plan") === "1";
-  const entries: NewChatEntry[] = params.get("none") === "1" ? [] : one ? [claude("", "Claude (work)", here, true, "Claude")] : [
+  const other = (agent: NewChatEntry["agent"], name: string, options: AgentOptions, model = ""): NewChatEntry =>
+    ({ id: entryId("", agent), agent, name, machine: "", isDefault: false, account: agentHere, options, starts: { ...NOTHING_SET, model }, starred: [] });
+  const codex: AgentOptions = {
+    models: [{ value: "", label: "Default model", detail: "GPT-5-Codex" }, { value: "gpt-5-codex", label: "GPT-5-Codex" }, { value: "gpt-5", label: "GPT-5" }],
+    efforts: list("Low", "Medium", "High"), modes: list("Read-only", "Workspace access", "Auto review", "Full access"),
+  };
+  const entries: NewChatEntry[] = params.get("none") === "1" ? [] : one ? [claude("", "Claude (work)", here, true, "Claude")] : mix ? [
+    claude("", "Claude (work)", here, false, "Claude"), other("acp:codex-acp", "Codex", codex), other("acp:gemini", "Gemini CLI", none), other("acp:github-copilot-cli", "GitHub Copilot", copilot),
+    other("acp:goose", "goose", none), other("acp:server-0123456789abcdef", "Work models (OpenCode)", { ...none, models: list(...models) }, "qwen3-coder"),
+  ] : [
     claude("", "Claude (work)", here, true), claude("", "Claude (personal)", { ...here, limit: "" }),
     { id: entryId("", "acp:github-copilot-cli"), agent: "acp:github-copilot-cli", name: "GitHub Copilot", machine: "", isDefault: false, command: "/usr/bin/copilot --acp", account: agentHere, options: copilot, starts: NOTHING_SET, starred: [] },
     ...(params.get("more") === "1" ? [["acp:codex-acp", "Codex"], ["acp:gemini", "Gemini CLI"]].map(([agent, name]) => (
@@ -72,7 +82,7 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
   if (opens && params.get("gone") === "1") opens.problem = `${opens.name} isn't installed ${opens.machine ? `on ${opens.machine}` : "on this computer"} anymore.`;
   return {
     title: params.get("title") ?? (plan ? "Carry out “Split the parser in two”" : "New Chat"), plan, task: params.get("task") ?? "",
-    machines: [{ id: "", label: "This computer", note: "" }, ...(one ? [] : [{ id: "gpu-lab", label: "gpu-lab", note: "" }, { id: "build-box", label: "build-box", note: "Checking…" }, { id: "docker:web@gpu-lab", label: "web on gpu-lab", note: "" }])],
+    machines: [{ id: "", label: "This computer", note: "" }, ...(one ? [] : mix ? [{ id: "build-server", label: "build-server", note: "" }] : [{ id: "gpu-lab", label: "gpu-lab", note: "" }, { id: "build-box", label: "build-box", note: "Checking…" }, { id: "docker:web@gpu-lab", label: "web on gpu-lab", note: "" }])],
     entries: plan ? entries.slice(0, 1) : entries, entry: opens?.id ?? "", machine: opens?.machine ?? "", fixed: plan, place: "talpy",
   };
 }

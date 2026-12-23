@@ -1484,7 +1484,7 @@ export class Dashboard implements Disposable {
   }
 
   // Demo mode: made-up chats whose story moves on every few seconds, for
-  // screenshots and for trying the view without Claude Code.
+  // screenshots and for trying the view without a coding agent.
   toggleDemo(): boolean {
     if (this.demo) {
       clearInterval(this.demoTimer);
@@ -1520,7 +1520,7 @@ export class Dashboard implements Disposable {
   // for some machines'). None of the machines kept there to read: an error,
   // never the others' numbers
   async week(back: number, accounts: readonly string[] = [], span: WeekSpan = "week", machines: readonly string[] = []): Promise<{ recap?: WeekRecap; error?: string }> {
-    if (this.demoPhase !== null) return { recap: demoWeek(Date.now(), back, accounts.length === 1 ? accounts[0] : "", span) };
+    if (this.demoPhase !== null) return { recap: demoWeek(Date.now(), back, accounts, span) };
     void this.syncRecapHistory();
     const hosts = this.answeringHosts();
     const currency = this.settings.recapCurrency();

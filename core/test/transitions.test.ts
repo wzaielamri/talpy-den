@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { demoState } from "../src/shared/demo";
+import { demoState } from "./support/claudeState";
 import { petKeyOf } from "../src/shared/model";
 import type { ChatHold, Group, PermissionAsk, SessionState } from "../src/shared/types";
 import { askHead, askText, askTitle, mergeChanges, TransitionTracker } from "../src/transitions";

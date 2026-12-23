@@ -206,7 +206,7 @@ test("Local servers: an address you type stays till it's saved, whatever else on
 
 test("Delete…'s question: Cancel has the keyboard, Escape and a press elsewhere close it, and the keyboard is back where it was asked", skip, async () => {
   await dashboard("open=1", ".recent-item:not(.queued-line)", 440, 900);
-  const row = page.locator(".recent-item:not(.queued-line)").first();
+  const row = page.locator(".recent-item", { hasText: "Explain the build pipeline" });
   const ask = page.locator(".delete-ask");
   const at = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent?.slice(0, 40) ?? "");
   await row.hover();

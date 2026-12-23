@@ -21,7 +21,7 @@ import type { Notifier } from "../src/notify";
 import type { ClientKind } from "../src/protocol/hello";
 import { agentsBusyOf } from "../src/agents/acp/atWork";
 import { type SessionEnd, type SessionOptions, startOwnSession, startSession, type Session } from "../src/session";
-import { demoState } from "../src/shared/demo";
+import { demoState } from "./support/claudeState";
 import { allGroups, countStates } from "../src/shared/model";
 import type { HostMessage, RecentChat, ViewState } from "../src/shared/types";
 import type { FakeHost } from "./fakeHost";

@@ -2,7 +2,7 @@
 // messages) on a page of its own, for the app's test/area.test.ts (and to look at: dev/tileHarness.html, bundle first
 // with node esbuild.mjs --harness). The page is the dashboard's window's as the app makes it (tileHarness.html: the
 // shell "app", the chat area alone), with made-up messages where the app's would come: the layout (areaTold), the
-// newest state (the demo's: this computer's chats and the SSH host build-server's), a tile's chat opened (tileOpen) and
+// newest state (claudeState.ts's: this computer's chats and the SSH host build-server's), a tile's chat opened (tileOpen) and
 // what its pane says (its chat, its conversation). What the page posts is kept in window.tiles.posted: to the app's
 // AppTiles (a tile's view's messages, which tiles it shows) and to the core (openPane). A picture a tile's view posts is
 // answered as the core does, its path on the chat's machine. What the page draws again is counted (window.tiles.renders:
@@ -13,7 +13,7 @@ import { options, render, type VNode } from "preact";
 import type { AreaNode, AreaState, TilePageMessage } from "../../core/src/shared/area";
 import { maximize, tileKey } from "../../core/src/shared/area";
 import type { ChatMenuFacts } from "../../core/src/shared/chatMenu";
-import { demoState } from "../../core/src/shared/demo";
+import { demoState } from "../../core/test/support/claudeState";
 import { chatRefOf } from "../../core/src/shared/model";
 import type { Conversation, PaneChat, PaneHostMessage, PaneItem } from "../../core/src/shared/pane";
 import type { ChatRef, ViewState, WebviewMessage } from "../../core/src/shared/types";

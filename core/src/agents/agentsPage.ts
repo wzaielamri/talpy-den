@@ -38,7 +38,8 @@ import { settingsPath } from "../app/settingsFile";
 import { DEMO_ONLY } from "../clientWords";
 import type { HostServices } from "../host";
 import { AGENT_KEY, settingsOf } from "../settings";
-import { type AgentOptions, CLAUDE_OPTIONS, listOf, OPTION_KINDS, type OptionKind } from "../shared/agentOptions";
+import { type AgentOptions, CLAUDE_OPTIONS, listOf, NOTHING_SET, OPTION_KINDS, type OptionKind } from "../shared/agentOptions";
+import { DEMO_AGENTS, DEMO_HOST, DEMO_SERVER } from "../shared/demo";
 import { agentUsageOf, containerOf, hasClaude, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import type { AccountsOn, AgentAct, AgentRow, HostMessage, LocalAddresses, OpenCodeThere, ServerRow, ViewState, WebviewMessage } from "../shared/types";
 import { Consent, CONSENT_FILE } from "./acp/consent";
@@ -215,7 +216,7 @@ export class AgentsPage {
   async hear(m: unknown, tell: (told: AgentsTold | ServersTold) => void): Promise<void> {
     const a = agentsAsk(m);
     const s = a ? null : serversAsk(m);
-    if ((a || s) && this.p.demo?.()) return tell(a ? this.demoAgents(a.host) : this.demoServers(s!));
+    if ((a || s) && this.p.demo?.()) return tell(a ? this.demoAgents(a) : this.demoServers(s!));
     if (a) return this.agentsPage(a, tell);
     if (s) return this.serversPage(s, tell);
     const r = m && typeof m === "object" ? (m as Record<string, unknown>) : {};
@@ -224,18 +225,28 @@ export class AgentsPage {
     if (r.type === "agentsPage" && host !== undefined && (host === null || this.on().some((o) => o.host === host))) tell(this.agentsTold(host, REFUSED));
   }
 
-  // With the demo data on, nothing is listed, looked for or done, here or on a host: so
-  private demoAgents(host: string | null): AgentsTold {
+  // With the demo data on: the demo's agents and model server, on its machines; nothing is looked for or done, here or on a
+  // host, and an act says so. A host the demo hasn't: none
+  private demoAgents(ask: AgentsAsk): AgentsTold {
+    const { host } = ask, there = host === null || host === DEMO_HOST;
+    const hosts = [DEMO_HOST, ...(there ? [] : [host])];
     return {
-      type: "agentsPage", host, on: [{ host: null, label: HERE, container: false }, ...(host === null ? [] : [{ host, label: hostLabel(host), container: !!containerOf(host) }])], agents: [], newChatAgent: "",
-      claude: { starts: { model: "", effort: "", mode: "" }, starred: [], install: installCommandOf(CLAUDE_CODE.id)!.command }, servers: [], checking: false, busy: null,
-      registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED }, problem: DEMO_ONLY, opencode: { own: "", copy: "", installing: false },
+      type: "agentsPage", host, on: [{ host: null, label: HERE, container: false }, ...hosts.map((h) => ({ host: h, label: hostLabel(h), container: !!containerOf(h) }))],
+      agents: there ? DEMO_AGENTS.map((a): AgentRow => {
+        const known = registryAgent(a.id);
+        return { version: known?.version ?? "", license: known?.license ?? "", description: known?.description ?? "", featured: true, added: true, ask: false, command: "", own: [], runner: null,
+                 install: null, ready: true, starts: NOTHING_SET, starred: [], ...a };
+      }) : [],
+      newChatAgent: "", claude: { starts: NOTHING_SET, starred: [], install: installCommandOf(CLAUDE_CODE.id)!.command },
+      servers: there ? [{ key: DEMO_SERVER.agent!, name: serverAgentName(DEMO_SERVER) }] : [], checking: false, busy: null, registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED },
+      opencode: { own: there ? "/usr/local/bin/opencode" : "", copy: "", installing: false },
+      ...(!there ? { problem: DEMO_ONLY } : ask.act === "load" || ask.act === "refresh" ? {} : { said: DEMO_ONLY }),
     };
   }
 
   private demoServers(ask: ServersAsk): ServersTold {
     return {
-      type: "agentServers", servers: [], local: [], addresses: specOf("localModels")!.default as LocalAddresses, keyring: true, checking: false, busy: false, kept: 0, orphans: 0,
+      type: "agentServers", servers: [DEMO_SERVER], local: [], addresses: specOf("localModels")!.default as LocalAddresses, keyring: true, checking: false, busy: false, kept: 0, orphans: 0,
       ...(ask.act === "load" || ask.act === "refresh" ? {} : { said: DEMO_ONLY }),
     };
   }

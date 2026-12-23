@@ -2,11 +2,10 @@
 // "ready", then a new one every few seconds with the story moved on.
 
 import "../webview/main";
-import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "../../core/src/shared/demo";
-import { withOthers } from "./weekMix";
+import { demoClaudeChats, demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "../../core/src/shared/demo";
 import { limitsAsked } from "../webview/util/stores";
 import type { AgentId } from "../../core/src/agents";
-import { CHAT_COLORS, type ChatColor, type HostMessage, type WebviewMessage } from "../../core/src/shared/types";
+import { CHAT_COLORS, type ChatColor, type HostMessage, type Session, type WebviewMessage } from "../../core/src/shared/types";
 import { CHAT_STATES, machineKeyOf } from "../../core/src/shared/machine";
 import { projectKey, setFilter, setFocus, setTab, toggleAgentDetail, toggleAgents, toggleProject, toggleRecent, toggleStarred, toggleWorkflows, uiState, workflowRunKey } from "../webview/util/ui";
 import { rowKeyOf } from "../webview/util/chat";
@@ -15,10 +14,6 @@ import { askMove } from "../webview/components/MoveAsk";
 import { chosenFor, newChatForm } from "./newChatForm";
 import { tellStory } from "./story";
 import { runNote } from "../../core/src/shared/newChat";
-
-// (GitHub Copilot's plan usage, as agentlimits.py reads it)
-const copilotLimits = (at: number) => ({ updatedAt: at - 240_000, windows: [
-  { key: "premium_interactions", label: "AI credits", unit: "AI credits", pct: 35, used: 524.4, total: 1500, resetsAt: at + 9.3 * 86400_000, reset: false }] });
 
 const params = new URLSearchParams(location.search);
 let phase = Number(params.get("phase")) || 0;
@@ -41,15 +36,19 @@ if (params.get("dig") === "1") {
   }, 600);
 }
 
+// (what only Claude's chats show: two more of them, demoClaudeChats, with these; ?claude=1: they alone)
+const MORE_CLAUDE = ["claude", "rc", "tags", "held", "question", "keep"];
+
 function sendState(): void {
   const state = demoState(Date.now(), phase);
+  if (MORE_CLAUDE.some((x) => params.get(x)) && state.status) state.status.groups[0].sessions.push(...demoClaudeChats(Date.now()));
   // ?digest=1: the card that sums up what happened while you were away
   if (params.get("digest") === "1")
     state.digest = {
       title: "While you were away (1h 12m)",
-      lines: ["Needs you: Release notes for 2.0 (waiting 22m)", "Finished: Fix the date parser, Nightly dependency check", "5h limit reset"],
+      lines: ["Needs you: Fix the login page (waiting 22m)", "Finished: Release notes for 2.0, Rename the settings keys", "5h limit reset"],
       at: Date.now(),
-      first: { key: "demo-2", sessionId: "demo-2", profileDir: ".claude", name: "Release notes for 2.0" },
+      first: { key: "demo-2", sessionId: "demo-2", profileDir: "acp:github-copilot-cli", name: "Fix the login page" },
     };
   // ?said=fail or done: what the last action came to
   if (params.get("said") === "fail") state.actionError = "Couldn't delete the plan: it changed meanwhile";
@@ -64,7 +63,7 @@ function sendState(): void {
     const [here] = state.status.groups;
     const made = params.get("states")!.split(",").flatMap((n, i) => Array.from({ length: Number(n) }, (_, k) => {
       const want = ["waiting", "working", "idle", "limit", "done"][i], id = `demo-${want}-${k}`;
-      return { ...at(want), key: id, sessionId: id, chatId: id, overlaps: [], ...(want === "idle" ? { state: "idle" as const, stopped: null, detail: "", activity: "" } : {}) };
+      return { ...at(want), key: id, sessionId: id, chatId: id, overlaps: [], ...(want === "limit" ? {} : { state: want as Session["state"], stopped: null }), ...(want === "idle" ? { detail: "" } : {}) };
     }));
     for (const g of all) g.sessions = [];
     here.sessions = made;
@@ -73,10 +72,10 @@ function sendState(): void {
   if (params.get("rules") === "0") state.settings.recapRules = false;
   // ?loading=1: each SSH host being checked (its spinner)
   if (params.get("loading") === "1") state.hosts = state.hosts.map((h) => ({ ...h, loading: true }));
-  // ?loggedOut=1: the last account isn't logged in (Log In…)
+  // ?loggedOut=1: the Claude account isn't logged in (Log In…)
   const groups = state.status?.groups ?? [];
   if (params.get("loggedOut") === "1" && groups.length)
-    groups[groups.length - 1] = { ...groups[groups.length - 1], loggedOut: true, loginCommand: "claude auth login", limits: null };
+    groups[0] = { ...groups[0], loggedOut: true, loginCommand: "claude auth login", limits: null };
   // ?default=1: a second account here, and the first one marked the default
   if (params.get("default") === "1" && groups.length)
     groups.splice(1, 0, { ...groups[0], id: "demo-second", name: "work", title: "work · Team", plan: "Team", defaultHere: false, sessions: [] }),
@@ -116,40 +115,15 @@ function sendState(): void {
     const work = { ...groups[0], id: "demo-work", name: "work", title: "work · Max", profiles: ["work"], profileKeys: [".claude-work"], chatProfile: ".claude-work",
                    shareProfile: "work", sessions: [], recent: [], projects: [], sharedHere: [] };
     state.status.canShare = true;
-    state.status.groups = [{ ...groups[0], shareProfile: groups[0].profiles?.[0] ?? groups[0].id }, work];
+    state.status.groups = [{ ...groups[0], shareProfile: groups[0].profiles?.[0] ?? groups[0].id }, work, ...groups.slice(1)];
     Object.assign(bg, { state: "idle", chatId: bg.sessionId, shared: { profiles: [groups[0].profiles?.[0] ?? groups[0].id, "work"], openIn: null } });
     state.status.keep = [...(state.status.keep ?? []),
       { chat: bg.sessionId, profile: bg.profileDir, name: bg.name, since: Date.now(), wentOnAt: null, tries: 0, note: "", error: "" }];
   }
-  // ?one=1: one account on this computer alone, no other machine (no tags, no headings); ?stale=1: the first host's check
-  // failed, its last answer still shown
-  if (params.get("one") === "1") Object.assign(state, { hosts: [] });
+  // ?one=1: Claude's account on this computer alone, no other agent nor machine (no tags, no headings); ?stale=1: the
+  // first host's check failed, its last answer still shown
+  if (params.get("one") === "1" && state.status) Object.assign(state, { hosts: [], status: { ...state.status, groups: groups.slice(0, 1) } });
   if (params.get("stale") === "1" && state.hosts[0]) state.hosts = [{ ...state.hosts[0], ok: false, error: "ssh: connect to host: Connection timed out" }, ...state.hosts.slice(1)];
-  // ?agent=1: another coding agent here too, with a chat that asks something and a recent one; ?agent=mix: three of them,
-  // with a chat each (the READMEs' pictures)
-  const mixed = params.get("agent") === "mix";
-  if ((mixed || params.get("agent") === "1") && state.status && groups[0]) {
-    const at = Date.now(), one = groups[0], agent = "acp:github-copilot-cli" as AgentId;
-    const chat = { ...one.sessions[0], key: "gc/1", profileDir: agent, agent, sessionId: "gc-1", chatId: "gc-1", name: "Fix the login page", cwd: "/home/alice/projects/webapp", cwdShort: "~/projects/webapp",
-      profile: "", kind: "chat", entrypoint: "acp", state: "waiting" as const, reason: "permission", waitingFor: "", detail: "", since: at - 90_000, startedAt: at - 600_000, model: "gpt-5", effort: null, context: 32, contextLeft: null,
-      agents: null, workflows: null, tasks: null, changes: null, plan: null, shared: null, overlaps: [], stopped: null, permission: null, starred: false, peek: null, pid: 1 };
-    state.status.groups = [...state.status.groups, { ...one, id: agent, agent, agentName: "GitHub Copilot", name: "GitHub Copilot", title: "GitHub Copilot", plan: null, limits: copilotLimits(at), limitsLogin: "octocat", profiles: [], profileKeys: [], sessions: [chat as typeof one.sessions[0]],
-      recent: [{ ...one.recent[0], key: "gc/2", profileDir: agent, sessionId: "gc-2", name: "Tidy the README", lastActive: at - 7_200_000, recap: null, stopped: null, starred: false }], recentCount: 1, starred: [], plans: [], starredPlans: [], memories: [],
-      instructions: [{ ...one.instructions![0], key: "gc/instructions", name: "copilot-instructions.md", path: "/home/alice/.copilot/copilot-instructions.md", profileDir: agent, profile: "GitHub Copilot", updatedAt: 0, missing: true }] }];
-    // (mix: Codex's and Gemini CLI's too, in place of Claude's finished one)
-    if (mixed) {
-      const other = (id: string, name: string, session: object, recentName: string) => {
-        const by = `acp:${id}` as AgentId;
-        return { ...one, id: by, agent: by, agentName: name, name, title: name, plan: null, limits: null, profiles: [], profileKeys: [], recentCount: 1, starred: [], plans: [], starredPlans: [], memories: [], instructions: [],
-                 sessions: [{ ...chat, key: `${id}/1`, profileDir: by, agent: by, sessionId: `${id}-1`, chatId: `${id}-1`, reason: "", ...session } as typeof one.sessions[0]],
-                 recent: [{ ...one.recent[0], key: `${id}/2`, profileDir: by, sessionId: `${id}-2`, name: recentName, lastActive: at - 10_800_000, recap: null, stopped: null, starred: false }] };
-      };
-      one.sessions = one.sessions.filter((s) => s.state !== "done");
-      state.status.groups.push(
-        other("codex-acp", "Codex", { name: "Speed up the search index", cwd: "/home/alice/projects/api-server", cwdShort: "~/projects/api-server", state: "working", since: at - 260_000, model: "gpt-5-codex", context: 48, detail: "Running the benchmarks" }, "Split the config loader"),
-        other("gemini", "Gemini CLI", { name: "Translate the settings page", cwd: "/home/alice/projects/docs-site", cwdShort: "~/projects/docs-site", state: "done", since: at - 1_500_000, model: "gemini-3-pro", context: 21, detail: "Added French and Spanish" }, "Check the broken links"));
-    }
-  }
   // ?stars=1: a chat at work, a recent chat and a plan starred, and an old chat and plan under Starred
   const first = groups[0];
   if (params.get("stars") === "1" && first) {
@@ -224,19 +198,19 @@ function sendState(): void {
       s.state = "idle";
       s.permission = null;
     }
-  // ?held=1: chats you put aside while they needed you (the core's holds): the one that waits marked done, another
+  // ?held=1: chats you put aside while they needed you (the core's holds): Claude's that waits marked done, another
   // that waits snoozed till two hours from now, and a third that waits, not put aside
   if (params.get("held") === "1") {
     const all = groups.flatMap((g) => g.sessions);
     const waits = all.find((s) => s.state === "waiting");
-    const others = all.filter((s) => s !== waits && s.state !== "working").slice(0, 2);
+    const others = all.filter((s) => s !== waits && s.state !== "working" && s.state !== "waiting").slice(0, 2);
     const hold = (kind: "done" | "snooze", until: number | null) => ({ kind, at: Date.now() - 4 * 60_000, until, said: "00000000", ask: null });
     if (waits) waits.held = hold("done", null);
     if (others[0]) Object.assign(others[0], { state: "waiting", detail: "Shall I fast-forward main to this branch?", permission: null, stopped: null,
                                                held: hold("snooze", Date.now() + 2 * 3_600_000) });
     if (others[1]) Object.assign(others[1], { state: "waiting", detail: "Which branch should I merge into?", permission: null, stopped: null });
   }
-  // ?question=1: the chat that waits asks Claude's questions instead of a permission
+  // ?question=1: Claude's chat that waits asks its questions instead of a permission
   const waiting = groups.flatMap((g) => g.sessions).find((s) => s.state === "waiting" && s.permission);
   if (params.get("question") === "1" && waiting?.permission)
     waiting.permission = { ...waiting.permission, tool: "AskUserQuestion", line: "Which changelog style?", command: "", file: "", diff: [], always: "",
@@ -250,7 +224,7 @@ function sendState(): void {
   const colors = params.get("colors");
   if (colors && state.status) {
     const given = (colors === "1" ? "white,black,yellow,red,magenta" : colors).split(",") as ChatColor[];
-    const chats = [{ chat: "demo-2" }, { chat: "demo-3" }, { chat: "demo-5", host: "build-server" }, { chat: "demo-r1" }, { chat: "demo-r2" }];
+    const chats = [{ chat: "acp:github-copilot-cli|demo-2" }, { chat: "acp:gemini|demo-3" }, { chat: "demo-5", host: "build-server" }, { chat: "demo-r1" }, { chat: "demo-r2" }];
     const marks = state.status.marks ?? [];
     chats.slice(0, given.length).forEach((c, i) => {
       const had = marks.find((m) => m.chat === c.chat && (m.host ?? "") === (c.host ?? ""));
@@ -259,9 +233,9 @@ function sendState(): void {
     });
     state.status.marks = marks;
   }
-  // ?keep=1: the first chat at work keeps going (after each usage limit), and one gave up
+  // ?keep=1: Claude's chat at work keeps going (after each usage limit), and one gave up
   if (params.get("keep") === "1" && state.status) {
-    const chats = groups.flatMap((g) => g.sessions);
+    const chats = groups[0].sessions;
     const working = chats.find((s) => s.state === "working");
     const other = chats.find((s) => s !== working && s.state !== "working");
     const kept = (chat: string, error = "") => ({ chat, profile: ".claude", name: "", since: Date.now(), wentOnAt: null, tries: 0, note: "", error });
@@ -271,14 +245,8 @@ function sendState(): void {
     ];
   }
   // ?hereHidden=1: This Computer hidden (Hide This Computer): of this computer only its chats that run or wait for you,
-  // as dashboardState sends them, a Gemini CLI chat at work among them
-  if (params.get("hereHidden") === "1" && state.status && first) {
-    const working = groups.flatMap((g) => g.sessions).find((s) => s.state === "working");
-    const agent: AgentId = "acp:gemini";
-    if (working)
-      state.status.groups.push({ ...first, id: `${agent}@`, agent, agentName: "Gemini CLI", name: "Gemini CLI", title: "Gemini CLI", plan: null, profiles: [],
-        profileKeys: [], limits: null, sessions: [{ ...working, key: "gemini-1", sessionId: "gemini-1", chatId: "gemini-1", agent, agentName: "Gemini CLI",
-          profile: "Gemini CLI", profileDir: agent, name: "Fix the login redirect", pid: null, peek: null, agents: null, workflows: null, changes: null, tasks: null }] });
+  // as dashboardState sends them
+  if (params.get("hereHidden") === "1" && state.status) {
     state.status.groups = state.status.groups.map((g) => ({ ...g, sessions: g.sessions.filter((s) => s.state === "working" || s.state === "waiting") }));
     state.thisComputerHidden = true;
   }
@@ -307,14 +275,6 @@ function sendState(): void {
   send({ type: "state", state });
 }
 
-// The Recap of made-up chats, with another agent's turns in it where the page has one (?agent=1; those alone when only
-// they were asked for)
-function recapOf(back: number, accounts: string[], span: "day" | "week" | "month" | "all") {
-  const others = accounts.filter((id) => id.startsWith("acp:")).length, claudes = accounts.length - others;
-  const recap = demoWeek(Date.now(), back, claudes === 1 ? accounts.find((id) => !id.startsWith("acp:")) : "", span);
-  return params.get("agent") === "1" && (others || !accounts.length) ? withOthers(recap, others > 0 && !claudes) : recap;
-}
-
 // ?story=1: four coding agents' chats that go on as they're told and answered (story.ts), nothing by itself
 const story = params.get("story") === "1";
 if (story) setTimeout(() => tellStory(send), 0);
@@ -326,7 +286,7 @@ if (!story) setTimeout(() => {
   // (?span=day or all: the Recap tab starts on it)
   const asked = params.get("span");
   const span = asked === "day" || asked === "month" || asked === "all" ? asked : "week";
-  if (params.get("week") === "1") send({ type: "week", back: 0, accounts: [], machines: [], span, recap: recapOf(0, [], span), error: "" });
+  if (params.get("week") === "1") send({ type: "week", back: 0, accounts: [], machines: [], span, recap: demoWeek(Date.now(), 0, [], span), error: "" });
   // (the tab picks its span as it appears: the chip of the one asked for, clicked as you would)
   if (params.get("week") === "1" && span !== "week")
     setTimeout(() => [...document.querySelectorAll<HTMLButtonElement>(".week-spans .chip")]
@@ -367,7 +327,7 @@ if (params.get("still") !== "1" && !story)
     sendState();
   }, 4000);
 
-if (!story) setTimeout(() => send({ type: "petEvent", kind: "done", text: "Fix the date parser is done!", key: "demo-1" }), 2000);
+if (!story) setTimeout(() => send({ type: "petEvent", kind: "done", text: "Fix the date parser is done!", key: ".claude/demo-1" }), 2000);
 
 // ?dialog=newchat: the app's New Chat dialog over the dashboard (its form: dev/newChatForm.ts, which says what &folders=0,
 // &host=1, &accounts=1, &plan=1 and &limit=1 change; &menu=folder|account|model|effort|mode|later: that menu open). Its
@@ -531,5 +491,5 @@ window.addEventListener("harness-post", (event) => {
   const accounts = m.accounts ?? [];
   const span = m.span ?? "week";
   // (some machines': the demo's days, as they are)
-  send({ type: "week", back, accounts, span, machines: m.machines ?? [], recap: recapOf(back, accounts, span), error: "" });
+  send({ type: "week", back, accounts, span, machines: m.machines ?? [], recap: demoWeek(Date.now(), back, accounts, span), error: "" });
 });

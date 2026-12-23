@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import "./useHost";
 import { markdownLinkFile } from "../../core/src/agentRun";
-import { demoState } from "../../core/src/shared/demo";
+import { demoState } from "../../core/test/support/claudeState";
 import { Backend } from "../../core/src/agents/claudeCode/backend";
 import { afterTurnWaits, findMemory, goOnAt, laterAt, laterDays, limitReset, onItsRow, overlapText, queuedChat, queuedFor, queuedRetryAt, queuedWhat, startText } from "../../core/src/shared/model";
 import type { Group, QueuedTask, Session } from "../../core/src/shared/types";

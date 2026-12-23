@@ -221,16 +221,25 @@ const items: PaneItem[] = [
 // a permission with no No of its own, only its Stop; &ask=none: nothing),
 // its plan as the task strip, its replies and steps (a diff, a step whose title is HTML, drawn as text), its model,
 // mode and a switch of its own as pickers (&pictures=1: it takes pictures). ?agent=acp:github-copilot-cli: GitHub Copilot's,
-// the plain agent icon, its own models and modes, a permission with three choices
+// the plain agent icon, its own models and modes, a permission with three choices; ?agent=acp:codex-acp: Codex's, the same
+// with its own four settings
 const agentId = params.get("agent") as AgentId | null;
 const copilot = agentId === "acp:github-copilot-cli";
-const agentName = copilot ? "GitHub Copilot" : "Gemini CLI";
-const agentIcon = copilot ? null : "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#4285f4"/></svg>');
+const codex = agentId === "acp:codex-acp";
+const agentName = copilot ? "GitHub Copilot" : codex ? "Codex" : "Gemini CLI";
+const agentIcon = copilot || codex ? null : "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#4285f4"/></svg>');
 // (&models=long: a list worth searching, one of them starred, two used last)
 const manyModels = params.get("models") === "long" ? Array.from({ length: 22 }, (_, i) => ({ value: `example-${i + 1}`, name: `Example ${i + 1}` })) : [];
 let agentOptions: Conversation["configOptions"] = copilot ? [
   { id: "model", name: "Model", category: "model", type: "select", value: "gpt-5", options: [{ value: "gpt-5", name: "GPT-5" }, { value: "gpt-5-mini", name: "GPT-5 mini" }] },
   { id: "mode", name: "Mode", category: "mode", type: "select", value: "agent", options: [{ value: "agent", name: "Agent" }, { value: "plan", name: "Plan" }] },
+] : codex ? [
+  { id: "mode", name: "Mode", category: "mode", type: "select", value: "workspace-write",
+    options: [{ value: "read-only", name: "Read-only" }, { value: "workspace-write", name: "Workspace access" }, { value: "agent", name: "Auto review" }, { value: "agent-full-access", name: "Full access" }] },
+  { id: "model", name: "Model", category: "model", type: "select", value: "gpt-5-codex", options: [{ value: "gpt-5-codex", name: "GPT-5-Codex" }, { value: "gpt-5", name: "GPT-5" }] },
+  { id: "reasoning_effort", name: "Reasoning effort", category: "thought_level", type: "select", value: "medium",
+    options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }, { value: "high", name: "High" }] },
+  { id: "collaboration_mode", name: "Collaboration mode", category: "collaboration_mode", type: "select", value: "default", options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] },
 ] : [
   { id: "model", name: "Model", category: "model", type: "select", value: "gemini-3-pro",
     options: [{ value: "gemini-3-pro", name: "Gemini 3 Pro" }, { value: "gemini-3-flash", name: "Gemini 3 Flash" }, ...manyModels] },
@@ -251,11 +260,11 @@ const agentForm = formOf({ type: "object", required: ["branch"], properties: {
 // (a permission of its own, with four choices)
 const agentRunAsk = (request: string, allowOnly = false) => ({
   tool: "execute", line: "npm test -- parser", key: request, command: "npm test -- parser", file: "", diff: [], always: "", request, toolUse: "tool/t9", answer: "acp" as const,
-  options: [{ id: "proceed_once", label: "Allow Once", kind: "allow_once" as const }, { id: "proceed_always", label: copilot ? "Always Allow" : "Always allow npm", kind: "allow_always" as const },
+  options: [{ id: "proceed_once", label: "Allow Once", kind: "allow_once" as const }, { id: "proceed_always", label: copilot ? "Always Allow" : codex ? "Allow for Session" : "Always allow npm", kind: "allow_always" as const },
             // (&always=long: one whose button can't say it all)
             ...(params.get("always") === "long" ? [{ id: "prefix", label: "Yes, and don't ask again for commands t…", kind: "allow_always" as const,
                                                       whole: "Yes, and don't ask again for commands that start with `npm`" }] : []),
-            ...(allowOnly ? [] : copilot ? [{ id: "cancel", label: "Deny", kind: "reject_once" as const }] : [{ id: "cancel", label: "Reject", kind: "reject_once" as const }, { id: "cancel_always", label: "Always reject", kind: "reject_always" as const }])] });
+            ...(allowOnly ? [] : copilot || codex ? [{ id: "cancel", label: "Deny", kind: "reject_once" as const }] : [{ id: "cancel", label: "Reject", kind: "reject_once" as const }, { id: "cancel_always", label: "Always reject", kind: "reject_always" as const }])] });
 if (agentId) {
   const asks = params.get("ask") ?? "permission";
   const permission = asks === "none" ? null : asks === "form"

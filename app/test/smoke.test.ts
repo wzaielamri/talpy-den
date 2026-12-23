@@ -1193,7 +1193,7 @@ test("the row keeps only Stop while the chat works", skip, async () => {
     assert.deepEqual(now.find((r) => r.name === "Fix the date parser")!.buttons, ["Interrupt or Stop This Chat…", "More Actions..."]);
     for (const r of now) {
       // (at work: its Stop, where it has one)
-      if (r.working) assert.ok(r.buttons.length === 1 || (r.buttons.length === 2 && /^(Interrupt or Stop|Stop) This/.test(r.buttons[0]!)), `${r.name}: ${r.buttons.join(", ")}`);
+      if (r.working) assert.ok(r.buttons.length === 1 || (r.buttons.length === 2 && /^(Interrupt or Stop|Interrupt|Stop) This/.test(r.buttons[0]!)), `${r.name}: ${r.buttons.join(", ")}`);
       else assert.deepEqual(r.buttons, ["More Actions..."], r.name);
       assert.equal(r.buttons.at(-1), "More Actions...", r.name);
     }
@@ -1289,7 +1289,8 @@ test("the demo's coloured chats: their stripe, tint and dot, a host's too; filte
     assert.equal(await button.getAttribute("aria-pressed"), "true", "pressed while a filter is on");
     assert.ok(await until(async () => (await rows()).map((r) => r.name).join() === "Train the ranking model", 10000), (await rows()).map((r) => r.name).join());
     assert.equal(await page.locator(".filter-what").innerText(), "Green", "what's filtered, at the top");
-    assert.equal(await page.locator(".filter-hidden").innerText(), "1 other chat needs you · Show");
+    // (the demo's Fix the login page asks for a permission two of its five moments)
+    await page.locator(".filter-hidden", { hasText: /^1 other chat needs you · Show$/ }).waitFor({ timeout: 40000 });
     const mine = page.locator("main > .machine-body");
     assert.deepEqual(await mine.locator(".no-sessions").allInnerTexts(), ["No chats match the filter"], "this computer's: one line");
     assert.ok(await page.locator(".usage-part .usage-meter").count() > 0, "the plan usage stays");
@@ -1304,9 +1305,9 @@ test("the demo's coloured chats: their stripe, tint and dot, a host's too; filte
     const line = page.locator(".focus-line", { hasText: "Fix the date parser" });
     await line.waitFor({ timeout: 30000 }); // (at work two of the demo's three moments)
     assert.deepEqual(await page.locator(".focus .focus-name, .focus .session-name").allInnerTexts(), ["Fix the date parser"]);
-    // another chat needs you (the demo's Release notes for 2.0 always waits): the line over it says so
+    // another chat needs you: the line over it says so
+    await page.locator(".filter-hidden", { hasText: /^1 other chat needs you · Show$/ }).waitFor({ timeout: 40000 });
     assert.equal(await page.locator(".focus-title").first().innerText(), "No matching chat needs you");
-    assert.equal(await page.locator(".filter-hidden").innerText(), "1 other chat needs you · Show");
     assert.equal(await line.evaluate((e) => getComputedStyle(e).boxShadow), `${blue} 3px 0px 0px 0px inset`);
     assert.equal(await line.evaluate((e) => getComputedStyle(e).backgroundImage), await tintOf(page, "--vscode-terminal-ansiBlue", pc), "tinted too");
     assert.equal(await line.locator(".chat-dot").getAttribute("title"), "Blue: the color you gave this chat");

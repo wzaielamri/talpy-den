@@ -1501,7 +1501,7 @@ describe("a key pressed for a prompt", () => {
   // (a row whose prompt was answered goes, and another chat's may move up in its place)
   test("a double click on a row's Allow Once answers that chat, not another one's prompt in its place by then", skip, async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 1500));
-    await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=440&theme=dark&banner=0`);
+    await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=440&theme=dark&banner=0&still=1`);
     const allow = page.locator(".ask-buttons button", { hasText: "Allow Once" });
     await allow.first().waitFor({ timeout: 10000 });
     await page.evaluate(() => {
@@ -2010,15 +2010,15 @@ describe("a chat's changes: ±N opens its Review tab", () => {
       }
   });
 
-  // This Computer hidden: its running chats with no heading over them, an agent's saying whose it is (Gemini CLI), as
+  // This Computer hidden: its running chats with no heading over them, an agent's saying whose it is (goose), as
   // the focus view's do; the account named only where there are two
   test("This Computer hidden: an agent's chat among its running chats is tagged with its agent's name, never as an account", skip, async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 900));
     await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=440&theme=dark&banner=0&hereHidden=1`);
-    const row = page.locator(".machine-body.bare .session", { hasText: "Fix the login redirect" });
+    const row = page.locator(".machine-body.bare .session", { hasText: "Speed up the search index" });
     await row.waitFor({ timeout: 20000 });
     const tags = await row.locator(".session-line").first().locator(".tag").evaluateAll((all) => all.map((t) => [t.textContent, (t as HTMLElement).title]));
-    assert.deepEqual(tags, [["Gemini CLI", "A chat with Gemini CLI"]]);
+    assert.deepEqual(tags, [["goose", "A chat with goose"]]);
   });
 
   test("the Review tab: Open All in VS Code at its top, every file at once; a host's chat's too, in VS Code connected to it", skip, async () => {

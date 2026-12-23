@@ -919,23 +919,25 @@ test("model servers: one added while a slow one is asked for its models is liste
   for (const t of last) assert.deepEqual([t.checking, t.servers.map((s) => [s.name, s.models])], [false, [["Slow", ["big"]], ["Fast", ["qwen"]]]]);
 });
 
-test("with the demo data on, the page says so: none of your agents or servers, nothing looked for, asked or done", async () => {
+test("with the demo data on, the page has the demo's agents and server, none of yours; nothing is looked for, asked or done, and an act says so", async () => {
   const url = "https://models.example/v1";
   const { hear, fake, fetched, signIns } = pageOf({ demo: true, found: [], models: { [url]: ["m"] } });
   fake.values.set("agents", { gemini: true });
   fake.values.set("modelServers", [{ name: "Work", url }]);
   const demo = /^Demo mode:/;
-  for (const host of [null, "lab"]) {
+  for (const host of [null, "build-server", "lab"]) {
     const [t, ...more] = await hear({ type: "agentsPage", act: "load", host });
     assert.ok(t.type === "agentsPage" && !more.length);
-    assert.deepEqual([t.host, t.agents, t.servers, t.checking, demo.test(t.problem ?? "")], [host, [], [], false, true]);
+    const there = host !== "lab"; // (a host the demo hasn't)
+    assert.deepEqual([t.host, t.agents.map((a) => a.name), t.servers.map((x) => x.name), t.checking, t.said, demo.test(t.problem ?? "")],
+      [host, there ? ["Codex", "Gemini CLI", "GitHub Copilot", "goose"] : [], there ? ["Work models (OpenCode)"] : [], false, undefined, !there]);
+    assert.ok(t.agents.every((a) => a.added && a.ready && a.version && a.license), "each with what the registry says of it");
   }
   const [s] = await hear({ type: "agentServers", act: "load" });
   assert.ok(s.type === "agentServers");
-  assert.deepEqual([s.servers, s.local, s.said], [[], [], undefined]);
+  assert.deepEqual([s.servers.map((x) => x.name), s.local, s.said], [["Work models"], [], undefined]);
   const [added] = await hear({ type: "agentServers", act: "add", name: "New", url, key: "" });
   assert.match(added.said ?? "", demo);
-  await hear({ type: "agentsPage", act: "signIn", host: null, agent: "gemini" });
-  await hear({ type: "agentsPage", act: "remove", host: null, agent: "gemini" });
+  for (const act of ["signIn", "remove"]) assert.match((await hear({ type: "agentsPage", act, host: null, agent: "gemini" }))[0].said ?? "", demo);
   assert.deepEqual([fetched, signIns, fake.values.get("agents"), (fake.values.get("modelServers") as unknown[]).length], [[], [], { gemini: true }, 1]);
 });

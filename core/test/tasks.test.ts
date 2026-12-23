@@ -3,7 +3,7 @@
 // resets.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { demoState } from "../src/shared/demo";
+import { demoState } from "./support/claudeState";
 import {
   countStates,
   findPlan,

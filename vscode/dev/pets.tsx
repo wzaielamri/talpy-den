@@ -1,5 +1,5 @@
 // The pets on their own, fed with the made-up demo data (core/src/shared/demo.ts):
-// the hero, one stage per account, a list with each chat's pet color, and
+// the hero, one stage per account and agent, a list with each chat's pet color, and
 // buttons that fire pet events. See dev/pets.html for how to run it.
 //
 // Query: ?theme=light|dark, ?mood=done (the hero's mood), ?pets=N (pets
@@ -90,7 +90,7 @@ const list = box("dev-list");
 
 function render(): void {
   const state = demoState(Date.now(), phase);
-  const groups = allGroups(state.status, state.hosts);
+  const groups = allGroups(state.status, state.hosts).filter((g) => g.sessions.length);
   for (const g of groups) {
     const key = (g.host ? g.host + "|" : "") + g.id;
     let account = accounts.get(key);
@@ -132,15 +132,15 @@ function button(label: string, fn: () => void): void {
   b.addEventListener("click", fn);
   buttons.append(b);
 }
-const parser = "demo-1",
-  notes = "demo-2",
-  ranking = "ssh:build-server|demo-4";
+const parser = ".claude/demo-1",
+  login = "acp:github-copilot-cli/demo-2",
+  ranking = "ssh:build-server|acp:codex-acp/demo-4";
 button("hero: done", () => pets.dispatchPetEvent("done", "Something is done!", ""));
 button("hero: failed", () => pets.dispatchPetEvent("failed", "Something failed…", ""));
 button("hero: reset", () => pets.dispatchPetEvent("reset", "5h limit reset!", ""));
 button("hero: oops", () => pets.dispatchPetEvent("oops", "Couldn't open that chat.", ""));
 button("parser: done", () => pets.dispatchPetEvent("done", "Fix the date parser is done!", parser));
-button("notes: waiting", () => pets.dispatchPetEvent("waiting", "Release notes for 2.0 needs you!", notes));
+button("login: waiting", () => pets.dispatchPetEvent("waiting", "Fix the login page needs you!", login));
 button("ranking: failed", () => pets.dispatchPetEvent("failed", "Train the ranking model failed…", ranking));
 button("ranking: stopped", () => pets.dispatchPetEvent("stopped", "Train the ranking model was stopped.", ranking));
 button("next phase", () => {
@@ -171,7 +171,7 @@ render();
 // A little story: a chat calls, one finishes, a limit resets…
 if (!query.has("still")) {
   const story: [number, () => void][] = [
-    [2500, () => pets.dispatchPetEvent("waiting", "Release notes for 2.0 needs you!", notes)],
+    [2500, () => pets.dispatchPetEvent("waiting", "Fix the login page needs you!", login)],
     [7000, () => {
       phase += 1;
       render();

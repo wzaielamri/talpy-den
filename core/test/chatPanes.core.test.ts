@@ -23,7 +23,7 @@ import { ChatRead } from "../src/chatRead";
 import type { Dashboard } from "../src/dashboard";
 import { Emitter } from "../src/events";
 import type { EditorPort, TerminalPort } from "../src/ports";
-import { demoState } from "../src/shared/demo";
+import { demoState } from "./support/claudeState";
 import { bareMenuFacts, chatMenu, chatMenuFacts } from "../src/shared/chatMenu";
 import { chatRefOf, openRows, recentRef } from "../src/shared/model";
 import { shownAsk, type PaneItem } from "../src/shared/pane";

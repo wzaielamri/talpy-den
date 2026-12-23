@@ -9,7 +9,7 @@ import { host, manifest } from "./useHost";
 import type { Backend } from "../../core/src/agents/claudeCode/backend";
 import { Dashboard } from "../../core/src/dashboard";
 import type { Notifier } from "../../core/src/notify";
-import { demoState } from "../../core/src/shared/demo";
+import { demoState } from "../../core/test/support/claudeState";
 import { chatRefOf, petKeyOf } from "../../core/src/shared/model";
 import type { Session, Status } from "../../core/src/shared/types";
 import { settingNames } from "../src/legacySettings";

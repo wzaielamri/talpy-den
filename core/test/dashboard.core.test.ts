@@ -28,8 +28,9 @@ import { Notifier } from "../src/notify";
 import { OpenedChats } from "../src/openedChats";
 import type { Notice, Notices } from "../src/platform/linux/notifications";
 import { AgentNotices } from "../src/service/agentNotices";
-import { demoState } from "../src/shared/demo";
+import { demoState } from "./support/claudeState";
 import { readable } from "../src/hostAnswer";
+import { usageLines } from "../src/shared/machine";
 import { allGroups, chatRefOf, checkAnswered, countStates, headlineText, hiddenCount, holdAsk, holdSaid, hostAnswered, petKeyOf } from "../src/shared/model";
 import type { Answers, Group, HostState, QueuedTask, Session, Status } from "../src/shared/types";
 import type { Changes } from "../src/transitions";
@@ -66,18 +67,18 @@ const settle = async () => {
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
-test('with FakeHost and the demo data, the state carries every chat with agent "claude-code"', () => {
+test("with FakeHost and the demo data, the state carries every chat with its agent: several of them, none in more than two rows", () => {
   const { fake, editor, notifier } = setup();
   const dash = new Dashboard(fake, editor, {} as Backend, notifier);
   try {
     dash.toggleDemo();
     const state = dash.state();
     const groups = [...(state.status?.groups ?? []), ...state.hosts.flatMap((h) => h.result?.groups ?? [])];
-    assert.ok(groups.length > 1 && groups.every((g) => g.sessions.length > 0), "this computer's accounts and a host's, each with chats");
-    for (const g of groups) {
-      assert.equal(g.agent, "claude-code", g.id);
-      for (const s of g.sessions) assert.equal(s.agent, "claude-code", s.key);
-    }
+    const agents = groups.flatMap((g) => g.sessions.map((s) => s.agent));
+    assert.ok(new Set(agents).size >= 5 && agents.includes("claude-code"), agents.join());
+    for (const a of agents) assert.ok(agents.filter((x) => x === a).length <= 2, a);
+    for (const g of groups) for (const s of g.sessions) assert.equal(s.agent, g.agent, s.key);
+    assert.deepEqual(usageLines(groups).map((u) => u.name), ["Claude", "GitHub Copilot"], "the account signed in on both machines once");
   } finally {
     dash.dispose();
   }

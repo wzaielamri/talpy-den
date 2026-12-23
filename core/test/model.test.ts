@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { demoProjects, demoState } from "../src/shared/demo";
+import { demoProjects } from "../src/shared/demo";
+import { demoState } from "./support/claudeState";
 import { chatMenuFacts } from "../src/shared/chatMenu";
 import { CHAT_COLORS, type ChatMark, type Group, type HostState, type LimitWindow, type RecentChat, type Session, type Status, type ViewState } from "../src/shared/types";
 import {
@@ -591,7 +592,7 @@ test("Recent chats: a page at a time, the next one asked for before it's wanted,
 test("an opened project: its chats but the running ones, plans and memories a page at a time, tagged when it's on several accounts", () => {
   const project = demoProjects(1_800_000_000_000).projects[0];
   const opened = projectLists(project, new Set(["demo-1"]), {}, 2);
-  assert.deepEqual(opened.chats.map((c) => c.sessionId), ["demo-gc1", "demo-r1", "demo-6"]);
+  assert.deepEqual(opened.chats.map((c) => c.sessionId), ["demo-2", "demo-8", "demo-gc1", "demo-r1", "demo-6"]);
   assert.deepEqual([opened.chatsShown, opened.plansShown, opened.memoriesShown, opened.tagged], [2, 0, 1, true]);
   assert.equal(projectLists({ ...project, accounts: ["personal"] }, new Set(), {}, 2).tagged, false);
   const big = { ...project, chats: Array.from({ length: 7 }, (_, i) => ({ ...recentChat(i), account: "work" })) };
