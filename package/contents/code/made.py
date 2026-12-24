@@ -669,7 +669,12 @@ def played(path, target, size):
 def to_play(home, path):
     """This computer's video, for a chat's page to play: {"ok", "type": "video", "mime", "file",
     "size", "sound" (it has some)}, file a second name of it in Talpy Den's folder (td.videos_dir), which takes
-    no space; a copy, of at most VIDEO_COPY_MAX, where it can't have one (another disk)."""
+    no space; a copy, of at most VIDEO_COPY_MAX, where it can't have one (another disk).
+
+    With a second name the chat can still write into it once it's been looked at here, a list of addresses too
+    (begins_as_video). A copy of each would end that, but takes a second or two a GB before a long one starts, and its
+    room on the disk. So what such a list could load is held by the pages' own policy (media-src: the app's
+    security.ts, VS Code's chatPane.ts): they play from Talpy Den's folder alone, and nothing from the web."""
     import shutil
     fd, st = opened_as(path, VIDEOS, "a video")
     if fd is None:
