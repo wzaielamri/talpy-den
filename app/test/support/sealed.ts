@@ -145,6 +145,17 @@ export const processes = () => app.evaluate(({ app, BrowserWindow }) => {
   const pids = new Set(main.framesInSubtree.filter((f) => f !== main).map((f) => f.osProcessId));
   return app.getAppMetrics().filter((m) => pids.has(m.pid)).map((m) => Math.round(m.memory.workingSetSize / 1024));
 });
+// What each process the app ends from here on had taken by then (MB)
+export async function endings(): Promise<() => Promise<number[]>> {
+  await app.evaluate(({ app }) => {
+    const taken = ((globalThis as unknown as { taken: number[] }).taken = [] as number[]), kill = process.kill.bind(process);
+    process.kill = (pid, signal) => {
+      taken.push(Math.round((app.getAppMetrics().find((m) => m.pid === pid)?.memory.workingSetSize ?? 0) / 1024));
+      return kill(pid, signal);
+    };
+  });
+  return () => app.evaluate(() => (globalThis as unknown as { taken: number[] }).taken);
+}
 // The longest the chat stood still while what goes on (ms)
 export async function still(what: () => Promise<void>): Promise<number> {
   await chat.evaluate(() => {

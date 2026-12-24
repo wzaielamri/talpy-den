@@ -7,8 +7,9 @@
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { MEMORY_MAX } from "../src/main/frameMemory";
 import { until } from "./support/world";
-import { app, at, begin, chat, colorAt, DRAWN_WITH, end, finished, fold, frames, front, got, heardThere, hears, inFrame, instead, LANGUAGE, listening, noName, note, noted, order, OUT, pageOf, processes, quicker, ran,
+import { app, at, begin, chat, colorAt, DRAWN_WITH, end, endings, finished, fold, frames, front, got, heardThere, hears, inFrame, instead, LANGUAGE, listening, noName, note, noted, order, OUT, pageOf, processes, quicker, ran,
   reply, row, skip, still, unharmed, within } from "./support/sealed";
 
 // One with a size, one with only a shape, one that moves; and ones made to take all there is, at once or only after a
@@ -390,19 +391,41 @@ test("a frame that doesn't answer any more is gone", skip, async () => {
   await fold("moves.svg");
 });
 
+test("the app looks what a frame takes five times a second, one with nothing to draw too, and at nothing once there's none", skip, async () => {
+  await instead({});
+  // (each look goes through the app's windows)
+  const looks = () => app.evaluate(async ({ BrowserWindow }) => {
+    const all = BrowserWindow.getAllWindows;
+    let n = 0;
+    BrowserWindow.getAllWindows = () => (n++, all.call(BrowserWindow));
+    await new Promise((r) => setTimeout(r, 2000));
+    BrowserWindow.getAllWindows = all;
+    return n;
+  });
+  await unfold("plain.svg");
+  await chat.waitForTimeout(500);
+  const drawn = await looks();
+  assert.ok(drawn >= 5, `${drawn} in 2 s`);
+  await fold("plain.svg");
+  await chat.waitForTimeout(500);
+  const none = await looks();
+  assert.ok(none < 2, `${none} in 2 s, none there`);
+});
+
 test("what draws in a frame has only so much memory: past it its process ends, a line says so, and the chat goes on", skip, async (t) => {
   await instead({ frame: "hostile-frame", order: { eats: 64 } });
-  let most = 0;
+  const taken = await endings();
   const stood = await still(async () => {
     await fold("plain.svg");
-    assert.ok(await until(async () => {
-      most = Math.max(most, ...await processes());
-      return /memory/.test(await note("plain.svg"));
-    }, 15000), await row("plain.svg").innerText());
+    assert.ok(await until(async () => /memory/.test(await note("plain.svg")), 15000), await row("plain.svg").innerText());
     await reply().fill("eats");
   });
   assert.equal(await note("plain.svg"), `It takes too much memory to be shown here${OPEN}`);
-  t.diagnostic(`${most} MB at the most looked at, the chat ${Math.round(stood)} ms`);
+  // (past its limit, and not long, though nothing said it's at work and it takes as much as it can between two looks)
+  const [mb, ...more] = await taken();
+  t.diagnostic(`ended at ${mb} MB, the chat ${Math.round(stood)} ms`);
+  assert.equal(MEMORY_MAX, 1.5 * 2 ** 30);
+  assert.ok(mb > 1536 && mb < 2560 && !more.length, `ended at ${mb} MB, then ${more}`);
   assert.ok(stood < 500, `the chat stood still for ${stood} ms`);
   assert.ok(await until(async () => !(await processes()).length, 5000), "its process is gone");
   await unharmed("eats");

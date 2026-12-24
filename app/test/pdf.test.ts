@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import { deflateSync } from "node:zlib";
 import { after, before, test } from "node:test";
 import { until } from "./support/world";
-import { app, begin, chat, colorAt, DRAWN_WITH, end, finished, fold, frames, front, got, inFrame, instead, inWorker, LANGUAGE, lines, listening, noName, note, noted, order, OUT, processes, quicker, reply, row, skip,
+import { app, begin, chat, colorAt, DRAWN_WITH, end, endings, finished, fold, frames, front, got, inFrame, instead, inWorker, LANGUAGE, lines, listening, noName, note, noted, order, OUT, processes, quicker, reply, row, skip,
   still, unharmed } from "./support/sealed";
 
 // A PDF of these objects (numbered from 1, the first its catalog)
@@ -475,19 +475,24 @@ test("a PDF's worker is gone a moment after its pages are drawn, whatever it's a
   await working(0, 3000 + STUCK_MS, "its frame hidden");
 });
 
-test("a PDF has only so much memory to be drawn: past it the process ends, a line says so, and the chat goes on", skip, async (t) => {
+test("a PDF has only so much memory to be drawn: past it the process ends, which all of the chat's frames share, a line says so, and the chat goes on", skip, async (t) => {
   await instead({ worker: "hostile-worker" });
-  let most = 0;
+  // (one beside it goes with it, and says the same: Chromium gives a page's sealed frames one process, whatever they draw)
+  await unfold("green.pdf");
+  const taken = await endings();
+  let shared: number[] = [];
   const stood = await still(async () => {
     await fold("eats.pdf");
-    assert.ok(await until(async () => {
-      most = Math.max(most, ...await processes());
-      return /memory/.test(await note("eats.pdf"));
-    }, 15000), await row("eats.pdf").innerText());
+    assert.ok(await until(async () => (await frames()) === 2, 5000), "both there");
+    shared = await processes();
+    assert.ok(await until(async () => /memory/.test(await note("eats.pdf")), 15000), await row("eats.pdf").innerText());
     await reply().fill("eats");
   });
-  assert.equal(await note("eats.pdf"), "It takes too much memory to be shown here: Open shows it in your PDF viewer.");
-  t.diagnostic(`${most} MB at the most looked at, the chat ${Math.round(stood)} ms`);
+  for (const name of ["eats.pdf", "green.pdf"]) assert.equal(await note(name), "It takes too much memory to be shown here: Open shows it in your PDF viewer.");
+  assert.equal(shared.length, 1);
+  const [mb, ...more] = await taken();
+  t.diagnostic(`ended at ${mb} MB, the chat ${Math.round(stood)} ms`);
+  assert.ok(mb > 1536 && mb < 2560 && !more.length, `ended at ${mb} MB, then ${more}`);
   assert.ok(stood < 500, `the chat stood still for ${stood} ms`);
   assert.ok(await until(async () => !(await processes()).length, 5000), "its process is gone");
   await unharmed("eats");
