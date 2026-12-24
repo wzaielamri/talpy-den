@@ -177,7 +177,7 @@ posts.push = (...ms: unknown[]) => {
       if (ask.act === "load") setTimeout(() => send(accountsAnswer(host, false)), 20);
       else {
         setTimeout(() => send(accountsAnswer(host, true)), 20);
-        if (params.get("acting") !== "1") setTimeout(() => send(accountsAnswer(host, false)), 400);
+        if (params.get("acting") !== "1") setTimeout(() => send({ ...accountsAnswer(host, false), ...(ask.act === "add" || ask.act === "login" ? { failed: "" } : {}) }), 400);
       }
     }
     if (ask.type === "agentsPage") {

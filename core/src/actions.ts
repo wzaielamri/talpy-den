@@ -2223,13 +2223,13 @@ export class Actions {
 
   // Signing in to a coding agent (agent: its id) on a machine (host: an SSH host or a container; none: this computer),
   // one of the ways its process there offered, by methodId (agents/acp/signIn.ts, its code loaded with the agents'
-  // host's). The agents' host is asked for only here (made at that call)
-  async agentSignIn(agent: string, methodId: string, host?: string): Promise<ActResult> {
+  // host's). The agents' host is asked for only here (made at that call). quiet: who asks says what it came to
+  async agentSignIn(agent: string, methodId: string, host?: string, quiet = false): Promise<ActResult> {
     const id = agent as AgentId;
     if (this.demoOnly() || !isAcp(id)) return NOT_DONE;
     const acp = this.agents?.();
     if (!acp) {
-      this.fail(AGENTS_GONE);
+      if (!quiet) this.fail(AGENTS_GONE);
       return { ok: false, message: AGENTS_GONE };
     }
     if (!this.signIns) {
@@ -2241,7 +2241,7 @@ export class Actions {
         fail: (message) => this.fail(message), failSaying: (message, logged) => this.failSaying(message, logged),
       });
     }
-    return this.signIns.run(acp, id, methodId, host);
+    return this.signIns.run(acp, id, methodId, host, quiet);
   }
   private signIns?: import("./agents/acp/signIn").AgentSignIns;
 

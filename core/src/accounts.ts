@@ -136,36 +136,38 @@ export class Accounts {
   }
 
   // A machine's accounts as listed last, else listed now (none: why, said)
-  private async known(host?: string): Promise<AccountsListed | null> {
+  private async known(host?: string, fail = this.fail): Promise<AccountsListed | null> {
     const listed = this.listed.get(host ?? "") ?? (await this.listOn(host));
     if (!("problem" in listed)) return listed;
-    this.fail(listed.problem);
+    fail(listed.problem);
     return null;
   }
 
-  private fail(message: string): void {
+  // Why something didn't go, in a notification. What Add Agent… asks for too takes its own in its place (fail): its
+  // window says it, over which no notification shows
+  private readonly fail = (message: string): void => {
     this.host.log.warn(message);
     void this.host.message("error", noLinks(message));
-  }
+  };
 
   // A login in a terminal of the host's (TerminalPort.run); one that didn't open is said (the app's: no terminal app
   // on the desktop, in jump.py's words). Whether it opened
-  private async inTerminal(key: string, name: string, command: string, place: Place): Promise<boolean> {
+  private async inTerminal(key: string, name: string, command: string, place: Place, fail = this.fail): Promise<boolean> {
     try {
       await this.terminals.run(key, name, command, place, { private: true });
       return true;
     } catch (e) {
-      this.fail(`Couldn't open a terminal: ${e instanceof Error ? e.message : String(e)}`);
+      fail(`Couldn't open a terminal: ${e instanceof Error ? e.message : String(e)}`);
       return false;
     }
   }
 
   // What accounts.py said, as a message (and the dashboard looks again)
-  private said(r: Record<string, any>, failure: string, host?: string): boolean {
+  private said(r: Record<string, any>, failure: string, host?: string, fail = this.fail): boolean {
     const message = String(r.message ?? "");
     if (r.ok) {
       if (message) void this.host.message("info", noLinks(message));
-    } else this.fail(`${failure}: ${message || "no answer"}`);
+    } else fail(`${failure}: ${message || "no answer"}`);
     if (host) void this.dash.pollHost(host);
     else this.dash.refreshAll();
     return !!r.ok;
@@ -270,11 +272,11 @@ export class Accounts {
   // Remove… (ask first, and say why not while chats run or accounts.py won't let it go), Hide and Show, and its
   // claude-NAME command. One the widget's page wouldn't offer now (shared/model.ts accountCan) does nothing. With no
   // account there yet, Sign In… on ~/.claude is the first one's (Add Agent…'s Claude Code)
-  async act(act: AccountAct, key: string, host?: string): Promise<void> {
-    const listed = await this.known(host);
+  async act(act: AccountAct, key: string, host?: string, fail = this.fail): Promise<void> {
+    const listed = await this.known(host, fail);
     if (act === "login" && key === FIRST_ACCOUNT && listed && !listed.accounts.length && listed.canCheck) {
       await noteAdded(this.host, CLAUDE_CODE.id);
-      return this.login(key, host);
+      return this.login(key, host, fail);
     }
     const a = listed?.accounts.find((o) => o.key === key);
     if (!listed || !a) return;
@@ -285,7 +287,7 @@ export class Accounts {
       case "default":
         return this.makeDefault(a, host);
       case "login":
-        return this.login(a.key, host);
+        return this.login(a.key, host, fail);
       case "hide":
       case "show":
         return this.hide(a, act === "hide", host);
@@ -300,7 +302,8 @@ export class Accounts {
   // and the accounts on the one it shows, listed again for each load (as the section comes into view, a machine
   // picked, the window focused again after a login in the browser: never on a timer) and after each act or add, which
   // runs one at a time on a machine (busy, its buttons off, till it's done and listed again; another machine's, picked
-  // meanwhile, aren't). A host that isn't shown is answered with why; nothing runs for it
+  // meanwhile, aren't). A host that isn't shown is answered with why; nothing runs for it. The answer to an add or a
+  // sign-in says why it didn't go (failed, "": it did)
   async page(ask: AccountsAsk, tell: (m: AccountsTold) => void): Promise<void> {
     const on = this.on();
     const host = ask.host ?? undefined;
@@ -321,16 +324,22 @@ export class Accounts {
     }
     if (this.acting.has(id)) return; // (one at a time on a machine: the page's buttons are off meanwhile)
     this.acting.add(id);
+    const told = ask.act === "add" || ask.act === "login";
+    let failed = "";
+    const fail = (message: string): void => {
+      this.host.log.warn(message);
+      failed = message;
+    };
     try {
       tell(answer(this.listed.get(id), true));
-      if (ask.act === "add") await this.addNamed(ask.add, host);
-      else await this.act(ask.act, ask.key, host);
+      if (ask.act === "add") await this.addNamed(ask.add, host, fail);
+      else await this.act(ask.act, ask.key, host, told ? fail : undefined);
     } catch (e) {
-      this.host.log.warn(`accounts: ${ask.act} failed: ${e instanceof Error ? e.message : String(e)}`);
+      fail(`accounts: ${ask.act} failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       this.acting.delete(id);
     }
-    tell(answer(await this.listingOn(host, true), false));
+    tell({ ...answer(await this.listingOn(host, true), false), ...(told ? { failed } : {}) });
   }
 
   // The machines the settings page's "On:" offers
@@ -398,27 +407,27 @@ export class Accounts {
   // The Agents page's Add and Log In…: what Add Account… asks for, given at once (a name with no problem, an account
   // of the machine's to share settings with, or "" for none), then added and its login opened, as add() does (its
   // message names the card's Make Default, not the quick pick's)
-  async addNamed(add: AccountAdd, host?: string): Promise<void> {
-    const listed = await this.known(host);
+  async addNamed(add: AccountAdd, host?: string, fail = this.fail): Promise<void> {
+    const listed = await this.known(host, fail);
     if (!listed) return;
     const name = add.name.trim();
     const problem = accountNameProblem(name, listed.accounts.map((a) => a.folder));
-    if (problem) return this.fail(`Couldn't add ${name || "the account"}: ${problem}`);
+    if (problem) return fail(`Couldn't add ${name || "the account"}: ${problem}`);
     if (add.shareFrom && !listed.accounts.some((a) => a.key === add.shareFrom))
-      return this.fail(`Couldn't add ${name}: the account to share settings with isn't there anymore`);
-    await this.added(name, add.shareFrom, add.command, host, true);
+      return fail(`Couldn't add ${name}: the account to share settings with isn't there anymore`);
+    await this.added(name, add.shareFrom, add.command, host, true, fail);
   }
 
   // add()'s and addNamed()'s last two steps: the account added (accounts.py --add), then its login in a terminal; onPage:
   // added from the settings page's Accounts section, where its Make Default is on its card
-  private async added(name: string, shareFrom: string, command: boolean, host?: string, onPage = false): Promise<void> {
+  private async added(name: string, shareFrom: string, command: boolean, host?: string, onPage = false, fail = this.fail): Promise<void> {
     const r = await this.call(
       ["--add", name, ...(shareFrom ? ["--share-from", shareFrom] : []), ...(command ? ["--command"] : []), "--print-command"],
       host,
     );
-    if (!this.said(r, `Couldn't add ${name}`, host) || typeof r.command !== "string") return;
+    if (!this.said(r, `Couldn't add ${name}`, host, fail) || typeof r.command !== "string") return;
     await noteAdded(this.host, CLAUDE_CODE.id);
-    if (!(await this.inTerminal(`login|${host ?? ""}|${r.key}`, `sign in to ${name}`, r.command, this.place(host)))) return;
+    if (!(await this.inTerminal(`login|${host ?? ""}|${r.key}`, `sign in to ${name}`, r.command, this.place(host), fail))) return;
     void this.host.message("info",
       noLinks(
         (host
@@ -430,10 +439,10 @@ export class Accounts {
     );
   }
 
-  private async login(key: string, host?: string): Promise<void> {
+  private async login(key: string, host?: string, fail = this.fail): Promise<void> {
     const r = await this.call(["--login", key, "--print-command"], host);
-    if (!r.ok || typeof r.command !== "string") return this.fail(`Couldn't sign in: ${String(r.message ?? "no answer")}`);
-    await this.inTerminal(`login|${host ?? ""}|${key}`, "sign in", r.command, this.place(host));
+    if (!r.ok || typeof r.command !== "string") return fail(`Couldn't sign in: ${String(r.message ?? "no answer")}`);
+    await this.inTerminal(`login|${host ?? ""}|${key}`, "sign in", r.command, this.place(host), fail);
   }
 
   private async logout(a: AccountInfo, host?: string): Promise<void> {

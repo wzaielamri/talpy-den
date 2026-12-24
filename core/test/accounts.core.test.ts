@@ -316,6 +316,36 @@ test("the Accounts section: the machines shown, a list per load, busy while an a
   assert.deepEqual(calls.map((c) => [c.args[0], c.host ?? ""]), [["--list", ""], ["--list", "lab"], ["--show", ""], ["--list", ""]]);
 });
 
+// Add Agent…'s window says itself why an add or a sign-in it asked for didn't go, as no notification shows over it: the
+// answer has it, and no notification comes
+test("an add or a sign-in a page asked for says to that page why it didn't go, in no notification", async () => {
+  const fake = new FakeHost({ client: "app" });
+  const { backend } = helper({ "": three() });
+  const terminals = new FakeTerminals();
+  const accounts = new Accounts(fake, backend, viewOf().dash, terminals, switcher().sw);
+  const ask = async (m: object): Promise<string | undefined> => {
+    const told: AccountsTold[] = [];
+    await accounts.page({ type: "accountsPage", host: null, ...m } as Parameters<Accounts["page"]>[0], (t) => void told.push(t));
+    assert.equal(told[0].failed, undefined, "none while it runs");
+    return told.at(-1)!.failed;
+  };
+  const side = { act: "add", add: { name: "side", shareFrom: "", command: false } };
+  assert.equal(await ask(side), "");
+  terminals.refused = "no terminal app found";
+  fake.recorded.messages.length = 0;
+  assert.equal(await ask(side), "Couldn't open a terminal: no terminal app found");
+  assert.equal(await ask({ act: "login", key: ".claude-old" }), "Couldn't open a terminal: no terminal app found");
+  assert.equal(await ask({ act: "add", add: { ...side.add, shareFrom: ".claude-gone" } }), "Couldn't add side: the account to share settings with isn't there anymore");
+  const plain = backend.accounts.bind(backend);
+  backend.accounts = async (args: string[], host?: string) => (args[0] === "--list" ? plain(args, host) : { ok: false, message: "the disk is full" });
+  assert.equal(await ask(side), "Couldn't add side: the disk is full");
+  assert.equal(await ask({ act: "login", key: ".claude-old" }), "Couldn't sign in: the disk is full");
+  assert.deepEqual(fake.recorded.messages.map((m) => m.level), ["info"], "said that it was added, alone");
+  // (a card's own buttons say it in one, as before)
+  assert.equal(await ask({ act: "hide", key: ".claude-work" }), undefined);
+  assert.deepEqual(fake.recorded.messages.map((m) => m.text).slice(1), ["Couldn't hide work: the disk is full"]);
+});
+
 // What a page's accountsPage may be: a machine (null, or a host's id) with load, an act on a key, or add with its three
 test("a page's accountsPage is taken only as one of the section's asks", () => {
   assert.deepEqual(accountsAsk({ type: "accountsPage", act: "load", host: null, extra: 1 }), { type: "accountsPage", act: "load", host: null });

@@ -195,6 +195,7 @@ function PickAgent(p: AddProps) {
 function AgentSteps({ row: r, machine, onTerminal, ...p }: AddProps & { row: AgentRow; machine: ComponentChildren; onTerminal(): void }) {
   const [on, setOn] = useState(false); // (went on without signing in here)
   const [asked, setAsked] = useState<AddAct | null>(null);
+  const [said, setSaid] = useState({ text: "", at: "" }); // (what the last act came to, and on which step: the agents asked for again, as the window gets the focus back, say it no more)
   const checking = !p.told || p.told.checking;
   const step = stepOf(r, on);
   const looking = checking && step === "install" && !p.told?.agents.some((a) => a.found || a.command); // (nothing known there yet)
@@ -207,11 +208,14 @@ function AgentSteps({ row: r, machine, onTerminal, ...p }: AddProps & { row: Age
       return p.post({ type: "agentsPage", act: "newChat", host: p.host, key: r.id });
     }
     setAsked(a);
+    setSaid({ text: "", at: "" });
     if (a === "refresh") return p.post({ type: "agentsPage", act: "refresh", host: p.host });
     if (a === "install" || a === "installPage" || a === "signIn") onTerminal();
     p.post({ type: "agentsPage", act: a, host: p.host, agent: r.id });
   };
-  const said = p.told?.saidOn === r.id ? p.told.said : undefined;
+  useLayoutEffect(() => {
+    if (p.told?.saidOn === r.id && p.told.said) setSaid({ text: p.told.said, at: step });
+  }, [p.told]);
   const working = p.told?.busy === r.id;
   return (
     <Modal title={`Add ${r.name}`} about={machine} onClose={p.onClose} at={`${step} ${looking}`} buttons={(
@@ -233,7 +237,7 @@ function AgentSteps({ row: r, machine, onTerminal, ...p }: AddProps & { row: Age
         </>
       )}
       <div class="add-agent-said" aria-live="polite">
-        {p.told?.problem ?? (working ? p.told?.doing ?? WORKING : said ? said : asked === "install" && step === "install" ? INSTALL_OPENED : "")}
+        {p.told?.problem ?? (working ? p.told?.doing ?? WORKING : said.at === step && said.text ? said.text : asked === "install" && step === "install" ? INSTALL_OPENED : "")}
       </div>
     </Modal>
   );
@@ -332,10 +336,26 @@ function ClaudeAccount({ machine, onTerminal, ...p }: AddProps & { machine: Comp
   const [share, setShare] = useState<string | null>(null);
   const [command, setCommand] = useState(true);
   const [added, setAdded] = useState<string | null>(null); // (the account added: its folder)
+  const [failed, setFailed] = useState(""); // (why the last add or sign-in from here didn't go)
+  const [opened, setOpened] = useState(false); // (it went: its login's terminal is open)
+  const asked = useRef(false);
+  const ask = (m: WebviewMessage) => {
+    asked.current = true;
+    setFailed("");
+    setOpened(false);
+    onTerminal();
+    p.post(m);
+  };
   const t = p.accounts;
   const accounts = t?.accounts ?? [];
   const where = p.host ? hostWhere(p.host) : "on this computer";
   const ctx = { accounts, linked: !!t?.linked, canDefault: !!t?.canDefault, canCheck: t?.canCheck !== false, busy: !!t?.busy };
+  useLayoutEffect(() => {
+    if (!asked.current || t?.failed === undefined) return;
+    asked.current = false;
+    setFailed(t.failed);
+    setOpened(!t.failed);
+  }, [t]);
   const load = () => p.post({ type: "accountsPage", act: "load", host: p.host });
   const account = added ? accounts.find((a) => a.folder === added) : undefined;
   const steps = (at: number) => <Steps names={STEPS} at={at} />;
@@ -389,10 +409,12 @@ function ClaudeAccount({ machine, onTerminal, ...p }: AddProps & { machine: Comp
         <>
           <Cancel label="Close" onClick={p.onClose} />
           <button type="button" class="btn secondary" disabled={!!t?.busy} onClick={load}>Check Again</button>
+          {opened ? null : <button type="button" class="btn" data-first="" disabled={!!t?.busy} onClick={() => ask({ type: "accountsPage", act: "login", host: p.host, key: account.key })}>Sign In…</button>}
         </>
       )}>
         {steps(account.loggedIn ? 2 : 1)}
-        <div>{account.loggedIn ? `${name} is ready ${where}. New Chat lists it now.` : first ? SIGN_IN_OPENED : `Sign in with ${account.label} in the terminal that opened, then come back here.`}</div>
+        <div>{account.loggedIn ? `${name} is ready ${where}. New Chat lists it now.` : !opened ? `${name} isn't signed in yet.` : first ? SIGN_IN_OPENED : `Sign in with ${account.label} in the terminal that opened, then come back here.`}</div>
+        {account.loggedIn ? null : <Said busy={!!t?.busy} failed={failed} />}
       </Modal>
     );
   }
@@ -403,16 +425,15 @@ function ClaudeAccount({ machine, onTerminal, ...p }: AddProps & { machine: Comp
           <Cancel label="Close" onClick={p.onClose} />
           <button type="button" class="btn secondary" disabled={t.busy} onClick={load}>Check Again</button>
           <button type="button" class="btn" data-first="" disabled={t.busy} onClick={() => {
-            onTerminal();
             setAdded(FIRST_ACCOUNT.folder);
-            p.post({ type: "accountsPage", act: "login", host: p.host, key: FIRST_ACCOUNT.key });
+            ask({ type: "accountsPage", act: "login", host: p.host, key: FIRST_ACCOUNT.key });
           }}>Sign In…</button>
         </>
       )}>
         {steps(1)}
         <div>{CLAUDE_NAME} is installed {where}.</div>
         <div class="add-agent-note">{FIRST_NOTE}</div>
-        <div class="add-agent-said" aria-live="polite">{t.busy ? WORKING : added ? SIGN_IN_OPENED : ""}</div>
+        <Said busy={t.busy} failed={failed}>{opened ? SIGN_IN_OPENED : ""}</Said>
       </Modal>
     );
   }
@@ -423,9 +444,8 @@ function ClaudeAccount({ machine, onTerminal, ...p }: AddProps & { machine: Comp
       <>
         <Cancel onClick={p.onClose} />
         <button type="button" class="btn" disabled={!canAdd(name, ctx)} onClick={() => {
-          onTerminal();
           setAdded(`~/.claude-${name.trim()}`);
-          p.post({ type: "accountsPage", act: "add", host: p.host, add: { name: name.trim(), shareFrom: from, command } });
+          ask({ type: "accountsPage", act: "add", host: p.host, add: { name: name.trim(), shareFrom: from, command } });
         }}>{ADD_BUTTON}</button>
       </>
     )}>
@@ -444,7 +464,10 @@ function ClaudeAccount({ machine, onTerminal, ...p }: AddProps & { machine: Comp
         </span>
         <span class="setting-item-description">{addCommandLabel(name, accounts)}. {ADD_COMMAND_NOTE}</span>
       </label>
-      <div class="add-agent-said" aria-live="polite">{t.busy ? WORKING : ""}</div>
+      <Said busy={t.busy} failed={failed} />
     </Modal>
   );
 }
+
+const Said = ({ busy, failed, children = "" }: { busy: boolean; failed: string; children?: string }) =>
+  <div class={"add-agent-said" + (failed && !busy ? " error" : "")} aria-live="polite">{busy ? WORKING : failed || children}</div>;

@@ -60,7 +60,7 @@ function spyKeyring(o: { available?: boolean; lookupFails?: boolean; clearFails?
 // The section's core over a FakeHost: this computer found as found says (a stand-in search; lab answers with labFound),
 // the hosts shown (lab), its own state folder, a keyring and a fetch of its own (models: each address's model list)
 function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; models?: Record<string, string[]>; acp?: Partial<AcpHost>; runners?: string[];
-                     install?: AgentsPagePorts["install"]; slow?: Record<string, Promise<void>>; client?: "app" | "vscode"; demo?: boolean; claude?: object } = {}) {
+                     install?: AgentsPagePorts["install"]; slow?: Record<string, Promise<void>>; client?: "app" | "vscode"; demo?: boolean; claude?: object; signedIn?: { ok: boolean; message: string } } = {}) {
   forgetFound();
   const fake = new FakeHost({ client: o.client ?? "app" });
   fake.answer.message = (_text, actions) => (actions.includes("Remove") ? "Remove" : undefined); // (a server's Remove…: yes)
@@ -87,7 +87,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
     stateDir: () => stateDir,
     agents: () => o.acp as AcpHost | undefined,
     agentsIfMade: () => o.acp as AcpHost | undefined,
-    signIn: async (agent, methodId, host) => void signIns.push([agent, methodId, host ?? ""]),
+    signIn: async (agent, methodId, host) => (signIns.push([agent, methodId, host ?? ""]), o.signedIn ?? { ok: true, message: "" }),
     installAgent: async (id, name, host) => (installs.push([id, name, host ?? ""]), ""),
     newChat: async (agent, host, account) => void newChats.push([agent, host, ...(account ? [account] : [])]),
     keyring: () => o.keyring ?? spyKeyring().keyring,
@@ -389,6 +389,13 @@ test("Sign in…: the agent's ways there, its process started for them; one way 
   assert.deepEqual([started, signIns, t.said], [[`acp:gemini ${GEMINI_PATH}`], [["acp:gemini", "oauth", ""]], undefined]);
   t = lastAgents(await hear({ type: "agentsPage", act: "signIn", host: null, agent: "codex-acp" }));
   assert.equal(t.said, "Codex isn't installed on this computer.");
+  // (why it didn't go, or the variable to set, is the page's to say)
+  for (const signedIn of [{ ok: false, message: "Couldn't open a terminal: none found" }, { ok: true, message: "Set GEMINI_API_KEY in Talpy Den's environment." }]) {
+    const { hear: again } = pageOf({ found: [{ agentId: "gemini", bin: "gemini", path: GEMINI_PATH }], acp, signedIn });
+    await again({ type: "agentsPage", act: "load", host: null });
+    t = lastAgents(await again({ type: "agentsPage", act: "signIn", host: null, agent: "gemini" }));
+    assert.deepEqual([t.said, t.saidOn], [signedIn.message, "gemini"]);
+  }
 });
 
 // ---------------------------------------------------------------- model servers

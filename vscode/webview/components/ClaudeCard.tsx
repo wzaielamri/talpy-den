@@ -56,6 +56,7 @@ export function ClaudeCard({ host, told, claude, above, post, onAdd, onPick, onS
           post({ type: "accountsPage", act, host, key: a.key });
         }} />
       ))}
+      {told?.failed ? <div class="agent-card-line error" role="alert">{told.failed}</div> : null}
       {note ? <div class="agent-card-line">{note}</div> : null}
       {claude && !gone ? <OptionChips id="agent-claude" name="Claude" entry={{ options: CLAUDE_OPTIONS, ...claude }} onPick={onPick} onStar={onStar} /> : null}
       {told?.accounts ? (

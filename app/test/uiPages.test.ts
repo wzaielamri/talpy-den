@@ -171,6 +171,59 @@ test("Add a Claude Account: Enter in its name adds it", skip, async () => {
   assert.deepEqual((await posts()).filter((p) => p.endsWith(" add")), ["accountsPage add"]);
 });
 
+test("Add a Claude Account: why it wasn't added, or no terminal opened to sign in, is said in its window, which never says one did", skip, async () => {
+  await agentsPage();
+  const accounts = await page.evaluate(() => (window as unknown as { told: { accountsPage: { accounts: object[] } } }).told.accountsPage.accounts);
+  const none = "Couldn't open a terminal: no terminal app found", text = () => inBox(".add-agent-body").innerText();
+  await addAgent();
+  await inBox('[data-agent="claude-code"]').click();
+  await told("accountsPage", {});
+  await inBox(".add-agent-field input").fill("office");
+  await inBox(".add-agent-field input").press("Enter");
+  await told("accountsPage", { busy: true });
+  await told("accountsPage", { failed: "Couldn't add office: the disk is full" });
+  assert.equal(await inBox(".add-agent-said.error").innerText(), "Couldn't add office: the disk is full");
+  assert.equal(await inBox(".add-agent-field input").inputValue(), "office");
+  await inBox(".add-agent-field input").press("Enter");
+  assert.equal(await inBox(".add-agent-said").innerText(), "", "asked again");
+  // (added, its terminal not opened: Sign In… tries again)
+  const office = { ...accounts[1], key: ".claude-office", label: "office", folder: "~/.claude-office", loggedIn: false };
+  await told("accountsPage", { accounts: [...accounts, office], failed: none });
+  await told("accountsPage", { accounts: [...accounts, office] });   // (the window has the focus again: listed anew)
+  assert.match(await text(), /Claude \(office\) isn't signed in yet\.\s+Couldn't open a terminal: no terminal app found$/);
+  await posts();
+  await inBox("button").filter({ hasText: "Sign In…" }).click();
+  assert.deepEqual(await posts(), ["accountsPage login"]);
+  assert.doesNotMatch(await text(), /terminal/);
+  await told("accountsPage", { accounts: [...accounts, office], failed: "" });
+  assert.match(await text(), /Sign in with office in the terminal that opened, then come back here\.$/);
+  await page.keyboard.press("Escape");
+  // (a machine's first account)
+  await addAgent();
+  await inBox('[data-agent="claude-code"]').click();
+  await told("accountsPage", { accounts: [] });
+  await inBox("button").filter({ hasText: "Sign In…" }).click();
+  assert.doesNotMatch(await text(), /terminal opened/);
+  await told("accountsPage", { accounts: [], failed: none });
+  assert.equal(await inBox(".add-agent-said.error").innerText(), none);
+  await inBox("button").filter({ hasText: "Sign In…" }).click();
+  await told("accountsPage", { accounts: [], failed: "" });
+  assert.match(await inBox(".add-agent-said").innerText(), /^A terminal opened with Claude's login\./);
+});
+
+test("signing in to an agent from Add Agent…: why it didn't work stays in its window as the agents are asked for again", skip, async () => {
+  await agentsPage();
+  const agents = await page.evaluate(() => (window as unknown as { told: { agentsPage: { agents: { id: string }[] } } }).told.agentsPage.agents);
+  const rows = agents.map((a) => (a.id === "gemini" ? { ...a, found: "/usr/bin/gemini", ask: false, ready: true, signedIn: false } : a));
+  await told("agentsPage", { agents: rows });
+  await addAgent();
+  await inBox('[data-agent="gemini"]').click();
+  await inBox("button").filter({ hasText: "Sign In…" }).click();
+  await told("agentsPage", { agents: rows, said: "Signing in to Gemini CLI timed out.", saidOn: "gemini" });
+  await told("agentsPage", { agents: rows });
+  assert.equal(await inBox(".add-agent-said").innerText(), "Signing in to Gemini CLI timed out.");
+});
+
 test("Add Agent's list: the row you went to stays picked as the machine's agents come in above it", skip, async () => {
   await agentsPage();
   await told("agentsPage", { agents: [] });

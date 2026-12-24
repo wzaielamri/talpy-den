@@ -236,7 +236,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     return (agentsPage = pageOf({
       host, state: () => dash.state(), demo: () => dash.demo, backendJson: (argv, ms) => backend.helperJson(argv, ms),
       agents: () => options.agents?.(), agentsIfMade: () => options.agentsIfMade?.(),
-      signIn: (agent, methodId, h) => actions.agentSignIn(agent, methodId, h),
+      signIn: (agent, methodId, h) => actions.agentSignIn(agent, methodId, h, true),
       installAgent: (id, name, h) => actions.agentInstall(id, name, h),
       newChat: (agent, h, account) => actions.newChatWith(agent, h, account),
       log: (m) => (options.journal ? options.journal(m) : host.log.info(m)),

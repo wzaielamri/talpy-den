@@ -102,7 +102,7 @@ export interface AgentsPagePorts {
   stateDir(): string;
   agents(): AcpHost | undefined;
   agentsIfMade(): AcpHost | undefined;
-  signIn(agent: AcpAgentId, methodId: string, host?: string): Promise<unknown>;
+  signIn(agent: AcpAgentId, methodId: string, host?: string): Promise<{ ok: boolean; message: string }>;
   keyring(): Keyring;
   fetchJson(): FetchJson;
   find?: typeof findAgents;
@@ -512,8 +512,7 @@ export class AgentsPage {
     const way = r.ways.length === 1 ? r.ways[0] : (await this.p.host.pick(r.ways.map((w) => ({ label: w.label, way: w })), {
       title: `Sign in to ${name}${machine ? ` ${where}` : ""}`, placeHolder: "How to sign in",
     }))?.way;
-    if (way) await this.p.signIn(acpId(a.id), way.methodId, machine || undefined);
-    return "";
+    return way ? shortLine((await this.p.signIn(acpId(a.id), way.methodId, machine || undefined)).message, 400) : "";
   }
 
   // Run with npx (or uvx), just allowed: the agent started there once, to see that it does (the runner downloads it

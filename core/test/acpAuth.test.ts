@@ -756,6 +756,9 @@ test("the agent's own sign-in: a link it asks to open is shown first; a failure 
   const failing = actionsOf({ ways: { "": [{ kind: "agent", methodId: "oauth", label: "" }] }, answer: { ok: false, message: "Gemini CLI didn't sign in: me@example.com isn't allowed" } });
   assert.equal((await failing.actions.agentSignIn(GEMINI, "oauth")).ok, false);
   assert.deepEqual(failing.errors, ["Gemini CLI didn't sign in: me@example.com isn't allowed"]);
+  // (asked for by a page, which says it: answered alone)
+  assert.deepEqual(await failing.actions.agentSignIn(GEMINI, "oauth", undefined, true), { ok: false, message: "Gemini CLI didn't sign in: me@example.com isn't allowed" });
+  assert.equal(failing.errors.length, 1);
   assert.ok(!failing.fake.recorded.logs.some((l) => l.includes("example.com")), "not logged");
 });
 
@@ -764,6 +767,7 @@ test("a variable to set: said; a way the agent doesn't offer, or no agents' host
   const t = actionsOf({ ways: { "": [{ kind: "env", methodId: "key", label: "API key", vars: ["GEMINI_API_KEY"] }] }, answer: { ok: true, message: said } });
   assert.equal((await t.actions.agentSignIn(GEMINI, "key")).ok, true);
   assert.deepEqual(t.infos, [said]);
+  assert.deepEqual([await t.actions.agentSignIn(GEMINI, "key", undefined, true), t.infos.length], [{ ok: true, message: said }, 1], "a page says it itself");
   assert.equal(t.terminals.runs.length, 0);
 
   const other = actionsOf();

@@ -1708,9 +1708,10 @@ export type HostMessage =
   // (the app's settings page's Accounts section: the machines it offers, and the accounts on host as accounts.py said
   // them last (null: not listed yet, or the list failed: problem says why); linked: ~/.claude there is a link, so
   // plain claude follows the default; canDefault: Make Default can point something there; canCheck: Claude's own
-  // login can run there; busy: an act runs (the list comes again once it's done): core/src/accounts.ts)
+  // login can run there; busy: an act runs (the list comes again once it's done); failed: an add or a sign-in is over,
+  // why it didn't go ("": it did), which the page says itself: core/src/accounts.ts)
   | { type: "accountsPage"; host: string | null; on: AccountsOn[]; accounts: AccountInfo[] | null; linked: boolean; canDefault: boolean;
-      canCheck: boolean; version: string; busy: boolean; problem?: string }
+      canCheck: boolean; version: string; busy: boolean; problem?: string; failed?: string }
   // (the app's settings page's Agents section: the machines it offers, the agents on host (featured first, then the
   // registry's others by name), the agent New Chat starts with (newChatAgent: its settings' key; "": the one used last), what
   // Claude's new chats start with, its maker's install command and whether any machine shown has Claude (known), your model servers' names, still checked there (checking), an act under way (busy:
