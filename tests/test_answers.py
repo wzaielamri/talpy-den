@@ -1,6 +1,7 @@
 """What's taken of another machine's answer (answers.py): an honest one whole; anything else is dropped, cut or left out,
 in one place and with the machine's name, and takes nothing of this computer's with it."""
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
+import base64
 import contextlib
 import io
 import json
@@ -94,6 +95,12 @@ class HonestTests(FakeSSH):
             self.assertTrue(ran(pane, *args, "--host", "lab")["ok"], args)
         self.assertEqual([len(week.host_chats("lab", 0)["chats"]), week.host_projects("lab")["projects"][0]["chatCount"]], [1, 1])
         self.assertEqual([g["value"] for g in week.host_permissions("lab")["granted"]], ["Bash(git status)"])
+        # (a PDF in parts, an SVG at once)
+        for name, data, parts in (("paper.pdf", b"%PDF-1.7\n" + bytes(5 << 20), (0, 4 << 20)), ("icon.svg", b"<svg/>", (0,))):
+            path = self.fake_home / "repos/app" / name
+            path.write_bytes(data)
+            got = [ran(pane, "--made", "-", "--path", str(path), "--host", "lab", "--offset", str(at)) for at in parts]
+            self.assertEqual((b"".join(base64.b64decode(p["data"]) for p in got) == data, {p["size"] for p in got}), (True, {len(data)}), name)
         for ask in (lambda: remote.accounts("lab", ["--list"]), lambda: remote.delete("lab", "chat", CHAT, describe=True), lambda: remote.who_has("lab", CHAT),
                     lambda: remote.move_plan("lab", "calm-red-owl", ".claude", describe=True), lambda: remote.plan_text("lab", "calm-red-owl", ".claude")):
             self.assertTrue(ask()["ok"])
