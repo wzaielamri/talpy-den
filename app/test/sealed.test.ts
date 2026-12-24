@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { until } from "./support/world";
 import { app, at, begin, chat, colorAt, DRAWN_WITH, end, finished, fold, frames, front, got, heardThere, hears, inFrame, instead, LANGUAGE, listening, noName, note, noted, order, OUT, pageOf, processes, quicker, ran,
-  reply, row, skip, still, unharmed } from "./support/sealed";
+  reply, row, skip, still, unharmed, within } from "./support/sealed";
 
 // One with a size, one with only a shape, one that moves; and ones made to take all there is, at once or only after a
 // while (each group of the next one ten times over)
@@ -235,29 +235,41 @@ test("code that has taken over the frame reaches nothing: no page, no network, n
   await reply().fill("");
 });
 
-test("a frame that takes the keyboard is gone at once, and what you type goes on where it did", skip, async () => {
-  // (or the page doesn't hear of it, as while another window is in front)
-  await chat.addInitScript(() => {
-    if (window.name !== "behind") return;
-    document.hasFocus = () => false;
-    const add = window.addEventListener.bind(window) as (type: string, ...more: unknown[]) => void;
-    window.addEventListener = (type: string, ...more: unknown[]) => void (type !== "blur" && add(type, ...more));
+test("a frame that takes the keyboard is gone at once, and what you type goes on where it did", skip, () => {
+  let doing = "";
+  return within(90_000, () => doing, async () => {
+    // (or the page doesn't hear of it, as while another window is in front)
+    await chat.addInitScript(() => {
+      if (window.name !== "behind") return;
+      document.hasFocus = () => false;
+      const add = window.addEventListener.bind(window) as (type: string, ...more: unknown[]) => void;
+      window.addEventListener = (type: string, ...more: unknown[]) => void (type !== "blur" && add(type, ...more));
+    });
+    for (const [frame, hears] of [["hostile-frame", true], ["bare", true], ["bare", false]] as const) {
+      const which = `${frame}${hears ? "" : ", its page not told"}`;
+      doing = `${which}: unfolded`;
+      await chat.evaluate((name) => (window.name = name), hears ? "" : "behind");
+      await instead({ frame, order: { steals: 50 } });
+      await fold("plain.svg");
+      await reply().focus();
+      doing = `${which}: typed`;
+      const text = "what you type stays in the box";
+      // (as a keyboard does, not waiting till each key was taken: one that went to a frame gone since never is)
+      for (const key of text) {
+        void chat.keyboard.type(key).catch(() => undefined);
+        await chat.waitForTimeout(100);
+      }
+      doing = `${which}: gone, and all as it was`;
+      await noted("plain.svg", CANT);
+      await until(async () => (await reply().inputValue()).endsWith(text.slice(-12)), 5000);
+      const typed = await reply().inputValue();
+      assert.ok(typed.length >= text.length - (hears ? 2 : 14) && text.endsWith(typed.slice(-12)), `${which}: ${typed}`);
+      assert.equal(await chat.evaluate(() => document.activeElement?.tagName), "TEXTAREA");
+      await unharmed(typed);
+      await reply().fill("");
+    }
+    await chat.evaluate(() => (window.name = ""));
   });
-  for (const [frame, hears] of [["hostile-frame", true], ["bare", true], ["bare", false]] as const) {
-    await chat.evaluate((name) => (window.name = name), hears ? "" : "behind");
-    await instead({ frame, order: { steals: 50 } });
-    await fold("plain.svg");
-    await reply().focus();
-    const text = "what you type stays in the box";
-    await chat.keyboard.type(text, { delay: 100 });
-    assert.equal(await note("plain.svg"), CANT);
-    const typed = await reply().inputValue();
-    assert.ok(typed.length >= text.length - (hears ? 2 : 14) && text.endsWith(typed.slice(-12)), `${frame}: ${typed}`);
-    assert.equal(await chat.evaluate(() => document.activeElement?.tagName), "TEXTAREA");
-    await unharmed(typed);
-    await reply().fill("");
-  }
-  await chat.evaluate(() => (window.name = ""));
 });
 
 test("with nothing taken away from it, a frame never begins; its sandbox and its policy alone keep all but a little from it", skip, async () => {

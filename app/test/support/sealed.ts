@@ -114,6 +114,16 @@ export const noted = async (name: string, says: string, ms = 5000) => assert.ok(
 export const frames = () => chat.locator("iframe").count();
 export const reply = () => chat.locator("textarea.pane-reply").first();
 
+// What a test does, for so long, whatever it waits for: then it says what that was (doing)
+export async function within(ms: number, doing: () => string, what: () => Promise<void>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([what(), new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error(`${doing()}: not in ${ms / 1000} s`)), ms)))]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // The color that shows at a point of an element
 export async function colorAt(of: ReturnType<typeof row>, x: number, y: number): Promise<number[]> {
   const png = (await of.screenshot()).toString("base64");
