@@ -76,10 +76,10 @@
 - Pictures an agent sends in its replies show in the chat.
 - Old chats is one choice for Claude Code and the nine agents Talpy Den knows the chats of: keep them all, or delete
   the ones you haven't used for a year, 90 days, 30 days or a number of days of your own, once a day, on this
-  computer, SSH hosts and containers. Starred, open and queued chats always stay, and those you opened in Talpy Den
-  within that time. Choosing a limit first shows how many chats of each agent it deletes, and asks; a longer one,
-  *Keep all* or *Not set* stops a cleanup that's going on. GitHub Copilot's are counted, but only Copilot can delete
-  them.
+  computer, SSH hosts and containers. Starred, archived, open and queued chats always stay, and those you opened in
+  Talpy Den within that time. Choosing a limit first shows how many chats of each agent it deletes, and asks; a longer
+  one, *Keep all* or *Not set* stops a cleanup that's going on. GitHub Copilot's are counted, but only Copilot can
+  delete them.
 - See how much space your chats take: *Talpy Den: Old Chats* shows how many chats each agent has stored on a machine,
   their size and what each limit would delete; **Delete Old Chats…** deletes them once, whenever you choose.
 - Old chats where several of your computers clean up, on an SSH host or in a container: the daily cleanup goes by the
