@@ -448,7 +448,7 @@ OPTIONS = {"model": maybe(text(200)), "effort": maybe(word(40)), "ultracode": fl
 CONVERSATION = {
     "chatId": ident, "profileDir": folder, "name": label, "cwd": path, "items": items(2500), "more": flag, "stamp": word(1000), "unchanged": flag,
     "missing": flag, "mode": maybe(word(40)), "options": record(OPTIONS), "limit": num, "reach": word(300),
-    "reached": one_of("here", "far", "gone", "failed"), "reachError": text(400),
+    "reached": one_of("here", "far", "gone", "failed"),
     "context": maybe(record({"used": need(num), "window": need(num), "compactAt": need(num), "left": need(num), "near": flag})),
     "turn": maybe(record({"startedAt": need(time), "steps": num})),
     "shells": rows(record({"id": need(word(300)), "command": text(20_100), "description": text(1000), "started": need(time)}), 50, "background commands"),

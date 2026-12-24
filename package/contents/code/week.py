@@ -3711,7 +3711,7 @@ def copilot_action(home, on, agent, rid, own, anyway):
     if on:
         import remote
         args = ["--agent", agent] + (["--revoke", rid] if rid else []) + [w for o in own for w in ("--own", o)] + (["--anyway"] if anyway else [])
-        return told_here(remote.host_answer(on, args, name="week.py"))
+        return told_here(remote.host_answer(on, args, name="week.py", named="both"))
     folder = copilot_folder(home)
     if not rid:
         running = outside(copilot_running(own_pids(own, home), folder), folder)
@@ -5585,7 +5585,7 @@ def main(argv=None):
     if on and (allow or undo or revoke):  # (a button of an SSH host's permissions: this file runs there)
         import remote as remote_hosts
         args_there = (["--allow"] + allow if allow else ["--undo", undo] if undo else ["--revoke", revoke])
-        answer = remote_hosts.host_answer(on, args_there, name="week.py")
+        answer = remote_hosts.host_answer(on, args_there, name="week.py", named="both")
         return emit({"ok": answer["ok"], "message": answer.get("message") or ""})
     if status or forget or history is not None or allow or undo or revoke:  # (a setting, or a button of the permissions)
         try:

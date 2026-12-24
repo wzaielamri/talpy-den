@@ -544,7 +544,7 @@ class ConversationTests(PaneFixture):
         asked.assert_called_once_with("gpu", ["--conversation", SID, "--profile", ".claude-work", "--limit", "40"],
                                       name="pane.py", also=("reply_words.py", "replies.py", "commands.py", "turns.py", "chatpick.py", "made.py",
                                             "shells.py"),
-                                      timeout=60, kind="--conversation", named=True)
+                                      timeout=60, kind="--conversation", named="both")
 
 
 class AgentConversationTests(PaneFixture):
@@ -1511,7 +1511,7 @@ class ToolUseTests(PaneFixture):
         self.assertTrue(answer["changed"])
         self.assertEqual(asked.call_args[0][1], ["--keys", "tmuxed", "--decision", "allow", "--expect", "toolu_1"])
         # (none of the modules: --keys needs none of them, and each is more to send and compile there)
-        self.assertEqual(asked.call_args[1], {"name": "pane.py", "also": (), "timeout": 60, "kind": "--keys", "named": True})
+        self.assertEqual(asked.call_args[1], {"name": "pane.py", "also": (), "timeout": 60, "kind": "--keys", "named": "both"})
 
 
 class HookTests(unittest.TestCase):
@@ -2712,7 +2712,7 @@ class SendTests(SendFixture):
             args = there.call_args[0][1]
             self.assertEqual(base64.b64decode(args[args.index("--hook-source") + 1]), (CODE / "permission_hook.py").read_bytes())
             self.assertIn("--suggest", args)
-            self.assertEqual(there.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT, "kind": "--send", "named": True})
+            self.assertEqual(there.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT, "kind": "--send", "named": "both"})
             left = td.load_queue(self.cache)
             self.assertEqual(len(left), 0 if said is None else 1)
             for t in left:
@@ -3298,7 +3298,7 @@ class TalpyChatHookTests(SendFixture):
         self.assertEqual(args[:6], ["--start", ".claude-work", "--cwd", "~", "--text", "x"])
         self.assertEqual(base64.b64decode(args[args.index("--hook-source") + 1]), (CODE / "permission_hook.py").read_bytes())
         # (a start waits for claude's background service there: longer than other actions; none of the modules)
-        self.assertEqual(host.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT, "kind": "--start", "named": True})
+        self.assertEqual(host.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT, "kind": "--start", "named": "both"})
         # it got there and took too long: it may have started, so it isn't sent again
         with mock.patch("remote.host_answer", return_value={"ok": False, "timedOut": True, "message": "lab didn't answer"}):
             answer = self.cli("--start", ".claude-work", "--cwd", "~", "--text", "x", "--host", "lab")
@@ -4378,9 +4378,14 @@ class QuickChatTests(PaneFixture):
         with answer({"ok": False, "message": "Your session ended"}):
             self.assertEqual(asked("--made"), "lab: Your session ended")
             self.assertEqual(asked("--relay"), "Your session ended")   # (its front end names each machine)
-        for said in ({"ok": True, "message": "Sent"}, {"ok": False}):
-            with answer(said):
-                self.assertEqual(asked("--send"), said.get("message", ""))
+        # (what it says it did is shown as what was done, and why it can't answer prompts stands in a sentence of ours)
+        with answer({"ok": True, "message": "Sent", "hooked": False, "hookWhy": "Your session ended"}):
+            got = pane.forward("lab", ["--send", "abc12345"], "--send")
+            self.assertEqual((got["message"], got["hookWhy"]), ("lab: Sent", "lab: Your session ended"))
+        with answer({"ok": True, "message": "Change x", "files": []}):
+            self.assertEqual(asked("--review"), "Change x")   # (the commit's)
+        with answer({"ok": False}):
+            self.assertEqual(asked("--send"), "")
         with gave(1, "", "Your session ended\n"):
             self.assertEqual(asked("--made"), "lab: Your session ended")
         with gave(255, "", "ssh: connect to host lab port 22: No route to host\n"):   # (Talpy Den's own words)

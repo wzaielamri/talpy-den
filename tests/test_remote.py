@@ -1753,7 +1753,7 @@ class TalpyChatThereTests(TwoAccountHost):
         self.assertEqual((row["permission"]["answer"], row["permission"]["request"]), ("hook", rid))
         # answered from here: the hook there allows it
         self.assertEqual(self.cli("--answer", rid, "--decision", "allow", "--host", "lab"),
-                         {"ok": True, "message": "Allowed"})
+                         {"ok": True, "message": "lab: Allowed"})
         said = self.fake_home / "hook-said"
         deadline = time.time() + 10
         while time.time() < deadline and not said.exists():

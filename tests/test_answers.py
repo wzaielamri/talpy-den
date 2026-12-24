@@ -116,7 +116,7 @@ class HonestTests(FakeSSH):
                 "Group": "agent earlierAgents agentName agentIcon capabilities noHistory cantDelete host limitsHidden limitsFrom limitsLogin accountLimits note",
                 "Status": "ok leftOut queue keep marks agentStars agentHidden reviewed reviewedSince canDefault agentsOnly",
                 "LiveView": "sessionId pid event", "Conversation": "ok message past bookmarks bookmarksV sides sidesV agent agentName agentIcon capabilities configOptions "
-                "compact permissions closed reopen", "Away": "last", "ReviewAnswer": "ok leftOut", "ContainerInfo": "host", "ContextLeft": "cost"}
+                "compact permissions closed reopen reachError", "Away": "last", "ReviewAnswer": "ok leftOut", "ContainerInfo": "host", "ContextLeft": "cost"}
         c, item = answers.CONVERSATION, set().union(*(k.fields for k in answers.ITEMS.values()))
         lists = {"Session": answers.SESSION, "Group": answers.GROUP, "Status": answers.STATUS, "Peek": answers.PEEK, "LiveView": answers.LIVE, "Stop": answers.STOPPED,
                  "Review": answers.REVIEW, "PermissionAsk": answers.PERMISSION, "Question": answers.QUESTION, "PlanItem": answers.PLAN, "Memory": answers.MEMORY,

@@ -3710,7 +3710,11 @@ def forward(host, args, action=None, part=""):
     answer = remote.host_answer(host, args, name="pane.py", also=also,
                                 timeout=HOST_START_TIMEOUT if long else HOST_SIDE_TIMEOUT
                                 if action == "--side-question" else remote.RUN_TIMEOUT, kind=f"{action or args[0]} {part}".strip(),
-                                named=action not in ("--relay", "--live"))   # (of several machines at once: each is named beside its own)
+                                # (what it says it did is shown, but a review's message is the commit's it suggests; the
+                                # last two are of several machines at once: each is named beside its own)
+                                named=action not in ("--relay", "--live") and (action == "--review" or "both"))
+    if answer.get("hookWhy"):
+        answer["hookWhy"] = remote.named_by(remote.place(host), answer["hookWhy"])
     if long and (answer.get("timedOut") or answer.get("lost")):
         # (it got there and took too long, or the connection went meanwhile: sent again, it could start a second chat)
         answer = {k: v for k, v in answer.items() if k != "reached"}

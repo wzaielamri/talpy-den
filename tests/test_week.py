@@ -2569,7 +2569,7 @@ class HostTests(FakeSSH):
         out = io.StringIO()
         with redirect_stdout(out):
             week.main(["--revoke", rid, "--on", "lab"])
-        self.assertTrue(json.loads(out.getvalue())["ok"], out.getvalue())
+        self.assertRegex(out.getvalue(), r'"ok": true, "message": "lab: \w')   # (whose words they are)
         self.assertEqual(json.loads((proj / ".claude/settings.local.json").read_text()), {})
         self.assertEqual([g["kind"] for g in week.host_permissions("lab")["granted"]], ["trust"])
 
