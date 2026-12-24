@@ -109,6 +109,7 @@ function helpersIn(home: string, t: TestContext): { asked: string } {
 test("activates, registers everything, and shows the first poll", linuxOnly, async () => {
   const home = madeUpHome();
   const child = spawn("sleep", ["60"], { env: { PATH: process.env.PATH, HOME: home }, stdio: "ignore" });
+  const subscriptions: { dispose(): void }[] = [];
   try {
     const cfg = path.join(home, ".claude");
     fs.mkdirSync(path.join(cfg, "sessions"), { recursive: true });
@@ -118,7 +119,6 @@ test("activates, registers everything, and shows the first poll", linuxOnly, asy
       JSON.stringify({ pid: child.pid, kind: "interactive", sessionId: "33333333-3333-4333-8333-333333333333", cwd: home, status: "waiting", waitingFor: "permission prompt", name: "Deploy", startedAt: Date.now() }),
     );
     const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
-    const subscriptions: { dispose(): void }[] = [];
     const contexts: [string, unknown][] = [];
     const commands = stub.commands as unknown as Record<string, unknown>;
     const execute = commands.executeCommand;
@@ -145,8 +145,8 @@ test("activates, registers everything, and shows the first poll", linuxOnly, asy
     for (let i = 0; i < 100 && !item.text.includes("talpy-den-waiting"); i++) await new Promise((r) => setTimeout(r, 100));
     assert.equal(item.text, "$(talpy-den-waiting) 1", "the waiting chat shows in the status bar");
     assert.deepEqual(item.backgroundColor, new stub.ThemeColor("statusBarItem.warningBackground"));
-    for (const s of subscriptions) s.dispose();
   } finally {
+    for (const s of subscriptions) s.dispose(); // (also when it failed: the extension's own work would keep the process there)
     child.kill();
   }
 });
