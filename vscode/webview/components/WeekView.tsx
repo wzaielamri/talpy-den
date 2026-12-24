@@ -1,12 +1,14 @@
 import { drawCard } from "../util/card";
 import { Fragment, type JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { clockText, hostLabel, hostWhere, plural } from "../../../core/src/shared/model";
 import { type ChatFilter, type Choice, type FilterChoices, filterOn } from "../../../core/src/shared/machine";
 import { isAcp, type AgentId } from "../../../core/src/agents";
 import type { Group, LimitAccount, LimitHistory, WeekChat, WeekDay, WeekPlanWindow, WeekRecap, WeekSpan, WeekTip, WeekTipChat } from "../../../core/src/shared/types";
 import {
+  agentChips,
   amountOf,
+  CLAUDES,
   claudesNamed,
   lineFigures,
   limitsTitle,
@@ -97,6 +99,7 @@ import {
   limitWeekNote,
   limitWeekPct,
   limitWeekTip,
+  withPicked,
 } from "../../../core/src/shared/week";
 import { post } from "../env";
 import { I, Icon } from "../util/icons";
@@ -104,7 +107,7 @@ import { useView } from "./context";
 import { useViewVisible } from "../util/petStage";
 import { useStore } from "../util/store";
 import { limitsAnswer, limitsAsked, limitsRound, useReadAgain, weekAnswer } from "../util/stores";
-import { setTab, showProject } from "../util/ui";
+import { pickRecapAgent, setTab, showProject, uiState } from "../util/ui";
 import { FilterBar } from "./FilterMenu";
 import { Reading } from "./Reading";
 import { Tag } from "./Tag";
@@ -117,19 +120,20 @@ type TagOf = (c: { agent?: string; profileDir?: string; host: string }) => strin
 // The Recap tab: your last 7 days with your agents, as a story. The big
 // picture (how long you were at it, how long they worked, your prompts), when
 // (a day per row on a timeline, chat by chat) and what got done (by project,
-// its chats) are every agent's. What only Claude tells is named Claude's once
-// there are other agents, and isn't there where only they worked: its tokens
+// its chats) are every agent's. What only Claude tells shows with Claude
+// picked, or where it alone worked, not among other agents' work: its tokens
 // and API prices, its chats' commits and recaps and what it did in all, what
 // it meant for its plan, where the usage went (by model at API prices, then as
 // its plan's limits count it) and what would use less of its plan (the rules
 // of Claude Code's own /usage, each with what acts on it); in Overall, last,
 // its plan's limits over time. The extension runs the widget's week.py for it
 // (only while this tab is open): read from Claude's transcripts and the log of
-// the other agents' turns, no tokens used. The header's filter picks whose
-// chats and which machines' (recapFilter).
+// the other agents' turns, no tokens used. The row of agents (agentChips: All,
+// each with its time) picks one here alone; the header's filter picks whose
+// chats and which machines' (recapFilter), and with agents in it there's no row.
 // hosts: the SSH hosts and containers shown whose last check answered. hereHidden: this computer hidden (Hide This
 // Computer): with no machine picked, the Recap is the hosts'
-export function WeekView({ hosts, currency, hereHidden = false, filter, choices, agents }:
+export function WeekView({ hosts, currency, hereHidden = false, filter: filtered, choices, agents }:
   { hosts: string[]; currency: string; hereHidden?: boolean; filter: ChatFilter; choices: FilterChoices; agents: Choice[] }) {
   const view = useView();
   const visible = useViewVisible();
@@ -142,6 +146,10 @@ export function WeekView({ hosts, currency, hereHidden = false, filter, choices,
   const hostsKey = hosts.join(",");
 
   const groups: Group[] = [...(view.status?.groups ?? []), ...view.hosts.flatMap((h) => (h.result?.groups ?? []).map((g) => ({ ...g, host: h.name })))];
+  // (the agent picked in the row of them; not while the filter keeps agents of its own)
+  const pick = useStore(uiState).recapAgent;
+  const picked = filtered.agents.length || (pick === CLAUDES && !groups.some((g) => !isAcp(g.agent))) ? "" : pick;
+  const filter = withPicked(filtered, picked, groups);
   const { accounts, machines, claude, others } = recapFilter(filter, groups);
   const daysKey = (x: { span: WeekSpan; back: number; accounts: string[]; machines: string[] }) => JSON.stringify([x.span, x.back, x.accounts, x.machines]);
   const asked = daysKey({ span, back, accounts, machines });
@@ -169,8 +177,8 @@ export function WeekView({ hosts, currency, hereHidden = false, filter, choices,
     return () => clearInterval(timer);
   }, [visible, asked, hostsKey, currency, hereHidden]);
   useEffect(() => {
-    const read = limitsAnswer.get()?.data?.generatedAt;
-    if (visible && read && Date.now() - read > REFRESH_MS) limitsRound.set(limitsRound.get() + 1);
+    const at = limitsAnswer.get()?.data?.generatedAt;
+    if (visible && at && Date.now() - at > REFRESH_MS) limitsRound.set(limitsRound.get() + 1);
   }, [visible]);
   useReadAgain(visible, again, true);
 
@@ -181,11 +189,13 @@ export function WeekView({ hosts, currency, hereHidden = false, filter, choices,
   // (the days read before: dimmed while these come, under the error when a read fails)
   const kept = useRef<WeekRecap | null>(null);
   if (answer?.recap) kept.current = answer.recap;
-  const recap: WeekRecap | null = unread ? null : mine?.recap ?? kept.current;
+  const read: WeekRecap | null = unread ? null : mine?.recap ?? kept.current;
+  // (agents picked: those alone, so one picked is called by its name)
+  const recap = useMemo(() => read && accounts.length ? { ...read, accounts: read.accounts.filter((a) => !a.agent || accounts.includes(a.id)) } : read, [read, asked]);
   const error = mine?.error ?? "";
   const s = recap?.sum;
   const hasData = !!s && (s.workedMs > 0 || s.prompts > 0 || (s.cost ?? 0) > 0);
-  const whichText = filterOn(filter) ? "None of the chats the filter keeps"
+  const whichText = picked ? `None of ${agentChips(recap, picked, agents).find((c) => c.on)?.label ?? "this agent"}'s chats` : filterOn(filter) ? "None of the chats the filter keeps"
     : `None of your chats ${hereHidden ? "on the SSH hosts and containers shown" : "here (or on the SSH hosts shown)"}`;
   const onBoard = agents.some((a) => isAcp(a.id as AgentId));
   const named = !!recap && claudesNamed(recap, onBoard);
@@ -193,6 +203,9 @@ export function WeekView({ hosts, currency, hereHidden = false, filter, choices,
   const claudeOn = groups.some((g) => !isAcp(g.agent));
   const note = recap ? othersNote(recap, counting, claudeOn) : "";
   const tagOf: TagOf = (c) => (recap ? weekTag(c, agents, groups, recap) : "");
+  const chips = filtered.agents.length ? [] : agentChips(recap, picked, agents);
+  // (every agent's: what only Claude tells isn't in it, where others worked too; Claude picked shows it)
+  const only = claude && !recap?.othersIn;
   const claudesIds = groups.filter((g) => !isAcp(g.agent) && accounts.includes(g.id)).map((g) => g.id);
 
   // (in the order of RECAP_SECTIONS: when, what got done, your plan, then
@@ -204,13 +217,12 @@ export function WeekView({ hosts, currency, hereHidden = false, filter, choices,
     }} tagOf={tagOf} />),
     lanes: () => <Lanes recap={recap!} tagOf={tagOf} />,
     projects: () => <Done recap={recap!} tagOf={tagOf} />,
-    // (Claude's: not there with a filter that keeps none of its accounts, nor, the usage and what could use less,
-    // where it did nothing)
-    plan: () => (claude ? <Plan recap={recap!} named={named} /> : null),
-    usage: () => (claude && recap!.claudeIn !== false ? <Usage recap={recap!} /> : null),
-    tips: () => (claude && recap!.claudeIn !== false ? <Tips recap={recap!} named={named} copied={copied} onCopy={copy} /> : null),
+    // (Claude's: not there with a filter that keeps none of its accounts, nor among other agents')
+    plan: () => (only ? <Plan recap={recap!} named={named} /> : null),
+    usage: () => (only ? <Usage recap={recap!} /> : null),
+    tips: () => (only ? <Tips recap={recap!} named={named} copied={copied} onCopy={copy} /> : null),
     // (this computer hidden: the accounts the Recap lists alone, not those only this computer has)
-    limits: () => (claude && recap!.span === "all" && recap!.accounts.some((a) => !a.agent)
+    limits: () => (only && recap!.span === "all" && recap!.accounts.some((a) => !a.agent)
       ? <Limits recap={recap!} named={named} account={claudesIds.length === 1 ? claudesIds[0] : ""}
         only={hereHidden || claudesIds.length ? recap!.accounts.map((a) => a.id).filter((id) => !claudesIds.length || claudesIds.includes(id)) : undefined} /> : null),
   };
@@ -223,7 +235,7 @@ export function WeekView({ hosts, currency, hereHidden = false, filter, choices,
 
   return (
     <div class={"week" + (busy && recap ? " busy" : "")}>
-      <FilterBar filter={filter} choices={choices} />
+      <FilterBar filter={filtered} choices={choices} />
       {/* A day, 7 days, 30 days or everything kept */}
       <div class="week-spans" role="radiogroup" aria-label="What to show">
         {([["day", "Day"], ["week", "Week"], ["month", "Month"], ["all", "Overall"]] as const).map(([sp, text]) => (
@@ -256,6 +268,16 @@ export function WeekView({ hosts, currency, hereHidden = false, filter, choices,
           <Icon name={I.share} />
         </button>
       </div>
+      {/* All, or one agent: each with its time in these days */}
+      {chips.length ? (
+        <div class="week-agents" role="radiogroup" aria-label="Whose work to show">
+          {chips.map((c) => (
+            <button key={c.id} type="button" role="radio" aria-checked={c.on} class={"chip" + (c.on ? " on" : "")} title={c.tip} onClick={() => pickRecapAgent(c.id)}>
+              {c.label} <span class="week-agent-time">{c.time}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
       {sharing && recap ? <ShareCard recap={recap} onClose={() => setSharing(false)} /> : null}
 
       {busy && !recap && !error && !unread ? (
@@ -295,6 +317,11 @@ export function WeekView({ hosts, currency, hereHidden = false, filter, choices,
           </div>
           {note ? <div class="week-others small muted">{note}</div> : null}
           {RECAP_SECTIONS.map((k) => <Fragment key={k}>{sections[k]()}</Fragment>)}
+          {claude && recap.othersIn && recap.accounts.some((a) => !a.agent) ? (
+            <div class="week-others small muted">
+              Only Claude says its tokens, what they'd cost, its plan and its limits. <button type="button" class="link" onClick={() => pickRecapAgent(CLAUDES)}>Show Claude</button>
+            </div>
+          ) : null}
           <div class="week-foot small muted">{footText(recap, counting, claudeOn)}</div>
         </>
       ) : null}
@@ -358,15 +385,16 @@ function opens(shown: boolean, toggle: () => void) {
 }
 
 // A chat in the tab's lists: click one of this computer's to bring it up
-// (tag: whose it is; bare: its button alone, in a line of What got done's; tip: more for its tooltip)
-function ChatLine({ c, cur, tag, where, sub, bare, tip }: { c: WeekChat; cur: Currency; tag: string; where?: string; sub?: boolean; bare?: boolean; tip?: string }) {
+// (tag: whose it is; mixed: among other agents' work; bare: its button alone, in a line of What got done's; tip: more
+// for its tooltip)
+function ChatLine({ c, cur, tag, mixed, where, sub, bare, tip }: { c: WeekChat; cur: Currency; tag: string; mixed?: boolean; where?: string; sub?: boolean; bare?: boolean; tip?: string }) {
   const line = (
     <button type="button" class={"week-chat" + (sub ? " sub" : "") + (tag ? " tagged" : "")} disabled={!!c.host || !c.chatId}
       title={chatOpenTitle(c) + (tip ? `\n${tip}` : "")}
       onClick={() => post({ type: "openWeekChat", chatId: c.chatId, profileDir: c.profileDir, name: c.name, cwd: c.cwd })}>
       <Named name={c.name} tag={tag} />
       <span class="week-chat-folder small muted">{where ?? (c.host ? hostLabel(c.host) + ": " : "") + c.folder}</span>
-      <span class="week-chat-value small muted">{lineFigures(c, cur)}</span>
+      <span class="week-chat-value small muted">{lineFigures(c, cur, mixed)}</span>
     </button>
   );
   return bare ? line : <li>{line}</li>;
@@ -461,7 +489,7 @@ function Timeline({ recap, onDay, tagOf }: { recap: WeekRecap; onDay: (day: stri
             </div>
             {shown ? (
               <ul class="week-chats week-day-chats">
-                {d.chats.map((c) => <ChatLine key={c.host + c.chatId} c={c} cur={cur} tag={tagOf(c)} sub />)}
+                {d.chats.map((c) => <ChatLine key={c.host + c.chatId} c={c} cur={cur} tag={tagOf(c)} mixed={recap.othersIn} sub />)}
               </ul>
             ) : null}
           </div>
@@ -691,7 +719,7 @@ function FillChart({ w, now }: { w: WeekPlanWindow; now: number }) {
 // Under the list, what Claude did in all, dim (no other agent's turns say it).
 function Done({ recap, tagOf }: { recap: WeekRecap; tagOf: TagOf }) {
   const [open, setOpen] = useState("");
-  const work = workText(recap.work);
+  const work = recap.othersIn ? "" : workText(recap.work);   // (Claude's alone: not among other agents')
   if (!recap.projects.length && !work) return null;
   const cur = currencyOf(recap);
   const most = Math.max(1, ...recap.projects.map((p) => p.workedMs));
@@ -705,7 +733,7 @@ function Done({ recap, tagOf }: { recap: WeekRecap; tagOf: TagOf }) {
           const chats = Array.isArray(p.chats) ? p.chats : [];
           const done = doneText(p);
           const tip = doneTip(p);
-          const share = weekShareShort(p);
+          const share = recap.othersIn ? "" : weekShareShort(p);
           const shareTip = weekShareTip(p, recap);
           return [
             <li key={key} class={"opens" + (shown ? " open" : "")} {...opens(shown, () => setOpen(shown ? "" : key))}
@@ -719,7 +747,7 @@ function Done({ recap, tagOf }: { recap: WeekRecap; tagOf: TagOf }) {
               </span>
               <span class="week-done-text small muted">{done}</span>
               <span class="week-bar-meter work"><span style={{ width: `${(100 * p.workedMs) / most}%` }} /></span>
-              <span class="week-bar-value small muted">{lineFigures(p, cur)}{share ? ` · ${share}` : ""}</span>
+              <span class="week-bar-value small muted">{lineFigures(p, cur, recap.othersIn)}{share ? ` · ${share}` : ""}</span>
               {/* (this computer's: to the Projects tab; an SSH host's keeps its room, so the numbers line up) */}
               {p.host ? <span class="week-done-go" aria-hidden="true" /> : (
                 <button type="button" class="icon-btn week-done-go" title={"Open in the Projects Tab\nAll its chats, plans and memories."}
@@ -746,7 +774,7 @@ function Done({ recap, tagOf }: { recap: WeekRecap; tagOf: TagOf }) {
           ];
         })}
       </ul>
-      {work ? <div class="week-done-work small muted" title={["What Claude did", workBeforeText(recap)].filter(Boolean).join("\n")}>{recap.othersIn ? `Claude: ${work}` : work}</div> : null}
+      {work ? <div class="week-done-work small muted" title={["What Claude did", workBeforeText(recap)].filter(Boolean).join("\n")}>{work}</div> : null}
     </section>
   );
 }
@@ -762,7 +790,7 @@ function DoneChat({ c, cur, recap, tag }: { c: WeekChat; cur: Currency; recap: W
   return (
     <li class="week-done-chat">
       <div class="week-done-line">
-        <ChatLine c={c} cur={cur} tag={tag} where={doneText(c)} sub bare tip={weekShareTip(c, recap)} />
+        <ChatLine c={c} cur={cur} tag={tag} mixed={recap.othersIn} where={doneText(c)} sub bare tip={weekShareTip(c, recap)} />
       </div>
       {c.recap?.text ? <div class="week-done-recap small muted" title={`Claude's recap\n${c.recap.text}`}>{c.recap.text}</div> : null}
       {shown.map(([hash, subject], i) => (

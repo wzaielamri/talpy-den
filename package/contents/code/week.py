@@ -1872,6 +1872,54 @@ def later_by(c, ms):
     return c
 
 
+def work_in(turn, lo, hi):
+    """(a turn's stretches at work, how long they are in all, its work in [lo, hi))."""
+    s, e, work, gaps = turn[:4]
+    parts = minus([s, e], gaps)
+    length = sum(b - a for a, b in parts) or 1
+    return parts, length, work * sum(max(0, min(b, hi) - max(a, lo)) for a, b in parts) / length
+
+
+def by_agent(chats, lo, hi, sources):
+    """Each agent's part of [lo, hi), whichever are picked: [{"id" ("claude":
+    Claude Code, all its accounts; "acp:gemini"), "name", "workedMs",
+    "prompts"}] of those with something in it, the one that worked most first."""
+    names = {aid: name for src in sources for aid, name in (src.get("agents") or {}).items()}
+    seen, out = set(), {}
+    for c in sorted(chats, key=lambda c: c["key"]):
+        whose = c["key"] if c.get("agent") else ""   # (a chat of Claude's on several machines, a fork's copy: once)
+        turns = [t for t in c["turns"] if t[1] >= lo and t[0] < hi and first_time(seen, (whose, "turn", t[1], t[2]))]
+        prompts = sum(1 for p in c["prompts"] if lo <= p < hi and first_time(seen, (whose, "prompt", p)))
+        if turns or prompts:
+            aid = c.get("agent") or "claude"
+            one = out.setdefault(aid, {"id": aid, "name": names.get(aid, "Claude"), "workedMs": 0, "prompts": 0})
+            one["workedMs"] += sum(work_in(t, lo, hi)[2] for t in turns)
+            one["prompts"] += prompts
+    rows = sorted(out.values(), key=lambda a: (-a["workedMs"], a["name"]))
+    return [dict(a, workedMs=int(a["workedMs"])) for a in rows]
+
+
+def most_worked(rows, n, agents):
+    """The n rows (chats, projects) with the most work, and of each agent (agents: a row's) with none among them its
+    first one after those: a few minutes of one show beside hours of another."""
+    rows = sorted(rows, key=lambda r: (-r["workedMs"], -(r["cost"] or 0)))
+    top = rows[:n]
+    known = set().union(*map(agents, top))
+    for row in rows[n:]:
+        if not known.issuperset(agents(row)):
+            known.update(agents(row))
+            top.append(row)
+    return top
+
+
+def agent_of_row(row):
+    return {row.get("agent") or "claude"}
+
+
+def agents_of_project(f):
+    return {a if a.startswith("acp:") else "claude" for a in f["accounts"]}
+
+
 def once_each(chats, elsewhere):
     """recap's two lists with a chat of Claude's that several machines have
     (they share a home folder: a container that has yours, the login nodes of
@@ -2035,7 +2083,13 @@ def day_lanes(chats, lo, hi, home):
                       "waitedMs": sum(b - a for a, b, k in parts if k == "y"), **({"agent": c["agent"]} if c.get("agent") else {})})
     lanes.sort(key=lambda l: l["parts"][0][0])
     if len(lanes) > LANES_MAX:   # (the busiest, in the order they began)
-        keep = {id(l) for l in sorted(lanes, key=lambda l: -(l["workedMs"] + l["waitedMs"]))[:LANES_MAX]}
+        busiest = sorted(lanes, key=lambda l: -(l["workedMs"] + l["waitedMs"]))
+        keep = {id(l) for l in busiest[:LANES_MAX]}
+        known = {l.get("agent") for l in busiest[:LANES_MAX]}
+        for l in busiest[LANES_MAX:]:   # (and one of each agent that has none among them: most_worked)
+            if l.get("agent") not in known:
+                known.add(l.get("agent"))
+                keep.add(id(l))
         lanes = [l for l in lanes if id(l) in keep]
     return lanes
 
@@ -2183,7 +2237,7 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
 
     asked = frozenset([account] if isinstance(account, str) else account) - {""}
     machines = None if machine is None else frozenset([machine] if isinstance(machine, str) else machine)
-    chats, accounts, elsewhere = [], {}, []
+    chats, accounts, elsewhere, unpicked = [], {}, [], []   # (unpicked: of the machines shown, but not of an account asked for)
     for src in sources:
         host = src.get("host") or ""
         left_out = not_here and machine is None and not host
@@ -2192,10 +2246,12 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
             for a in src.get("accounts") or []:
                 accounts.setdefault(a["id"], dict(a, hosts=[]))["hosts"].append(host)
         for cid, c in (src.get("chats") or {}).items():
-            if asked and not asked.intersection(c.get("accounts", [])):
-                continue
-            (chats if not left_out and (machines is None or host in machines) else elsewhere).append(
-                dict(c, id=c.get("id", cid), host=host, key=host + "|" + cid, shift=src.get("shift") or 0))
+            here = not left_out and (machines is None or host in machines)
+            picked = not asked or asked.intersection(c.get("accounts", []))
+            if here or picked:
+                (chats if here and picked else elsewhere if picked else unpicked).append(
+                    dict(c, id=c.get("id", cid), host=host, key=host + "|" + cid, shift=src.get("shift") or 0))
+    parts_of = by_agent(chats + unpicked, w0, w1, sources) if others_from is not None else None
     chats, elsewhere = once_each(chats, elsewhere)
     # A turn, prompt or limit two transcripts both have (a fork's copy, a
     # chat written to two folders for a while) counts once, in the first
@@ -2238,10 +2294,8 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
                 s, e, work, gaps = turn[:4]
                 if e < near or s >= hi:
                     continue
-                parts = minus([s, e], gaps)
-                length = sum(b - a for a, b in parts) or 1
-                inside = sum(max(0, min(b, hi) - max(a, lo)) for a, b in parts)
-                worked[c["key"]] = worked.get(c["key"], 0) + (work * inside / length if parts else 0)
+                parts, length, inside = work_in(turn, lo, hi)
+                worked[c["key"]] = worked.get(c["key"], 0) + inside
                 stretches += [[a, b, c["key"], work / length] for a, b in parts]
                 for f, t, kind in gaps:
                     if kind == "y":
@@ -2430,7 +2484,7 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
         f["weekShare"] = week_shares(f.pop("acost"), acct_cost, week_used)
         f["accounts"] = sorted(f["accounts"])
         f["chatCount"] = len(f["chats"])
-        f["chats"] = sorted(f["chats"], key=lambda r: (-r["workedMs"], -(r["cost"] or 0)))[:TOP_DAY_CHATS]
+        f["chats"] = most_worked(f["chats"], TOP_DAY_CHATS, agent_of_row)
     # Where the usage went: by model (at API prices), then weighed as /usage
     # weighs it (subagents, over 150k of context, effort levels), each with
     # its share in the period before when that's compared
@@ -2483,7 +2537,7 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
         "sameTime": going_on,  # (previous and the trend's are up to this time of day)
         "trend": trend,
         # (What got done: each with its chats, what each got done: chat_done)
-        "projects": sorted(folders.values(), key=lambda f: (-f["workedMs"], -(f["cost"] or 0)))[:TOP_PROJECTS],
+        "projects": most_worked(folders.values(), TOP_PROJECTS, agents_of_project),
         "models": sorted(models.values(), key=lambda m: -m["cost"]),
         "spend": spend,
         "work": claude_did(claudes, w0, w1),
@@ -2506,8 +2560,9 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
                     for s in sources],
         "machine": next(iter(machines)) if machines and len(machines) == 1 else None,   # (the one machine shown, "" this
         # computer; None: all of them, or several)
-        # (--agents: whether the others, and Claude, did something in these days, and since when the others' turns are kept)
-        **({"othersIn": bool(others_in), "claudeIn": claude_in,
+        # (--agents: whether the others, and Claude, did something in these days, and since when the others' turns are kept,
+        # and each agent's part of them)
+        **({"othersIn": bool(others_in), "claudeIn": claude_in, "agents": parts_of,
             "othersFrom": date.fromtimestamp(others_from / 1000).isoformat() if others_from else None} if others_from is not None else {}),
     }
 
@@ -2553,7 +2608,7 @@ def chats_of(chats, stretches, lo, hi, home):
         prompts = sum(1 for p in c["prompts"] if lo <= p < hi)
         if work.get(c["key"], 0) >= 60_000 or cost >= 0.01 or prompts:
             rows.append(chat_row(c, home, work.get(c["key"], 0), cost, prompts))
-    return sorted(rows, key=lambda r: (-r["workedMs"], -(r["cost"] or 0)))[:TOP_DAY_CHATS]
+    return most_worked(rows, TOP_DAY_CHATS, agent_of_row)
 
 
 def chat_done(c, lo, hi):

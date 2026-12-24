@@ -803,7 +803,15 @@ export function demoWeek(now: number, back = 0, accounts: readonly string[] = []
   const alone = accounts.length > 0 && agents.length === accounts.length;
   const r = agents.length ? withOthers(claude, agents, alone) : claude;
   const others = Object.entries(NAMES).map(([id, name]) => ({ id, name, plan: null, agent: true, hosts: [...new Set(OTHER_CHATS.filter((c) => c.agent === id).map((c) => c.host))] }));
-  return { ...r, accounts: [...r.accounts, ...others], othersIn: agents.length > 0, claudeIn: !alone, othersFrom: claude.from };
+  // (each agent's part, whichever are picked)
+  const share = agents.length === Object.keys(NAMES).length && !alone ? r : withOthers(claude, Object.keys(NAMES), false);
+  const theirs = sumOf(OTHER_CHATS.map((c) => c.workedMs)), extra = share.sum.workedMs - claude.sum.workedMs, asked = share.sum.prompts - claude.sum.prompts;
+  const parts = [{ id: "claude", name: "Claude", workedMs: claude.sum.workedMs, prompts: claude.sum.prompts },
+    ...Object.entries(NAMES).map(([id, name]) => {
+      const part = sumOf(OTHER_CHATS.filter((c) => c.agent === id).map((c) => c.workedMs)) / theirs;
+      return { id, name, workedMs: extra * part, prompts: Math.round(asked * part) };
+    })].filter((a) => a.workedMs || a.prompts).sort((a, b) => b.workedMs - a.workedMs);
+  return { ...r, agents: parts, accounts: [...r.accounts, ...others], othersIn: agents.length > 0, claudeIn: !alone, othersFrom: claude.from };
 }
 
 // A rule of GitHub Copilot's own list for ~/projects/webapp

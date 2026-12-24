@@ -103,6 +103,37 @@ class CountTests(Agents):
         self.assertEqual((p["cost"], p["chatCount"], p["others"]), (r["sum"]["cost"], 2, True))
         self.assertEqual({c.get("agent"): c["cost"] is None for c in p["chats"]}, {None: False, GEMINI: True})
 
+    def test_each_agents_part_whichever_is_picked(self):
+        t0 = self.t0
+        self.claude(t0, 30)
+        self.claude(t0 + 40 * MIN, 5, "p1", "personal")
+        self.turn(t0 + 5 * MIN, 10, waits=[(t0 + 6 * MIN, t0 + 8 * MIN)])
+        self.turn(t0 + 60 * MIN, 1, "s1", agent="acp:server-lab", name="Lab models (OpenCode)")
+        self.turn(t0 - 48 * 60 * MIN, 9, "k1", agent="acp:kimi", name="Kimi Code")   # (another day)
+        parts = [{"id": "claude", "name": "Claude", "workedMs": 35 * MIN, "prompts": 2},
+                 {"id": GEMINI, "name": "Gemini CLI", "workedMs": 8 * MIN, "prompts": 1},
+                 {"id": "acp:server-lab", "name": "Lab models (OpenCode)", "workedMs": MIN, "prompts": 1}]
+        self.assertEqual(self.main("--agents", "--span", "day")["agents"], parts)
+        one = self.main("--agents", "--span", "day", "--account", "acp:server-lab")
+        self.assertEqual((one["agents"], one["sum"]["workedMs"]), (parts, MIN))
+        self.assertEqual(self.main("--agents", "--span", "day", "--account", self.ids()["work"])["agents"], parts)
+        self.assertNotIn("agents", self.main("--span", "day"))   # (a widget without the others)
+
+    def test_a_short_chat_of_another_agent_is_listed_beside_long_ones(self):
+        t0 = self.t0
+        for n in range(10):
+            self.claude(t0 + 20 * n * MIN, 10 + n, "c%d" % n, folder="/w/p%d" % n)
+            self.claude(t0 + 20 * n * MIN + 1, 10 + n, "a%d" % n)
+        self.turn(t0, 1)
+        self.turn(t0, 2, "g2")
+        self.turn(t0, 1, "s1", agent="acp:server-lab", name="Lab models (OpenCode)", cwd="/w/small")
+        r = self.main("--agents", "--span", "day")
+        app = next(p for p in r["projects"] if p["name"] == "app")
+        self.assertEqual([c.get("agent") for c in app["chats"]], [None] * week.TOP_DAY_CHATS + [GEMINI])
+        self.assertEqual((app["chats"][-1]["chatId"], app["chatCount"]), ("g2", 12))   # (its longest)
+        self.assertEqual([p["name"] for p in r["projects"]][week.TOP_PROJECTS:], ["small"])
+        self.assertEqual([c.get("agent") for c in r["days"][0]["chats"]][week.TOP_DAY_CHATS:], [GEMINI, "acp:server-lab"])
+
     def test_a_turn_over_midnight_and_a_pause(self):
         midnight = int(datetime(2026, 10, 24).timestamp() * 1000)
         self.turn(midnight - 10 * MIN, 60, pauses=[[midnight + 5 * MIN, midnight + 45 * MIN]])

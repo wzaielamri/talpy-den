@@ -1244,6 +1244,9 @@ export interface WeekRecap {
   othersIn?: boolean;
   claudeIn?: boolean;
   othersFrom?: string | null;
+  // Each agent's part of these days, whichever are picked, the one that worked most first ("claude": Claude Code, every
+  // account's; "acp:gemini"); those with none left out
+  agents?: { id: string; name: string; workedMs: number; prompts: number }[];
   from: string;
   to: string;
   days: WeekDay[];

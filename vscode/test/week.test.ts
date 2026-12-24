@@ -11,7 +11,7 @@ import { clockText } from "../../core/src/shared/model";
 import { NO_FILTER } from "../../core/src/shared/machine";
 import type { Group, Session, Status, Stop, WeekDay, WeekLane } from "../../core/src/shared/types";
 import {
-  amountOf, claudesNamed, lineFigures, oneAgent, whoShort, limitsTitle, mondayText, othersNote, planTitle, recapFilter, tipsTitle, weekTag, tipShareText, tipShareTip, currencyOf, dayTip, deltaText, fillPaths, footText, hoursText, hoverText, moneyText, periodText, planText, promptsText, ruleMeta,
+  agentChips, amountOf, claudesNamed, lineFigures, withPicked, oneAgent, whoShort, limitsTitle, mondayText, othersNote, planTitle, recapFilter, tipsTitle, weekTag, tipShareText, tipShareTip, currencyOf, dayTip, deltaText, fillPaths, footText, hoursText, hoverText, moneyText, periodText, planText, promptsText, ruleMeta,
   weekAsked, weekRevokeAsked, weekRuleAsked, weekTiles, RECAP_SECTIONS, windowSpan, workText, claudeShown, grantMeta, grantedIntro, grantOwners, grantShown, grantTag, ownLists, promptsNone, promptsShown, promptsTitle, ruleMeaning, waitText,
   shareText, tipMeaning, tipSource, guessedCostText, guessedModelTip, modelValue, tokensLabel,
   dateText, periodWaiting, rowDay, shortDay, stepText, weekRows, dayLanes, laneNumbers,
@@ -780,14 +780,14 @@ test("your plan's limits over time: the demo's accounts, one estimate everywhere
 // Claude tells is named Claude's, and isn't there where only the others worked
 test("with other agents' turns the Recap says Agents, and names Claude's figures; with Claude alone it reads as it did", () => {
   const recap = withOthers(demoWeek(NOW)), only = withOthers(demoWeek(NOW), true);
-  assert.deepEqual(weekTiles(recap).map((t) => t.label), ["You were at it", "Agents worked", "Prompts", "Claude's tokens", "Claude at API prices"]);
+  assert.deepEqual(weekTiles(recap).map((t) => t.label), ["You were at it", "Agents worked", "Prompts"], "every agent's figures: not those only Claude tells");
+  assert.deepEqual(weekTiles(demoWeek(NOW)).slice(3).map((t) => t.label).length, 2, "Claude alone, or picked, has its tokens and amount");
   assert.deepEqual(weekTiles(only).map((t) => t.label), ["You were at it", "Agents worked", "Prompts"], "no tokens and no amount where nobody tells them");
   assert.ok(weekTiles(only).every((t) => !/token|\$|null|NaN/.test(t.value + t.delta + t.tip)));
-  // (the days before began before the other agents counted: their time, chats and prompts aren't compared, Claude's figures are)
-  const [, worked, , tokens] = weekTiles(recap);
+  // (the days before began before the other agents counted: not compared)
+  const [, worked] = weekTiles(recap);
   assert.equal(worked.delta, "");
   assert.match(worked.tip, /The 7 days before can't be compared: agents other than Claude count only since 23 Oct\./);
-  assert.match(tokens.delta, /^\+/);
   assert.equal(othersNote(recap, true, true), "Agents other than Claude count from 23 Oct.");
   assert.equal(othersNote(recap, true, false), "Counted from 23 Oct.", "no Claude on the dashboard: other than nobody");
   assert.equal(othersNote({ ...recap, othersFrom: "2026-10-01" }, true, true), "", "all of these days count them");
@@ -831,6 +831,7 @@ test("a chat, a project and a day say an amount only where Claude worked, and wh
   assert.equal(lineFigures({ workedMs: 2 * HOUR, cost: 12.4 }), "2h 0m · $12.40");
   assert.equal(lineFigures({ workedMs: 2 * HOUR, cost: 12.4, others: true }), "2h 0m · Claude $12.40");
   assert.equal(lineFigures({ workedMs: 2 * HOUR, cost: null, others: true }), "2h 0m");
+  assert.equal(lineFigures({ workedMs: 2 * HOUR, cost: 12.4 }, undefined, true), "2h 0m", "in a list with other agents' work: what every agent has");
   assert.equal(lineFigures({ workedMs: 20000, cost: null }), "<1m");
   assert.equal(amountOf({ cost: null, others: true }), "");
   assert.equal(laneNumbers({ claudeMs: HOUR, cost: null }), "1h 0m");
@@ -869,19 +870,39 @@ test("the filter's agents and machines are what the Recap is asked for", () => {
   assert.deepEqual(recapFilter({ agents: [COPILOT], machines: [] }, groups), { accounts: [COPILOT], machines: [], claude: false, others: true });
 });
 
+// All, then an agent each: what each did, whichever is picked, so the row stays as you pick
+test("the Recap's row of agents: All and each with its time, the picked one there with nothing in these days too", () => {
+  const agents = [{ id: "claude", name: "Claude", workedMs: 13 * HOUR, prompts: 34 }, { id: GEMINI, name: "Gemini CLI", workedMs: 20000, prompts: 1 }];
+  const row = (picked: string, of = agents) => agentChips({ agents: of }, picked, [{ id: COPILOT, label: "GitHub Copilot" }]).map((c) => `${c.on ? "*" : ""}${c.label} ${c.time}`);
+  assert.deepEqual(row(""), ["*All 13h 0m", "Claude 13h 0m", "Gemini CLI <1m"]);
+  assert.deepEqual(row(GEMINI), ["All 13h 0m", "Claude 13h 0m", "*Gemini CLI <1m"]);
+  assert.deepEqual(row(COPILOT), ["All 13h 0m", "Claude 13h 0m", "Gemini CLI <1m", "*GitHub Copilot 0m"]);
+  assert.deepEqual([row("", agents.slice(0, 1)), row("claude", agents.slice(0, 1)), row("", [])], [[], [], []], "one agent: nothing to pick from");
+  assert.deepEqual(row(COPILOT, agents.slice(0, 1)), ["All 13h 0m", "Claude 13h 0m", "*GitHub Copilot 0m"], "the way back to All");
+  assert.deepEqual(agentChips({}, "", []), [], "an older week.py's answer");
+  assert.equal(agentChips({ agents }, "", [])[2].tip, "Gemini CLI\nWorked <1m · 1 prompt");
+
+  const groups = [{ agent: "claude", name: "work" }, { agent: "claude", name: "home", host: "lab" }, { agent: COPILOT, name: "GitHub Copilot" }] as unknown as Group[];
+  const picked = (id: string, of: string[] = []) => withPicked({ ...NO_FILTER, agents: of }, id, groups).agents;
+  assert.deepEqual([picked(""), picked("claude"), picked(COPILOT), picked("claude", [COPILOT])],
+    [[], ["claude|work", "claude|home"], [COPILOT], [COPILOT]], "the filter's own agents go first");
+});
+
 test("the last line says what's read, and that another agent's chat outside Talpy Den isn't counted", () => {
   const alone = demoWeek(NOW);
   assert.match(footText(alone), /^Read from the chats on this computer.*Prices: Claude's API list prices/);
   assert.doesNotMatch(footText(alone), /agent/);
   assert.match(footText(withOthers(alone), true), /^Read from Claude's chats on .*\nThe turns of agents other than Claude are counted as they end in Talpy Den: a chat with one of them outside Talpy Den isn't counted\./);
+  assert.doesNotMatch(footText(withOthers(alone), true), /Prices|USD|US dollars/, "no amounts shown among other agents' work");
   assert.match(footText(withOthers(alone, true), true), /^The turns of agents other than Claude/, "nothing of Claude's shown: not where its figures come from");
   assert.equal(footText(withOthers(alone, true), true, false).split("\n")[0], "Turns are counted as they end in Talpy Den: a chat outside Talpy Den isn't counted.", "no Claude on the dashboard");
 });
 
-test("the Recap has the header's filter, not chips of its own, and a tag on each chat", async () => {
+test("the Recap has the header's filter, its row of agents while that keeps none of its own, and a tag on each chat", async () => {
   const { readFileSync } = await import("node:fs");
   const view = readFileSync("webview/components/WeekView.tsx", "utf8");
-  assert.match(view, /<FilterBar filter=\{filter\} choices=\{choices\} \/>/);
+  assert.match(view, /<FilterBar filter=\{filtered\} choices=\{choices\} \/>/);
+  assert.match(view, /const chips = filtered\.agents\.length \? \[\] : agentChips\(/);
   assert.doesNotMatch(view, /week-accounts|All accounts|All machines/);
   assert.match(view, /<Named name=\{c\.name\} tag=\{tag\} \/>/);
 });

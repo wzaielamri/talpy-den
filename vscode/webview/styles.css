@@ -2762,6 +2762,18 @@ body.vscode-high-contrast .top.scrolled {
   gap: 4px;
 }
 
+/* whose work: All, then an agent each with its time */
+.week-agents {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+.week-agent-time {
+  color: var(--vscode-descriptionForeground);
+}
+
 .week-period {
   display: flex;
   align-items: center;

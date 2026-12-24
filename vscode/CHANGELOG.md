@@ -154,8 +154,9 @@
 - A project's new chat can be with any agent: its button opens New Chat… on its machine and in its folder.
 - **The Permissions tab has every agent's permissions**, each line with whose it is: Claude's, the agents you allowed to
   start, and GitHub Copilot's own *Always Allow* rules, each with Revoke, and a filter by agent and machine.
-- **The Recap counts every coding agent** beside Claude, from their first turn after this update; tokens, amounts and
-  plan are named Claude's. The filter button picks its agents, accounts and machines, several at once.
+- **The Recap counts every coding agent** beside Claude, from their first turn after this update. A row at the top
+  has *All* and each agent with its time, to see one alone; tokens, plan and limits, which only Claude tells, show when
+  you pick Claude, or when it alone worked. The filter button picks its agents, accounts and machines, several at once.
 - A prompt no longer covers the chat: the conversation keeps about a third of Talpy Chat over a long command, plan or
   question, which scrolls with its buttons in sight and says *More Below* where it's cut. Drag the prompt's upper edge
   to make it shorter or taller, for every chat's prompts; a double-click gives its automatic height back.

@@ -1,7 +1,7 @@
 // The Recap tab's words and numbers (webview/components/WeekView.tsx), from
 // the recap of the widget's week.py; here, so the tests can read them.
 
-import { isAcp, type AgentId } from "../agents";
+import { CLAUDE_CODE, isAcp, type AgentId } from "../agents";
 import { agentIdOf, filterOn, type ChatFilter, type Choice } from "./machine";
 import { agentTag, canEndChat, chatRefOf, clockText, containerOf, dayLabel, duration, goOnAt, hostLabel, hostWhere, keptChat, plural, recentRef } from "./model";
 import { CHAT_EFFORTS } from "./pane";
@@ -96,9 +96,10 @@ export function amountOf(x: { cost: number | null; others?: boolean }, cur: Curr
   return x.cost === null ? "" : (x.others ? "Claude " : "") + moneyText(x.cost, cur);
 }
 
-// A chat's or a project's figures: "7h 33m · $258" ("<1m": another agent's shorter one, which has no amount)
-export function lineFigures(x: { workedMs: number; cost: number | null; others?: boolean }, cur: Currency = USD): string {
-  return x.cost === null ? (x.workedMs < 60000 ? "<1m" : hoursText(x.workedMs)) : `${hoursText(x.workedMs)} · ${amountOf(x, cur)}`;
+// A chat's or a project's figures: "7h 33m · $258" ("<1m": another agent's shorter one, which has no amount); mixed:
+// in a list with other agents' work, its time alone, as every agent has that
+export function lineFigures(x: { workedMs: number; cost: number | null; others?: boolean }, cur: Currency = USD, mixed = false): string {
+  return x.cost === null || mixed ? (x.workedMs < 60000 ? "<1m" : hoursText(x.workedMs)) : `${hoursText(x.workedMs)} · ${amountOf(x, cur)}`;
 }
 
 // Whose a chat of the Recap is, as its tag: another agent's name (agents: the dashboard's; one taken off it since:
@@ -121,6 +122,30 @@ export function recapFilter(f: Pick<ChatFilter, "agents" | "machines">, groups: 
     accounts: [...new Set([...others, ...ids])].sort(), machines: [...f.machines].sort(),
     claude: !f.agents.length || others.length < f.agents.length, others: !f.agents.length || others.length > 0,
   };
+}
+
+// The Recap's agents to pick from, a chip each: "All", then each with work in these days, the one that worked most first,
+// and the one picked when it has none of them ("" All, "claude", "acp:gemini"). [] with one agent, or with an older week.py's
+export interface AgentChip { id: string; label: string; time: string; on: boolean; tip: string }
+
+export const CLAUDES = "claude";
+
+export function agentChips(recap: Pick<WeekRecap, "agents"> | null, picked: string, agents: readonly Choice[]): AgentChip[] {
+  const parts = recap?.agents ?? [];
+  const none = picked && !parts.some((a) => a.id === picked)
+    ? [{ id: picked, name: picked === CLAUDES ? CLAUDE_CODE.name : agents.find((a) => a.id === picked)?.label ?? picked.slice(4), workedMs: 0, prompts: 0 }] : [];
+  if (parts.length < 2 && !none.length) return [];
+  const all = { id: "", name: "All", workedMs: parts.reduce((n, a) => n + a.workedMs, 0), prompts: parts.reduce((n, a) => n + a.prompts, 0) };
+  return [all, ...parts, ...none].map((a) => {
+    const time = a.workedMs < 60000 && a.prompts ? "<1m" : hoursText(a.workedMs);
+    return { id: a.id, label: a.name, on: a.id === picked, time, tip: `${a.id ? a.name : "Every agent"}\nWorked ${time} · ${plural(a.prompts, "%1 prompt", "%1 prompts")}` };
+  });
+}
+
+// The filter with the picked agent in it: with agents of its own, nothing's picked beside it
+export function withPicked(f: ChatFilter, picked: string, groups: readonly Group[]): ChatFilter {
+  if (!picked || f.agents.length) return f;
+  return { ...f, agents: picked === CLAUDES ? [...new Set(groups.filter((g) => !isAcp(g.agent)).map(agentIdOf))] : [picked] };
 }
 
 // Since when the agents other than Claude count, where these days begin before it ("" otherwise): "Agents other than
@@ -337,23 +362,23 @@ export function weekTiles(recap: WeekRecap): WeekTile[] {
       trend: trendOf(recap, "prompts"),
     },
   ];
-  // (no other agent says what it used: with none of Claude's work here, no tokens and no amount)
-  if (s.cost === null || s.tokenTotal === null || recap.claudeIn === false) return tiles;
+  // (no other agent says what it used: with others in these days, no tokens and no amount; Claude picked shows its own)
+  if (s.cost === null || s.tokenTotal === null || all) return tiles;
   return [...tiles,
     {
-      label: all ? "Claude's tokens" : tokensLabel(s),
+      label: tokensLabel(s),
       value: shortCount(s.tokenTotal),
       delta: deltaText(s.tokenTotal, p ? p.tokenTotal : null, "tokens"),
       tip: tokensText(s.tokens) + before(p ? p.tokenTotal : 0, "tokens") + weeks("tokenTotal", "tokens"),
       trend: trendOf(recap, "tokenTotal"),
     },
     {
-      label: all ? "Claude at API prices" : "At API prices",
+      label: "At API prices",
       value: moneyText(s.cost, cur),
       delta: deltaText(s.cost, p ? p.cost : null, "money", cur),
       tip:
         `What the same tokens would cost on Claude's API, at its list prices of ${dateText(recap.prices.asOf)}. ` +
-        "Your plan isn't billed this way: this is the value of what you used." + (all ? " No other agent says what it used." : "") + guessedCostText(recap) + before(p ? p.cost : 0, "money") +
+        "Your plan isn't billed this way: this is the value of what you used." + guessedCostText(recap) + before(p ? p.cost : 0, "money") +
         weeks("cost", "money"),
       trend: trendOf(recap, "cost"),
     },
@@ -1008,12 +1033,13 @@ export function footText(recap: WeekRecap, others = false, board = true): string
   const hosts = recap.sources.filter((s) => s.host && s.ok).map((s) => hostWhere(s.host));
   const guessed = recap.prices.guessed.length ? ` (${recap.prices.guessed.join(", ")} at the price of its family's newest model)` : "";
   const claude = recap.claudeIn !== false || !recap.othersIn;   // (nothing of Claude's shown: where its figures come from isn't said)
+  const amounts = !recap.othersIn;   // (shown with Claude's work alone)
   const lines = [
-    ...(claude ? [`Read from ${others ? "Claude's" : "the"} chats on this computer${hosts.length ? ` and ${hosts.join(", ")}` : ""}, without using any tokens. ` +
-      `Prices: Claude's API list prices of ${dateText(recap.prices.asOf)}${guessed}.`] : []),
+    ...(claude ? [`Read from ${others ? "Claude's" : "the"} chats on this computer${hosts.length ? ` and ${hosts.join(", ")}` : ""}, without using any tokens.` +
+      (amounts ? ` Prices: Claude's API list prices of ${dateText(recap.prices.asOf)}${guessed}.` : "")] : []),
     ...(others ? [`${board ? "The turns of agents other than Claude" : "Turns"} are counted as they end in Talpy Den: a chat ${board ? "with one of them " : ""}outside Talpy Den isn't counted.`] : []),
   ];
-  const c = claude ? recap.currency : undefined;
+  const c = amounts ? recap.currency : undefined;
   if (c?.error) lines.push(`Amounts in US dollars: ${c.error}.`);
   else if (c && c.code !== "USD" && c.date)
     lines.push(`Amounts in ${c.code} at the European Central Bank's rate of ${dateText(c.date)}: 1 USD = ${c.rate.toFixed(4)} ${c.code}` +

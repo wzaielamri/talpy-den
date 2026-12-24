@@ -103,7 +103,7 @@ export function drawCard(canvas: HTMLCanvasElement, r: WeekRecap, names: boolean
   ctx.font = `${12 * k}px system-ui, sans-serif`;
   const tail = projects.length ? `${names ? projects.map((p) => p.name).join(", ") : `${r.projects.length} ${r.projects.length === 1 ? "project" : "projects"}`}` : "";
   // (no other agent says what it used)
-  const tokens = r.claudeIn === false || s.tokenTotal === null ? "" : `${count(s.tokenTotal ?? 0)} ${r.othersIn ? "Claude tokens" : "tokens"}`;
+  const tokens = r.othersIn || s.tokenTotal === null ? "" : `${count(s.tokenTotal ?? 0)} tokens`;
   let line = [tokens, tail].filter(Boolean).join(" · ");
   while (line.length > 4 && ctx.measureText(line).width > CARD_W - x - 30 * k) line = line.slice(0, -2) + "…";
   ctx.fillText(line, x, 286 * k);

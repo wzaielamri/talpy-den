@@ -25,6 +25,7 @@ interface UiState {
   filterMachines: string[];
   filterStates: ChatState[];
   colors: ChatColor[];
+  recapAgent: string; // the agent picked in the Recap ("" all, "claude", "acp:gemini"): the Recap's own, no filter of the other tabs
   usageFolded: boolean; // the plan usage on top folded to one row (UsagePart.tsx)
   agents: Record<string, true>;
   agentDetail: Record<string, true>; // by agentDetailKey(): row key + "|" + agent id
@@ -49,6 +50,7 @@ function load(): UiState {
     filterMachines: texts(saved?.filterMachines),
     filterStates: CHAT_STATES.filter((s) => texts(saved?.filterStates).includes(s)),
     colors: CHAT_COLORS.filter((c) => texts(saved?.colors).includes(c)),
+    recapAgent: typeof saved?.recapAgent === "string" && /^(claude|acp:[A-Za-z0-9._-]{1,80})$/.test(saved.recapAgent) ? saved.recapAgent : "",
     usageFolded: saved?.usageFolded === true,
     agents: { ...(saved?.agents ?? {}) },
     agentDetail: { ...(saved?.agentDetail ?? {}) },
@@ -108,6 +110,11 @@ export function toggleFilter(part: keyof ChatFilter, id: string): void {
 
 export function clearFilter(): void {
   setFilter(NO_FILTER);
+}
+
+// The Recap for one agent, or for all (""); with the filter's own agents gone, as they'd hold
+export function pickRecapAgent(id: string): void {
+  persist({ ...uiState.get(), recapAgent: id, filterAgents: [] });
 }
 
 // The chats that need you, whatever the filter was
