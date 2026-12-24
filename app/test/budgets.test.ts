@@ -86,7 +86,7 @@ const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
 
 describe("the chat area's numbers, ten tiles", skip, () => {
   type Main = { talpyDenTest: { pages: { window: { setSize(w: number, h: number): void; webContents: { on(e: string, fn: (...a: unknown[]) => void): void } } };
-                                session: { run(c: unknown): Promise<void> } }; paints: number; dirty: number };
+                                session: { run(c: unknown): Promise<void> } }; paints: number; dirty: number; over: number; from: number };
   let world: World | undefined;
   let app: ElectronApplication;
   let dash: Page;
@@ -103,11 +103,13 @@ describe("the chat area's numbers, ten tiles", skip, () => {
     await app.evaluate(() => {
       const g = globalThis as unknown as Main;
       g.paints = 0;
-      g.dirty = 0;
+      g.dirty = g.over = 0;
+      g.from = Infinity;
       g.talpyDenTest.pages.window.webContents.on("paint", (_e: unknown, d: unknown) => {
         g.paints++;
-        const r = d as { width: number; height: number };
+        const r = d as { x: number; width: number; height: number };
         g.dirty += r.width * r.height; // (the pixels each paint drew again)
+        if (r.x + r.width > g.from) g.over++; // (it drew right of there too)
       });
     });
     await windowTo(AREA_SIZE);
@@ -533,9 +535,9 @@ describe("the chat area's numbers, ten tiles", skip, () => {
   // dashboard alone in its own 440 × 780 window differs by the window's size as well, and is said
   // for the record. CI's offscreen software compositing makes and copies the whole frame each frame, so its CPU grows
   // with the window's layers, not with what changed: here the test holds what matters, idle tiles draw nothing
-  // (the pixels the paints drew again, with the tiles and without, within 2% over the same minute), and says the CPU
-  // they add, held only to a sanity bound (15 points). With GPU compositing on a display, the target is at most 1
-  // point
+  // (no paint of that minute reaches into the area, but for a time shown there that changes; how many paints there are
+  // depends on what the pets are up to and on the computer's other work), and says the CPU they add, held only to a
+  // sanity bound (15 points). With GPU compositing on a display, the target is at most 1 point
   test("ten idle tiles, view \"both\", the demo's pets moving: they draw nothing; the CPU they add said (sanity: at most 15 points)", { timeout: 300000 }, async (t) => {
     await app.evaluate(() => void (globalThis as unknown as Main).talpyDenTest.session.run({ call: "toggleDemo" }));
     try {
@@ -547,10 +549,12 @@ describe("the chat area's numbers, ten tiles", skip, () => {
       await still();
       const drawn = () => app.evaluate(() => {
         const g = globalThis as unknown as Main;
-        const now = { paints: g.paints, dirty: g.dirty };
-        g.paints = g.dirty = 0;
+        const now = { paints: g.paints, dirty: g.dirty, over: g.over };
+        g.paints = g.dirty = g.over = 0;
         return now;
       });
+      const area = await dash.locator("#area").evaluate((e) => Math.round(e.getBoundingClientRect().left));
+      await app.evaluate((_electron, x) => void ((globalThis as unknown as Main).from = x), area);
       await drawn();
       const tiles = await cpu();
       const tilesBy = { ...byType };
@@ -570,8 +574,8 @@ describe("the chat area's numbers, ten tiles", skip, () => {
         + `${round(alone, 2)} (the ${BOTH_SIZE.width} × ${BOTH_SIZE.height} window, the area empty); beside ten idle tiles ${round(tiles, 2)} `
         + `(${round(tiles - alone, 2)} points over the dashboard alone in the same window); the pets' frames: ${round(tilesDrawn.paints / 60)} a second, `
         + `${Math.round(tilesDrawn.dirty / Math.max(1, tilesDrawn.paints))} px each`);
-      const more = Math.abs(tilesDrawn.dirty - aloneDrawn.dirty) / Math.max(1, aloneDrawn.dirty);
-      assert.ok(more <= 0.02, `the pixels drawn again with ten idle tiles ${tilesDrawn.dirty}, without ${aloneDrawn.dirty}: ${round(more * 100)}% apart`);
+      assert.ok(tilesDrawn.paints > 60, `the pets move: ${tilesDrawn.paints} paints`);
+      assert.ok(tilesDrawn.over <= 2, `${tilesDrawn.over} of ${tilesDrawn.paints} paints reached into the area of ten idle tiles`);
       assert.ok(tiles - alone <= 15, `${round(tiles, 2)} − ${round(alone, 2)}`);
     } finally {
       await app.evaluate(() => void (globalThis as unknown as Main).talpyDenTest.session.run({ call: "toggleDemo" }));
