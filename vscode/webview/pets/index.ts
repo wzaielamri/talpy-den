@@ -6,7 +6,7 @@
 // is hidden, and whenever the UI says so (setLive(false)).
 
 import type { PetsModule } from "./api";
-import { onColorsChanged, petColor } from "./colors";
+import { hasPet, onColorsChanged, petColor } from "./colors";
 import { Stage, allStages, playAll, setBestAll, setDarkAll, setLevelAll } from "./stage";
 
 export const pets: PetsModule = {
@@ -16,6 +16,7 @@ export const pets: PetsModule = {
     for (const stage of [...allStages]) stage.petEvent(kind, text, key ?? "");
   },
   petColor,
+  hasPet,
   onColorsChanged,
   setDark: setDarkAll,
   setLevel: setLevelAll,

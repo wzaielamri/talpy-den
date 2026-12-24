@@ -57,10 +57,10 @@ export function stageChats(rows: readonly { session: Session; group: Group }[]):
 
 // A working chat whose context is nearly full and that has no pet of its own
 // to show it; the hero says it now and then
-export function contextFullText(groups: Group[], petColor: (key: string) => string): string {
+export function contextFullText(groups: Group[], hasPet: (key: string) => boolean): string {
   for (const g of groups)
     for (const s of g.sessions)
-      if (s.state === "working" && s.context != null && s.context >= 85 && petColor(petKeyOf(s, g.host)) === "")
+      if (s.state === "working" && s.context != null && s.context >= 85 && !hasPet(petKeyOf(s, g.host)))
         return `${s.name}: context ${Math.round(s.context)}% full`;
   return "";
 }

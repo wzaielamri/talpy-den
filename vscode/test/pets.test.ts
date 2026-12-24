@@ -23,7 +23,7 @@ function bundle(): string {
       stdin: {
         contents: 'export { Stage, setDarkAll, setLevelAll } from "./webview/pets/stage";\nexport { petFields, stageCallbacks } from "./webview/util/petStage";\n' +
           'export { ACTIONS, MOODS } from "./vendor/talpy/actions.mjs";\nexport { Spring } from "./webview/pets/motion";\n' +
-          'export { tick as beatTick } from "./webview/pets/beat";\n',
+          'export { tick as beatTick } from "./webview/pets/beat";\nexport { pets } from "./webview/pets";\nexport { contextFullText } from "./webview/util/chat";\n',
         resolveDir: repo,
         loader: "ts",
       },
@@ -195,6 +195,7 @@ function load() {
     Stage: exports.Stage as Any, petFields: exports.petFields as Any, ACTIONS: exports.ACTIONS as Any,
     MOODS: exports.MOODS as Any, stageCallbacks: exports.stageCallbacks as Any, resize, intersect, frames, posted,
     beatTick: exports.beatTick as (now: number) => void,
+    pets: exports.pets as Any, contextFullText: exports.contextFullText as Any,
     setDarkAll: exports.setDarkAll as Any, setLevelAll: exports.setLevelAll as Any, css, Spring: exports.Spring as Any, micro,
   };
 }
@@ -253,6 +254,60 @@ function leaving() {
   assert.equal(pet.leaving, true);
   return { ...s, pet };
 }
+
+test("a chat keeps its color as long as it's listed, with a pet or without", () => {
+  const { t, stage, give, lay, show } = account(2);
+  const colors = (...keys: string[]) => keys.map((k) => t.pets.petColor(k) as string);
+  const all = ["p/1", "p/2", "p/3"];
+  give(all.map((k) => chat(k)));
+  lay();
+  show();
+  const first = colors(...all);
+  assert.deepEqual([new Set(first).size, first.includes("")], [3, false]);
+  assert.deepEqual(all.map((k) => t.pets.hasPet(k)), [true, true, false]);
+  // (one that needs you comes: it takes the second one's place on the stage)
+  give([chat("p/4", "waiting"), ...all.map((k) => chat(k))]);
+  const second = stage.petFor("p/2");
+  assert.equal(second.leaving, true);
+  assert.deepEqual(colors(...all), first);
+  assert.ok(!first.includes(colors("p/4")[0]) && colors("p/4")[0], colors("p/4")[0]);
+  stage.removePet(second);
+  assert.deepEqual([...all, "p/4"].map((k) => t.pets.hasPet(k)), [true, false, false, true]);
+  // (it's gone: the second one's pet comes back in its color; the one gone has none)
+  give(all.map((k) => chat(k)));
+  stage.removePet(stage.petFor("p/4"));
+  assert.equal(PALETTE[stage.petFor("p/2").colorIndex], first[1]);
+  assert.deepEqual(colors(...all, "p/4"), [...first, ""]);
+  // (moved to the background under a new id, without a pet: its color stays)
+  give([chat("p/1"), chat("p/2"), chat("p/9", "working", { movedFrom: { id: "3", at: 1 } })]);
+  assert.deepEqual(colors("p/1", "p/2", "p/9", "p/3"), [...first, ""]);
+});
+
+test("more chats than colors: they repeat, never on two pets; with no pets, no colors", () => {
+  const { t, stage, give, lay, show } = account(8);
+  const keys = Array.from({ length: 11 }, (_, i) => `p/${i}`);
+  give(keys.map((k) => chat(k)));
+  lay();
+  show();
+  assert.ok(keys.every((k) => t.pets.petColor(k)), "each has one");
+  assert.equal(new Set(stage.pets.map((p: Any) => p.colorIndex)).size, 8);
+  // (the last ones need you: on the stage in place of others, still no two alike)
+  give(keys.map((k, i) => chat(k, i > 7 ? "waiting" : "working")).reverse());
+  for (const p of stage.pets.filter((x: Any) => x.leaving)) stage.removePet(p);
+  assert.deepEqual([stage.pets.length, new Set(stage.pets.map((p: Any) => p.colorIndex)).size], [8, 8]);
+  for (const p of stage.pets) assert.equal(t.pets.petColor(p.key), PALETTE[p.colorIndex]);
+  stage.update({ chats: keys.map((k, order) => ({ ...chat(k), order })), maxPets: 0, fiveHour: 0 });
+  assert.deepEqual(keys.map((k) => t.pets.petColor(k)), keys.map(() => ""));
+});
+
+test("the big Talpy says a full context for a chat with no pet of its own, colored or not", () => {
+  const { t, give, lay, show } = account(1);
+  const full = [chat("p/1", "working", { context: 90 }), chat("p/2", "working", { context: 91 })];
+  give(full);
+  lay();
+  show();
+  assert.equal(t.contextFullText([{ host: "", sessions: full.map((c) => c.session) }], t.pets.hasPet), "chat 2: context 91% full");
+});
 
 test("the pets are told when a usage limit has reset", () => {
   // They get a chat's row only when what they show of it changed (petFields):

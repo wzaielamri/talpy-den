@@ -165,6 +165,7 @@ export class Stage implements PetStage, Animator {
   pets: Pet[] = []; // in the order they came (later ones in front)
   private chats: StageChat[] = [];
   private maxPets = 0;
+  private readonly colors = new Map<string, number>(); // a chat's key → its color, as long as it's listed, with a pet or without
   private readonly slots = new Map<string, number>(); // pet key → where it stands; a leaving pet keeps its spot
 
   private wantLive = true; // what the UI says (setLive)
@@ -471,6 +472,7 @@ export class Stage implements PetStage, Animator {
       this.slots.delete(from);
       pet.key = c.key;
     }
+    this.giveColors();
     for (const p of [...this.pets]) p.setChat(byKey.get(p.key) ?? null);
     // While a pet digs away the others stay where they are and a new chat's
     // pet waits: none tunnels over it or digs up where it still stands
@@ -485,8 +487,12 @@ export class Stage implements PetStage, Animator {
       for (const k of [...this.slots.keys()]) if (!byKey.has(k)) this.slots.delete(k);
       for (const c of shown) {
         if (this.petFor(c.key)) continue;
+        // (more chats than colors: no two pets in the same one)
         const here = new Set(this.pets.map((p) => p.colorIndex));
-        this.pets.push(new Pet(this, c.key, c, freeColor(c.key, here), this.slotX(c.key)));
+        const own = this.colors.get(c.key)!;
+        const color = here.has(own) ? freeColor(c.key, here) : own;
+        this.colors.set(c.key, color);
+        this.pets.push(new Pet(this, c.key, c, color, this.slotX(c.key)));
       }
       for (const p of this.pets) p.setHome(this.slotX(p.key));
     }
@@ -499,7 +505,7 @@ export class Stage implements PetStage, Animator {
       this.moreEl.hidden = hidden === 0;
       this.moreEl.textContent = `+${hidden}`;
       this.moreEl.title = `${plural(hidden, "%1 more chat", "%1 more chats")}\n` +
-        `Up to ${this.maxPets} pets per account, the chats that need you or work first; the list shows them all.`;
+        `Up to ${this.maxPets} pets for each machine, the chats that need you or work first; the list shows them all.`;
     }
     this.invalidate();
   }
@@ -527,12 +533,30 @@ export class Stage implements PetStage, Animator {
     this.cb.petsChanged?.(this.pets.length);
   }
 
-  // The list shows a bar in each pet's color next to its chat
+  // Every chat of the list has a color and keeps it: one whose pet left the
+  // stage for another's gets that pet back in it. Those that left the list
+  // give theirs up; one moved to the background takes its own along
+  private giveColors(): void {
+    if (!this.maxPets) this.colors.clear();
+    const listed = new Set(this.maxPets ? this.chats.map((c) => c.key) : []);
+    for (const c of this.chats) {
+      const id = c.session.movedFrom?.id;
+      const from = id ? petKeyOf({ profileDir: c.session.profileDir, chatId: id, sessionId: id, key: "" }, c.host) : "";
+      const had = listed.has(from) ? undefined : this.colors.get(from);
+      if (had !== undefined && !this.colors.has(c.key)) this.colors.set(c.key, had);
+    }
+    for (const key of [...this.colors.keys()]) if (!listed.has(key)) this.colors.delete(key);
+    for (const key of listed) {
+      if (this.colors.has(key)) continue;
+      this.colors.set(key, this.petFor(key)?.colorIndex ?? freeColor(key, new Set([...this.colors.values(), ...this.pets.map((p) => p.colorIndex)])));
+    }
+  }
+
+  // The list shows a bar in each chat's color next to its row
   private publishColors(): void {
     if (this.hero) return;
-    const colors: Record<string, string> = {};
-    for (const p of this.pets) if (!p.leaving && p.colorIndex >= 0) colors[p.key] = PALETTE[p.colorIndex];
-    setPetColors(this.colorKey, colors);
+    const colors = Object.fromEntries([...this.colors].map(([key, c]) => [key, PALETTE[c]]));
+    setPetColors(this.colorKey, colors, this.pets.filter((p) => !p.leaving).map((p) => p.key));
   }
 
   open(chat: ChatRef): void {

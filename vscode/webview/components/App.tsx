@@ -143,7 +143,7 @@ export function App() {
     headline: headlineText(state, counts, hostAnswered(groups)),
     counts,
     highUsage: highUsage(groups, state.now),
-    contextFullText: contextFullText(groups, (key) => pets.petColor(key)),
+    contextFullText: contextFullText(groups, pets.hasPet),
     maxFiveHour: maxFiveHour(groups),
     agentsRunning: agentsRunning(groups),
     waiting: waiting ? chatRefOf(waiting.session, waiting.group.host) : null,

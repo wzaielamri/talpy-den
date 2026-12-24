@@ -1,11 +1,11 @@
-// Chat pets' colors. Each stage publishes the colors of its pets (by pet key)
-// so the list can draw a bar in the same color next to each chat's row
-// (main.qml setPetColors / petColors, PetStrip.qml freeColor).
+// The chats' colors, their pets' too. Each stage publishes its chats' (by pet
+// key), those of the ones that have no pet on it as well, and which of them
+// have one, so the list can draw a bar in the color next to each chat's row.
 
 // Colors that stay apart from each other on light and dark themes
 export const PALETTE = ["#e5534b", "#e8913a", "#c9a227", "#4caf50", "#26a69a", "#42a5f5", "#7e57c2", "#ec407a"];
 
-const byStage = new Map<string, Record<string, string>>();
+const byStage = new Map<string, { colors: Record<string, string>; pets: string[] }>();
 let merged: Record<string, string> | null = null;
 const listeners = new Set<() => void>();
 let notifying = false;
@@ -13,7 +13,7 @@ let notifying = false;
 export function allPetColors(): Record<string, string> {
   if (!merged) {
     merged = {};
-    for (const colors of byStage.values()) Object.assign(merged, colors);
+    for (const { colors } of byStage.values()) Object.assign(merged, colors);
   }
   return merged;
 }
@@ -22,9 +22,16 @@ export function petColor(key: string): string {
   return allPetColors()[key] ?? "";
 }
 
-export function setPetColors(stage: string, colors: Record<string, string>): void {
-  if (JSON.stringify(byStage.get(stage) ?? {}) === JSON.stringify(colors)) return; // unchanged: don't make every row look again
-  if (Object.keys(colors).length) byStage.set(stage, colors);
+// Whether a chat has a pet of its own on a stage
+export function hasPet(key: string): boolean {
+  for (const { pets } of byStage.values()) if (pets.includes(key)) return true;
+  return false;
+}
+
+export function setPetColors(stage: string, colors: Record<string, string>, pets: string[] = []): void {
+  const was = byStage.get(stage) ?? { colors: {}, pets: [] };
+  if (JSON.stringify([was.colors, was.pets]) === JSON.stringify([colors, pets])) return; // unchanged: don't make every row look again
+  if (Object.keys(colors).length) byStage.set(stage, { colors, pets });
   else byStage.delete(stage);
   merged = null;
   // Once per task, after the stages are done updating
@@ -41,8 +48,8 @@ export function onColorsChanged(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-// A color for a chat: its own (from its key) unless another pet wears it,
-// here or, while there are colors left, on another account's stage
+// A color for a chat: its own (from its key) unless another chat has it, one
+// of here or, while there are colors left, one of another machine's stage
 export function freeColor(key: string, here: Set<number>): number {
   let h = 0;
   for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
