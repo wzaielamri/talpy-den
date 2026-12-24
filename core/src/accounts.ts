@@ -189,7 +189,7 @@ export class Accounts {
         // (a container: its section's line, "podman · ubuntu:22.04 · on lab", as the hosts picker's)
         ...hosts.map((h) => ({
           label: `$(${containerOf(h.name) ? "package" : "server"}) ${hostLabel(h.name)}`,
-          description: containerOf(h.name) ? (h.name === this.dash.currentHost ? "this window's container" : h.detail ?? "")
+          description: containerOf(h.name) ? (h.name === this.dash.currentHost ? "this window's container" : asWords(h.detail ?? ""))
             : h.name === this.dash.currentHost ? "this window's host" : "over ssh",
           host: h.name as string | undefined,
         })),
@@ -241,9 +241,9 @@ export class Accounts {
     if (a.commandName)
       items.push(
         a.command
-          ? { label: `$(terminal) Remove the ${a.commandName} Command`, run: () => this.command(a, false, host) }
+          ? { label: `$(terminal) Remove the ${asWords(a.commandName)} Command`, run: () => this.command(a, false, host) }
           : {
-              label: `$(terminal) Add a ${a.commandName} Command`,
+              label: `$(terminal) Add a ${asWords(a.commandName)} Command`,
               detail: `In ~/.local/bin${this.where(host)}: runs Claude on this account in any terminal`,
               run: () => this.command(a, true, host),
             },
@@ -457,7 +457,7 @@ export class Accounts {
   }
 
   private async remove(a: AccountInfo, host?: string): Promise<void> {
-    if (a.notRemovable) return this.fail(`${a.label} isn't removed: ${a.notRemovable}`);
+    if (a.notRemovable) return this.fail(`${a.label}${this.where(host)} isn't removed: ${a.notRemovable}`);
     const ok = await this.host.message("warning",
       `Remove ${a.label}${this.where(host)}?`,
       {

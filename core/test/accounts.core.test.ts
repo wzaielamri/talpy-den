@@ -73,6 +73,20 @@ test("Add Claude Account… where Claude Code isn't installed: said before anyth
   assert.deepEqual([fake.recorded.settingsOpened, fake.recorded.inputs, calls.map((c) => c[0])], [["addAgent:", "addAgent:lab"], [], ["--list", "--list"]]);
 });
 
+test("an account's menu draws no icon from its command's name, a host's word", async () => {
+  const fake = new FakeHost();
+  const accounts = [false, true].map((command) => ({ ...main, key: `.claude-${command}`, label: String(command), default: false, commandName: "claude-$(check)", command }));
+  const backend = { accounts: async () => ({ ok: true, accounts, linked: false }) } as unknown as Backend;
+  const dash = { currentHost: undefined, state: () => ({ hosts: [] }) } as unknown as Dashboard;
+  for (const { label } of accounts) {
+    fake.answer.pick = (items) => items.find((i) => i.label.endsWith(label));
+    await new Accounts(fake, backend, dash, new FakeTerminals(), {} as AccountSwitch).manage();
+    const line = fake.recorded.picks.at(-1)!.items.find((i) => /Command$/.test(i.label));
+    assert.match(line!.label, /^\$\(terminal\) (Add a|Remove the) claude-/);
+    assert.doesNotMatch(line!.label, /\$\(check\)/);
+  }
+});
+
 // The login's terminal doesn't open (the app's desktop with no terminal app): said, and no "log in in the terminal"
 test("an account added whose login terminal doesn't open says so, and nothing about logging in there", async () => {
   const fake = new FakeHost();

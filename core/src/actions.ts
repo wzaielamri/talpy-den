@@ -2405,11 +2405,11 @@ export class Actions {
         // whose engine had a problem says so: in its heading, or as its lines when it has nothing else)
         for (const place of places) {
           if (!place.items.length && !place.notes.length) continue;
-          items.push({ label: place.items.length ? [place.title, ...place.notes].join(" · ") : place.title, separator: true });
+          items.push({ label: asWords(place.items.length ? [place.title, ...place.notes].join(" · ") : place.title), separator: true });
           for (const c of place.items) {
-            items.push({ label: c.label, icon: "package", description: [c.description, c.id === current ? "this window's container" : ""].filter(Boolean).join(" · "), host: c.id });
+            items.push({ label: asWords(c.label), icon: "package", description: [asWords(c.description), c.id === current ? "this window's container" : ""].filter(Boolean).join(" · "), host: c.id });
           }
-          if (!place.items.length) for (const note of place.notes) items.push({ label: note, description: "" });
+          if (!place.items.length) for (const note of place.notes) items.push({ label: asWords(note), description: "" });
         }
       }
       qp.items = items;

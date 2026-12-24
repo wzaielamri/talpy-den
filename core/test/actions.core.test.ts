@@ -169,6 +169,19 @@ const hostsList = (fake: FakeHost, actions: Actions) => async (choose: (items: r
   return listed;
 };
 
+// (a container's image, folder and notes are a host's words: $(warning) in them is text, no icon of Talpy Den's)
+test("the hosts list draws no icon from a container's words", async () => {
+  const { fake, actions, dash } = setup({ pickedShown: true, answering: ["lab"] });
+  const box = { id: "podman:box@lab", engine: "podman", name: "box", image: "$(warning) ubuntu", state: "", running: true, activeAt: Date.now(), folder: "", folderShort: "", devcontainer: false, sharesHome: false };
+  Object.assign(dash, { containersHere: [], containerNotes: [], connectedHosts: () => ["lab"], loadContainers: async () => undefined, reloadContainers: async () => undefined,
+    hostContainers: { lab: { containers: [box], notes: [{ engine: "docker", message: "$(check) all fine" }] } } });
+  fake.values.set("sshHosts", ["lab"]);
+  await hostsList(fake, actions)((items) => items);
+  const words = fake.recorded.quickPicks.at(-1)!.items.map((i) => `${i.label} ${i.description ?? ""}`).filter((w) => /ubuntu|all fine/.test(w));
+  assert.equal(words.length, 2);
+  for (const w of words) assert.doesNotMatch(w, /\$\([a-z]/);
+});
+
 // The choice is one for every window: only your own action takes it back, and only where it acts. OK in
 // a window with no host shown, This computer left as it was, leaves another window's choice alone; unticked there it
 // says why; a host's Disconnect taking the last one off shows it again, not in a Remote-SSH window (its own host shows)
