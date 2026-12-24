@@ -71,6 +71,8 @@
 - Every agent's chat has a line for each file it makes or names: pictures, videos, pages, Markdown and PDFs. A click
   unfolds it, here, on SSH hosts and in containers.
 - A PDF a reply names has a line too: a click on it, or on its path in code, opens it in your PDF viewer.
+- SVGs in a chat are drawn apart from it, in a sealed frame that can't reach your chats, your files or the network, and
+  that's stopped when it takes too long.
 - Pictures an agent sends in its replies show in the chat.
 - Old chats is one choice for Claude Code and the nine agents Talpy Den knows the chats of: keep them all, or delete
   the ones you haven't used for a year, 90 days, 30 days or a number of days of your own, once a day, on this
