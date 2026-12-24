@@ -81,8 +81,11 @@ function systemctl(fragment: string, cores: { core?: string; next?: string } = {
     env: { TALPY_TEST_SYSTEMCTL: dir },
     corePath: path.join(dir, "core-path"),
     asked: () => fs.readFileSync(path.join(dir, "asked"), "utf8").split("\n").filter(Boolean),
+    // (moved into place: the stub reads it at any moment, and one just being written is empty: no core ended)
     notePid: (pid) => {
-      if (pid !== undefined) fs.writeFileSync(path.join(dir, "core-pid"), String(pid));
+      if (pid === undefined) return;
+      fs.writeFileSync(path.join(dir, "core-pid.new"), String(pid));
+      fs.renameSync(path.join(dir, "core-pid.new"), path.join(dir, "core-pid"));
     },
   };
 }
