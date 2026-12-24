@@ -11,9 +11,11 @@ action), field by field, each of its type and no longer than such a thing is:
   to ask you. Nothing of those is ever a machine's to say;
 - a text too long is cut (…), a command or an id too long isn't taken;
 - a row that can't be used is left out, and what's past a list's cap too;
-  taken() says so, with the machine's name.
+  taken() says so, with the machine's name;
+- what a whole answer may hold has a cap of its own (MOST: its characters, and
+  the details of all its chats together), as the lists' own multiply.
 
-The caps are well above what this folder's own reads give, so an honest answer
+The caps are above what this folder's own reads give, so an honest answer
 comes out as it went in. A new field goes in here too, or it never arrives from
 a host: tests/whole_answers.py fails the test that has it.
 
@@ -56,20 +58,24 @@ def maybe(kind):
 
 
 class Left:
-    """What of a machine's answer was left out: {noun: how many can't be read}, and {noun: [how many are taken at most, of
-    how many so far]} (of all its accounts together)."""
+    """What of a machine's answer was left out: {noun: how many can't be read}, and {noun: [how many are taken, of how many]}
+    (of all its accounts together); chars, details: how much more it may hold (MOST)."""
 
-    def __init__(self):
-        self.odd, self.had = {}, {}
+    def __init__(self, chars=float("inf"), details=float("inf")):
+        self.odd, self.had, self.chars, self.details = {}, {}, chars, details
 
     def room(self, noun, most, n):
         """How many of n more of these are taken."""
-        had = self.had.setdefault(noun, [most, 0])
+        had = self.had.setdefault(noun, [0, 0])
+        if noun == DETAILS:
+            most = min(had[0] + most, self.details)   # (most: this list's own)
+        takes = max(0, min(n, most - had[0]))
+        had[0] += takes
         had[1] += n
-        return max(0, min(n, most - had[1] + n))
+        return takes
 
     def cut(self):
-        return [(noun, most, of) for noun, (most, of) in self.had.items() if of > most]
+        return [(noun, takes, of) for noun, (takes, of) in self.had.items() if of > takes]
 
     def said(self, label):
         """That in words, with the machine's name; "" for nothing."""
@@ -83,6 +89,7 @@ class Left:
 
 
 STEPS = "messages and steps"
+DETAILS = "details"   # (what its chats' rows and steps list: their agents, workflow runs, tasks, changed lines)
 
 
 def many(n, noun):
@@ -97,15 +104,26 @@ def listed(words):
 # ---------------------------------------------------------------- the kinds
 
 
-def text(most):
-    """Words to show, cut at most characters."""
-    return Kind(lambda v, left: NO if not isinstance(v, str) else v if len(v) <= most else v[:most - 1] + "…", str)
+def text(most, tell=False):
+    """Words to show, cut at most characters (tell: with how many more there were)."""
+    def look(v, left):
+        if not isinstance(v, str):
+            return NO
+        left.chars -= min(len(v), most)
+        return v if len(v) <= most else "%s… (%s more characters)" % (v[:most], format(len(v) - most, ",")) if tell else v[:most - 1] + "…"
+    return Kind(look, str)
 
 
 def word(most, like=None):
     """What's compared, looked up or run: whole, or not taken."""
     ok = re.compile(like).fullmatch if like else None
-    return Kind(lambda v, left: v if isinstance(v, str) and len(v) <= most and (ok is None or ok(v)) else NO, str)
+
+    def look(v, left):
+        if not isinstance(v, str) or len(v) > most or ok is not None and not ok(v):
+            return NO
+        left.chars -= len(v)
+        return v
+    return Kind(look, str)
 
 
 def one_of(*words):
@@ -131,7 +149,7 @@ chat_id = Kind(lambda v, left: v if td.valid_id(v) and len(v) <= 300 else NO)
 # (an account's folder: a folder's name. "acp:…" is another agent's here, which only this computer names)
 profile = Kind(lambda v, left: v if td.valid_folder(v) and len(v) <= 300 and not v.startswith("acp:") else NO)
 folder = Kind(lambda v, left: v if v in (None, "") or profile.look(v, left) is not NO else NO, str)
-path = Kind(lambda v, left: v if isinstance(v, str) and len(v) <= 4096 and not v.startswith("-") and "\0" not in v else NO, str)
+path = word(4096, r"(?!-)[^\0]*")
 row_key = Kind(lambda v, left: v if isinstance(v, str) and len(v) <= 4500 and not v.startswith("acp|") else NO)
 command = maybe(word(120_000))
 chat_page = maybe(word(300, re.escape(td.REMOTE_CONTROL_URL) + r"session_[A-Za-z0-9_-]+"))
@@ -141,8 +159,9 @@ tool = text(200)
 
 
 def rows(kind, most, noun="", whole=False):
-    """A list of one kind: what isn't one is left out, and what's past the first most; noun: what they are, to say so,
-    and most counts those of the whole answer. whole: one that isn't, or more than most, and none is taken."""
+    """A list of one kind: what isn't one is left out, and what's past the first most, or past all the answer may hold;
+    noun: what they are, to say so, and most counts those of the whole answer (DETAILS: of this list, and the answer has
+    one count for all of them). whole: one that isn't, or more than most, and none is taken."""
     look = kind.look
 
     def read(value, left):
@@ -153,14 +172,30 @@ def rows(kind, most, noun="", whole=False):
         room = left.room(noun, most, len(value)) if noun else most
         if len(value) > room:
             value = value[:room]
-        out = [got for got in (look(v, left) for v in value) if got is not NO]
-        if len(out) < len(value):
-            if whole:
+        out, odd = [], 0
+        for n, v in enumerate(value):
+            if left.chars <= 0:
+                if whole:
+                    return NO
+                if noun:
+                    left.had[noun][0] -= len(value) - n
+                break
+            got = look(v, left)
+            if got is not NO:
+                out.append(got)
+            elif whole:
                 return NO
-            if noun:
-                left.odd[noun] = left.odd.get(noun, 0) + len(value) - len(out)
+            else:
+                odd += 1
+        if odd and noun:
+            left.odd[noun] = left.odd.get(noun, 0) + odd
         return out
     return Kind(read, list)
+
+
+def details(kind, most):
+    """rows of DETAILS."""
+    return rows(kind, most, DETAILS)
 
 
 def keyed(key, kind, most, noun="", whole=False):
@@ -170,7 +205,7 @@ def keyed(key, kind, most, noun="", whole=False):
             return NO
         out = {}
         for k, v in list(value.items())[:most]:
-            got = NO if key.look(k, left) is NO else kind.look(v, left)
+            got = NO if left.chars <= 0 or key.look(k, left) is NO else kind.look(v, left)
             if got is not NO:
                 out[k] = got
             elif whole:
@@ -223,27 +258,38 @@ STOPPED = record({"kind": need(one_of("limit", "login", "network", "update")), "
                   "freedEarly": opt(flag)})
 TESTS = record({"command": text(4000), "ok": flag, "at": maybe(time)})
 REVIEW = record({"editedAt": maybe(time), "tests": maybe(TESTS)})
-CHANGES = record({"count": num, "files": rows(text(4096), 100)})
+CHANGES = record({"count": num, "files": rows(text(4096), 2 * td.CHANGES_LISTED)})
 AGENT = {"id": need(word(300)), "parent": maybe(word(300)), "depth": num, "type": tool, "description": text(1000),
          "background": opt(flag), "status": word(40), "activity": text(1000), "started": maybe(time), "firstStarted": opt(maybe(time)),
-         "updated": maybe(time), "model": opt(model), "task": opt(text(4000)), "steps": opt(rows(text(1000), 50)),
+         "updated": maybe(time), "model": opt(model), "task": opt(text(4000)), "steps": opt(rows(text(1000), 2 * td.AGENT_STEPS)),
          "report": opt(text(8000)), "toolCalls": opt(maybe(num)), "tokens": opt(maybe(num)),
          "running": opt(rows(record({"line": text(1000), "since": maybe(time)}), 100)), "context": opt(maybe(num))}
 WORKFLOW = record({
     "id": need(word(300)), "name": label, "description": text(2000), "state": word(40), "startedAt": maybe(time), "endedAt": maybe(time),
     "updatedAt": maybe(time), "tokens": maybe(num), "done": num, "failed": num, "total": num, "phase": label,
-    "phases": rows(record({"title": label, "detail": text(2000), "state": word(40), "done": num, "failed": num, "running": num,
-                           "total": num}), 100),
-    "agents": rows(record(dict(AGENT, phase=label)), 200), "agentsLeft": num})
+    "phases": details(record({"title": label, "detail": text(2000), "state": word(40), "done": num, "failed": num, "running": num,
+                              "total": num}), 100),
+    "agents": details(record(dict(AGENT, phase=label)), 200), "agentsLeft": num})
 QUESTION = {"question": need(text(4000)), "header": text(4000), "multiSelect": flag,
-            "options": rows(record({"label": need(text(4000)), "description": text(4000)}), 50)}
-# (what a prompt asks is shown whole, or it isn't answered from here: a command too long isn't cut)
+            "options": sure(rows(record({"label": need(text(4000)), "description": text(4000)}), 50, whole=True))}
+# (what a prompt asks is shown whole, or it isn't answered from here: a command too long isn't cut, and a changed line
+# that is says so; what Always Allow lets through too, or there's no such button)
 PERMISSION = record({
-    "tool": tool, "line": need(text(4000)), "key": opt(word(100)), "command": sure(word(1_000_000)), "file": sure(path),
-    "diff": rows(text(20_000), 1000), "args": opt(rows(text(4000), 50)), "always": text(8000),
-    "alwaysLabel": opt(one_of("", *td.ALWAYS_LABELS.values())), "questions": opt(rows(record(QUESTION), 20, whole=True)),
-    "plan": opt(maybe(record({"text": need(text(100_000)), "cut": flag, "file": path, "title": label}))),
+    "tool": tool, "line": need(text(4000)), "key": opt(word(100)), "command": sure(word(1_000_000)), "file": sure(text(4096)),
+    "diff": sure(rows(text(20_000, tell=True), td.DIFF_LINES, whole=True)), "args": sure(opt(rows(text(4000), 50, whole=True))), "always": word(8000),
+    "alwaysLabel": opt(one_of("", *td.ALWAYS_LABELS.values())), "questions": sure(opt(rows(record(QUESTION), 20, whole=True))),
+    "plan": sure(opt(maybe(record({"text": need(text(100_000, tell=True)), "cut": flag, "file": text(4096), "title": label})))),
     "request": opt(maybe(word(300))), "toolUse": opt(maybe(word(300))), "answer": opt(one_of("", "hook", "keys")), "sure": opt(flag)})
+CANT_SHOW = "Something Talpy Den can't show here: answer it in the chat itself"
+
+
+def prompt_look(value, left):
+    """What a chat asks; one that can't be shown is still said, as the chat waits."""
+    got = PERMISSION.look(value, left)
+    return got if got is not NO else dict(PERMISSION.look({"line": CANT_SHOW}, Left()), request=None, answer="") if value else NO
+
+
+PROMPT = maybe(Kind(prompt_look, fields=PERMISSION.fields))
 LIVE = record({
     "state": need(word(40)), "doing": text(1000), "asks": maybe(one_of("permission", "question", "plan", "input")), "at": need(time),
     "turnAt": opt(maybe(time)), "agents": rows(record({"id": need(word(300)), "type": tool, "at": maybe(time), "doing": text(1000)}), 50),
@@ -262,8 +308,8 @@ SESSION = record({
     "state": need(one_of(*CHAT_STATES)), "reason": word(100), "waitingFor": text(1000), "detail": text(4000), "since": maybe(time),
     "startedAt": maybe(time), "context": maybe(num), "contextLeft": maybe(num), "contextNear": flag, "model": model,
     "effort": maybe(word(40)), "costUsd": maybe(num),
-    "agents": maybe(record({"done": num, "failed": num, "running": num, "stopped": num, "total": num, "tree": rows(record(AGENT), 100)})),
-    "workflows": maybe(record({"running": num, "total": num, "runs": rows(WORKFLOW, 50)})),
+    "agents": maybe(record({"done": num, "failed": num, "running": num, "stopped": num, "total": num, "tree": details(record(AGENT), 100)})),
+    "workflows": maybe(record({"running": num, "total": num, "runs": details(WORKFLOW, 50)})),
     "shared": maybe(record({"profiles": rows(label, 100), "openIn": maybe(label), "stoppedCopies": opt(rows(label, 100)),
                             "continues": opt(word(300)), "forkOf": opt(word(300)), "forkOn": opt(label), "movedHere": opt(flag)})),
     "tmux": flag, "turnOver": flag, "bgStop": flag, "remoteControl": chat_page,
@@ -271,7 +317,7 @@ SESSION = record({
     "attached": maybe(record({"in": need(one_of("terminal", "tmux", "vscode")), "app": text(100)})), "peek": maybe(PEEK),
     "changes": maybe(CHANGES),
     "tasks": maybe(record({"done": num, "total": num, "current": text(1000),
-                           "items": rows(record({"subject": text(1000), "status": word(40)}), 200)})),
+                           "items": details(record({"subject": text(1000), "status": word(40)}), 2 * td.TASKS_LISTED)})),
     "stats": maybe(record({"prompts": num, "toolCalls": num, "tools": rows(several(tool, num), 50), "workedMs": num,
                            "tokens": record({k: num for k in ("input", "output", "cacheRead", "cacheWrite", "total")}),
                            "startedAt": maybe(time), "lastAt": maybe(time)})),
@@ -280,7 +326,7 @@ SESSION = record({
     "overlaps": maybe(rows(record({"key": need(row_key), "name": label, "sessionId": ident, "chatId": opt(ident), "profileDir": folder,
                                    "count": num, "files": rows(text(4096), 50)}), 100)),
     "stopped": maybe(STOPPED), "reply": opt(one_of("background", "tmux", "vscode", "terminal")), "review": maybe(REVIEW),
-    "permission": maybe(PERMISSION), "live": maybe(LIVE), "workingOn": text(1000), "starred": opt(flag), "jobId": maybe(ident),
+    "permission": PROMPT, "live": maybe(LIVE), "workingOn": text(1000), "starred": opt(flag), "jobId": maybe(ident),
     "jobSessionId": maybe(ident), "openCommand": opt(command), "stopCommand": opt(command), "terminalCommand": opt(command),
     "vscodeTerminal": opt(maybe(num)), "rev": opt(word(100)), "apart": opt(rows(label, 100)), "alsoOn": opt(rows(label, 100)),
     "movedAt": opt(maybe(time)), "movedFrom": opt(maybe(record({"id": need(chat_id), "at": maybe(time)}))),
@@ -361,7 +407,7 @@ ITEM = {
             "command": opt(record({"shell": opt(flag), "output": opt(text(ITEM_TEXT)), "error": opt(flag)}))},
     "claude": {"text": sure(text(ITEM_TEXT)), "thinking": opt(flag), "report": opt(flag)},
     "tool": {"name": tool, "line": text(4000), "status": one_of("open", "ok", "error"), "input": text(8000), "output": text(8000),
-             "summary": text(1000), "diff": rows(text(4000), 1000), "asked": opt(ASKED)},
+             "summary": text(1000), "diff": details(text(4000), 100), "asked": opt(ASKED)},
     "note": {"text": need(text(1000)), "error": opt(flag)},
     "made": {"text": text(4096), "of": need(word(300)), "made": need(MADE)}}
 ITEMS = {kind: record({"kind": need(one_of(kind)), "key": need(word(300)), "at": maybe(time), **fields}) for kind, fields in ITEM.items()}
@@ -372,24 +418,29 @@ def item_look(value, left):
     return kind.look(value, left) if kind else NO
 
 
-def items(most):
+def items(most, files=1500):
     """The items of a conversation: at most most of its messages and steps, the newest, with the files under them (made.py:
-    NAMED_MAX a reply)."""
+    NAMED_MAX a reply; at most files)."""
     def read(value, left):
         if not isinstance(value, list):
             return NO
-        at = len(value)
-        plain = made = 0
-        while at and plain < most and made < 2 * most:   # (from the newest)
+        out, at, plain, odd = [], len(value), 0, 0
+        while at and plain < most and left.chars > 0:   # (from the newest)
             at -= 1
-            of = value[at].get("kind") if isinstance(value[at], dict) else ""
-            made, plain = (made + 1, plain) if of == "made" else (made, plain + 1)
+            if not isinstance(value[at], dict) or value[at].get("kind") != "made":
+                plain += 1
+            elif not left.room("files", files, 1):
+                continue
+            got = item_look(value[at], left)
+            if got is NO:
+                odd += 1
+            else:
+                out.append(got)
         if at:
             left.had[STEPS] = [len(value) - at, len(value)]
-        out = [got for got in (item_look(v, left) for v in value[at:]) if got is not NO]
-        if len(out) < len(value) - at:
-            left.odd[STEPS] = len(value) - at - len(out)
-        return out
+        if odd:
+            left.odd[STEPS] = odd
+        return out[::-1]
     return Kind(read, list)
 
 
@@ -400,11 +451,11 @@ CONVERSATION = {
     "reached": one_of("here", "far", "gone", "failed"), "reachError": text(400),
     "context": maybe(record({"used": need(num), "window": need(num), "compactAt": need(num), "left": need(num), "near": flag})),
     "turn": maybe(record({"startedAt": need(time), "steps": num})),
-    "shells": rows(record({"id": need(word(300)), "command": text(40_000), "description": text(1000), "started": need(time)}), 100),
+    "shells": rows(record({"id": need(word(300)), "command": text(20_100), "description": text(1000), "started": need(time)}), 50, "background commands"),
     "ended": maybe(one_of("asked", "finished", "limit", "interrupted", "failed", "stopped")), "over": flag, "predicted": maybe(text(1000)),
     "asks": maybe(record({"kind": need(one_of("options", "either", "yesno")), "choices": need(rows(record({
         "label": need(text(1000)), "send": need(text(1000)), "recommended": flag}), 20))})),
-    "recap": maybe(RESET), "permission": maybe(PERMISSION),
+    "recap": maybe(RESET), "permission": PROMPT,
     "away": maybe(record({"from": need(one_of("seen", "you")), "since": need(time), "key": word(300), "stepKey": word(300), "steps": num,
                           "replies": num, "files": rows(text(4096), 100), "fileCount": num, "partial": flag, "asks": one_of("", "question"),
                           "test": maybe(record({"command": text(4000), "ok": flag}))}))}
@@ -419,7 +470,7 @@ SENT = {"how": word(40), "id": maybe(ident), "chat": chat_id, "chatId": ident, "
         "link": word(200_000), "paste": flag, "copied": flag, "text": text(200_000), "tell": flag, "branched": flag, "runsOn": flag, "turnRuns": flag,
         "refused": flag, "untrusted": flag, "started": word(300), "trustAsk": record({"folder": need(word(4096)), "short": need(text(4096))})}
 DIFF_FILE = record({
-    "label": need(text(4096)), "path": need(word(4096)), "added": maybe(num), "removed": maybe(num), "diff": rows(text(70_000), 1000),
+    "label": need(text(4096)), "path": need(word(4096)), "added": maybe(num), "removed": maybe(num), "diff": rows(text(70_000, tell=True), 1000),
     "created": flag, "deleted": flag, "binary": flag, "unknown": flag, "now": opt(rows(text(70_000), 1000))})
 COMMANDS = {"run": word(40), "why": opt(text(400)), "of": opt(word(200)), "runArgs": opt(word(40))}
 PANE = {
@@ -434,7 +485,7 @@ PANE = {
     # (the commit message it suggests: its lines stay)
     "--review": {"message": text(8000), "chatId": ident, "profileDir": folder, "name": label, "cwd": path, "compared": rows(word(4096), 10_000),
                  "editedAt": maybe(time), "reviewedAt": maybe(time), "repos": rows(word(4096), 1000), "tests": maybe(TESTS),
-                 "files": need(rows(DIFF_FILE, 1000, "files", whole=True)), "missing": flag},
+                 "files": need(rows(DIFF_FILE, 1000, "files")), "unshown": count, "missing": flag},
     "--compare": {"comparison": need(record({"title": text(1000), "folder": path, "items": need(rows(record({
         "label": need(text(4096)), "path": need(word(4096)), "original": need(word(4096)), "created": flag, "deleted": flag}), 1000, whole=True))}))},
     "--made": {"type": need(one_of("picture", "plan", "page", "video", "file")), "mime": word(100, r"[a-z]+/[a-z0-9.+-]+"), "data": word(16 << 20),
@@ -558,12 +609,17 @@ EVERY = {"sharing.py": SHARING_DONE, "accounts.py": ACCOUNTS}   # (of any action
 ITS_OWN = ("cleanup.py",)   # (the cleanup of old chats takes its answers field by field itself, and oldChats.ts what it shows of them)
 
 
+# (how much a whole answer may hold: characters, and details)
+MOST = {"--status": (6_000_000, 4000), "--review": (12_000_000, 10**9),
+        **dict.fromkeys(("--conversation", "--conversation --slice", "--conversation --agent"), (4_000_000, 20_000))}
+
+
 def taken(script, action, answer, name):
     """What's taken of the answer a machine gave to script's action (as ANSWERS has it): ({field: value}, what was left
     out, in words with its name, or ""); (None, "") when it has nothing that can be used. "ok" and its reasons ("message",
     "error") aren't its list's: remote.py says how those are taken."""
     kinds = ANSWERS[script].get(action, EVERY.get(script, {}))
-    out, left, ok = {}, Left(), bool(answer.get("ok"))
+    out, left, ok = {}, Left(*MOST.get(action, ())), bool(answer.get("ok"))
     for field, kind in kinds.items():
         got = kind.look(answer[field], left) if field in answer else NO
         if got is not NO:

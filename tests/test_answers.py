@@ -116,7 +116,7 @@ class HonestTests(FakeSSH):
                 "Group": "agent earlierAgents agentName agentIcon capabilities noHistory cantDelete host limitsHidden limitsFrom limitsLogin accountLimits note",
                 "Status": "ok leftOut queue keep marks agentStars agentHidden reviewed reviewedSince canDefault agentsOnly",
                 "LiveView": "sessionId pid event", "Conversation": "ok message past bookmarks bookmarksV sides sidesV agent agentName agentIcon capabilities configOptions "
-                "compact permissions closed reopen", "Away": "last", "ReviewAnswer": "ok", "ContainerInfo": "host", "ContextLeft": "cost"}
+                "compact permissions closed reopen", "Away": "last", "ReviewAnswer": "ok leftOut", "ContainerInfo": "host", "ContextLeft": "cost"}
         c, item = answers.CONVERSATION, set().union(*(k.fields for k in answers.ITEMS.values()))
         lists = {"Session": answers.SESSION, "Group": answers.GROUP, "Status": answers.STATUS, "Peek": answers.PEEK, "LiveView": answers.LIVE, "Stop": answers.STOPPED,
                  "Review": answers.REVIEW, "PermissionAsk": answers.PERMISSION, "Question": answers.QUESTION, "PlanItem": answers.PLAN, "Memory": answers.MEMORY,
@@ -176,6 +176,33 @@ class StatusTests(FakeSSH):
             with says({"ok": True, "groups": groups}):
                 self.assertEqual(remote.status("lab", tokens=False)["error"], "lab sent an answer Talpy Den can't read.")
 
+    def test_what_a_whole_answer_holds_has_a_cap_as_the_lists_own_multiply(self):
+        # (300 chats of 100 agents each: every list within its own cap, and the window over half a minute at each change)
+        tree = [{"id": "a%d" % n, "status": "running", "description": "Look"} for n in range(100)]
+        tasks = {"done": 0, "total": 9, "items": [{"subject": "one", "status": "pending"}] * 10}
+        out = self.told(self.account([self.chat(key=str(n), agents={"running": 100, "tree": tree}, tasks=tasks) for n in range(300)]))["result"]
+        (group,) = out["groups"]
+        self.assertEqual((len(group["sessions"]), sum(len(s["agents"]["tree"]) + len(s["tasks"]["items"]) for s in group["sessions"]), out["leftOut"]),
+                         (300, 4000, "lab: only 4,000 of 33,000 details are shown."))
+        self.assertEqual({s["agents"]["running"] for s in group["sessions"]}, {100})
+        out = self.told(self.account([self.chat(key=str(n), agents={"tree": [dict(a, report="x" * 8000) for a in tree[:10]]}) for n in range(300)]))["result"]
+        self.assertLess(len(json.dumps(out)), 6_300_000)
+        self.assertRegex(out["leftOut"], r"^lab: only \d\d of 300 chats and \d\d\d of \d\d\d details are shown\.$")
+
+    def test_a_prompt_is_never_dropped_without_a_word(self):
+        asks = lambda **p: self.told(self.account([self.chat(state="waiting", permission={"line": "Write -rf.txt", "request": "r1", "answer": "hook", **p})]))  # noqa: E731
+        row = lambda **p: asks(**p)["result"]["groups"][0]["sessions"][0]["permission"]  # noqa: E731
+        self.assertEqual({k: v for k, v in row(file="-rf.txt", diff=["+" + "x" * 20_010], plan={"text": "x", "file": "-plan.md"}).items() if k in ("file", "diff", "request")},
+                         {"file": "-rf.txt", "diff": ["+" + "x" * 19_999 + "… (11 more characters)"], "request": "r1"})
+        # (what can't be shown whole isn't answered from here)
+        option = {"label": "Yes"}
+        for odd in ({"command": "x" * 1_000_001}, {"file": 7}, {"line": None}, {"diff": ["+x"] * (td.DIFF_LINES + 1)}, {"diff": ["+x", 7]}, {"args": ["a"] * 51},
+                    {"questions": [{"question": "Which?", "options": [option] * 51}]}, {"questions": [{"question": "Which?"}, 5]}, {"plan": {"text": 5}}):
+            self.assertEqual({k: v for k, v in row(**odd).items() if v}, {"line": answers.CANT_SHOW}, str(odd)[:60])
+        self.assertEqual(row(always="x" * 8001).get("always", ""), "")
+        with says({"ok": True, "items": [], "permission": {"line": "Run", "command": 5, "request": "r1"}}):
+            self.assertEqual(ran(pane, "--conversation", CHAT, "--host", "lab")["permission"]["line"], answers.CANT_SHOW)
+
     def test_what_goes_on_as_a_word_of_command_lines_is_a_name_or_left_out(self):
         # (and into paths and patterns: "--screenshot" was taken for that flag, a chat "*" was this computer's newest)
         odd = [{k: v} for k, words in (("sessionId", ("*", "a?c", "--screenshot", "a/../b")), ("chatId", ("[a-f]", "--pick-files")),
@@ -227,6 +254,19 @@ class ConversationTests(FakeSSH):
                          (2499, "k17502", "k19999", answers.ITEM_TEXT, True))
         self.assertEqual({k: got["items"][0][k] for k in ("kind", "text")}, {"kind": "note", "text": "lab: 2 messages and steps are left out, as Talpy Den can't "
                                                                              "read them. Only 2,500 of 20,002 messages and steps are shown."})
+
+    def test_a_whole_conversation_has_a_cap_the_newest_are_shown(self):
+        reply = lambda n: {"kind": "claude", "key": "k%d" % n, "text": "x" * 40_000, "at": NOW}  # noqa: E731
+        got = self.read([reply(n) for n in range(350)])
+        shown = got["items"][1:]
+        self.assertEqual((shown[-1]["key"], shown[0]["key"], got["more"]), ("k349", "k%d" % (350 - len(shown)), True))
+        self.assertLess(len(json.dumps(got)), 4_100_000)
+        self.assertEqual(got["items"][0]["text"], "lab: only %d of 350 messages and steps are shown." % len(shown))
+        made = [{"kind": "made", "key": "m%d" % n, "text": "a.png", "of": "k1", "made": {"type": "picture", "path": "/srv/a%d.png" % n}} for n in range(5000)]
+        got = self.read([reply(1), *made])
+        self.assertEqual((sum(i["kind"] == "made" for i in got["items"]), got["items"][1]["key"], got["items"][0]["text"]),
+                         (1500, "k1", "lab: only 1,500 of 5,000 files are shown."))
+
 
 
 class OthersTests(FakeSSH):
@@ -314,6 +354,17 @@ class OthersTests(FakeSSH):
         self.assertEqual(work["handOver"], "What your other accounts share from it moves to them first: CLAUDE.md\\n, %s and 490 more to side (third keeps "
                                            "sharing them there)." % ", ".join("i%d" % n for n in range(10)))
         self.assertNotIn("handOvers", work)
+
+    def test_a_review_of_many_files_shows_the_first_and_says_so(self):
+        file = lambda n: {"label": "m%d" % n, "path": "/srv/x/m%d" % n, "added": 1, "removed": 0, "diff": ["+x" * 30_000 if n == 1 else "+x" * 50_000]}  # noqa: E731
+        with says({"ok": True, "message": "x", "files": [dict(file(n), diff=["+x"]) for n in range(1200)] + [7], "unshown": 34}):
+            got = ran(pane, "--review", CHAT, "--host", "lab")
+        self.assertEqual((len(got["files"]), got["unshown"], got["leftOut"]), (1000, 34, "lab: only 1,000 of 1,201 files are shown."))
+        with says({"ok": True, "message": "x", "files": [file(n) for n in range(1000)]}):
+            got = ran(pane, "--review", CHAT, "--host", "lab")
+        self.assertLess(sum(len(f["diff"][0]) for f in got["files"]), 12_100_000)
+        self.assertEqual(got["leftOut"], "lab: only %d of 1,000 files are shown." % len(got["files"]))
+        self.assertTrue(got["files"][5]["diff"][0].endswith("… (30,000 more characters)"))
 
     def test_a_reviews_commit_message_keeps_its_lines(self):
         with says({"ok": True, "message": "Change x\n\nIt is 2 now", "files": []}):
