@@ -489,6 +489,7 @@ ACCOUNTS = {
     "accounts": rows(record({
         "key": need(profile), "label": label, "folder": text(4096), "account": maybe(label), "email": maybe(label), "plan": maybe(text(100)),
         "method": maybe(text(100)), "chats": num, "commandName": maybe(text(300)), "notRemovable": text(1000), "handOver": text(1000),
+        "handOvers": opt(rows(record({"to": need(label), "items": need(rows(text(4096), 1000)), "others": need(rows(label, 100))}), 200)),
         **{k: flag for k in ("checked", "command", "default", "hidden", "loggedIn", "main", "quick", "vscode")}}), 200, "accounts"),
     "canCheck": flag, "canDefault": flag, "linked": flag, "version": text(100), "vscodeInstalled": flag, "key": profile, "command": command,
     "configDir": maybe(word(4096))}
@@ -544,11 +545,11 @@ WEEK = {
         "generatedAt": num, "now": time, "projects": need(rows(WEEK_PROJECT, 5000, "projects")), "hidden": num, "hiddenPaths": rows(word(4096), 5000),
         "folders": keyed(word(4096), record({"name": text(4096), "path": need(word(4096)), "short": text(4096), "gone": flag}), 200)},
     "--permissions": {
-        "generatedAt": num, "from": DAY, "to": DAY, "copilot": COPILOT,
+        "generatedAt": num, "from": DAY, "to": DAY, "home": path, "copilot": COPILOT,
         "prompts": maybe(record({"answered": num, "refused": num, "waitMs": num, "byTool": rows(several(tool, num), 1000),
                                  "rules": rows(OFFERED, 1000, "rules")})),
         "granted": rows(GRANTED, 10_000, "rules")},
-    "--agent": {"running": maybe(flag), "outside": flag, "copilot": COPILOT}}
+    "--agent": {"running": maybe(flag), "outside": flag, "home": path, "copilot": COPILOT}}
 AGENT_LIMITS = {"--agent": {"login": label, "limits": LIMITS, "why": word(40)}}
 
 ANSWERS = {"talpy_den.py": TALPY_DEN, "pane.py": PANE, "sharing.py": SHARING, "accounts.py": {}, "week.py": WEEK, "agentlimits.py": AGENT_LIMITS,

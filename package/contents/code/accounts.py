@@ -367,15 +367,20 @@ def hand_over_plan(profile, profiles, preferred=None):
     return plan, ""
 
 
-def hand_over_text(plan, done=False):
-    """The hand-over in a sentence (done: what moved, in words), or ""."""
+def hand_overs(plan):
+    """hand_over_plan's plan as facts, by who gets it: [{"to", "items", "others"}] (labels and names)."""
     receivers = {}
     for e in plan:
-        items, others = receivers.setdefault(e["to"].label, ([], []))
-        items.append(e["item"])
-        others.extend(o for o in e["others"] if o not in others)
+        to = receivers.setdefault(e["to"].label, {"to": e["to"].label, "items": [], "others": []})
+        to["items"].append(e["item"])
+        to["others"].extend(o for o in e["others"] if o not in to["others"])
+    return list(receivers.values())
+
+
+def hand_over_text(receivers, done=False):
+    """hand_overs in a sentence (done: what moved, in words), or ""."""
     parts = []
-    for label, (items, others) in receivers.items():
+    for label, items, others in ((r["to"], r["items"], r["others"]) for r in receivers):
         many = len(items) > 1
         parts.append(f"{and_list(items)}{' moved' if done else ''} to {label}"
                      + (f" ({and_list(others)} {'keep' if len(others) > 1 else 'keeps'} sharing "
@@ -537,6 +542,7 @@ def list_accounts(home, extra, check=False):
         chats = running_chats(p, profiles)
         name = command_name(p, home)
         status = statuses.get(p.key)
+        moves = hand_overs(hand_over_plan(p, profiles, chosen)[0])
         accounts.append({
             "key": p.key,
             "label": p.label,
@@ -561,7 +567,8 @@ def list_accounts(home, extra, check=False):
             "command": bool(name) and ours(bin_dir(home) / name),
             "notRemovable": not_removable(p, profiles, home, vscode_on, chats),
             # what its Remove moves to the other accounts first, in a sentence ("": nothing)
-            "handOver": hand_over_text(hand_over_plan(p, profiles, chosen)[0]),
+            "handOver": hand_over_text(moves),
+            **({"handOvers": moves} if REMOTE else {}),   # (the computer asking says it itself: remote.accounts)
         })
     switchable = vscode_state(home, profiles)[0]
     return True, "", {"accounts": accounts, "canCheck": found is not None, "linked": default_link(home),
@@ -832,14 +839,14 @@ def remove_account(home, extra, key):
     except OSError as exc:
         why = why or f"Talpy Den's note of its cleanupPeriodDays can't be written ({exc.strerror or exc})"
     if why:
-        return False, f"{profile.label} isn't removed: {why}" + (f" ({hand_over_text(handed, True)})" if handed else "")
+        return False, f"{profile.label} isn't removed: {why}" + (f" ({hand_over_text(hand_overs(handed), True)})" if handed else "")
     claude = claude_path(home)
     credentials = profile.path / ".credentials.json"
     notes = []
     if claude is not None:
         why = stop_service(profile, home, claude)
         if why:
-            return False, f"{profile.label} isn't removed: {why}" + (f" ({hand_over_text(handed, True)})" if handed else "")
+            return False, f"{profile.label} isn't removed: {why}" + (f" ({hand_over_text(hand_overs(handed), True)})" if handed else "")
         if profile.account_id is not None or profile.api_key or os.path.lexists(str(credentials)):
             code, said = run_claude(profile, home, claude, ["auth", "logout"])
             if code != 0:
@@ -864,7 +871,7 @@ def remove_account(home, extra, key):
         f"but the API key it's signed in with is still in it ({', '.join(key_left)}), and still valid until you delete it in the Claude Console"
         if key_left else "without its login")
     if handed:
-        notes.insert(0, hand_over_text(handed, True))
+        notes.insert(0, hand_over_text(hand_overs(handed), True))
     return True, message + ("; " + "; ".join(notes) if notes else "")
 
 

@@ -422,6 +422,7 @@ class HostTests(FakeSSH):
         self.assertNotIn("copilot", week.host_permissions("lab"))
         there = week.host_permissions("lab", True)["copilot"]
         self.assertEqual((there["where"], len(there["rules"])), ("~/.copilot/permissions-config.json", 16))
+        self.assertEqual(there, week.copilot_permissions(self.fake_home))   # (its titles and questions, made here, as it has them itself)
         rid = next(r["id"] for r in there["rules"] if r["title"] == "Read files")
 
         def run(*args):

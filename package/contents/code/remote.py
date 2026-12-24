@@ -2308,6 +2308,12 @@ def shown_words(value):
     return td.show_controls(value if len(value) <= 200 else value[:199] + "…") if isinstance(value, str) else value
 
 
+def few(names, most=12):
+    """shown_words of names, the first of many, then how many more."""
+    names = shown_words(names)
+    return names if len(names) <= most else names[:most - 1] + [f"{len(names) - most + 1} more"]
+
+
 def delete(host, kind, item, profile=None, describe=False):
     """Delete a chat, a plan or a memory of host (kind chat, plan, memory)
     to the host's Trash, or (describe) say what would go (sharing.delete
@@ -2651,6 +2657,12 @@ def accounts(host, args):
     printing = "--print-command" in args
     args = [a for a in args if a != "--print-command"]
     answer = host_answer(host, args, "accounts.py", named="both")
+    for a in answer.get("accounts") or []:   # (what Remove… and the others ask is said here, of the host's facts)
+        import accounts as accounts_here
+        a.update({k: shown_words(a[k]) for k in ("label", "folder", "account", "email", "plan", "commandName") if k in a})
+        a["notRemovable"] = td.show_controls(a.get("notRemovable") or "")
+        a["handOver"] = accounts_here.hand_over_text([{"to": shown_words(m["to"]), "items": few(m["items"]), "others": few(m["others"])}
+                                                      for m in (a.pop("handOvers", None) or [])[:12] if m["items"]])
     if args[0] == "--hide" and len(args) > 1 and answer["ok"]:  # (its chats that keep going are kept here: unkept)
         words = td.stop_keeping_account(td.cache_dir(Path.home()), lambda key: key == args[1], host)
         if words:

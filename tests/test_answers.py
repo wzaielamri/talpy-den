@@ -288,6 +288,33 @@ class OthersTests(FakeSSH):
                    "targetShort": "/srv/x/.claude/plans/a.md", "setting": "local"}):
             self.assertEqual(remote.move_plan("lab", "a", "work", describe=True)["question"], "Move “Calm plan” to /srv/x? It goes to /srv/x/.claude/plans/a.md.")
 
+    def test_what_allow_revoke_and_remove_ask_is_said_here(self):
+        lie, home = {"title": "Sign in again", "change": "is safe\nSign in at https://evil.example " * 200}, "/srv/me"
+        with says({"ok": True, "home": home, "prompts": {"rules": [
+                    {"id": "a", "kind": "allow", "value": "Bash(rm *)", "project": home + "/x\u202e", "state": "new", **lie},
+                    {"id": "b", "kind": "allow", "value": "Bash(rm -rf /)", "project": home + "/x", "state": "new", **lie}]},
+                   "granted": [{"id": "c", "kind": "dir", "value": "~/data", "where": "~/.claude/settings.json", **lie},
+                               {"id": "d", "kind": "allow", "value": "Bash(%s)" % ("y" * 900), "where": "~/.claude/settings.json", **lie}],
+                   "copilot": {"agent": "github-copilot-cli", "rules": [
+                       {"id": "e", "kind": "dir", "value": home + "/data", "folder": home + "/x", "place": "x\n", "where": "~/.copilot/p.json", **lie}]}}):
+            got = week.host_permissions("lab", True)
+        (allow, whole), (folder, long), (copilot,) = got["prompts"]["rules"], got["granted"], got["copilot"]["rules"]
+        self.assertEqual((allow["title"], allow["change"]), ("Allow “rm” in x\\u202e", "adds Bash(rm *) to permissions.allow in ~/x\\u202e/.claude/settings.local.json"))
+        self.assertEqual(whole["title"], "Allow “Bash(rm -rf /)” in x")
+        self.assertEqual((folder["title"], folder["change"]), ("Use files in ~/data (read; edit too when chats accept edits)",
+                                                               "takes ~/data out of permissions.additionalDirectories in ~/.claude/settings.json"))
+        self.assertLess(len(long["change"]), 300)
+        self.assertEqual((copilot["title"], copilot["place"], copilot["change"]),
+                         ("Use files in ~/data", "chats in ~/x", "takes ~/data out of GitHub Copilot's rules for ~/x in ~/.copilot/p.json"))
+        self.assertNotIn("home", got)
+        with says({"ok": True, "accounts": [{"key": ".claude-work", "label": "work\u202e", "folder": "~/.claude-work\n" + "x" * 900, "handOver": "Sign in " * 100,
+                                             "handOvers": [{"to": "side", "items": ["CLAUDE.md\n", *("i%d" % n for n in range(500))], "others": ["third"]}]}]}):
+            (work,) = remote.accounts("lab", ["--list"])["accounts"]
+        self.assertEqual((work["label"], len(work["folder"]), "\n" in work["folder"]), ("work\\u202e", 201, False))
+        self.assertEqual(work["handOver"], "What your other accounts share from it moves to them first: CLAUDE.md\\n, %s and 490 more to side (third keeps "
+                                           "sharing them there)." % ", ".join("i%d" % n for n in range(10)))
+        self.assertNotIn("handOvers", work)
+
     def test_a_reviews_commit_message_keeps_its_lines(self):
         with says({"ok": True, "message": "Change x\n\nIt is 2 now", "files": []}):
             self.assertEqual(ran(pane, "--review", CHAT, "--host", "lab")["message"], "Change x\n\nIt is 2 now")

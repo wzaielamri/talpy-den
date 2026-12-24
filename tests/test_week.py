@@ -2560,6 +2560,9 @@ class HostTests(FakeSSH):
         source = week.host_permissions("lab")
         self.assertTrue(source["ok"], source)
         self.assertEqual(sorted((g["kind"], g["value"]) for g in source["granted"]), [("allow", "Bash(make *)"), ("trust", str(proj))])
+        # (what each asks: said here, as that machine says it of itself)
+        there = {g["id"]: (g["title"], g["change"]) for g in week.granted_rules(self.fake_home, [str(proj)], td.discover_profiles(self.fake_home))}
+        self.assertEqual({g["id"]: (g["title"], g["change"]) for g in source["granted"]}, there)
         import io
         from contextlib import redirect_stdout
         rid = next(g["id"] for g in source["granted"] if g["kind"] == "allow")

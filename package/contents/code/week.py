@@ -2721,7 +2721,7 @@ def rule_for(tool, what, reason, folder, home):
 def tilde(path, home):
     """path from your home folder on, whole (where a rule goes must be clear)."""
     p, h = str(path), str(home).rstrip("/")
-    return "~" + p[len(h):] if p == h or p.startswith(h + "/") else p
+    return "~" + p[len(h):] if h and (p == h or p.startswith(h + "/")) else p
 
 
 def rule_id(kind, value, project):
@@ -2766,9 +2766,11 @@ def rule_title(kind, value, project, home):
         return "Let chats in %s use %s (read; edit too when they accept edits)" % (where, tilde(value, home))
     if kind == "edits":
         return "Let chats in %s edit their files without asking" % where
-    if value.startswith("Bash("):
+    if value.startswith("Bash(") and value.endswith(" *)"):
         return "Allow “%s” in %s" % (value[5:-3], where)
-    return "Allow pages from %s in %s" % (value[len("WebFetch(domain:"):-1], where)
+    if value.startswith("WebFetch(domain:") and value.endswith(")"):
+        return "Allow pages from %s in %s" % (value[len("WebFetch(domain:"):-1], where)
+    return "Allow “%s” in %s" % (value, where)
 
 
 def rule_change(kind, value, project, home, path=None):
@@ -3010,6 +3012,7 @@ FLAGS = {  # settings that let more go without asking (true): their key path and
     "remoteTools.allowUnattendedServing": "Remote tools run while nobody watches",
     "sandbox.autoAllowBashIfSandboxed": "Commands run without asking inside the sandbox",
 }
+BYPASS_ACCEPTED = "bypassPermissionsModeAccepted"   # (.claude.json's)
 MANAGED_DIR = Path("/etc/claude-code")
 
 
@@ -3047,13 +3050,19 @@ def flag_on(data, key):
     return data is True
 
 
+def dir_shown(value, home):
+    """A folder as settings have it (it may start with ~), from the home folder on."""
+    h = str(home).rstrip("/")
+    return tilde(h + value[1:] if h and (value == "~" or value.startswith("~/")) else value, h)
+
+
 def granted_title(kind, value, home):
     if kind == "mode":
-        return GRANTING_MODES[value]
+        return GRANTING_MODES.get(value, value)
     if kind == "flag":
-        return FLAGS.get(value) or "You accepted bypass permissions mode's warning"
+        return "You accepted bypass permissions mode's warning" if value == BYPASS_ACCEPTED else FLAGS.get(value, value)
     if kind == "dir":
-        return "Use files in %s (read; edit too when chats accept edits)" % tilde(os.path.expanduser(value), home)
+        return "Use files in %s (read; edit too when chats accept edits)" % dir_shown(value, home)
     if kind == "trust":
         return "Trusted folder: %s" % tilde(value, home)
     if kind == "mcp":
@@ -3064,6 +3073,21 @@ def granted_title(kind, value, home):
     if m and m.group(1) == "WebFetch" and m.group(2).startswith("domain:"):
         return "Open pages from %s" % m.group(2)[len("domain:"):]
     return value
+
+
+def granted_change(kind, value, folder, where, home):
+    """What revoking it does, in words (folder: the one .claude.json keeps it for; where: its file, from ~)."""
+    if kind == "mode":
+        return "takes permissions.defaultMode (%s) out of %s" % (value, where)
+    if kind == "dir":
+        return "takes %s out of permissions.additionalDirectories in %s" % (dir_shown(value, home), where)
+    if kind == "trust":
+        return "marks %s untrusted in %s: Claude asks again before it works there" % (tilde(folder, home), where)
+    if kind == "flag":
+        return "sets %s%s to false in %s%s" % ("that folder's " if folder else "", value, where, " (its warning shows again)" if value == BYPASS_ACCEPTED else "")
+    if kind == "mcp":
+        return "takes %s out of %senabledMcpjsonServers in %s" % (value, "that folder's " if folder else "", where)
+    return "takes %s out of %s in %s" % (value, "that folder's allowedTools" if folder else "permissions.allow", where)
 
 
 def granted_rules(home, folders, profiles, added=()):
@@ -3082,13 +3106,13 @@ def granted_rules(home, folders, profiles, added=()):
     def owners(of):   # (the accounts of these profiles, by the names the Chats tab has them under)
         return sorted({names_of[ids[p.key]] for p in of})
 
-    def add(real, kind, value, place, shared, change, folder="", account=()):
+    def add(real, kind, value, place, shared, folder="", account=()):
         where = tilde(real, home)
         out.append({"id": td.short_id("%s\0%s\0%s\0%s" % (real, folder, kind, value)), "kind": kind, "value": value,
                     "folder": folder, "title": granted_title(kind, value, home), "place": place, "file": real,
                     "where": where, "shared": shared, "managed": real.startswith(str(MANAGED_DIR) + "/"),
                     "added": added_note(added, real, kind, value) is not None,
-                    "change": change % where, "account": list(account)})
+                    "change": granted_change(kind, value, folder, where, home), "account": list(account)})
 
     def take(path, place, shared, account=()):
         real = os.path.realpath(str(path))
@@ -3100,21 +3124,19 @@ def granted_rules(home, folders, profiles, added=()):
             return
         perms = data.get("permissions") if isinstance(data.get("permissions"), dict) else {}
         if perms.get("defaultMode") in GRANTING_MODES:
-            add(real, "mode", perms["defaultMode"], place, shared,
-                "takes permissions.defaultMode (%s) out of %%s" % perms["defaultMode"], account=account)
+            add(real, "mode", perms["defaultMode"], place, shared, account=account)
         for d in perms.get("additionalDirectories") or [] if isinstance(perms.get("additionalDirectories"), list) else []:
             if isinstance(d, str) and d.strip():
-                add(real, "dir", d, place, shared, "takes %s out of permissions.additionalDirectories in %%s"
-                    % tilde(os.path.expanduser(d), home).replace("%", "%%"), account=account)
+                add(real, "dir", d, place, shared, account=account)
         for r in perms.get("allow") or [] if isinstance(perms.get("allow"), list) else []:
             if isinstance(r, str) and r.strip():
-                add(real, "allow", r, place, shared, "takes %s out of permissions.allow in %%s" % r.replace("%", "%%"), account=account)
+                add(real, "allow", r, place, shared, account=account)
         for key in FLAGS:
             if flag_on(data, key):
-                add(real, "flag", key, place, shared, "sets %s to false in %%s" % key, account=account)
+                add(real, "flag", key, place, shared, account=account)
         for name in data.get("enabledMcpjsonServers") or [] if isinstance(data.get("enabledMcpjsonServers"), list) else []:
             if isinstance(name, str) and name.strip():
-                add(real, "mcp", name, place, shared, "takes %s out of enabledMcpjsonServers in %%s" % name.replace("%", "%%"), account=account)
+                add(real, "mcp", name, place, shared, account=account)
 
     accounts = {}
     for p in profiles:
@@ -3145,9 +3167,8 @@ def granted_rules(home, folders, profiles, added=()):
         data = td.read_json(real)
         if not isinstance(data, dict):
             continue
-        if data.get("bypassPermissionsModeAccepted") is True:
-            add(real, "flag", "bypassPermissionsModeAccepted", "every chat of %s" % names, False,
-                "sets bypassPermissionsModeAccepted to false in %s (its warning shows again)", account=of)
+        if data.get(BYPASS_ACCEPTED) is True:
+            add(real, "flag", BYPASS_ACCEPTED, "every chat of %s" % names, False, account=of)
         projects = data.get("projects") if isinstance(data.get("projects"), dict) else {}
         for folder in sorted(projects):
             proj = projects[folder]
@@ -3155,20 +3176,15 @@ def granted_rules(home, folders, profiles, added=()):
                 continue  # (a folder gone: nothing to trust any more)
             place = "chats started in %s, for %s" % (project_name(folder, home), names)
             if proj.get("hasTrustDialogAccepted") is True:
-                add(real, "trust", folder, "for %s" % names, False,
-                    "marks %s untrusted in %%s: Claude asks again before it works there" % tilde(folder, home).replace("%", "%%"),
-                    folder, of)
+                add(real, "trust", folder, "for %s" % names, False, folder, of)
             for tool in proj.get("allowedTools") or [] if isinstance(proj.get("allowedTools"), list) else []:
                 if isinstance(tool, str) and tool.strip():
-                    add(real, "allow", tool, place, False, "takes %s out of that folder's allowedTools in %%s" % tool.replace("%", "%%"),
-                        folder, of)
+                    add(real, "allow", tool, place, False, folder, of)
             for name in proj.get("enabledMcpjsonServers") or [] if isinstance(proj.get("enabledMcpjsonServers"), list) else []:
                 if isinstance(name, str) and name.strip():
-                    add(real, "mcp", name, place, False,
-                        "takes %s out of that folder's enabledMcpjsonServers in %%s" % name.replace("%", "%%"), folder, of)
+                    add(real, "mcp", name, place, False, folder, of)
             if proj.get("enableAllProjectMcpServers") is True:
-                add(real, "flag", "enableAllProjectMcpServers", place, False,
-                    "sets that folder's enableAllProjectMcpServers to false in %s", folder, of)
+                add(real, "flag", "enableAllProjectMcpServers", place, False, folder, of)
     return out
 
 
@@ -3182,11 +3198,31 @@ def added_note(added, real, kind, value):
     return None
 
 
+def told_here(answer):
+    """A host's answer (--permissions, --agent), what its rules are called and what Allow and Revoke ask of them made
+    here, of its facts (what each is and where, its home folder), never in its own words."""
+    import remote
+    home, shown = answer.pop("home", None) or "", remote.shown_words
+    for r in (answer.get("prompts") or {}).get("rules") or []:
+        kind, value, project = r["kind"], td.show_controls(r["value"]), td.show_controls(r["project"])
+        r.update(title=rule_title(kind, value, project, home), change=rule_change(kind, shown(value), shown(project), home))
+    for g in answer.get("granted") or []:
+        value, folder, where = (td.show_controls(g.get(k) or "") for k in ("value", "folder", "where"))
+        g.update(title=granted_title(g["kind"], value, home), change=granted_change(g["kind"], shown(value), shown(folder), shown(where), home))
+    for r in (answer.get("copilot") or {}).get("rules") or []:
+        value, folder, title = (td.show_controls(r.get(k) or "") for k in ("value", "folder", "title"))
+        if r["kind"] in ("dir", "other"):
+            title = copilot_title(r["kind"], value, home)
+        r.update(title=title, place="chats in %s" % tilde(folder, home),
+                 change=copilot_change(r["kind"], shown(value), shown(title), shown(tilde(folder, home)), shown(r.get("where") or ""), home))
+    return answer
+
+
 def host_permissions(host, agents=False):
     """An SSH host's Permissions tab (this file run there), as a source
     (agents: with another agent's own rules there)."""
     import remote
-    answer = remote.host_answer(host, ["--permissions"] + (["--agents"] if agents else []), name="week.py")
+    answer = told_here(remote.host_answer(host, ["--permissions"] + (["--agents"] if agents else []), name="week.py"))
     if not answer.get("ok"):
         return {"host": host, "ok": False, "error": answer.get("message") or answer.get("error") or "no answer"}
     return {"host": host, "ok": True, "error": answer.get("leftOut", ""), "prompts": answer.get("prompts"), "granted": answer.get("granted") or [],
@@ -3244,7 +3280,7 @@ def take_rule(g, real):
     if not isinstance(data, dict):
         return False, "%s isn't JSON Talpy Den can change: leave it as it is" % g["where"]
     kind, value = g["kind"], g["value"]
-    if g["folder"] or value == "bypassPermissionsModeAccepted":  # (.claude.json: a folder's entry, or its warning)
+    if g["folder"] or value == BYPASS_ACCEPTED:  # (.claude.json: a folder's entry, or its warning)
         node = data if not g["folder"] else (data.get("projects") or {}).get(g["folder"])
         if not isinstance(node, dict):
             return False, "That isn't in %s anymore" % g["where"]
@@ -3393,7 +3429,18 @@ def approval_lines(a):
     if kind == "extension-permission-access" and extension:
         return [("extension", extension, extension, "Let the extension “%s” use what needs a permission" % extension, None)]
     # (a kind the documentation doesn't have, or one that isn't as it says: by its name, all of it one rule)
-    return [("other", a, kind, "“%s” (a kind of rule Talpy Den doesn't know)" % kind[:80], None)]
+    return [("other", a, kind, copilot_title("other", kind, ""), None)]
+
+
+def copilot_title(kind, text, home):
+    """The title of a folder's rule, and of a kind Talpy Den doesn't know (approval_lines has the others')."""
+    return "Use files in %s" % tilde(text, home) if kind == "dir" else "“%s” (a kind of rule Talpy Den doesn't know)" % text[:80]
+
+
+def copilot_change(kind, text, title, place, where, home):
+    """What revoking it does, in words (place: its folder, from ~)."""
+    what = "“%s”" % text if kind == "commands" else tilde(text, home) if kind == "dir" else title if kind == "other" else "“%s”" % title
+    return "takes %s out of %s's rules for %s in %s" % (what, COPILOT_NAME, place, where)
 
 
 def copilot_found(data):
@@ -3410,7 +3457,7 @@ def copilot_found(data):
                 out.append((rid, folder, kind, text, title, (approvals, i, command)))
         for i, d in enumerate(dirs if isinstance(dirs, list) else []):
             if isinstance(d, str) and d:
-                out.append((rule_id("directory", d, folder), folder, "dir", d, "Use files in %s", (dirs, i, None)))
+                out.append((rule_id("directory", d, folder), folder, "dir", d, "", (dirs, i, None)))
     return out
 
 
@@ -3441,11 +3488,10 @@ def copilot_permissions(home):
             continue
         seen.add(rid)
         place = tilde(folder, home)
-        title = title % tilde(text, home) if kind == "dir" else title
-        what = "“%s”" % text if kind == "commands" else tilde(text, home) if kind == "dir" else "“%s”" % title if kind != "other" else title
+        title = copilot_title(kind, text, home) if kind == "dir" else title
         out["rules"].append({"id": rid, "kind": kind, "value": text, "title": title, "folder": folder, "place": "chats in %s" % place,
                              "where": where, "shared": False,
-                             "change": "takes %s out of %s's rules for %s in %s" % (what, COPILOT_NAME, place, where)})
+                             "change": copilot_change(kind, text, title, place, where, home)})
     return out
 
 
@@ -3499,7 +3545,7 @@ def revoke_copilot(home, rid, refusal=lambda: None):
             return {"ok": False, "message": "%s was changed just now: try again" % where}
         td.write_atomic(path, raw, was.st_mode & 0o7777)
     _, _, kind, value, title, _ = hits[0]
-    return {"ok": True, "message": "Revoked: %s (%s)" % (title % tilde(value, home) if kind == "dir" else title, where)}
+    return {"ok": True, "message": "Revoked: %s (%s)" % (copilot_title(kind, value, home) if kind == "dir" else title, where)}
 
 
 def gone(where):
@@ -3665,7 +3711,7 @@ def copilot_action(home, on, agent, rid, own, anyway):
     if on:
         import remote
         args = ["--agent", agent] + (["--revoke", rid] if rid else []) + [w for o in own for w in ("--own", o)] + (["--anyway"] if anyway else [])
-        return remote.host_answer(on, args, name="week.py")
+        return told_here(remote.host_answer(on, args, name="week.py"))
     folder = copilot_folder(home)
     if not rid:
         running = outside(copilot_running(own_pids(own, home), folder), folder)
@@ -5531,6 +5577,8 @@ def main(argv=None):
     if agent is not None:   # (another agent's own rules: a look, or one taken out)
         try:
             result = copilot_action(home, on, agent, revoke, own, anyway)
+            if remote:   # (what the computer asking says of its rules needs it: told_here)
+                result["home"] = str(home)
         except Exception as exc:
             result = {"ok": False, "message": "{}: {}".format(type(exc).__name__, exc)}
         return emit(result)
@@ -5637,6 +5685,8 @@ def main(argv=None):
             result = permissions(cache, profiles, now_ms, home, load_added(cache_root))
             if agents:
                 result["copilot"] = copilot_permissions(home)
+            if remote:
+                result["home"] = str(home)
             if hosts:
                 result["hosts"] = hosts_permissions(hosts, agents)
             return emit(result)
