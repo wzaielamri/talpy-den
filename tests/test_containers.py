@@ -522,12 +522,12 @@ class HostContainerTests(FakeEngines):
         # (one an earlier version kept: with it the front ends could read no host at all)
         path = remote.containers_file()
         td.private_dir(path.parent)
-        path.write_text('{"hosts": {"lab": {"containers": [{"id": "docker:web@lab", "x": NaN}], "notes": [], "at": 5}}}')
+        path.write_text('{"hosts": {"lab": {"containers": [{"id": "docker:web@lab", "activeAt": NaN}], "notes": [], "at": 5}}}')
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             remote.main(["--hosts"])
         (web,) = json.loads(out.getvalue(), parse_constant=self.fail)["hostContainers"]["lab"]["containers"]
-        self.assertEqual((web["id"], web["x"]), ("docker:web@lab", None))
+        self.assertEqual((web["id"], web["activeAt"]), ("docker:web@lab", None))
 
 
 class LastAnswerTests(FakeEngines):

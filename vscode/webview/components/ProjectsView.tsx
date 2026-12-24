@@ -166,7 +166,7 @@ function HostProjectsSection({ read, lead, now, agents, filter }: { read: HostPr
           />
         ) : null}
       </div>
-      {!read.ok ? <div class="msg error" role="alert">Couldn't read the projects {where}: {read.error}</div> : null}
+      {!read.ok ? <div class="msg error" role="alert">Couldn't read the projects {where}: {read.error}</div> : read.error ? <div class="msg">{read.error}</div> : null}
       {read.projects.length ? <ProjectList projects={read.projects} hiddenPaths={read.hiddenPaths} host={read.host} groups={groups} now={now} agents={agents} filter={filter} />
         : read.busy ? <Reading text={`Reading the chats ${where} by project…`} />
         : read.ok ? <div class="muted host-empty">{`No projects ${where} yet`}</div> : null}

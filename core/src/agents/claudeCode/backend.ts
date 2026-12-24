@@ -74,6 +74,7 @@ export interface FindAnswer {
   plans: FoundPlan[];
   memories: FoundMemory[];
   partial?: boolean; // (the search of Claude's replies: not every chat's replies read in its time; the next goes on)
+  leftOut?: string; // what of a machine's answer was left out, in sentences with its name (answers.py)
 }
 
 export interface Answer {
@@ -437,7 +438,7 @@ export class Backend {
     return {
       ok: true, results: list<FoundChat>(r.results, "lastActive"), more: !!r.more, message: "",
       projects: list<FoundProject>(r.projects, "lastActive"), plans: list<FoundPlan>(r.plans, "updatedAt"), memories: list<FoundMemory>(r.memories, "updatedAt"),
-      ...(r.partial ? { partial: true } : {}),
+      ...(r.partial ? { partial: true } : {}), ...(typeof r.leftOut === "string" ? { leftOut: r.leftOut } : {}),
     };
   }
 
@@ -488,7 +489,7 @@ export class Backend {
     const argv = ["week.py", "--projects", "--on", host];
     const r = await this.json([...argv, ...alsoFolders(folders)], 180000);
     if (r?.ok && Array.isArray(r.projects))
-      return { data: { host, ok: true, error: "", projects: r.projects as ProjectRow[], hidden: Number(r.hidden) || 0,
+      return { data: { host, ok: true, error: String(r.error ?? ""), projects: r.projects as ProjectRow[], hidden: Number(r.hidden) || 0,
                        hiddenPaths: Array.isArray(r.hiddenPaths) ? r.hiddenPaths.filter((p: unknown) => typeof p === "string") : [],
                        ...(r.folders && typeof r.folders === "object" ? { folders: r.folders as Record<string, ProjectFolder> } : {}) } };
     return { error: String(r?.error ?? r?.message ?? "the helper gave no answer") };

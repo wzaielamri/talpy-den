@@ -119,6 +119,7 @@ export function PermsView({ state }: { state: ViewState }) {
           </div>
         ) : (
           <div key={src.host} class="week">
+            {src.error ? <div class="msg">{src.error}</div> : null}
             <Granted {...granted} title={"Permissions you gave" + (src.host ? ` ${hostWhere(src.host)}` : first.length ? " on this computer" : "")}
               intro granted={src.granted ?? []} host={src.host} notes={src.agentNotes} own={ownLists(groupsOn(src.host), filter)} />
             {promptsShown(src.prompts, groupsOn(src.host), filter) ? (

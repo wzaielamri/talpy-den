@@ -3744,14 +3744,37 @@ MAY_HAVE_STARTED = "{what}: the chat may have started there, so look for it in t
 MAY_HAVE_GONE = "{what}: your message may have been sent there, so look at the chat before you send it again"
 
 
+# What of Talpy Den's own notes in a chat (conversation_items) is the same in every chat: a host's note of other words is
+# that machine's, and says so
+OWN_NOTES = ("The conversation was compacted", "Interrupted", "Claude woke itself up")
+
+
+def items_there(answer, host):
+    """A host's conversation, as read there: its pictures that are here (pictures_here), its notes in words of its own (an
+    API error, what Remote Control says) with the machine's name, and a note of what was left out of it (answers.taken)."""
+    if not answer.get("ok") or answer.get("unchanged"):
+        return answer
+    import remote
+    items, name = answer.setdefault("items", []), remote.label(host)
+    pictures_here(items)
+    for it in items:
+        if it["kind"] == "note" and it["text"] not in OWN_NOTES:
+            it["text"] = f"{name}: {it['text']}"
+    left = answer.pop("leftOut", "")
+    if left:
+        items.insert(0, {"kind": "note", "key": "left-out", "text": left, "at": None})
+    return answer
+
+
 def hook_code(kind):
     """A hook's code for its copy on a host, as arguments (place_hook there)."""
     path = Path(__file__).resolve().parent / HOOKS[kind]["source"]
     return ["--hook-source", base64.b64encode(path.read_bytes()).decode()]
 
 
-def forward(host, args, action=None):
-    """Run this file on an SSH host (or in a container) with args: its answer. A chat started or woken there gets the
+def forward(host, args, action=None, part=""):
+    """Run this file on an SSH host (or in a container) with args: its answer (part: of an action that has more than one
+    kind of them, which: "--slice"; answers.py lists what each holds). A chat started or woken there gets the
     permission hook's code along, on stdin, for its copy there (a copy there that's newer stays)."""
     import remote
     if action in ("--start", "--send"):
@@ -3760,10 +3783,8 @@ def forward(host, args, action=None):
     long = action in ("--start", "--send")
     answer = remote.host_answer(host, args, name="pane.py", also=also,
                                 timeout=HOST_START_TIMEOUT if long else HOST_SIDE_TIMEOUT
-                                if action == "--side-question" else remote.RUN_TIMEOUT,
+                                if action == "--side-question" else remote.RUN_TIMEOUT, kind=f"{action or args[0]} {part}".strip(),
                                 named=action not in ("--relay", "--live"))   # (of several machines at once: each is named beside its own)
-    if long and not td.valid_id(answer.get("chat")):   # (it goes on as a word of command lines here: as in chats_with_ids)
-        answer.pop("chat", None)
     if long and (answer.get("timedOut") or answer.get("lost")):
         # (it got there and took too long, or the connection went meanwhile: sent again, it could start a second chat)
         answer = {k: v for k, v in answer.items() if k != "reached"}
@@ -3971,19 +3992,19 @@ def main(argv=None):
             ok, said, items, v = td.fold_side(cache_root, target, host, side_fold, not off)
             return emit({"ok": ok, "message": said, "sides": items, "sidesV": v})
         if action == "--side-question" and part_key is not None:   # (read where the chat is)
-            return emit(forward(host, rest, action) if host and not remote
+            return emit(forward(host, rest, action, "--part") if host and not remote
                         else side_part(home, config_dirs, target, profile, part_key))
         if action == "--side-question" and not remote:   # (kept here; a host's chat's asked there)
             return emit(side_question(home, config_dirs, cache_root, target, host, profile, text, model or "", rest,
                                       since=side_from))
         if action == "--conversation" and slice_key is not None:   # (the past view's: read where it is, nothing kept here)
-            answer = forward(host, rest, action) if host and not remote else \
+            answer = forward(host, rest, action, "--slice") if host and not remote else \
                 chat_slice(home, config_dirs, target, profile, slice_key, above, below, None if remote else td.images_dir(home))
             if host and not remote and answer.get("ok"):
-                pictures_here(answer.get("items"))
+                items_there(answer, host)
             return emit(answer)
         if action == "--conversation" and agent_id is not None:   # (a subagent's: read where it runs, nothing kept here)
-            return emit(forward(host, rest, action) if host and not remote
+            return emit(items_there(forward(host, rest, action, "--agent"), host) if host and not remote
                         else agent_conversation(home, config_dirs, target, agent_id, profile, limit, stamp, wait))
         if action == "--conversation" and (wait or seen) and not remote:   # (a window shows it: the cleanup spares it)
             with contextlib.suppress(OSError):
@@ -4040,7 +4061,7 @@ def main(argv=None):
             if action == "--compare" and answer.get("ok"):
                 answer = compared_there(home, answer, host)
             if action == "--conversation" and answer.get("ok"):
-                pictures_here(answer.get("items"))
+                items_there(answer, host)
                 if not answer.get("unchanged"):   # (--reach went with the rest: the host reads that far)
                     td.bookmarks_answer(answer, cache_root, target, host)
                     td.sides_answer(answer, cache_root, target, host)

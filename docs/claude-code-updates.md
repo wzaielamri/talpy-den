@@ -830,7 +830,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   (`note: started a copy … pass its full session id (lowercase, as claude agents --json prints it) to --resume`).
   The front ends pass a host's `chatId` in full too.
   - Used in: talpy_den.py start_background, go_on_with, continue_chat; chatpick.py set_now; pane.py
-    go_on_in_background, send_now, start_chat; jump.py resume; remote.py chats_with_ids.
+    go_on_in_background, send_now, start_chat; jump.py resume; answers.py ident.
   - Check: `has 'pass its full session id'` (1 on 2.1.356; 2 on 2.1.318 and 2.1.322). Live: stop a throwaway background
     chat, then `claude --bg --resume $ID 'hi' 2>&1 | grep '^note:'` should say `woke session`.
   - Breaks: if Claude wants another form (mixed case, or the short id), every wake and go-on becomes a copy

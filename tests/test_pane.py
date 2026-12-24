@@ -544,7 +544,7 @@ class ConversationTests(PaneFixture):
         asked.assert_called_once_with("gpu", ["--conversation", SID, "--profile", ".claude-work", "--limit", "40"],
                                       name="pane.py", also=("reply_words.py", "replies.py", "commands.py", "turns.py", "chatpick.py", "made.py",
                                             "shells.py"),
-                                      timeout=60, named=True)
+                                      timeout=60, kind="--conversation", named=True)
 
 
 class AgentConversationTests(PaneFixture):
@@ -1511,7 +1511,7 @@ class ToolUseTests(PaneFixture):
         self.assertTrue(answer["changed"])
         self.assertEqual(asked.call_args[0][1], ["--keys", "tmuxed", "--decision", "allow", "--expect", "toolu_1"])
         # (none of the modules: --keys needs none of them, and each is more to send and compile there)
-        self.assertEqual(asked.call_args[1], {"name": "pane.py", "also": (), "timeout": 60, "named": True})
+        self.assertEqual(asked.call_args[1], {"name": "pane.py", "also": (), "timeout": 60, "kind": "--keys", "named": True})
 
 
 class HookTests(unittest.TestCase):
@@ -2712,7 +2712,7 @@ class SendTests(SendFixture):
             args = there.call_args[0][1]
             self.assertEqual(base64.b64decode(args[args.index("--hook-source") + 1]), (CODE / "permission_hook.py").read_bytes())
             self.assertIn("--suggest", args)
-            self.assertEqual(there.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT, "named": True})
+            self.assertEqual(there.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT, "kind": "--send", "named": True})
             left = td.load_queue(self.cache)
             self.assertEqual(len(left), 0 if said is None else 1)
             for t in left:
@@ -3291,9 +3291,6 @@ class TalpyChatHookTests(SendFixture):
         self.assertEqual(self.calls()[-1], ["--bg", "--settings", self.hook(), "--model", "sonnet",
                                             "--permission-mode", "acceptEdits", "Fix the tests"])
         # on an SSH host (or in a container): started there, with the hook's code for its copy there
-        for odd in ("--screenshot", "../x", ["x"]):   # (nothing a host may put on a command line here)
-            with mock.patch("remote.host_answer", return_value={"ok": True, "chat": odd}):
-                self.assertNotIn("chat", pane.forward("lab", ["--start", ".claude"], "--start"))
         with mock.patch("remote.host_answer", return_value={"ok": True, "chat": self.NEW, "hooked": True}) as host:
             answer = self.cli("--start", ".claude-work", "--cwd", "~", "--text", "x", "--host", "lab")
         self.assertEqual(answer, {"ok": True, "chat": self.NEW, "hooked": True})
@@ -3301,7 +3298,7 @@ class TalpyChatHookTests(SendFixture):
         self.assertEqual(args[:6], ["--start", ".claude-work", "--cwd", "~", "--text", "x"])
         self.assertEqual(base64.b64decode(args[args.index("--hook-source") + 1]), (CODE / "permission_hook.py").read_bytes())
         # (a start waits for claude's background service there: longer than other actions; none of the modules)
-        self.assertEqual(host.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT, "named": True})
+        self.assertEqual(host.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT, "kind": "--start", "named": True})
         # it got there and took too long: it may have started, so it isn't sent again
         with mock.patch("remote.host_answer", return_value={"ok": False, "timedOut": True, "message": "lab didn't answer"}):
             answer = self.cli("--start", ".claude-work", "--cwd", "~", "--text", "x", "--host", "lab")

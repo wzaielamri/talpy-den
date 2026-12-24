@@ -1262,6 +1262,26 @@ def moved_there(home, slug, folder, back):
     return max(done)[1:] if done else None
 
 
+def move_question(goes):
+    """What Move asks, of what it would do (move_plan's answer; a host's: remote.move_plan asks it here of the host's facts)."""
+    if goes["back"]:
+        question = f"Move “{goes['title']}” back to {goes['account']}?"
+        if goes["lost"]:
+            question += f" Claude's chats in {goes['projectShort']} look for plans in its folder: they won't find it there."
+    elif not goes["project"]:
+        return f"Move “{goes['title']}” to which project?"
+    else:
+        question = f"Move “{goes['title']}” to {goes['projectShort']}? It goes to {goes['targetShort']}."
+        if goes["git"]:
+            question += " It would show up in git there."
+        if not goes["setting"]:
+            question += (f" With “Keep this project's new plans there too”, {goes['settingsFile']} names that folder;"
+                         " without it, Claude's chats there won't find the plan by its name.")
+    if goes["exists"]:
+        question += f" There's another plan called {goes['slug']} there: keep both ({goes['free']}), or replace it?"
+    return question
+
+
 def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True, if_exists=None, describe=False,
               again=False):
     """Move a plan of the profile name (else the only one) into the project
@@ -1346,8 +1366,7 @@ def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True,
         folder = folder or default
         out["title"], out["account"] = td.plan_title(src) or slug, owner.label
         if not folder:
-            return dict(out, ok=bool(describe), message="" if describe else "Pick the project it goes to",
-                        question=f"Move “{out['title']}” to which project?")
+            return dict(out, ok=bool(describe), message="" if describe else "Pick the project it goes to", question=move_question(out))
         folder = os.path.normpath(folder)
         if not os.path.isabs(folder) or not os.path.isdir(folder):
             return dict(out, message=f"{short(folder)} isn't a folder here")
@@ -1386,22 +1405,9 @@ def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True,
     out["free"] = free_slug(dest_dir, slug, src) if out["exists"] else ""
     if not back:
         out["git"] = git_shows(folder, dest)
-    if back:
-        question = f"Move “{out['title']}” back to {owner.label}?"
-        if out["lost"]:
-            question += f" Claude's chats in {out['projectShort']} look for plans in its folder: they won't find it there."
-    else:
-        question = f"Move “{out['title']}” to {out['projectShort']}? It goes to {out['targetShort']}."
-        if out["git"]:
-            question += " It would show up in git there."
-        if not out["setting"]:
-            question += (f" With “Keep this project's new plans there too”, {out['settingsFile']} names that folder;"
-                         " without it, Claude's chats there won't find the plan by its name.")
-    if out["exists"]:
-        question += f" There's another plan called {slug} there: keep both ({out['free']}), or replace it?"
-    out["question"] = question
+    out["question"] = move_question(out)
     if describe:
-        return dict(out, ok=True, message=question)
+        return dict(out, ok=True, message=out["question"])
     if out["exists"] and if_exists is None:
         return dict(out, message=f"There's another plan called {slug} there: keep both, or replace it?")
     new_slug = out["free"] if out["exists"] and if_exists == "keep" else slug
@@ -1760,7 +1766,7 @@ def spot(path):
 
 def and_list(names):
     names = list(names)
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
 
 
 def gather(pairs):
@@ -2021,35 +2027,45 @@ def in_use_since(profiles, chats, began, home):
     return ""
 
 
+def delete_question(kind, goes):
+    """What Delete asks, of what would go (delete's answer; a host's: remote.delete asks it here of the host's facts)."""
+    title, on, older = goes["name"], and_list(goes["accounts"]), goes["older"]
+    if kind == "memory":
+        return (f"Delete the memory “{title}”? It goes to the Trash, and Claude stops reading it in new "
+                f"chats in {goes['folder']}.")
+    if kind == "plan":
+        return (f"Delete the plan “{title}” on {on}? It goes to the Trash." if goes["accounts"] else
+                f"Delete the plan “{title}” from {goes['folder']}? It goes to the Trash.") \
+            + (f" So does its older copy in {and_list(older)}." if older else "")
+    return (f"Delete “{title}”{on and f' on {on}'}? It goes to the Trash with its subagents and checkpoints"
+            + (", and its older copy from before Claude moved it to the background" if older else "") + "; the Recap keeps its numbers.")
+
+
 def delete(profiles, kind, item, name, root, home, describe=False):
     """Delete a chat, a plan or a memory (kind chat, plan, memory; name: the
     profile whose copy), or (describe) say what would go: {"ok", "message",
-    and with describe "question", "name", "accounts", "open"}. The question
-    is the one to ask; "open" names the account a session has the chat open
+    and with describe "question", "name", "accounts", "open", "folder", "older"}. The question
+    is the one to ask (delete_question); "open" names the account a session has the chat open
     on (it isn't deleted then: ok is false, the message says why), as does
-    a background job of the chat that isn't finished."""
-    at_work, before, began = None, [], time.time() * 1000
+    a background job of the chat that isn't finished; "folder": a project's plans folder the
+    plan is in, or the folder whose chats read the memory; "older": where an older copy of
+    a plan goes from too, or what the chat was before Claude moved it."""
+    at_work, before, older, where, began = None, [], [], "", time.time() * 1000
     if kind == "memory":
         p, path = memory_to_delete(profiles, item)
         if p is None:
             return {"ok": False, "message": path}
         title = td.memory_head(path).get("name") or path.stem
-        folder = td.memory_folder(path.parent.parent)[0]
-        question = (f"Delete the memory “{title}”? It goes to the Trash, and Claude stops reading it in new "
-                    f"chats in {td.short_path(folder, home)}.")
+        where = td.short_path(td.memory_folder(path.parent.parent)[0], home)
         labels, paths, busy = [p.label], [path], None
     elif kind == "plan":
         labels, paths, src = plan_to_delete(profiles, item, name, home)
         if labels is None:
             return {"ok": False, "message": paths}
         title, busy = td.plan_title(src) or item, None
-        question = (f"Delete the plan “{title}” on {and_list(labels)}? It goes to the Trash." if labels else
-                    f"Delete the plan “{title}” from {td.short_folder(str(src.parent), home)}? It goes to the Trash.")
-        older = [c for c in paths if not same(c, src)]  # (an older file of that name elsewhere: plan_to_delete)
-        if older:
-            older = and_list(dict.fromkeys(td.short_folder(str(c.parent), home) for c in older))
-            question += f" So does its older copy in {older}."
-        question += td.plan_tasks_go(td.queued_for_plan(td.cache_dir(home), item))
+        where = "" if labels else td.short_folder(str(src.parent), home)
+        # (an older file of that name elsewhere: plan_to_delete)
+        older = list(dict.fromkeys(td.short_folder(str(c.parent), home) for c in paths if not same(c, src)))
     else:
         labels, paths, src = chat_to_delete(profiles, item, name, root)
         if labels is None:
@@ -2062,19 +2078,19 @@ def delete(profiles, kind, item, name, root, home, describe=False):
         at_work = None if busy else job_at_work(profiles, chat_jobs(profiles, item))
         # (else what it was before Claude moved it to the background comes back as a chat of its own)
         before = moved_before(profiles, src, name, root, home)
-        for _old, more, older in before:
+        for old, more, theirs in before:
             labels += [label for label in more if label not in labels]
-            paths += [path for path in older if path not in paths]
-        question = (f"Delete “{title}” on {and_list(labels)}? It goes to the Trash with its subagents and "
-                    "checkpoints" + (", and its older copy from before Claude moved it to the background" if before else "")
-                    + "; the Recap keeps its numbers.")
+            paths += [path for path in theirs if path not in paths]
+            older.append(old)
     why = exit_first(busy) if busy else ""
     if at_work:
         why = f"It runs in the background on {at_work}. Stop it first."
     if describe:
-        # ("folder": a project's plans folder the plan is in, as the question names it)
-        return {"ok": not why, "message": why or question, "question": question, "name": title, "accounts": labels,
-                "open": busy[0] if busy else "", "folder": td.short_folder(str(src.parent), home) if kind == "plan" and not labels else ""}
+        goes = {"name": title, "accounts": labels, "open": busy[0] if busy else "", "folder": where, "older": older}
+        question = delete_question(kind, goes)
+        if kind == "plan":
+            question += td.plan_tasks_go(td.queued_for_plan(td.cache_dir(home), item))
+        return {"ok": not why, "message": why or question, "question": question, **goes}
     if why:
         return {"ok": False, "message": why}
     chats = [item] + [old for old, _, _ in before] if kind == "chat" else []

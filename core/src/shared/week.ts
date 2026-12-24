@@ -1018,7 +1018,7 @@ export function footText(recap: WeekRecap, others = false, board = true): string
   else if (c && c.code !== "USD" && c.date)
     lines.push(`Amounts in ${c.code} at the European Central Bank's rate of ${dateText(c.date)}: 1 USD = ${c.rate.toFixed(4)} ${c.code}` +
       (c.kept ? " (the rate this version came with: a newer one couldn't be downloaded from ecb.europa.eu)." : "."));
-  for (const s of recap.sources) if (!s.ok) lines.push(`${hostLabel(s.host)} couldn't be read: ${s.error}`);
+  for (const s of recap.sources) if (s.error || !s.ok) lines.push(s.ok ? s.error : `${hostLabel(s.host)} couldn't be read: ${s.error}`);
   return lines.join("\n");
 }
 

@@ -111,6 +111,7 @@ export function foundLines(answers: readonly (FindAnswer | null)[], hosts: reado
       if (!open) return;
     }
     if (!answer.ok) lines.push({ note: answer.message, warning: true, depth: kinds });
+    for (const note of new Set([answer.leftOut, inReplies?.leftOut])) if (note) lines.push({ note, warning: false, depth: kinds });
     for (const [kind, label] of KINDS) {
       const things = found(answer, kind);
       const extra = kind === "chats" ? replyChats(answer, inReplies) : [];

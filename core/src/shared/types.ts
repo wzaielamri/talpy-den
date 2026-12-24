@@ -753,6 +753,7 @@ export interface Status {
   canDefault?: boolean;
   // Not this computer's check's: its other agents' chats alone, listed before that check answers (or while it fails)
   agentsOnly?: boolean;
+  leftOut?: string; // an SSH host's or a container's: what of its answer was left out, in sentences with its name (answers.py)
 }
 
 export interface Counts {
@@ -1279,7 +1280,7 @@ export interface WeekRecap {
   prices: { asOf: string; guessed: string[]; guessedCost?: number }; // (guessedCost: how much of the amount is at a guessed price)
   // rate: per US dollar; kept: at the rates this version came with (none newer could be fetched)
   currency?: { code: string; rate: number; date: string; error: string; kept?: boolean };
-  sources: { host: string; ok: boolean; error: string }[];
+  sources: { host: string; ok: boolean; error: string }[]; // (error of one that's ok: what of its answer was left out)
   machine?: string | null; // the one machine shown ("" this computer); none: all of them
 }
 

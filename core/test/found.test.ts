@@ -49,6 +49,13 @@ test("more chats than listed: the heading and a note say so", () => {
   assert.deepEqual(folded, ["▸ Chats (1+)"]);
 });
 
+test("what a host's answer left out is said under its heading", () => {
+  const left = "lab: 1 chat is left out, as Talpy Den can't read it.";
+  const answers = [answer(1), { ...answer(1), leftOut: left }];
+  assert.deepEqual(foundLines(answers, ["lab"], new Map(), [undefined, { ...answer(0), leftOut: left }]).map(text).slice(-4),
+                   ["▾ lab · 1 chat", `note: ${left}`, "▾ Chats (1)", "chats @1 0"]);
+});
+
 test("with SSH hosts shown, each source folds under its own heading", () => {
   const answers = [answer(1, { plans: 1 }), answer(0, { error: "Couldn't reach lab" }), answer(2)];
   const hosts = ["lab", "gpu"];

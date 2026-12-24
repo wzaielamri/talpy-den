@@ -130,6 +130,7 @@ if sys.version_info >= (3, 8):  # ...but talpy_den.py compiled in the data folde
         sys.pycache_prefix = str(_compiled)
         sys.dont_write_bytecode = False
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script dir off sys.path
+import answers  # noqa: E402
 import talpy_den as td  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -301,15 +302,20 @@ def reason(said):
     return said if len(said) <= REASON_CHARS else said[:REASON_CHARS - 1] + "…"
 
 
-# What only this computer says of an answer: a file of its own (made.keep_copy, pane.compared_there: a front end opens
-# or copies it), and whether the host was reached at all
-SAID_HERE = ("file", "manifest", "lost", "timedOut")
-
-
-def said_there(answer):
-    """The answer a host or a container gave, its reasons as reason() has them, nothing in it that only this computer says."""
-    return {k: reason(v) if k in ("message", "error") else v for k, v in answer.items()
-            if k not in SAID_HERE and not (k == "reached" and v is False)}
+def said_there(script, action, answer, name):
+    """What's taken of the answer a machine (name) gave to script's action (answers.taken: field by field, from the list
+    of what that answer has), its reasons as reason() has them; "leftOut": what of it was left out, in words. None: nothing
+    in it can be used."""
+    if script in answers.ITS_OWN:
+        out, left = {k: v for k, v in answer.items() if k not in ("file", "manifest", "lost", "timedOut", "leftOut")}, []
+    else:
+        out, left = answers.taken(script, action, answer, name)
+    if out is None:
+        return None
+    ok = bool(answer.get("ok"))
+    # (a review's message is the commit's it suggests: its list's)
+    said = {k: reason(answer[k]) for k in ("message", "error") if k in answer and not (ok and script == "pane.py" and k in out)}
+    return {"ok": ok, **out, **said, **({"leftOut": " ".join(left)} if left else {})}
 
 
 def ssh(host, command, stdin=None, timeout=RUN_TIMEOUT, binary=False):
@@ -1649,11 +1655,10 @@ def host_containers(host, days=td.CONTAINER_DAYS, picked=()):
     answer = host_answer(host, ["--list-containers", str(days)] + (["--picked", ",".join(names)] if names else []))
     if not answer["ok"]:
         return {"ok": False, "host": host, "error": answer["message"] or f"{host} couldn't list its containers"}
-    listed = answer.get("containers") if isinstance(answer.get("containers"), list) else []
-    found = [host_container(dict(c, id=c["id"] + "@" + host), host) for c in listed
-             if isinstance(c, dict) and isinstance(c.get("id"), str)]
+    found = [host_container(dict(c, id=c["id"] + "@" + host), host) for c in answer.get("containers") or []]
     out = {"containers": [c for c in found if c],
-           "notes": [dict(n, message=reason(n.get("message"))) for n in answer.get("notes") or [] if isinstance(n, dict)],
+           "notes": [dict(n, message=reason(n["message"])) for n in answer.get("notes") or []]
+           + ([{"engine": "", "message": answer["leftOut"]}] if answer.get("leftOut") else []),
            "at": int(time.time() * 1000)}
     remember_users(out["containers"])
 
@@ -1686,8 +1691,9 @@ def cached_host_containers():
     out = {}
     for h, v in hosts.items() if isinstance(hosts, dict) else ():
         if isinstance(v, dict) and HOST_NAME.match(h) and not CONTAINER.match(h):
-            found = [host_container(c, h) for c in v["containers"]] if isinstance(v.get("containers"), list) else []
-            out[h] = dict(v, containers=[c for c in found if c])
+            kept, _left = answers.taken("talpy_den.py", "--list-containers", v, h)   # (one of an earlier version's, too)
+            found = [host_container(c, h) for c in kept.get("containers", [])]
+            out[h] = {"containers": [c for c in found if c], "notes": kept.get("notes", []), "at": td.number(v.get("at")) or 0}
     return out
 
 
@@ -1892,13 +1898,14 @@ def host_status(host, done_hours=None, recent=None, tokens=True, usage_refresh=N
             out[kind] = True
         return out
     result = answer_after_mark(r.stdout)
-    if result is None or result.get("ok") and not readable(result):
+    result = None if result is None else said_there("talpy_den.py", "--status", result, p.label)
+    if result is None:
         return {"ok": False, "host": host, "error": f"{p.label} sent an answer Talpy Den can't read.", "elapsedMs": elapsed}
-    if not result.get("ok"):
+    if not result["ok"]:
         return {"ok": False, "host": host, "error": f"{p.label}: {reason(result.get('error')) or 'status failed'}", "elapsedMs": elapsed}
     if result.pop("cleanupNoted", noted) != noted:  # (it has the new one now, or has the last one no more)
         cleanup_noted(host, note)
-    out = {"ok": True, "host": host, "result": chats_with_ids(result), "elapsedMs": elapsed,
+    out = {"ok": True, "host": host, "result": result, "elapsedMs": elapsed,
            "loggedIn": p.host is not None and logged_in(p.host)}
     remember_answer(host, out)
     try:  # (its chats Claude moved to the background there under a new id: their stars, keeping going and go-ons follow)
@@ -1907,69 +1914,6 @@ def host_status(host, done_hours=None, recent=None, tokens=True, usage_refresh=N
     except (OSError, ValueError):
         pass
     return out
-
-
-GROUP_LISTS = ("sessions", "recent", "starred", "sharedHere", "projects", "plans", "starredPlans", "memories", "instructions")
-CHAT_WORDS = ("key", "sessionId", "chatId", "name", "cwd", "cwdShort", "profile", "profileDir", "kind", "entrypoint",
-              "state", "reason", "waitingFor", "detail")
-CHAT_FIGURES = ("since", "startedAt", "context", "costUsd", "pid")
-
-
-def readable(result):
-    """Is a host's answer in the shape everything reads it in (its lists, its chats' ids and words, its figures)? Its
-    accounts and chats are worked with together with this computer's: one that isn't would take those down too."""
-    def rows(value):
-        return value is None or isinstance(value, list) and all(isinstance(v, dict) for v in value)
-
-    def words(value, keys):
-        return all(value.get(k) is None or isinstance(value[k], str) for k in keys)
-
-    def figures(value, keys):
-        return all(value.get(k) is None or td.number(value[k]) is not None for k in keys)
-
-    def account(g):
-        limits, named = g.get("limits"), [g.get("profiles") or [], g.get("profileKeys") or []]
-        return isinstance(g.get("sessions"), list) and all(rows(g.get(k)) for k in GROUP_LISTS) \
-            and words(g, ("id", "name", "title")) \
-            and all(isinstance(p.get(k), str) for p in g.get("projects") or [] for k in ("path", "short")) \
-            and all(words(s, CHAT_WORDS) and figures(s, CHAT_FIGURES) for s in g["sessions"]) \
-            and all(isinstance(names, list) and all(isinstance(n, str) for n in names) for names in named) \
-            and (limits is None or isinstance(limits, dict) and isinstance(limits.get("windows"), list) and rows(limits["windows"])
-                 and all(td.number(w.get("pct")) is not None and figures(w, ("resetsAt",)) for w in limits["windows"]))
-    return isinstance(result.get("groups"), list) and rows(result["groups"]) and all(map(account, result["groups"])) \
-        and rows(result.get("hiddenGroups")) and figures(result, ("generatedAt", "dismissed")) and words(result, ("home",))
-
-
-ROW_IDS = ("sessionId", "chatId")
-ROW_FOLDERS = ("profileDir", "chatProfileDir", "slug")
-ROW_PATHS = ("cwd", "path", "folder", "projectFolder")
-
-
-def plain_row(s):
-    """Is a host's chat, plan, memory or project named by words that go on as words of command lines here: its ids are ids
-    (td.valid_id), its account's folder a folder's name, its paths no flags? (None yet: a chat just starting.)"""
-    return isinstance(s, dict) and all(s.get(k) in (None, "") or td.valid_id(s[k]) for k in ROW_IDS) \
-        and all(s.get(k) in (None, "") or td.valid_folder(s[k]) for k in ROW_FOLDERS) \
-        and all(s.get(k) in (None, "") or not (isinstance(s[k], str) and (s[k].startswith("-") or "\0" in s[k])) for k in ROW_PATHS)
-
-
-def chats_with_ids(result):
-    """A host's answer without its chats whose id isn't a chat's, or what else
-    of its lists isn't named as such a thing is (plain_row): the front ends
-    pass these words on as words of command lines here, and a host's
-    "--screenshot" was taken for that flag, a chat "*" for any chat."""
-    for g in [g for k in ("groups", "hiddenGroups") if isinstance(result.get(k), list) for g in result[k]]:
-        if not isinstance(g, dict):
-            continue
-        for key in GROUP_LISTS:
-            if isinstance(g.get(key), list):
-                g[key] = [s for s in g[key] if plain_row(s)]
-        for key in ("chatProfile", "shareProfile"):
-            if g.get(key) is not None and not td.valid_folder(g[key]):
-                g[key] = ""
-        if isinstance(g.get("profileKeys"), list):
-            g["profileKeys"] = [k for k in g["profileKeys"] if td.valid_folder(k)]
-    return result
 
 
 # Each host's and container's last answer, kept for the next start: the
@@ -2016,8 +1960,13 @@ def last_answers(hosts):
         except (OSError, ValueError, RecursionError):
             continue
         answer = saved.get("answer") if isinstance(saved, dict) else None
-        if isinstance(answer, dict) and answer.get("ok") and isinstance(answer.get("result"), dict) and readable(answer["result"]):
-            chats_with_ids(answer["result"])   # (one kept before ids were checked, too)
+        was = answer.get("result") if isinstance(answer, dict) and answer.get("ok") else None
+        # (one kept by an earlier version is taken as its lists are now, too)
+        result = said_there("talpy_den.py", "--status", dict(was, ok=True), label(host)) if isinstance(was, dict) else None
+        if result is not None:
+            if isinstance(was.get("leftOut"), str):   # (said of it as it came: the file is this computer's)
+                result["leftOut"] = was["leftOut"]
+            answer = dict(answer, result=result)
             out[host] = {"at": td.number(saved.get("at")) or 0, "offset": td.number(saved.get("offset")) or 0, "answer": answer}
     return out
 
@@ -2074,16 +2023,19 @@ NEVER_CONNECTED = re.compile(r"host key|permission denied|authentication failure
                              r"no route to host|network is unreachable|banner exchange|kex_exchange", re.I)
 
 
-def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT, named=False):
+def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT, named=False, kind=None):
     """Run a script of this folder on host with args (it goes to python3's
-    stdin, as for --status): its answer, {"ok", "message", ...}; "reached":
+    stdin, as for --status): its answer, {"ok", "message", ...}, no more than
+    what such an answer has (said_there; kind: which one, as answers.py lists
+    it, when its first word doesn't say); "reached":
     False when the host (or the container) couldn't be reached, not when
     the script there said no or took too long (it got there: ssh gives up on
     a host it can't reach well before, ConnectTimeout and ServerAlive*), so
     it may have done it (a queued go-on starts again once it answers:
     jump.start_queued, talpy_den.requeue_reached); "lost": True when the
     connection went while the script ran there. named: the reason it gives has
-    its name before it, where a front end shows it as why something didn't go.
+    its name before it, where a front end shows it as why something didn't go;
+    "both": what it says it did too, shown as what was done.
     Your own text in args (TEXT_ARGS) goes on the stdin too, not in ssh's
     command (run_script)."""
     host = check_host(host)
@@ -2096,8 +2048,11 @@ def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT, n
         return {"ok": False, "reached": False, "message": cant_run(p, exc)}
     answer = answer_after_mark(r.stdout)
     if answer is not None:
-        answer = {"message": "", **said_there(answer), "ok": bool(answer.get("ok"))}
-        if named and not answer["ok"]:
+        answer = said_there(name, kind or args[0], answer, p.label)
+        if answer is None:
+            return {"ok": False, "message": f"{p.label} sent an answer Talpy Den can't read."}
+        answer.setdefault("message", "")
+        if named == "both" or named and not answer["ok"]:
             answer["message"] = named_by(p, answer["message"])
         return answer
     ok, message = outcome(host, r, named)
@@ -2257,12 +2212,13 @@ def watch(host, name, timeout=WATCH_S, chats=()):
         return {"ok": False, "host": host, "reached": False, "error": cant_run(p, exc)}
     answer = answer_after_mark(r.stdout)
     if answer is not None:
-        stamps = answer.pop("stamps", None)
-        if chats and isinstance(stamps, dict):
+        answer = said_there("live.py", "--wait", answer, p.label)
+        stamps = answer.pop("stamps", {})
+        if chats and stamps:
             try:
                 # (with what an earlier run told of other chats: a run for the chats before can answer after this
                 # one started; this run's own chats first, a few hundred at most)
-                now = {c: stamps[c] for c in chats if isinstance(stamps.get(c), str)}
+                now = {c: stamps[c] for c in chats if c in stamps}
                 try:
                     before = td.own_json(kept)
                 except (OSError, ValueError):
@@ -2274,7 +2230,7 @@ def watch(host, name, timeout=WATCH_S, chats=()):
                 pass   # (then the next run tells it again: one read more)
         if chats:
             answer["wrote"] = [c for c in answer.get("wrote") or [] if c in chats]
-        return {**said_there(answer), "ok": bool(answer.get("ok")), "host": host}
+        return {**answer, "host": host}
     unreached = r.returncode == 255 or (p.container and container_problem(p, r.returncode, r.stderr)[0])
     return {"ok": False, "host": host, "error": explain(host, r.returncode, r.stderr), **({"reached": False} if unreached else {})}
 
@@ -2297,7 +2253,7 @@ def watch_options(args):
 
 def run_status_script(host, args):
     """Run talpy_den.py on host with args: (ok, its message)."""
-    answer = host_answer(host, args)
+    answer = host_answer(host, args, named="both")
     return answer["ok"], answer["message"]
 
 
@@ -2345,6 +2301,13 @@ def kept_arg(args):
     return rest, kept
 
 
+def shown_words(value):
+    """A host's words for a question asked here: what hides or reorders text written out, 200 characters of each at most."""
+    if isinstance(value, list):
+        return [shown_words(v) for v in value]
+    return td.show_controls(value if len(value) <= 200 else value[:199] + "…") if isinstance(value, str) else value
+
+
 def delete(host, kind, item, profile=None, describe=False):
     """Delete a chat, a plan or a memory of host (kind chat, plan, memory)
     to the host's Trash, or (describe) say what would go (sharing.delete
@@ -2352,14 +2315,16 @@ def delete(host, kind, item, profile=None, describe=False):
     (a plan's question says its queued tasks go too)."""
     args = ["--delete-" + kind, item] + (["--profile", profile] if profile else [])
     if describe:
-        answer = host_answer(host, args + ["--describe"], "sharing.py", also=("accounts.py",))
+        answer = host_answer(host, args + ["--describe"], "sharing.py", also=("accounts.py",), kind="--describe-delete", named=True)
     else:
         answer = sharing_answer(host, args, "the list shows whether it's still there")
-    if describe and kind == "plan" and isinstance(answer.get("question"), str):
-        more = td.plan_tasks_go(td.queued_for_plan(td.cache_dir(Path.home()), item, host))
-        if more and answer.get("message") == answer["question"]:
-            answer["message"] += more
-        answer["question"] += more
+    if describe and answer["ok"]:   # (what it asks is said here, of the host's facts: never its own words)
+        import sharing
+        goes = {k: shown_words(answer.get(k)) for k in ("name", "folder", "accounts", "older")}
+        goes = dict(goes, name=goes["name"] or item, accounts=goes["accounts"] or ([] if kind == "plan" and goes["folder"] else [label(host)]),
+                    older=goes["older"] or [])
+        answer["question"] = answer["message"] = sharing.delete_question(kind, goes) + (
+            td.plan_tasks_go(td.queued_for_plan(td.cache_dir(Path.home()), item, host)) if kind == "plan" else "")
     if answer["ok"] and not describe and not answer.get("stays"):  # (stays: another account there has a copy of it)
         td.forget_deleted(td.cache_dir(Path.home()), {"chat": "chats", "plan": "plans"}.get(kind, "memories"), item, host)
     return answer
@@ -2406,11 +2371,10 @@ def agent_run(host, chat_id, agent_id, profile=None, open_it=True):
     answer = answer_after_mark(r.stdout)
     if answer is None:
         return False, f"{p.label} sent an answer Talpy Den can't read.", None
-    answer = said_there(answer)
-    if not answer.get("ok") or not isinstance(answer.get("markdown"), str):
+    answer = said_there("talpy_den.py", "--agent-run", answer, p.label)
+    if not answer["ok"] or "markdown" not in answer:
         return False, f"{p.label}: {answer.get('message') or 'no such subagent'}", None
-    title = answer.get("title")
-    path = jump.save_run(Path.home(), title if isinstance(title, str) else "", agent_id, answer["markdown"])
+    path = jump.save_run(Path.home(), answer.get("title", ""), agent_id, answer["markdown"])
     if open_it:
         ok, why = jump.open_markdown(path)
         if not ok:
@@ -2426,9 +2390,9 @@ def sharing_answer(host, args, then="the chat shows the accounts it's on"):
     the same asked twice does it once, and waits till the first is over:
     sharing.one_at_a_time). No answer to that either, or none in time: it
     says that it may be done."""
-    answer = host_answer(host, args, "sharing.py", also=("accounts.py",))
+    answer = host_answer(host, args, "sharing.py", also=("accounts.py",), named="both")
     if answer.get("lost"):
-        answer = host_answer(host, [*args, "--again"], "sharing.py", also=("accounts.py",))
+        answer = host_answer(host, [*args, "--again"], "sharing.py", also=("accounts.py",), named="both")
         unsure = answer.get("reached") is False
     else:
         unsure = answer.get("timedOut")
@@ -2454,7 +2418,7 @@ def join_copies(host, chat_id):
 def who_has(host, chat_id):
     """The accounts of host that have a chat (sharing.who_has there), "on"."""
     answer = host_answer(host, ["--who", chat_id], "sharing.py")
-    return {"ok": answer["ok"], "message": answer["message"], "on": answer.get("on") if isinstance(answer.get("on"), list) else []}
+    return {"ok": answer["ok"], "message": answer["message"], "on": answer.get("on", [])}
 
 
 def account_changed(host, chat_id, answer):
@@ -2462,10 +2426,9 @@ def account_changed(host, chat_id, answer):
     that it keeps going and what's queued for it, which this computer keeps,
     go with it (talpy_den.chat_changed_account)."""
     profile, account = answer.get("profile"), answer.get("account")
-    if answer["ok"] and isinstance(profile, str) and profile:
+    if answer["ok"] and profile:
         try:
-            td.chat_changed_account(td.cache_dir(Path.home()), chat_id, profile,
-                                    td.clean_text(account, 80) if isinstance(account, str) else "", host,
+            td.chat_changed_account(td.cache_dir(Path.home()), chat_id, profile, td.clean_text(account or "", 80), host,
                                     moved_ms=int(time.time() * 1000))
         except OSError:
             pass  # (it's looked at again at each check: look_after_host_kept)
@@ -2488,7 +2451,7 @@ def continue_on(host, chat_id, profile, open_it=True, end_first=False):
         return False, answer["message"], None
     account_changed(host, chat_id, answer)
     command = answer.get("command")
-    if not isinstance(command, str) or not command:
+    if not command:
         return False, f"{label(host)} didn't say how to reopen it", None
     if not open_it:
         return True, answer["message"], command
@@ -2499,21 +2462,14 @@ def continue_on(host, chat_id, profile, open_it=True, end_first=False):
 
 def could_continue_on(host, chat_id, profile):
     """Whether continue_on with end_first could be, with nothing done yet (sharing.could_give there): (ok, why not)."""
-    answer = host_answer(host, ["--continue", chat_id, "--profile", profile, "--describe"], "sharing.py")
+    answer = host_answer(host, ["--continue", chat_id, "--profile", profile, "--describe"], "sharing.py", named=True)
     return answer["ok"], answer["message"]
-
-
-def found_there(answer):
-    """What a host found, its rows checked as its lists are (plain_row)."""
-    rows = {k: [r for r in answer[k] if plain_row(r)] for k in ("results", "projects", "plans", "memories") if isinstance(answer.get(k), list)}
-    return {"results": [], **{k: v for k, v in answer.items() if k != "results"}, **rows, "more": bool(answer.get("more"))}
 
 
 def find(host, query):
     """The chats on host with every word of query (talpy_den.find_chats
     there), each with the command that reopens it there."""
-    answer = host_answer(host, ["--find", query])
-    return found_there(answer)
+    return {"results": [], "more": False, **host_answer(host, ["--find", query])}
 
 
 def find_replies(host, query):
@@ -2523,21 +2479,20 @@ def find_replies(host, query):
     read by FIND_REPLIES_BUDGET there, "partial"). Stopped here (SIGTERM:
     stop_on_term ends the ssh), the host's python3 stops too, at its next
     transcript, as nobody reads its answer any more (reader_gone)."""
-    answer = host_answer(host, ["--find-replies", query], timeout=FIND_REPLIES_TIMEOUT)
-    return found_there(answer)
+    return {"results": [], "more": False, **host_answer(host, ["--find-replies", query], timeout=FIND_REPLIES_TIMEOUT)}
 
 
 def plan_text(host, slug, profile=None):
     """A plan of host: {"ok", "title", "markdown", "where"} (talpy_den.plan_markdown there)."""
-    return host_answer(host, ["--plan-text", slug] + (["--profile", profile] if profile else []))
+    return host_answer(host, ["--plan-text", slug] + (["--profile", profile] if profile else []), named=True)
 
 
 def open_plan(host, slug, profile=None, open_it=True):
     """A plan of host, saved here as Markdown (a copy) and opened: (ok, message, file)."""
     import jump
     answer = plan_text(host, slug, profile)
-    if not answer.get("ok") or not isinstance(answer.get("markdown"), str):
-        return False, answer.get("message") or f"{label(host)} doesn't have that plan", None
+    if not answer["ok"] or "markdown" not in answer:
+        return False, answer["message"] or f"{label(host)} doesn't have that plan", None
     folder = jump.runs_folder(Path.home())
     # (the slug comes from the host's or container's answer: only safe characters go in a file name here)
     safe = lambda text: re.sub(r"[^A-Za-z0-9_.-]", "_", text).lstrip(".")
@@ -2568,9 +2523,16 @@ def move_plan(host, slug, profile, into=None, back=False, setting=True, if_exist
         + (["--back"] if back else []) + ([] if setting else ["--no-setting"]) \
         + (["--if-exists", if_exists] if if_exists else []) + (["--describe"] if describe else [])
     if describe:
-        return host_answer(host, args, "sharing.py", also=("accounts.py",))
+        answer = host_answer(host, args, "sharing.py", also=("accounts.py",), kind="--describe-move", named=True)
+        if answer["ok"]:   # (as delete's)
+            import sharing
+            goes = {k: shown_words(answer.get(k)) if k != "git" else answer.get(k) for k in
+                    ("title", "account", "project", "projectShort", "targetShort", "setting", "settingsFile", "slug", "free", "back", "lost", "git", "exists")}
+            answer["question"] = sharing.move_question(goes)
+            answer["message"] = answer["question"] if goes["project"] or goes["back"] else ""
+        return answer
     answer = sharing_answer(host, args, "its plans show where it is")
-    if answer["ok"] and isinstance(answer.get("slug"), str) and td.PLAN_SLUG.match(answer["slug"]):
+    if answer["ok"] and td.PLAN_SLUG.match(answer.get("slug", "")):
         import jump
         jump.follow_plan(td.cache_dir(Path.home()), slug, answer["slug"], host)
     return answer
@@ -2593,11 +2555,11 @@ def task(host, profile, folder, text="", plan=None, plan_profile=None, backgroun
         args += ["--effort", effort]
     if mode:
         args += ["--permission-mode", mode]
-    answer = host_answer(host, args)
+    answer = host_answer(host, args, named="both")
     if background or not answer["ok"]:
         return answer
     command = answer.get("command")
-    if not isinstance(command, str) or not command:
+    if not command:
         return {"ok": False, "message": f"{label(host)} didn't say how to start it"}
     if not open_it:
         return {"ok": True, "message": "", "command": command}
@@ -2673,7 +2635,7 @@ def continue_chat(host, profile, chat_id, folder="", text="", ends_at=None, forc
         args += ["--prompt", text]
     if ends_at is not None:
         args += ["--ends-at", str(int(ends_at))]
-    return host_answer(host, args)
+    return host_answer(host, args, named=True)
 
 
 ACCOUNT_ACTIONS = ("--list", "--add", "--login", "--logout", "--remove", "--command", "--no-command", "--default",
@@ -2688,13 +2650,13 @@ def accounts(host, args):
         raise ValueError("not an accounts.py action: " + (args[0] if args else "none"))
     printing = "--print-command" in args
     args = [a for a in args if a != "--print-command"]
-    answer = host_answer(host, args, "accounts.py")
+    answer = host_answer(host, args, "accounts.py", named="both")
     if args[0] == "--hide" and len(args) > 1 and answer["ok"]:  # (its chats that keep going are kept here: unkept)
         words = td.stop_keeping_account(td.cache_dir(Path.home()), lambda key: key == args[1], host)
         if words:
             answer["message"] = f"{str(answer.get('message') or 'Hid this account').rstrip('.')}. {words}"
     command = answer.pop("command", None)
-    if not answer["ok"] or not isinstance(command, str) or not command:
+    if not answer["ok"] or not command:
         return answer
     if printing:
         return {**answer, "command": command}

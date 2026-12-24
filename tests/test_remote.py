@@ -447,51 +447,13 @@ class StatusTests(FakeSSH):
         remote.publish_host_jobs(answer())
         self.assertEqual([j["state"] for j in json.loads(path.read_text())["jobs"]], ["waiting"])
 
-    def test_a_chat_id_that_is_a_flag_is_dropped(self):
-        # (passed on as a word of jump.py's command line, "--screenshot" was taken for that flag)
-        rows = [{"sessionId": "--screenshot"}, {"sessionId": "abc12345", "chatId": "--pick-files"},
-                {"sessionId": "a/../b"}, {"sessionId": "abc12345", "chatId": None}, {"sessionId": ""}]
-        result = remote.chats_with_ids({"groups": [{"sessions": list(rows), "recent": list(rows), "starred": rows[:1]}]})
-        (group,) = result["groups"]
-        self.assertEqual(group["sessions"], rows[3:])
-        self.assertEqual((group["recent"], group["starred"]), (rows[3:], []))
-
-    def test_what_a_host_calls_its_chats_and_accounts_is_a_name_or_dropped(self):
-        # (they go on as words of command lines and into paths and patterns here: a chat "*" was this computer's newest)
-        good = {"sessionId": "abc12345", "profileDir": ".claude", "chatProfileDir": None, "cwd": "/srv/x [old]"}
-        bad = [dict(good, **odd) for odd in ({"sessionId": "*"}, {"sessionId": "a?c"}, {"chatId": "[a-f]"}, {"profileDir": "--text"},
-                                             {"profileDir": "/home/you/.claude"}, {"profileDir": ".."}, {"profileDir": 5},
-                                             {"chatProfileDir": "--host"}, {"cwd": "--add-dir=/"}, {"slug": "../x"})]
-        group = lambda: {**{k: [dict(good), *map(dict, bad)] for k in remote.GROUP_LISTS}, "chatProfile": "--text",
-                         "shareProfile": ".claude", "profileKeys": [".claude", "--text", "a/b"]}
-        result = remote.chats_with_ids({"groups": [group()], "hiddenGroups": [group()]})
-        for g in (*result["groups"], *result["hiddenGroups"]):
-            self.assertEqual([g[k] for k in remote.GROUP_LISTS], [[good]] * len(remote.GROUP_LISTS))
-            self.assertEqual((g["chatProfile"], g["shareProfile"], g["profileKeys"]), ("", ".claude", [".claude"]))
-        for find in (remote.find, remote.find_replies):
-            with mock.patch.object(remote, "host_answer", return_value={"ok": True, "message": "", "results": [good, *bad], "plans": bad}):
-                self.assertEqual(find("lab", "x"), {"ok": True, "message": "", "results": [good], "plans": [], "more": False})
-
     def test_an_answer_of_another_shape_is_that_hosts_error_alone(self):
         # (its accounts and chats are worked with together with this computer's: one odd answer took them all down, and
-        # it was kept for the next start)
+        # it was kept for the next start. What's odd in one that can be used: test_answers.py)
         good = remote.status("lab", tokens=False)
         kept = remote.answer_file("lab").read_bytes()
-        chat = {"key": "k", "sessionId": "abc12345", "chatId": "abc12345", "name": "Fix it", "state": "working", "since": 5}
-        group = {"id": "g", "name": "work", "title": "work · Max", "profileKeys": [".claude"], "sessions": [chat],
-                 "limits": {"windows": [{"key": "five_hour", "pct": 5}]}}
         told = lambda **changed: dict(good["result"], **changed)
-        account = lambda **changed: told(groups=[dict(group, **changed)])
-        a_chat = lambda **changed: account(sessions=[dict(chat, **changed)])
-        starting = a_chat(sessionId="", chatId=None)   # (a chat that has no id yet is fine)
-        for fine in (good["result"], told(groups=[]), account(), starting, account(limits=None, sessions=[]),
-                     account(projects=[{"path": "/w/app", "short": "~/app"}])):
-            self.assertTrue(remote.readable(json.loads(json.dumps(fine))), fine)
-        odd = {"ok": True}, told(groups=None), told(groups={}), told(groups=[None]), told(generatedAt="now"), \
-            account(sessions=None), account(sessions=[None]), account(sessions=5), account(title=5), account(recent={}), \
-            account(projects=[{"path": 5, "short": "x"}]), account(projects=[{"path": "/w/app"}]), account(plans=["x"]), account(profileKeys=5), account(profileKeys=[5]), account(limits=[]), \
-            account(limits={"windows": [None]}), account(limits={"windows": [{"pct": "x"}]}), a_chat(name=5), \
-            a_chat(state=[]), a_chat(since="x"), told(generatedAt=float("nan")), account(title=float("inf"))
+        odd = {"ok": True}, told(groups=None), told(groups={}), told(groups=5)
         for result in odd:
             said = subprocess.CompletedProcess([], 0, "\n" + td.REMOTE_MARK + " " + json.dumps(result) + "\n", "")
             with self.subTest(result=result), mock.patch.object(remote, "run_script", return_value=said):
@@ -509,15 +471,16 @@ class StatusTests(FakeSSH):
         watch = lambda: remote.watch("lab", "abcdef123456", 1)
         hidden = "Your session ended.\nRun: x \u202e\u0007 "
         for call, key in ((ask, "message"), (watch, "error")):
-            said = {"ok": True, "file": "/home/you/.keys/id", "manifest": "/home/you/x.json", "reached": False, "lost": True,
+            said = {"ok": True, "type": "file", "file": "/home/you/.keys/id", "manifest": "/home/you/x.json", "reached": False, "lost": True,
                     "timedOut": True, key: hidden + "A" * 1000}
             with mock.patch.object(remote, "run_script", return_value=subprocess.CompletedProcess(
                     [], 0, "\n" + td.REMOTE_MARK + " " + json.dumps(said) + "\n", "")):
                 got = call()
-            self.assertEqual({k: v for k, v in got.items() if k not in ("host", key)}, {"ok": True})
+            self.assertEqual({k: v for k, v in got.items() if k not in ("host", key)}, {"ok": True, **({"type": "file"} if call is ask else {})})
             self.assertTrue(got[key].startswith("Your session ended.\\nRun: x \\u202e\\x07 AAA"), got[key])
             self.assertEqual((len(got[key]), got[key][-1]), (remote.REASON_CHARS, "…"))
         # (what "reached" says of a chat's item stays)
+        ask = lambda: remote.host_answer("lab", ["--conversation", "x"], name="pane.py")
         for said in ({"ok": 1, "reached": "far", "message": ["x"]},):
             with mock.patch.object(remote, "run_script", return_value=subprocess.CompletedProcess(
                     [], 0, "\n" + td.REMOTE_MARK + " " + json.dumps(said) + "\n", "")):
@@ -607,7 +570,7 @@ class ActionTests(FakeSSH):
         self.assertIn("refused the login", message)
 
     def test_dismiss_on_the_host(self):
-        self.assertEqual(remote.dismiss("lab", "abc12345"), (True, "Hid this chat"))
+        self.assertEqual(remote.dismiss("lab", "abc12345"), (True, "lab: Hid this chat"))
         self.assertIn("abc12345", td.load_dismissed(self.fake_home / ".cache/talpy-den"))
         out = remote.status("lab", tokens=False)
         self.assertEqual(out["result"]["groups"][0]["sessions"], [])
@@ -629,7 +592,7 @@ class ActionTests(FakeSSH):
         self.assertEqual((asked["ok"], asked["accounts"], asked["question"]),
                          (True, ["Remote Me"], "Delete “Old work” on Remote Me? It goes to the Trash with its subagents and "
                                           "checkpoints; the Recap keeps its numbers."))
-        self.assertEqual(remote.delete("lab", "chat", "chat9")["message"], "Moved to the Trash")
+        self.assertEqual(remote.delete("lab", "chat", "chat9")["message"], "lab: Moved to the Trash")
         trash = self.fake_home / ".local/share/Trash/files"
         self.assertEqual(sorted(f.name for f in trash.iterdir()), ["chat9", "chat9.jsonl"])
         self.assertFalse((prof / "projects/-p/chat9.jsonl").exists())
@@ -639,18 +602,18 @@ class ActionTests(FakeSSH):
         r = subprocess.run([sys.executable, "-I", str(CODE / "remote.py"), "--delete-plan", "lab", "calm-red-owl",
                             ".claude", "--describe"], capture_output=True, text=True, env=os.environ)
         self.assertEqual(json.loads(r.stdout)["question"], "Delete the plan “Calm plan” on Remote Me? It goes to the Trash.")
-        self.assertEqual(remote.delete("lab", "plan", "calm-red-owl", ".claude")["message"], "Moved to the Trash")
+        self.assertEqual(remote.delete("lab", "plan", "calm-red-owl", ".claude")["message"], "lab: Moved to the Trash")
         self.assertFalse(remote.delete("lab", "memory", ".claude/CLAUDE.md/memory")["ok"])
 
     def test_hide_on_the_host(self):
         # (kept on the host: its status leaves them out there)
-        self.assertEqual(remote.hide("lab", "plans", "calm-red-owl"), (True, "Hid this plan"))
-        self.assertEqual(remote.hide("lab", "projects", "/srv/app"), (True, "Hid this project"))
+        self.assertEqual(remote.hide("lab", "plans", "calm-red-owl"), (True, "lab: Hid this plan"))
+        self.assertEqual(remote.hide("lab", "projects", "/srv/app"), (True, "lab: Hid this project"))
         self.assertEqual(list(td.load_hidden(self.fake_home / ".cache/talpy-den")["plans"]), ["calm-red-owl"])
         self.assertEqual(remote.status("lab", tokens=False)["result"]["hiddenProjects"], 1)
-        self.assertEqual(remote.hide("lab", "plans"), (True, "Showing 1 hidden plan again"))
-        self.assertEqual(remote.hide("lab", "memories"), (True, "No memory was hidden"))
-        self.assertEqual(remote.hide("lab", "chats", "abc12345"), (True, "Hid this chat"))
+        self.assertEqual(remote.hide("lab", "plans"), (True, "lab: Showing 1 hidden plan again"))
+        self.assertEqual(remote.hide("lab", "memories"), (True, "lab: No memory was hidden"))
+        self.assertEqual(remote.hide("lab", "chats", "abc12345"), (True, "lab: Hid this chat"))
         self.assertIn("abc12345", td.load_dismissed(self.fake_home / ".cache/talpy-den"))
 
     def test_stop_an_idle_chat_on_the_host(self):
@@ -662,9 +625,9 @@ class ActionTests(FakeSSH):
         (self.fake_home / f".claude/sessions/{proc.pid}.json").write_text(json.dumps(
             {"pid": proc.pid, "procStart": td.proc_start_time(proc.pid), "sessionId": "idle-there",
              "cwd": "/srv/x", "kind": "interactive", "status": "idle"}))
-        self.assertEqual(remote.end("lab", "idle-there", ".claude-work"), (False, "That chat isn't running anymore"))
+        self.assertEqual(remote.end("lab", "idle-there", ".claude-work"), (False, "lab: That chat isn't running anymore"))
         self.assertIsNone(proc.poll())
-        self.assertEqual(remote.end("lab", "idle-there", ".claude"), (True, "Stopped; the chat is kept"))
+        self.assertEqual(remote.end("lab", "idle-there", ".claude"), (True, "lab: Stopped; the chat is kept"))
         self.assertEqual(proc.wait(timeout=5), -15)
         self.assertEqual(self.calls()[-1], ["lab", remote.PYTHON + " --remote --end idle-there --profile .claude"])
 
@@ -683,7 +646,7 @@ class ActionTests(FakeSSH):
         self.assertIsNone(proc.poll())
         out = subprocess.run([sys.executable, "-I", str(CODE / "remote.py"), "--end", "lab", "busy-there", ".claude", "--busy"],
                              capture_output=True, text=True, env=os.environ).stdout
-        self.assertEqual(json.loads(out), {"ok": True, "message": "Stopped; the chat is kept"})
+        self.assertEqual(json.loads(out), {"ok": True, "message": "lab: Stopped; the chat is kept"})
         self.assertEqual(proc.wait(timeout=5), -15)
         self.assertEqual(self.calls()[-1], ["lab", remote.PYTHON + " --remote --end busy-there --profile .claude --busy"])
 
@@ -846,14 +809,14 @@ class SharingTests(TwoAccountHost):
         self.assertEqual(sorted(g["shareProfile"] for g in result["groups"]), [".claude", ".claude-work"])
 
     def test_share_then_keep_only_on_one_account(self):
-        self.assertEqual(remote.share("lab", self.CHAT), (True, "Chat shared: it's now on main, work."))
+        self.assertEqual(remote.share("lab", self.CHAT), (True, "lab: Chat shared: it's now on main, work."))
         self.assertEqual(self.calls()[-1], ["lab", f"{remote.PYTHON} --remote --share {self.CHAT}"])
         self.assertTrue(os.path.samefile(self.there, self.chat))
         self.assertTrue(os.path.samefile(self.store / f"{self.CHAT}.jsonl", self.chat))
         shared = [c for g in remote.status("lab", tokens=False)["result"]["groups"] for c in g["recent"]]
         self.assertTrue(shared and all(c["shared"] for c in shared))
         self.assertEqual(remote.unshare("lab", self.CHAT, ".claude"),
-                         (True, "This chat is now a normal chat of main again. Removed from work."))
+                         (True, "lab: This chat is now a normal chat of main again. Removed from work."))
         self.assertEqual(self.calls()[-1], ["lab", f"{remote.PYTHON} --remote --unshare {self.CHAT} --profile .claude"])
         self.assertFalse(os.path.lexists(self.there))
         self.assertFalse(self.store.exists())
@@ -875,7 +838,7 @@ class SharingTests(TwoAccountHost):
         with contextlib.redirect_stdout(out):
             remote.main(["--continue", "lab", self.CHAT, ".claude-work", "--print-command"])
         answer = json.loads(out.getvalue())
-        self.assertEqual((answer["ok"], answer["message"]), (True, "Continuing it on work"))
+        self.assertEqual((answer["ok"], answer["message"]), (True, "lab: Continuing it on work"))
         self.assertTrue(answer["command"].endswith(f"--resume {self.CHAT}"))
         self.assertTrue(os.path.samefile(self.there, self.chat))
 
@@ -891,8 +854,8 @@ class SharingTests(TwoAccountHost):
         self.assertFalse(self.store.exists())
 
     def test_errors_come_back(self):
-        self.assertEqual(remote.unshare("lab", self.CHAT, ".claude-nope"), (False, "No Claude profile called .claude-nope"))
-        self.assertEqual(remote.unshare("lab", self.CHAT, ".claude"), (False, "This chat isn't shared"))
+        self.assertEqual(remote.unshare("lab", self.CHAT, ".claude-nope"), (False, "lab: No Claude profile called .claude-nope"))
+        self.assertEqual(remote.unshare("lab", self.CHAT, ".claude"), (False, "lab: This chat isn't shared"))
         self.mode("denied")
         ok, message = remote.share("lab", self.CHAT)
         self.assertFalse(ok)
@@ -911,7 +874,7 @@ class SharingTests(TwoAccountHost):
         self.assertEqual([c[1].split(" --remote ")[1] for c in self.calls()[-2:]], [f"--share {self.CHAT}", f"--share {self.CHAT} --again"])
         self.assertTrue(os.path.samefile(self.there, self.chat))
         self.lose_the_answer()
-        self.assertEqual(remote.unshare("lab", self.CHAT, ".claude"), (True, "This chat is only on main now."))
+        self.assertEqual(remote.unshare("lab", self.CHAT, ".claude"), (True, "lab: This chat is only on main now."))
         self.assertFalse(os.path.lexists(self.there))
         self.lose_the_answer()
         (ok, _message, command), opened = self.continue_there(".claude-work")
@@ -919,11 +882,11 @@ class SharingTests(TwoAccountHost):
         self.assertEqual(len(opened), 1)
         self.lose_the_answer()
         gone = remote.delete("lab", "chat", self.CHAT)
-        self.assertEqual((gone["ok"], gone["message"]), (True, "Moved to the Trash"))
+        self.assertEqual((gone["ok"], gone["message"]), (True, "lab: Moved to the Trash"))
         self.assertFalse(os.path.lexists(self.there) or os.path.lexists(self.chat))
         # what the host refuses it refuses again
         self.lose_the_answer()
-        self.assertEqual(remote.unshare("lab", self.CHAT, ".claude-nope"), (False, "No Claude profile called .claude-nope"))
+        self.assertEqual(remote.unshare("lab", self.CHAT, ".claude-nope"), (False, "lab: No Claude profile called .claude-nope"))
 
     def test_a_join_whose_answer_is_lost_is_done_when_one_copy_is_left(self):
         # (the second time there's nothing left to join: that was said as a failure)
@@ -938,14 +901,14 @@ class SharingTests(TwoAccountHost):
         ok, message = remote.join_copies("lab", self.CHAT)
         self.assertTrue(os.path.samefile(self.there, self.chat))
         self.assertEqual([c[1].split(" --remote ")[1] for c in self.calls()[-2:]], [f"--join {self.CHAT}", f"--join {self.CHAT} --again"])
-        self.assertEqual((ok, message), (True, "The copies of this chat are one now."))
+        self.assertEqual((ok, message), (True, "lab: The copies of this chat are one now."))
         # asked for the first time, with nothing to join: said as before
         self.mode("")
-        self.assertEqual(remote.join_copies("lab", self.CHAT), (False, "There's only one copy of this chat"))
+        self.assertEqual(remote.join_copies("lab", self.CHAT), (False, "lab: There's only one copy of this chat"))
         # a chat of one account alone was never joined, asked again or not
         os.unlink(self.there)
         self.lose_the_answer()
-        self.assertEqual(remote.join_copies("lab", self.CHAT), (False, "There's only one copy of this chat"))
+        self.assertEqual(remote.join_copies("lab", self.CHAT), (False, "lab: There's only one copy of this chat"))
 
     def test_no_answer_at_all_says_it_may_be_done(self):
         self.mode("gone")
@@ -961,7 +924,7 @@ class SharingTests(TwoAccountHost):
     def test_a_refusal_stays_one_when_the_shell_warns(self):
         # A warning on stderr used to be taken as the answer: "done"
         self.mode("warning")
-        self.assertEqual(remote.unshare("lab", self.CHAT, ".claude"), (False, "This chat isn't shared"))
+        self.assertEqual(remote.unshare("lab", self.CHAT, ".claude"), (False, "lab: This chat isn't shared"))
         self.open_in_a_session()
         ok, message = remote.share("lab", self.CHAT)
         self.assertFalse(ok)
@@ -987,7 +950,7 @@ class HostNoiseTests(FakeSSH):
 
     def test_warnings_on_stderr(self):
         self.mode("warning")
-        self.assertEqual(remote.dismiss("lab", "abc12345"), (True, "Hid this chat"))
+        self.assertEqual(remote.dismiss("lab", "abc12345"), (True, "lab: Hid this chat"))
         self.assertEqual(remote.run("lab", "echo hello"), (True, "hello"))
         ok, message = remote.end("lab", "not-there")
         self.assertFalse(ok)
@@ -1497,10 +1460,10 @@ class HostTaskTests(TwoAccountHost):
         self.assertEqual(Path(path).read_text(), "# Calm plan\n\n1. Do it\n")
         self.assertEqual(opened, [Path(path)])
         self.assertEqual(remote.plan_sharing("lab", "calm-red-owl", ".claude", True),
-                         (True, "Plan shared: it's on main, work now."))
+                         (True, "lab: Plan shared: it's on main, work now."))
         self.assertTrue(os.path.samefile(self.plan, self.work / "plans/calm-red-owl.md"))
         self.assertEqual(remote.plan_sharing("lab", "calm-red-owl", ".claude-work", False),
-                         (True, "The plan is only on work now. Removed from main."))
+                         (True, "lab: The plan is only on work now. Removed from main."))
         self.assertFalse(self.plan.exists())
 
     def test_a_plan_moves_into_its_project_there(self):
@@ -1550,7 +1513,7 @@ class HostTaskTests(TwoAccountHost):
         theirs = self.work / "plans/calm-red-owl.md"
         self.assertTrue(lost(lambda: remote.plan_sharing("lab", "calm-red-owl", ".claude", True))[0])
         self.assertTrue(os.path.samefile(self.plan, theirs))
-        self.assertEqual(lost(lambda: remote.plan_sharing("lab", "calm-red-owl", ".claude", False)), (True, "The plan is only on main now."))
+        self.assertEqual(lost(lambda: remote.plan_sharing("lab", "calm-red-owl", ".claude", False)), (True, "lab: The plan is only on main now."))
         self.assertFalse(theirs.exists())
         here = Path(os.environ["XDG_CACHE_HOME"]) / "talpy-den"
         td.change_stars(here, "plans", "calm-red-owl", "lab")
@@ -1564,7 +1527,7 @@ class HostTaskTests(TwoAccountHost):
         self.assertEqual((self.plan.exists(), sorted(p.name for p in there.iterdir())), (False, ["calm-red-owl-2.md", "calm-red-owl.md"]))
         self.assertIn("calm-red-owl-2", td.starred_of(td.load_stars(here), "lab")["plans"])
         back = move("calm-red-owl-2", back=True)
-        self.assertEqual((back["ok"], back["message"]), (True, "Moved the plan back to main"))
+        self.assertEqual((back["ok"], back["message"]), (True, "lab: Moved the plan back to main"))
         self.assertTrue((self.fake_home / ".claude/plans/calm-red-owl-2.md").is_file())
         moved = move("calm-red-owl-2")
         self.assertTrue(moved["ok"], moved)

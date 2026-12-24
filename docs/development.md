@@ -106,8 +106,9 @@ package/                  the Plasma widget (what install.sh installs)
     │                     SessionRow.qml, PetStrip.qml + Pet.qml (pets), hub/Hub.qml (checks shared by all copies), …
     ├── code/             Python: talpy_den.py (status; poll.py runs it for each check, compiled code kept in ~/.local/share/talpy-den),
     │                     jump.py (actions), sharing.py (shared chats), accounts.py (accounts), remote.py (SSH),
-    │                     week.py (Recap, Permissions, Projects), pane.py (Talpy Chat), agentlimits.py (GitHub Copilot's
-    │                     plan usage), markdown_page.py (plans and runs as a web page), notify_sound.py, …
+    │                     answers.py (what an SSH host's or a container's answer may hold), week.py (Recap,
+    │                     Permissions, Projects), pane.py (Talpy Chat), agentlimits.py (GitHub Copilot's plan usage),
+    │                     markdown_page.py (plans and runs as a web page), notify_sound.py, …
     ├── config/           settings schema and pages
     ├── ui/talpy/         Talpy, the pet: its parts, moods and actions (shared with GNOME and VS Code)
     ├── ui/icons.mjs      the icon table: one icon per meaning for Plasma, VS Code and GNOME (tests/test_icons.py)

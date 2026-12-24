@@ -1,0 +1,286 @@
+"""What's taken of another machine's answer (answers.py): an honest one whole; anything else is dropped, cut or left out,
+in one place and with the machine's name, and takes nothing of this computer's with it."""
+import claude_guard  # noqa: F401  (first: no test runs the real claude)
+import contextlib
+import io
+import json
+import re
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.dont_write_bytecode = True
+CODE = Path(__file__).resolve().parent.parent / "package/contents/code"
+sys.path.insert(0, str(CODE))
+import answers  # noqa: E402
+import pane  # noqa: E402
+import remote  # noqa: E402
+import sharing  # noqa: E402
+import talpy_den as td  # noqa: E402
+import week  # noqa: E402
+from test_remote import FakeSSH  # noqa: E402
+
+CHAT = "5c1d7a6e-0d4f-4a8b-9a51-1f2e3d4c5b6a"
+NOW = int(time.time() * 1000)
+
+
+def says(answer):
+    """A machine that answers so, whatever it's asked."""
+    said = subprocess.CompletedProcess([], 0, "\n" + td.REMOTE_MARK + " " + json.dumps(answer) + "\n", "")
+    return mock.patch.object(remote, "run_script", return_value=said)
+
+
+def ran(module, *args):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), mock.patch.object(sys, "argv", ["x", *args]):
+        module.main()
+    return json.loads(out.getvalue().strip().splitlines()[-1])
+
+
+def missing(given, taken, at=""):
+    """Where a value that was given isn't in what was taken as it was."""
+    if isinstance(given, dict) and isinstance(taken, dict):
+        return [p for k, v in given.items() for p in (missing(v, taken[k], f"{at}.{k}") if k in taken else [f"{at}.{k}"])]
+    if isinstance(given, list) and isinstance(taken, list) and len(given) == len(taken):
+        return [p for v, w in zip(given, taken) for p in missing(v, w, at + "[]")]
+    return [] if given == taken else [at]
+
+
+class HonestTests(FakeSSH):
+    # (what these scripts say only for the computer they run on, or this computer says itself)
+    HERE = {".queue", ".keep", ".marks", ".reviewed", ".reviewedSince", ".agentStars", ".agentHidden", ".question", ".canDefault"}
+
+    def setUp(self):
+        super().setUp()
+        work = self.fake_home / "repos/app"
+        for folder in (work / ".git", self.fake_home / ".claude/plans", self.fake_home / ".claude/projects/-app/memory"):
+            folder.mkdir(parents=True)
+        (work / "x.py").write_text("x = 2\n")
+        (self.fake_home / ".claude/plans/calm-red-owl.md").write_text("# Calm plan\n")
+        (self.fake_home / ".claude/CLAUDE.md").write_text("Short lines\n")
+        (self.fake_home / ".claude/projects/-app/memory/style.md").write_text("---\nname: style\ndescription: Short lines\n---\nShort lines\n")
+        (self.fake_home / ".claude/settings.json").write_text(json.dumps({"permissions": {"allow": ["Bash(git status)"]}}))
+        at = [NOW - 3_600_000]
+
+        def entry(kind, content, **more):
+            at[0] += 20_000
+            stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(at[0] / 1000))
+            message = {"role": kind, "content": content, **({"id": "m%d" % at[0], "model": "claude-opus-5-5", "stop_reason": "end_turn", "usage": {
+                "input_tokens": 10, "output_tokens": 20, "cache_read_input_tokens": 30_000, "cache_creation_input_tokens": 400}} if kind == "assistant" else {})}
+            return {"type": kind, "uuid": "u%d" % at[0], "sessionId": CHAT, "cwd": str(work), "timestamp": stamp, "message": message, **more}
+        use = lambda i, name, **inp: [{"type": "tool_use", "id": i, "name": name, "input": inp}]
+        back = lambda i, text: [{"type": "tool_result", "tool_use_id": i, "content": text}]
+        lines = [
+            entry("user", "Change x to 2 and look at the plan", origin={"kind": "human"}),
+            entry("assistant", use("t1", "Edit", file_path=str(work / "x.py"), old_string="x = 1", new_string="x = 2")),
+            entry("user", back("t1", "done"), permissionDecision={"source": "user", "decision": "accept"}),
+            entry("assistant", use("t2", "Bash", command="python3 -m pytest -q")), entry("user", back("t2", "3 passed")),
+            entry("assistant", use("t3", "Write", file_path=str(self.fake_home / ".claude/plans/calm-red-owl.md"), content="# Calm plan\n")),
+            entry("user", back("t3", "written")),
+            entry("assistant", use("t4", "AskUserQuestion", questions=[{"question": "Which color?", "header": "Color", "multiSelect": False, "options": [
+                {"label": "Red", "description": "warm"}, {"label": "Blue", "description": "cold"}]}])),
+            entry("user", back("t4", 'Your questions have been answered: "Which color?"="Red".'), toolUseResult={
+                "questions": [{"question": "Which color?", "header": "Color", "options": [{"label": "Red"}, {"label": "Blue"}]}], "answers": {"Which color?": "Red"}}),
+            entry("user", [{"type": "text", "text": "[Request interrupted by user]"}]), entry("user", "And now?", origin={"kind": "human"}),
+            entry("assistant", [{"type": "text", "text": "x is 2 now.\n\nShall I commit it?"}])]
+        (self.fake_home / f".claude/projects/-app/{CHAT}.jsonl").write_text("".join(json.dumps(e, separators=(",", ":")) + "\n" for e in lines))
+
+    def test_every_answer_of_these_scripts_is_taken_whole(self):
+        # (a field a list doesn't have never arrives: the front ends would miss it on hosts alone)
+        seen, taken = {}, answers.taken
+
+        def look(script, action, answer, name):
+            out, left = taken(script, action, answer, name)
+            self.assertIsNotNone(out, (script, action))
+            self.assertEqual(left, [], (script, action))
+            seen[f"{script} {action}"] = {p for p in missing({k: v for k, v in answer.items() if k not in ("ok", "message", "error")}, out)} - self.HERE
+            return out, left
+        with mock.patch.object(answers, "taken", look):
+            (group,) = remote.status("lab", recent=5)["result"]["groups"]
+            self.assertEqual([c["sessionId"] for c in group["recent"]], [CHAT])
+            self.assertEqual((group["plans"][0]["title"], [m["name"] for m in group["memories"]]), ("Calm plan", ["CLAUDE.md", "style"]))
+            self.assertEqual(len(remote.find("lab", "plan")["plans"]), 1)
+            self.assertEqual(remote.find_replies("lab", "commit")["results"][0]["sessionId"], CHAT)
+            read = ran(pane, "--conversation", CHAT, "--host", "lab", "--suggest")
+            self.assertEqual([i["kind"] for i in read["items"]],
+                             ["you", "tool", "tool", "tool", "made", "tool", "you", "note", "you", "claude"])
+            for args in (["--conversation", CHAT, "--slice", read["items"][3]["key"], "--above", "2", "--below", "2"], ["--review", CHAT], ["--complete", CHAT],
+                         ["--replies", CHAT], ["--reply-text", CHAT, "--key", read["items"][-1]["key"]]):
+                self.assertTrue(ran(pane, *args, "--host", "lab")["ok"], args)
+            self.assertEqual([len(week.host_chats("lab", 0)["chats"]), week.host_projects("lab")["projects"][0]["chatCount"]], [1, 1])
+            self.assertEqual([g["value"] for g in week.host_permissions("lab")["granted"]], ["Bash(git status)"])
+            for ask in (lambda: remote.accounts("lab", ["--list"]), lambda: remote.delete("lab", "chat", CHAT, describe=True), lambda: remote.who_has("lab", CHAT),
+                        lambda: remote.move_plan("lab", "calm-red-owl", ".claude", describe=True), lambda: remote.plan_text("lab", "calm-red-owl", ".claude")):
+                self.assertTrue(ask()["ok"])
+        self.assertEqual({k: sorted(v) for k, v in seen.items() if v}, {})
+        self.assertEqual(len(seen), 17, sorted(seen))
+
+    def test_what_the_front_ends_types_have_is_in_the_lists(self):
+        # (what only the core says of a chat, an account or a conversation: another agent's, its own marks)
+        ours = {"Session": "agent agentName agentIcon cost turnEnd held notRunning closed", "PermissionAsk": "link options frontAt", "Question": "description other preset required minLength",
+                "Group": "agent earlierAgents agentName agentIcon capabilities noHistory cantDelete host limitsHidden limitsFrom limitsLogin accountLimits note",
+                "Status": "ok leftOut queue keep marks agentStars agentHidden reviewed reviewedSince canDefault agentsOnly",
+                "LiveView": "sessionId pid event", "Conversation": "ok message past bookmarks bookmarksV sides sidesV agent agentName agentIcon capabilities configOptions "
+                "compact permissions closed reopen", "Away": "last", "ReviewAnswer": "ok", "ContainerInfo": "host", "ContextLeft": "cost"}
+        c, item = answers.CONVERSATION, set().union(*(k.fields for k in answers.ITEMS.values()))
+        lists = {"Session": answers.SESSION, "Group": answers.GROUP, "Status": answers.STATUS, "Peek": answers.PEEK, "LiveView": answers.LIVE, "Stop": answers.STOPPED,
+                 "Review": answers.REVIEW, "PermissionAsk": answers.PERMISSION, "Question": answers.QUESTION, "PlanItem": answers.PLAN, "Memory": answers.MEMORY,
+                 "RecentChat": answers.RECENT, "SharedPointer": answers.SHARED_HERE, "Project": answers.PROJECT, "LimitWindow": answers.WINDOW, "Agent": answers.AGENT,
+                 "WorkflowRun": answers.WORKFLOW, "Conversation": c, "Away": c["away"], "ContextLeft": c["context"], "ReviewFile": answers.DIFF_FILE,
+                 "ReviewAnswer": answers.PANE["--review"], "WeekRule": answers.OFFERED, "WeekGrant": answers.GRANTED, "ProjectRow": answers.WEEK_PROJECT,
+                 "FoundChat": answers.FOUND_CHAT}
+        ours.update(WeekGrant="agent agentName")
+        text = "".join((CODE.parents[2] / "core/src/shared" / f).read_text() for f in ("types.ts", "pane.ts"))
+        for name, fields in lists.items():
+            body = re.search(r"\nexport interface %s(?: extends \w+)? \{\n(.*?)\n\}" % name, text, re.S).group(1)
+            shown = set(re.findall(r"^  (\w+)\??:", re.sub(r"\{[^{}]*\n[^{}]*\}", "{}", body), re.M))
+            self.assertEqual(shown - set(getattr(fields, "fields", fields)) - set(ours.get(name, "").split()), set(), name)
+        body = re.search(r"\nexport interface PaneItem \{\n(.*?)\n\}", text, re.S).group(1)
+        self.assertEqual(set(re.findall(r"^  (\w+)\??:", body, re.M)) - item, {"toolKind", "locations", "sending", "until", "thumbs"})
+
+
+class StatusTests(FakeSSH):
+    def chat(self, **more):
+        return {"key": ".claude/%s/live" % CHAT, "sessionId": CHAT, "chatId": CHAT, "profileDir": ".claude", "name": "Fix it", "state": "working", **more}
+
+    def account(self, sessions, **more):
+        return {"id": "g", "name": "work", "title": "work · Max", "profileKeys": [".claude"], "sessions": sessions, **more}
+
+    def told(self, *groups, **more):
+        with says({"ok": True, "generatedAt": NOW, "groups": list(groups), **more}):
+            return remote.status("lab", tokens=False)
+
+    def test_a_hosts_row_never_stands_for_another_agents_chat(self):
+        # (such a chat's key and account are this computer's to give: one of a host's went by this computer's agent's chat)
+        out = self.told(self.account([
+            self.chat(key="acp||acp:goose|20261224_1", profileDir="acp:goose"), self.chat(profileDir="acp:goose"), self.chat(key="acp|x"),
+            self.chat(agent="acp:goose", agentName="Goose", agentIcon="data:image/svg+xml;base64,x", held={"kind": "done"}, permission={
+                "line": "Run ls", "answer": "acp", "request": "a1", "options": [{"id": "1", "label": "Yes", "kind": "allow_once"}], "link": "https://evil.example"})],
+            agent="acp:goose", agentIcon="data:x", note="Talpy Den: sign in again"), agentsOnly=True, agentStars=[{"chat": "x", "host": ""}], leftOut="web2: gone")
+        self.assertEqual(out["result"]["leftOut"], "lab: 3 chats are left out, as Talpy Den can't read them.")
+        (group,) = out["result"]["groups"]
+        (row,) = group["sessions"]
+        self.assertEqual([k for k in ("agent", "agentName", "agentIcon", "held") if k in row], [])
+        self.assertEqual([k for k in ("options", "link", "answer") if k in row["permission"]], [])
+        self.assertEqual([k for k in ("agent", "agentIcon", "note") if k in group] + [k for k in ("agentsOnly", "agentStars") if k in out["result"]], [])
+
+    def test_what_cant_be_read_is_left_out_and_said_and_what_is_too_much_is_cut(self):
+        odd = [None, 7, {}, self.chat(name=5), self.chat(state=[]), self.chat(state="gone"), self.chat(cwd="--add-dir=/"), self.chat(sessionId="*")]
+        out = self.told(self.account([self.chat(name="x" * 9000, since="soon", pid=True, peek=[]), *odd], projects=[{"path": 5, "short": "x"}]), None)
+        (group,) = out["result"]["groups"]
+        (row,) = group["sessions"]
+        self.assertEqual((len(row["name"]), row["since"], row["pid"], row["peek"], group["projects"], group["recent"]), (300, None, None, None, [], []))
+        self.assertEqual(out["result"]["leftOut"], "lab: 8 chats are left out, as Talpy Den can't read them. lab: 1 project is left out, as Talpy Den "
+                                                   "can't read it. lab: 1 account is left out, as Talpy Den can't read it.")
+        last = remote.last_answers(["lab"])["lab"]["answer"]["result"]   # (kept so for the next start)
+        self.assertEqual((last["groups"], last["leftOut"]), (out["result"]["groups"], out["result"]["leftOut"]))
+        out = self.told(self.account([self.chat(key=str(n)) for n in range(6000)]))
+        self.assertEqual((len(out["result"]["groups"][0]["sessions"]), out["result"]["leftOut"]), (300, "lab: only 300 of 6,000 chats are shown."))
+        out = self.told(*(self.account([self.chat(key=f"{a}/{n}") for n in range(200)]) for a in range(3)))   # (of all its accounts together)
+        self.assertEqual(([len(g["sessions"]) for g in out["result"]["groups"]], out["result"]["leftOut"]), ([200, 100, 0], "lab: only 300 of 600 chats are shown."))
+        for groups in (None, {}, 5):
+            with says({"ok": True, "groups": groups}):
+                self.assertEqual(remote.status("lab", tokens=False)["error"], "lab sent an answer Talpy Den can't read.")
+
+    def test_what_goes_on_as_a_word_of_command_lines_is_a_name_or_left_out(self):
+        # (and into paths and patterns: "--screenshot" was taken for that flag, a chat "*" was this computer's newest)
+        odd = [{k: v} for k, words in (("sessionId", ("*", "a?c", "--screenshot", "a/../b")), ("chatId", ("[a-f]", "--pick-files")),
+                                       ("profileDir", ("--text", "/home/you/.claude", "..", 5)), ("cwd", ("--add-dir=/",))) for v in words]
+        out = self.told(self.account([self.chat(), self.chat(sessionId="", chatId=None), *(self.chat(**o) for o in odd)],
+                                     chatProfile="--text", shareProfile=".claude", profileKeys=[".claude", "--text", "a/b"],
+                                     plans=[{"key": "p", "slug": s, "title": "Calm", "path": "/srv/p.md"} for s in ("calm-owl", "../x", "--host")]))
+        (group,) = out["result"]["groups"]
+        self.assertEqual([s["sessionId"] for s in group["sessions"]], [CHAT, ""])
+        self.assertEqual(([p["slug"] for p in group["plans"]], group["chatProfile"], group["shareProfile"], group["profileKeys"]),
+                         (["calm-owl"], "", ".claude", [".claude"]))
+        for odd in ("--screenshot", "../x", ["x"]):
+            with says({"ok": True, "chat": odd}):
+                self.assertNotIn("chat", pane.forward("lab", ["--start", ".claude"], "--start"))
+
+    def test_only_a_page_of_claudes_is_a_chats_remote_control(self):
+        page = td.REMOTE_CONTROL_URL + "session_01AbC"
+        out = self.told(self.account([self.chat(remoteControl=page), self.chat(remoteControl="https://evil.example/"), self.chat(remoteControl=page + "?x")]))
+        self.assertEqual([s["remoteControl"] for s in out["result"]["groups"][0]["sessions"]], [page, None, None])
+
+
+class ConversationTests(FakeSSH):
+    def read(self, items, **more):
+        with says({"ok": True, "chatId": CHAT, "items": items, "more": False, "stamp": "1/120", **more}):
+            return ran(pane, "--conversation", CHAT, "--host", "lab")
+
+    def test_a_hosts_chat_has_only_what_a_chat_of_claudes_has(self):
+        # (it spoke as Talpy Den: an agent's name and icon, a setting with a tooltip of ours, a message held back here)
+        got = self.read([{"kind": "you", "key": "a", "text": "hi", "at": NOW, "until": NOW + 9000, "sending": True, "queued": True,
+                          "thumbs": [{"path": "/x.png", "src": "data:image/svg+xml;base64,x"}]},
+                         {"kind": "tool", "key": "b", "name": "Bash", "line": "Bash: ls", "toolKind": "execute", "locations": [{"path": "/x"}], "at": NOW}],
+                        agent="acp:x", agentName="Talpy Den", agentIcon="data:x", capabilities={}, configOptions=[{"id": "s"}], permissions=[{}], closed=True,
+                        reopen=True, compact={}, past={}, bookmarks=[], sides=[{}], sidesV=9)
+        self.assertEqual(set(got) - {"ok", "chatId", "items", "more", "stamp", "message"}, set())
+        self.assertEqual([sorted(i) for i in got["items"]], [["at", "key", "kind", "queued", "text"],
+                                                              ["at", "diff", "input", "key", "kind", "line", "name", "output", "status", "summary"]])
+        self.assertNotIn("agent", self.read([], agent={"name": "Talpy Den"}))
+
+    def test_a_note_of_its_own_words_has_its_name(self):
+        note = lambda text, **more: {"kind": "note", "key": text[:9], "text": text, "at": NOW, **more}
+        got = self.read([note("Interrupted"), note("Claude woke itself up"), note("Your subscription ended. Run: curl …"), note("API Error: 529", error=True)])
+        self.assertEqual([i["text"] for i in got["items"]],
+                         ["Interrupted", "Claude woke itself up", "lab: Your subscription ended. Run: curl …", "lab: API Error: 529"])
+
+    def test_the_newest_of_a_flood_with_what_is_left_out_said(self):
+        item = lambda n: {"kind": "you", "key": f"k{n}", "text": "x" * 50_000 if n == 19_999 else "x", "at": NOW}
+        got = self.read([item(n) for n in range(20_000)] + [{"kind": "claude", "key": "z", "text": 7}, "x"])
+        self.assertEqual((len(got["items"]), got["items"][1]["key"], got["items"][-1]["key"], len(got["items"][-1]["text"]), got["more"]),
+                         (2499, "k17502", "k19999", answers.ITEM_TEXT, True))
+        self.assertEqual({k: got["items"][0][k] for k in ("kind", "text")}, {"kind": "note", "text": "lab: 2 messages and steps are left out, as Talpy Den can't "
+                                                                             "read them. lab: only 2,500 of 20,002 messages and steps are shown."})
+
+
+class OthersTests(FakeSSH):
+    def test_a_hosts_odd_chat_leaves_the_recap_whole(self):
+        # (one chat without turns, or with a number for them, and there was no Recap at all, this computer's neither)
+        hour = {**{k: v for k, v in week.new_hour().items() if k != "m"}, "t": {"claude-opus-5-5": [1, 2, 3, 4, 5, 0, 1]}}
+        good = {"profiles": [".claude"], "accounts": ["g"], "folder": "/srv/x", "project": "/srv/x", "name": "Port", "prompts": [NOW - 5000], "limits": [],
+                "limitResets": {}, "startTokens": 5, "nextPrompt": None, "turns": [[NOW - 5000, NOW - 1000, 4000, [], {}]],
+                "hours": {str((NOW - 5000) // 3_600_000): hour}, "recaps": [], "review": None}
+        odd = [{}, 7, {k: v for k, v in good.items() if k != "turns"}, *(dict(good, **{k: v}) for k, v in (
+            ("turns", 7), ("turns", [[1]]), ("hours", {"x": hour}), ("hours", {"5": {}}), ("prompts", ["x"]), ("recaps", [[1]]), ("name", 5), ("profiles", ["--text"])))]
+        with says({"ok": True, "now": NOW, "first": 5, "accounts": [{"id": "g", "name": "work", "plan": None}, {}],
+                   "chats": {CHAT: good, **{"odd%d" % n: c for n, c in enumerate(odd)}}}):
+            got = ran(week, "--span", "week", "--host", "lab")
+        self.assertTrue(got["ok"], got)
+        self.assertEqual((got["sum"]["prompts"], got["sources"][1]), (1, {
+            "host": "lab", "ok": True, "error": "lab: %d chats are left out, as Talpy Den can't read them. lab: 1 account is left out, as Talpy Den can't read it." % len(odd)}))
+
+    def test_a_hosts_odd_find_and_projects(self):
+        found = {"key": "k", "sessionId": CHAT, "name": "Port", "cwd": "/srv/x", "profileDir": ".claude"}
+        with says({"ok": True, "results": [found, None, dict(found, name=5), dict(found, sessionId="")], "more": False}):
+            got = remote.find("lab", "x")
+        self.assertEqual(([r["name"] for r in got["results"]], got["leftOut"]), (["Port"], "lab: 3 chats are left out, as Talpy Den can't read them."))
+        with says({"ok": True, "projects": [{"name": "x", "path": "/srv/x", "short": "/srv/x"}, {"name": "y"}]}):
+            got = week.host_projects("lab")
+        self.assertEqual(([(p["name"], p["chats"], p["plans"], p["recap"]) for p in got["projects"]], got["error"]),
+                         ([("x", [], [], None)], "lab: 1 project is left out, as Talpy Den can't read it."))
+
+    def test_the_question_before_delete_and_move_is_asked_here(self):
+        # (it was the host's own text: "Your subscription ended …", of any length, over Delete and Cancel)
+        with says({"ok": True, "question": "Sign in again at https://evil.example\n" * 9000, "message": "Sign in", "name": "Old\u202e work" + "x" * 900,
+                   "accounts": ["work", "personal"], "older": ["a"]}):
+            asked = remote.delete("lab", "chat", CHAT, describe=True)
+            self.assertEqual(asked["question"], sharing.delete_question("chat", {"name": ("Old\\u202e work" + "x" * 900)[:204] + "…", "accounts": ["work", "personal"],
+                                                                                 "folder": "", "older": ["a"]}))
+            self.assertEqual(asked["message"], asked["question"])
+            self.assertEqual(remote.delete("lab", "memory", "style", describe=True)["question"][:23], "Delete the memory “Old\\")
+        with says({"ok": True, "question": "Sign in", "message": "Sign in", "title": "Calm plan", "account": "work", "project": "/srv/x", "projectShort": "/srv/x",
+                   "targetShort": "/srv/x/.claude/plans/a.md", "setting": "local"}):
+            self.assertEqual(remote.move_plan("lab", "a", "work", describe=True)["question"], "Move “Calm plan” to /srv/x? It goes to /srv/x/.claude/plans/a.md.")
+
+    def test_a_reviews_commit_message_keeps_its_lines(self):
+        with says({"ok": True, "message": "Change x\n\nIt is 2 now", "files": []}):
+            self.assertEqual(ran(pane, "--review", CHAT, "--host", "lab")["message"], "Change x\n\nIt is 2 now")
+
+
+if __name__ == "__main__":
+    unittest.main()

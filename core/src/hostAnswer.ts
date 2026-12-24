@@ -1,7 +1,8 @@
 // Whether an SSH host's or a container's answer (its check's, or its last one kept for the next start) has the shape
 // everything here counts on: what's drawn, counted and told of it is worked out with this computer's own chats, so one
 // host's odd answer would take them all down. Only what's looked at without a second look: its lists, its chats' ids
-// and words, its figures. remote.py checks it too; this is the last look before it counts
+// and words, its figures. remote.py takes only what can be used of it (answers.py); this is the last look before it
+// counts
 
 import type { Status } from "./shared/types";
 

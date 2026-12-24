@@ -121,6 +121,7 @@ export function HostSection({ host: h, groups, agents, filter }: { host: HostSta
         </div>
       ) : null}
 
+      {result?.leftOut ? <div class="msg">{result.leftOut}</div> : null}
       {groups.length ? <MachineBody groups={groups} host={h.name} agents={agents} filter={filter} />
         : h.ok && result && !agentsOnly ? (
           <div class="muted host-empty" title={`Start one there with New Chat, with any agent installed ${container ? "in it" : "on it"}. Claude Code's chats there are found on their own (~/.claude, ~/.claude-*).`}>

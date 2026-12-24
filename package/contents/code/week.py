@@ -3168,8 +3168,8 @@ def host_permissions(host, agents=False):
     answer = remote.host_answer(host, ["--permissions"] + (["--agents"] if agents else []), name="week.py")
     if not answer.get("ok"):
         return {"host": host, "ok": False, "error": answer.get("message") or answer.get("error") or "no answer"}
-    return {"host": host, "ok": True, "error": "", "prompts": answer.get("prompts"), "granted": answer.get("granted") or [],
-            **({"copilot": answer["copilot"]} if agents and isinstance(answer.get("copilot"), dict) else {})}
+    return {"host": host, "ok": True, "error": answer.get("leftOut", ""), "prompts": answer.get("prompts"), "granted": answer.get("granted") or [],
+            **({"copilot": answer["copilot"]} if agents and "copilot" in answer else {})}
 
 
 def hosts_permissions(hosts, agents):
@@ -5149,17 +5149,14 @@ def host_chats(host, back, span="week", since=None, until=None):
     if not answer.get("ok"):
         return {"host": host, "ok": False, "error": answer.get("message") or answer.get("error") or "no answer",
                 "chats": {}, "accounts": []}
-    shift = int(time.time() * 1000) - int(td.number(answer.get("now")) or 0)
-    chats = answer.get("chats") if isinstance(answer.get("chats"), dict) else {}
-    # (named as chats and accounts are, as in remote.plain_row: these words go on in command lines here)
-    chats = {cid: c for cid, c in chats.items() if td.valid_id(cid) and isinstance(c, dict)
-             and isinstance(c.get("profiles") or [], list) and all(map(td.valid_folder, c.get("profiles") or []))}
+    shift = int(time.time() * 1000) - int(answer.get("now") or 0)
+    chats = answer["chats"]
     shift = shift if abs(shift) > 5000 else 0  # (its clock differs from this one's)
     if shift:
         chats = {cid: later_by(c, shift) for cid, c in chats.items()}
-    first = td.number(answer.get("first"))
-    return {"host": host, "ok": True, "chats": chats, "accounts": answer.get("accounts") or [], "shift": shift,
-            "first": int(first) + shift if first else None}
+    first = answer.get("first")
+    return {"host": host, "ok": True, "error": answer.get("leftOut", ""), "chats": chats, "accounts": answer.get("accounts") or [],
+            "shift": shift, "first": int(first) + shift if first else None}
 
 
 # ---------------------------------------------------------------- projects
@@ -5346,34 +5343,30 @@ def host_projects(host, also=()):
     never in the host's own stars.json, which this file read there."""
     import remote
     answer = remote.host_answer(host, ["--projects"] + [a for f in also for a in ("--also", f)], name="week.py")
-    if not answer.get("ok") or not isinstance(answer.get("projects"), list):
+    if not answer.get("ok"):
         return {"host": host, "ok": False, "error": answer.get("message") or answer.get("error") or "no answer",
                 "projects": [], "hidden": 0, "hiddenPaths": []}
-    rows = [p for p in answer["projects"] if remote.plain_row(p)]
-    for p in rows:
-        p.update((kind, [i for i in p[kind] if remote.plain_row(i)]) for kind in ("chats", "plans", "memories") if isinstance(p.get(kind), list))
+    rows = answer["projects"]
     starred = td.starred_of(td.load_stars(td.cache_dir(Path.home())), host)
     for p in rows:
         for kind, field in (("chats", "sessionId"), ("plans", "slug")):
-            for item in p.get(kind) or []:
-                if isinstance(item, dict):
-                    item["starred"] = item.get(field) in starred[kind]
-    sent = int(td.number(answer.get("now")) or 0)   # (its clock as it answered)
+            for item in p[kind]:
+                item["starred"] = item[field] in starred[kind]
+    sent = int(answer.get("now") or 0)   # (its clock as it answered)
     shift = int(time.time() * 1000) - sent if sent else 0
     if abs(shift) > 5000:
         def moved(item, field):
-            if isinstance(item, dict) and td.number(item.get(field)):
+            if item and item.get(field):
                 item[field] = int(item[field]) + shift
         for p in rows:
             moved(p, "lastAt")
-            moved(p.get("recap"), "at")
-            for c in p.get("chats") or []:
+            moved(p["recap"], "at")
+            for c in p["chats"]:
                 moved(c, "lastActive")
-            for item in (p.get("plans") or []) + (p.get("memories") or []):
+            for item in p["plans"] + p["memories"]:
                 moved(item, "updatedAt")
-    return {"host": host, "ok": True, "error": "", "projects": rows, "hidden": int(td.number(answer.get("hidden")) or 0),
-            "hiddenPaths": answer.get("hiddenPaths") if isinstance(answer.get("hiddenPaths"), list) else [],
-            **({"folders": answer["folders"]} if isinstance(answer.get("folders"), dict) else {})}
+    return {"host": host, "ok": True, "error": answer.get("leftOut", ""), "projects": rows, "hidden": int(answer.get("hidden") or 0),
+            "hiddenPaths": answer.get("hiddenPaths", []), **({"folders": answer["folders"]} if "folders" in answer else {})}
 
 
 # ---------------------------------------------------------------- the Monday recap

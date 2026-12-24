@@ -1419,7 +1419,7 @@ class QueueTests(TaskFixture):
         with mock.patch.object(remote, "host_answer", return_value={"ok": True, "message": "Started"}) as ask:
             self.queue("--start-queued", task["id"])
         ask.assert_called_once_with("lab", ["--start-task", "/srv/app", "--profile", ".claude", "--prompt", "x",
-                                            "--model", "sonnet", "--effort", "low", "--permission-mode", "plan"])
+                                            "--model", "sonnet", "--effort", "low", "--permission-mode", "plan"], named="both")
         self.assertFalse(self.queue("--queue", ".claude-work", "--cwd", str(self.folder), "--at", at, "--prompt", "x",
                                     "--effort", "ultra")["ok"])
 
@@ -2327,7 +2327,7 @@ class GoOnWaitsTests(TaskFixture):
                 "ok": False, "message": "", "waits": True, "commands": ["npm run dev", "tail -f log"], "endsAt": ends}) as ask:
             answer = self.queue("--start-queued", task["id"])
         ask.assert_called_once_with("lab", ["--continue-chat", self.SID, "--profile", ".claude", "--folder", "/srv/app",
-                                            "--ends-at", str(ends)])
+                                            "--ends-at", str(ends)], named=True)
         self.assertRegex(answer["message"], r"^“Lab chat” waits for its background commands “npm run dev” and “tail -f log” "
                                             r"to finish before it goes on; (tomorrow )?at \d\d:\d\d it ends them$")
         self.assertTrue(answer["notify"])

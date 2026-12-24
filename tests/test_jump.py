@@ -2328,7 +2328,7 @@ class JobIdTests(unittest.TestCase):
         path = self.remote.answer_file(host)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"at": 1, "offset": 0, "answer": {"ok": True, "host": host, "result": {
-            "groups": [{"name": "lab", "sessions": list(sessions)}]}}}))
+            "groups": [{"id": "g", "name": "lab", "sessions": [dict(s, state="working") for s in sessions]}]}}}))
 
     def listed(self, *ids):
         """The jobs file, listing these ids."""
