@@ -484,11 +484,22 @@ def opencode(store, home, env):
     if not os.path.isfile(store.root):
         return
     columns = "select id, max(time_updated, coalesce(time_viewed, 0), coalesce(time_busy, 0), coalesce(time_idle, 0)), " \
-              "coalesce(time_busy, 0) > coalesce(time_idle, 0) from session_v2 where parent_id is null"
-    which, rows = database(store.root, columns, "select id, time_updated, 0 from session_v2 where parent_id is null",
-                           "select id, time_updated, 0 from session where parent_id is null")
+              "coalesce(time_busy, 0) > coalesce(time_idle, 0), parent_id from session_v2"
+    which, rows = database(store.root, columns, "select id, time_updated, 0, parent_id from session_v2",
+                           "select id, time_updated, 0, parent_id from session")
     store.old = which == 2
-    store.chats = [in_database(r[0], r[1], "work" if r[2] else "") for r in rows]
+    parents, found = {r[0]: r[3] for r in rows}, {r[0]: [r[1]] for r in rows if r[3] is None}
+    work = set()
+    for chat, at, busy, _parent in rows:  # (a subagent's use is the use of the chat that started it, which it goes with)
+        for _level in range(len(rows)):
+            if parents.get(chat) is None:
+                break
+            chat = parents[chat]
+        if chat in found:
+            found[chat].append(at)
+            work |= {chat} if busy else set()
+    store.chats = [in_database(chat, 0 if any(not seconds(at) for at in used) else max(used, key=seconds), "work" if chat in work else "")
+                   for chat, used in found.items()]
 
 
 def pi(store, home, env):

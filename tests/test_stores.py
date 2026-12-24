@@ -196,6 +196,14 @@ class CountTests(Agents):
         self.assertEqual((self.ids("goose"), self.old("goose")), (["1", "2"], (["1"], {})))
         self.assertEqual(sorted(os.listdir(str(sessions))) + sorted(os.listdir(str(path.parent))), ["sessions.db", "opencode.db"])
 
+    def test_an_opencode_chat_is_as_new_as_its_subagents(self):
+        rows = [("ses_%s" % i, parent and "ses_" + parent, "/w", self.ago(days), None, busy, None) for i, parent, days, busy in (
+            ("a", None, OLD, None), ("a1", "a", OLD, None), ("a2", "a1", NEW, None), ("b", None, OLD, None), ("b1", "b", OLD, self.ago(OLD)),
+            ("c", None, OLD, None), ("c1", "c", OLD, None), ("x", "gone", NEW, None), ("y", "z", NEW, None), ("z", "y", NEW, None))]
+        self.opencode(rows + [("ses_d", None, "/w", self.ago(OLD), None, None, None), ("ses_d1", "ses_d", "/w", 5, None, None, None)])
+        self.assertEqual(self.ids("opencode"), ["ses_a", "ses_b", "ses_c", "ses_d"])
+        self.assertEqual(self.old("opencode"), (["ses_c"], {"ses_b": "work", "ses_d": "undated"}))
+
     def test_opencode_1_is_counted_and_cant_be_deleted_from(self):
         self.opencode([("ses_a", None, "/w", self.ago(OLD))], table="session")
         self.assertEqual(self.ids("opencode"), ["ses_a"])
