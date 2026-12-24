@@ -360,7 +360,10 @@ function recorder(clock: number, start: number, views: Record<string, ReturnType
     // they first came to the pages (wherever a step ended), then the steps
     done(): Recording {
       const normal = normalizer(clock, start, [...ends.slice(0, -1), Date.now()]); // (the last step's window: to the leg's end)
-      const streams = Object.fromEntries(surfaces().map((s) => [s.name, (normal(s.sent) as unknown[])
+      // (what a chat changed is read beside the rest: its answer, before or after the page is shown, goes last)
+      const isReview = (m: unknown) => (m as { type?: string }).type === "review";
+      const inOrder = (sent: unknown[]) => [...sent.filter((m) => !isReview(m)), ...sent.filter(isReview)];
+      const streams = Object.fromEntries(surfaces().map((s) => [s.name, (normal(inOrder(s.sent)) as unknown[])
         .filter((m, i, all) => i === 0 || !isDeepStrictEqual(m, all[i - 1]))]));
       const pages = Object.fromEntries(surfaces().map((s) => [s.name, normal(posted(s.page()))]));
       return { steps: normal(steps) as Step[], streams, pages };
