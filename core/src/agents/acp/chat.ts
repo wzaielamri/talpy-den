@@ -119,7 +119,7 @@ export interface AcpChatState {
   plan: { content: string; status: string }[];
   commands: { name: string; description: string; hint?: string }[];
   mode: string | null;
-  modes: { id: string; name: string }[];
+  modes: { id: string; name: string; description?: string }[]; // (its description: what the agent says it does)
   config: ChatConfigOption[];
   models: ChatConfigOption | null; // the list of models it has beside them, as one more (sessionModels)
   usage: { used: number; size: number; cost?: { amount: number; currency: string } } | null;
@@ -396,7 +396,11 @@ export function shownOptions(s: Pick<AcpChatState, "config" | "models" | "modes"
   const model = s.models && modelOption(s) === s.models ? [s.models] : [];
   const mode = s.modes.length && s.modes.some((m) => m.id === s.mode) && !s.config.some((o) => o.category === "mode" || o.id === MODE_OPTION);
   if (!mode) return model.length ? [...model, ...s.config] : s.config;
-  const options = s.modes.map((m) => ({ value: m.id, name: shownLine(m.name, NAME_CHARS) || shownLine(m.id, NAME_CHARS) }));
+  // (their descriptions too: New Chat tells by them a mode that asks nothing, asksNothing)
+  const options = s.modes.map((m) => {
+    const about = m.description ? shownLine(m.description, ABOUT_CHARS) : "";
+    return { value: m.id, name: shownLine(m.name, NAME_CHARS) || shownLine(m.id, NAME_CHARS), ...(about ? { description: about } : {}) };
+  });
   return [...model, ...s.config, { id: MODE_OPTION, name: "Mode", category: "mode", type: "select", value: s.mode!, options }];
 }
 

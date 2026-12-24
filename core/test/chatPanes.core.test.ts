@@ -834,7 +834,7 @@ test("Undo All and Commit act on the files Review shows alone, told to pane.py o
   const asked: [string[], Record<string, string> | undefined][] = [];
   const pane = backend.pane.bind(backend);
   backend.pane = async (args, ms, signal, texts) => {
-    if (args[0] === "--undo" || args[0] === "--commit") asked.push([args.filter((a) => !a.startsWith("--profile") && !a.startsWith(".claude")), texts]);
+    if (args[0] === "--undo" || args[0] === "--commit") asked.push([args.filter((a, i) => !a.startsWith("--profile") && !a.startsWith(".claude") && a !== "--config-dir" && args[i - 1] !== "--config-dir"), texts]);
     return args[0] === "--conversation" ? pane(args) : { ok: true, message: "" };
   };
   const row = state.status!.groups.flatMap((g) => g.sessions)[0], id = row.chatId || row.sessionId;

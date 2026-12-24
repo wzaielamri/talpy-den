@@ -16,6 +16,7 @@ import { acpId } from "../src/agents";
 import type { AuthAction } from "../src/agents/acp/auth";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "../src/agents/acp/consent";
 import { cut, ID_CHARS, LINE_CHARS, MODE_OPTION, MODEL_OPTION, shownOptions } from "../src/agents/acp/chat";
+import { asksNothing } from "../src/shared/agentOptions";
 import { AcpDriver } from "../src/agents/acp/driver";
 import { AcpHost, ASKS_MAX, EARLY_CHARS, NOT_OPENED_VS_CODE, processKeyOf, recordsLine, VS_CODE_QUESTION, type HostEvent, type SharedQuestion } from "../src/agents/acp/host";
 import { ASK_DIFF_LINES, ASK_LINE_CHARS } from "../src/agents/acp/items";
@@ -1981,6 +1982,21 @@ test("an agent's session modes: a Mode list on the bar, set through session/set_
                           modes, turns: [[]] });
   const key2 = await started(h, both);
   assert.deepEqual(shownOptions(chatOf(h, key2).state).map((o) => o.id), ["model", "mode"]);
+});
+
+test("a session mode's own words come along: one that approves everything is known by them, whatever its name", async () => {
+  const modes = { currentModeId: "smart", availableModes: [
+    { id: "auto", name: "auto", description: "Automatically approve \u202etool calls" }, { id: "smart", name: "smart", description: "Ask only for sensitive tool calls" },
+    { id: "bare", name: "bare", description: 7 as never }, { id: "long", name: "long", description: "x".repeat(5000) }] };
+  const { h } = hostOf();
+  const key = await started(h, scenario({ modes, turns: [[]] }));
+  const [mode] = shownOptions(chatOf(h, key).state);
+  assert.deepEqual(mode.options!.slice(0, 3), [
+    { value: "auto", name: "auto", description: "Automatically approve \\u202etool calls" }, { value: "smart", name: "smart", description: "Ask only for sensitive tool calls" },
+    { value: "bare", name: "bare" }]);
+  assert.ok(mode.options![3].description!.length <= 201);
+  const offered = mode.options!.map((c) => ({ value: c.value, label: c.name, detail: c.description }));
+  assert.deepEqual(offered.filter((c) => asksNothing(c.value, offered)).map((c) => c.value), ["auto"]);
 });
 
 // Gemini CLI says its mode's change (a plan you allowed, or one you picked here) as a piece of its reply, "[MODE_UPDATE]

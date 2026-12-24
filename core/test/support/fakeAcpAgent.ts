@@ -54,7 +54,7 @@ export interface FakeScenario {
   configOptions?: unknown[]; // returned by session/new; session/set_config_option sets one's currentValue
   setFails?: string; // session/set_mode, session/set_model and session/set_config_option answer with this error
   setSilent?: boolean; // session/set_config_option answers with nothing in it
-  modes?: { currentModeId: string; availableModes: { id: string; name: string }[] }; // returned by session/new
+  modes?: { currentModeId: string; availableModes: { id: string; name: string; description?: string }[] }; // returned by session/new
   models?: unknown; // returned by session/new, as Gemini CLI has them (session/set_model picks one)
   turns: FakeStep[][]; // one list of steps per prompt, the last repeats
 }

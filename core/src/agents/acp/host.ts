@@ -2500,7 +2500,8 @@ function setUp(s: AcpChatState, r: unknown, was?: AcpChatState, models = false):
     if (Array.isArray(modes.availableModes))
       s.modes = modes.availableModes.slice(0, MAX_LIST).flatMap((m: unknown) => {
         const mode = objectOf(m);
-        return isId(mode?.id) ? [{ id: mode.id, name: cut(typeof mode.name === "string" ? mode.name : mode.id, LINE_CHARS) }] : [];
+        const about = typeof mode?.description === "string" ? cut(mode.description, LINE_CHARS) : "";
+        return isId(mode?.id) ? [{ id: mode.id, name: cut(typeof mode.name === "string" ? mode.name : mode.id, LINE_CHARS), ...(about ? { description: about } : {}) }] : [];
       });
   } else if (was && !s.modes.length) {
     s.modes = was.modes;
