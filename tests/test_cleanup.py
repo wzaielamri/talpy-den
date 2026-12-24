@@ -502,6 +502,13 @@ class InUseTests(Home):
         job.write_text("")
         aged(job, 31, self.now)
         (self.work / "daemon/roster.json").write_text(json.dumps({"workers": {"j2": {"pid": os.getpid()}}}))
+        # (the chat the job's folder is named after stays, whatever it was doing)
+        old, other, job = self.chat(A, 40), self.chat("ab12cd34" + A[8:], 40), self.work / "jobs/AB12cd34/state.json"
+        job.parent.mkdir()
+        job.write_text("")
+        aged(job, 31, self.now)
+        r = self.run_here()
+        self.assertEqual((r["ok"], r["chats"], old.exists(), other.exists(), job.exists()), (True, 1, False, True, True))
         self.assertEqual((self.run_here()["ok"], old.exists()), (False, True))
 
     def test_what_is_beside_a_chat_stays_wherever_the_chat_is(self):

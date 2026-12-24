@@ -733,7 +733,8 @@ def running(profiles):
     seen here or not (Claude may run on another computer or in a container that has this folder too; it drops the notes
     of those that crashed as it starts), and of each job that isn't finished, comes back by itself (td.is_recurring) or
     has a worker or a session: the chat it began, the one it goes on with (resumeSessionId) and the one it was forked
-    from (a session of its own has no messages then); and what a Talpy Chat window shows of a version before 2.0 beside this
+    from (a session of its own has no messages then), and of one whose file was left empty the chat its folder is named
+    after (the first 8 of its id); and what a Talpy Chat window shows of a version before 2.0 beside this
     one, which notes it nowhere. OSError when one of these can't be read."""
     chats, live = set(td.starting_chats(profiles)), set()  # (one just starting has no session yet)
     for words in (p.words for p in stores.processes() or ()):
@@ -752,7 +753,10 @@ def running(profiles):
     jobs = set()
     for p in profiles:
         for name in names_in(p.path / "jobs"):
-            job = td.read_sure(p.path / "jobs" / name / "state.json", gone=name not in live)
+            path = p.path / "jobs" / name / "state.json"
+            job = td.read_sure(path, gone=name not in live)
+            if job is None and os.path.lexists(str(path)):
+                chats.update(c for of in profiles for c in chats_of(of.real) if id_key(c).startswith(name.lower()))
             if job is not None and (name in live or not td.job_finished(job) or td.is_recurring(job)):
                 jobs.add(name)
                 chats.update(chats_of_job(job, "forkParentSessionId"))
