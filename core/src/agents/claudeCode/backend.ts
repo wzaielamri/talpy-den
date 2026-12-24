@@ -124,7 +124,7 @@ function holders(list: unknown[]): Holder[] {
 export interface PhoneDevice { id: string; name: string; reachable: boolean }
 
 // Your own words for pane.py, by the flag that takes each (pane.py STDIN_TEXTS): on its stdin (Backend.pane)
-export type PaneTexts = Partial<Record<"--text" | "--note" | "--answers" | "--message", string>>;
+export type PaneTexts = Partial<Record<"--text" | "--note" | "--answers" | "--message" | "--shown", string>>;
 export type ActionTexts = Partial<Record<"--prompt" | "--comments" | "--phone" | "--said" | "--ask" | "--run-in-terminal", string>>; // (jump.py's STDIN_TEXTS)
 
 // The phones of a helper's answer: each one that is one, with only what a phone has

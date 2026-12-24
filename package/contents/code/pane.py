@@ -205,11 +205,13 @@ its permission prompt and its review.
         where the chat is ({"comparison"}, as jump.py --changes --list
         gives); with --host, also "manifest": that comparison, naming its
         host, written here for jump.py --open-comparison
-  --undo CHAT [--file PATH]... [--profile P]
-        put the files back as they were before the chat (all, or those)
-  --commit CHAT --message M [--file PATH]... [--profile P]
-        commit only the files the chat changed (or those), in each git
-        repository they are in
+  --undo CHAT [--file PATH]... [--shown JSON] [--profile P]
+        put the files back as they were before the chat (all, or those).
+        All: those --review shows, or the list of paths a front end's
+        Review showed (--shown), never another
+  --commit CHAT --message M [--file PATH]... [--shown JSON] [--profile P]
+        commit only the files the chat changed (or those; --shown: as
+        --undo's), in each git repository they are in
   --started CHAT [--profile P]
         the folder it started in ("folder"; "": not known), which its
         transcript is filed under: not where Claude went since
@@ -2835,14 +2837,19 @@ def commit_message(name, recap, reply):
     return title + ("\n\n" + body if body else "")
 
 
-def chat_review(home, extra_dirs, chat_id, profile_key=None, reviewed_at=None):
+REVIEW_FILES = 1000  # changed files a Review shows, with their diffs; it says how many more there are
+
+
+def chat_review(home, extra_dirs, chat_id, profile_key=None, reviewed_at=None, only=None):
     """{"ok", "files": [{"label", "path", "added", "removed", "diff",
     "created", "deleted", "binary", "unknown", "now" (with no earlier
-    version kept: its first lines as they are now)}], "tests", "editedAt",
+    version kept: its first lines as they are now)}] (REVIEW_FILES at
+    most), "unshown" (how many more), "tests", "editedAt",
     "message" (a commit message), "repos" (git roots of the files), "cwd",
     "name", "compared" (every file it compared, those as they were before
     too: a front end keeps the answer while none of them changes)} of what a
-    chat changed, against the files before the chat."""
+    chat changed, against the files before the chat (only: these files' alone,
+    "unshown" the others)."""
     if not td.valid_id(chat_id):
         return {"ok": False, "message": f"Not a chat: {chat_id}"}
     profiles = td.discover_profiles(home, extra_dirs)
@@ -2851,7 +2858,7 @@ def chat_review(home, extra_dirs, chat_id, profile_key=None, reviewed_at=None):
         return {"ok": False, "message": NO_CHAT}
     name, cwd, _ = td.read_chat_info(path, path.stat().st_size)
     cwd = cwd or td.chat_folder(path) or ""
-    files, repos, roots, compared = [], set(), {}, []
+    files, repos, roots, compared, unshown = [], set(), {}, [], 0
     for full, original, created in originals(profiles, path, cwd, roots):
         compared.append(full)
         current, other = td.bytes_to_compare(full, td.DIFF_FILE_MAX)
@@ -2861,6 +2868,9 @@ def chat_review(home, extra_dirs, chat_id, profile_key=None, reviewed_at=None):
             big = "a file of %d MB before the chat" % max(1, round(len(original) / (1 << 20)))
         if not big and original is not None and (current == original or (gone and original == b"" and created)):
             continue  # unchanged (or made and removed again)
+        if len(files) >= REVIEW_FILES if only is None else full not in only:
+            unshown += 1
+            continue
         label = td.file_label(full, cwd, home)
         item = {"label": label, "path": full, "created": created, "deleted": gone,
                 "unknown": original is None, "binary": False, "added": None, "removed": None, "diff": []}
@@ -2877,7 +2887,7 @@ def chat_review(home, extra_dirs, chat_id, profile_key=None, reviewed_at=None):
             repos.add(root)
     tests = td.chat_tests(path)
     peek = td.chat_peek(path) or {}
-    return {"ok": True, "chatId": chat_id, "profileDir": profile.key, "name": name, "cwd": cwd, "files": files,
+    return {"ok": True, "chatId": chat_id, "profileDir": profile.key, "name": name, "cwd": cwd, "files": files, "unshown": unshown,
             "tests": tests["run"], "editedAt": tests["editAt"], "repos": sorted(repos),
             "message": commit_message(name, peek.get("recap"), peek.get("reply")),
             "reviewedAt": reviewed_at, "compared": compared}
@@ -2901,7 +2911,7 @@ def chat_comparison(home, extra_dirs, chat_id, profile_key=None, wanted=()):
         return {"ok": False, "message": NO_CHAT}
     name, cwd, _ = td.read_chat_info(path, path.stat().st_size)
     cwd = cwd or td.chat_folder(path) or ""
-    folder, items, unknown, skipped = None, [], 0, 0
+    folder, items, unknown, skipped, more = None, [], 0, 0, 0
     for full, original, created in originals(profiles, path, cwd):
         if wanted and full not in wanted:
             continue
@@ -2914,6 +2924,9 @@ def chat_comparison(home, extra_dirs, chat_id, profile_key=None, wanted=()):
             continue
         if current == original or (current is None and original == b"" and created):
             continue  # unchanged (or made and removed again)
+        if len(items) >= REVIEW_FILES:
+            more += 1
+            continue
         if folder is None:
             folder = td.changes_folder(home)
         copy = folder / str(len(items)) / os.path.basename(full)
@@ -2922,7 +2935,8 @@ def chat_comparison(home, extra_dirs, chat_id, profile_key=None, wanted=()):
         items.append({"label": td.file_label(full, cwd, home), "path": full, "original": str(copy),
                       "created": created, "deleted": current is None})
     why = ([(unknown, "with no earlier version to compare with")] if unknown else []) + \
-        ([(skipped, f"not compared here: over {td.CHANGES_FILE_MAX >> 20} MB, or not a plain file")] if skipped else [])
+        ([(skipped, f"not compared here: over {td.CHANGES_FILE_MAX >> 20} MB, or not a plain file")] if skipped else []) + \
+        ([(more, f"past the first {REVIEW_FILES:,}, not opened")] if more else [])
     if not items:
         return {"ok": False, "message": "No changed files to compare" + (f" ({'; '.join(f'{n} {w}' for n, w in why)})" if why else "")}
     message = "; ".join([f"{len(items)} changed file{'s' if len(items) != 1 else ''}"] + [f"{n} more {w}" for n, w in why])
@@ -2949,8 +2963,9 @@ def compared_there(home, answer, host):
     return dict(answer, comparison=comparison, manifest=str(manifest))
 
 
-def chosen(files, wanted):
-    return [f for f in files if not wanted or f["path"] in wanted]
+def unshown_said(n):
+    return f"{n} more file{'s' if n != 1 else ''} it changed {'were' if n != 1 else 'was'}n't shown in Review: left as {'they are' if n != 1 else 'it is'}" \
+        if n else ""
 
 
 class LeftAlone:
@@ -2977,11 +2992,12 @@ class LeftAlone:
             + (" Talpy Den doesn't follow a link an agent could have put there: " + instead if self.linked else "")
 
 
-def undo(home, extra_dirs, chat_id, profile_key=None, wanted=()):
-    """Put the files a chat changed (all, or those in wanted) back as they
-    were before it: (ok, message). A file it made is removed, one it
-    removed comes back; one whose earlier version isn't known stays, as does
-    one behind a link in the chat's folder (td.real_way)."""
+def undo(home, extra_dirs, chat_id, profile_key=None, wanted=(), shown=None):
+    """Put the files a chat changed (all its Review showed, shown: none but
+    those are touched, None: those it shows now; or only those in wanted)
+    back as they were before it: (ok, message). A file it made is removed,
+    one it removed comes back; one whose earlier version isn't known stays,
+    as does one behind a link in the chat's folder (td.real_way)."""
     profiles = td.discover_profiles(home, extra_dirs)
     profile, path = find_transcript(home, extra_dirs, chat_id, profile_key)
     if path is None:
@@ -2991,9 +3007,15 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=()):
             return False, "It's at work: undo once its turn has ended"
     _, cwd, _ = td.read_chat_info(path, path.stat().st_size)
     cwd = cwd or td.chat_folder(path) or ""
-    done, unknown, left, started = 0, 0, LeftAlone(), td.start_folder(path)
+    done, unknown, unshown, left, started = 0, 0, 0, LeftAlone(), td.start_folder(path)
+    if not wanted and shown is None:
+        shown = [f["path"] for f in chat_review(home, extra_dirs, chat_id, profile_key).get("files") or []]
+    wanted, one = set(wanted or shown), bool(wanted)
     for full, original, created in originals(profiles, path, cwd):
-        if wanted and full not in wanted:
+        if full not in wanted:
+            if not one and original is not None:
+                current = read_bytes(full)
+                unshown += current != original and not (current is None and original == b"" and created)
             continue
         if original is None:
             unknown += 1
@@ -3028,21 +3050,22 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=()):
     message = f"Put back {done} file{'s' if done != 1 else ''} as before the chat" if done else "" if alone else "Nothing to put back"
     if unknown:
         message += f"{' ' if message else ''}({unknown} with no earlier version kept)"
-    return not alone, ". ".join(filter(None, (message, alone)))
+    return not alone, ". ".join(filter(None, (message, unshown_said(unshown), alone)))
 
 
-def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=()):
-    """Commit only the files a chat changed (or those in wanted), in each
-    git repository they're in, with message: (ok, what happened)."""
+def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=(), shown=None):
+    """Commit only the files a chat changed (those its Review showed, as undo;
+    or those in wanted), in each git repository they're in, with message:
+    (ok, what happened)."""
     message = (message or "").strip()
     if not message:
         return False, "Write a commit message first"
-    review = chat_review(home, extra_dirs, chat_id, profile_key)
+    review = chat_review(home, extra_dirs, chat_id, profile_key, only=set(wanted) or (None if shown is None else set(shown)))
     if not review.get("ok"):
         return False, review.get("message") or "Can't read the chat"
     by_repo, roots, alone = {}, {}, LeftAlone()
     started = td.start_folder(find_transcript(home, extra_dirs, chat_id, profile_key)[1])
-    for f in chosen(review["files"], set(wanted)):
+    for f in review["files"]:
         try:
             # (by its real folder, as git names the repository: ~/work may be a link)
             real = td.real_way(f["path"], started, home, last=False)
@@ -3055,7 +3078,7 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=()):
         root = git_root(folder, roots) if folder else None
         if root:
             by_repo.setdefault(root, []).append(os.path.relpath(real, os.path.realpath(root)))
-    alone = alone.said("commit that file in the folder it's really in.")
+    alone = ". ".join(filter(None, ("" if wanted else unshown_said(review.get("unshown")), alone.said("commit that file in the folder it's really in."))))
     if not by_repo:
         return False, f"Nothing committed. {alone}" if alone else "None of its files is in a git repository"
     done, ignored = [], 0
@@ -3699,7 +3722,7 @@ def forward(host, args, action=None, part=""):
 
 # Your own words (a message, a note, a question's answers, a commit's message): they come on stdin (td.stdin_texts),
 # read once, before the arguments are
-STDIN_TEXTS = ("--text", "--note", "--answers", "--message")
+STDIN_TEXTS = ("--text", "--note", "--answers", "--message", "--shown")
 
 
 def main(argv=None):
@@ -3721,6 +3744,7 @@ def main(argv=None):
     osd, suggest, no_copy, keep_copy, as_file, made_path, step, offset = False, False, False, False, False, None, None, None
     cwd, model, effort, mode, plan, plan_profile, key = None, None, None, None, None, None, None
     mark_kind, mark_at, reach = "", 0, None   # (--bookmark's --kind and --at; --conversation's --reach)
+    shown = None   # (--undo's and --commit's: the files Review showed)
     seen, away, since, catch_up = 0, False, None, False   # (--conversation's --seen MS, --away, --catch-up and, on a host, --since)
     side_remove, history = None, []   # (--side-question's --remove ID, and --history, on a host)
     side_from, part_key, side_fold = None, None, None   # (--side-question's --from KEY, --part KEY, --fold ID)
@@ -3769,6 +3793,13 @@ def main(argv=None):
                 answers = None
         elif arg == "--message" and args:
             message = args.pop(0)
+        elif arg == "--shown" and args:
+            try:
+                shown = json.loads(args.pop(0))
+            except (ValueError, RecursionError):
+                shown = None
+            if not isinstance(shown, list) or not all(isinstance(f, str) for f in shown):
+                shown = []   # (nothing is touched, then)
         elif arg == "--cwd" and args:
             cwd = args.pop(0)
         elif arg == "--model" and args:
@@ -4087,10 +4118,10 @@ def main(argv=None):
         elif action == "--compare":
             result = chat_comparison(home, config_dirs, target, profile, set(files))
         elif action == "--undo":
-            ok, said = undo(home, config_dirs, target, profile, set(files))
+            ok, said = undo(home, config_dirs, target, profile, set(files), shown)
             result = {"ok": ok, "message": said}
         elif action == "--commit":
-            ok, said = commit(home, config_dirs, target, message, profile, set(files))
+            ok, said = commit(home, config_dirs, target, message, profile, set(files), shown)
             result = {"ok": ok, "message": said}
         elif action == "--started":
             path = find_transcript(home, config_dirs, target, profile)[1]

@@ -2076,7 +2076,7 @@ def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT, n
 # folders other agents' chats ran in (week.py --also: up to 200 of them,
 # more than one word of a command holds), and what this computer keeps of
 # a host's chats (--cleanup-note, --asker, --keep-chats, --keep-plans).
-TEXT_ARGS = ("--text", "--prompt", "--note", "--answers", "--message", "--hook-source", "--history", "--chats",
+TEXT_ARGS = ("--text", "--prompt", "--note", "--answers", "--message", "--shown", "--hook-source", "--history", "--chats",
              "--find", "--find-replies", "--also", "--cleanup-note", "--asker", "--keep-chats",
              "--keep-plans")
 

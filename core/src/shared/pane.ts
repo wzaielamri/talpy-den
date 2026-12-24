@@ -320,6 +320,8 @@ export interface ReviewAnswer {
   editedAt: number | null;
   repos: string[];
   reviewedAt?: number | null;
+  unshown?: number; // how many more it changed than files has (pane.py REVIEW_FILES): Undo and Commit leave them alone
+  leftOut?: string; // an SSH host's or a container's: what of its answer was left out, in words with its name (answers.py)
 }
 
 // The chat as the tab shows it: its row now (or what the tab was opened with)
@@ -611,8 +613,8 @@ export type PaneMessage =
   | { type: "answer"; decision: Decision; note: string; answers?: Answers; shown: AskShown | null } // shown: the prompt you answer
   | { type: "review"; again?: boolean } // its review (again: Compare Again, never the one kept)
   | { type: "diff"; path: string } // a file's change in VS Code's diff editor ("*": every file, in its changes view)
-  | { type: "undo"; path: string } // "*": all of them
-  | { type: "commit"; message: string }
+  | { type: "undo"; path: string; shown?: string[] } // "*": all of them; shown: those Review shows, and no other is touched
+  | { type: "commit"; message: string; shown?: string[] }
   | { type: "reviewed"; on: boolean }
   | { type: "openWindow" }
   | { type: "reopen" } // Reopen, on another agent's chat that's closed (Conversation.reopen): opened as Recent chats opens it

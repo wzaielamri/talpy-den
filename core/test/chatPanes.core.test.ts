@@ -829,6 +829,30 @@ test("Open and Save as on a picture: this computer's file, else its copy here; s
   }
 });
 
+test("Undo All and Commit act on the files Review shows alone, told to pane.py on its stdin; one file's Undo on that one", async () => {
+  const { surfaces, panes, state, backend } = setup();
+  const asked: [string[], Record<string, string> | undefined][] = [];
+  const pane = backend.pane.bind(backend);
+  backend.pane = async (args, ms, signal, texts) => {
+    if (args[0] === "--undo" || args[0] === "--commit") asked.push([args.filter((a) => !a.startsWith("--profile") && !a.startsWith(".claude")), texts]);
+    return args[0] === "--conversation" ? pane(args) : { ok: true, message: "" };
+  };
+  const row = state.status!.groups.flatMap((g) => g.sessions)[0], id = row.chatId || row.sessionId;
+  try {
+    panes.open(chatRefOf(row));
+    const [surface] = surfaces.opened;
+    surface.say({ type: "ready" });
+    surface.say({ type: "undo", path: "*", shown: ["/w/a.ts", "/w/b.ts"] });
+    surface.say({ type: "commit", message: "Fix it", shown: ["/w/a.ts"] });
+    surface.say({ type: "undo", path: "/w/a.ts" });
+    await until(() => asked.length === 3, 2000);
+    assert.deepEqual(asked, [[["--undo", id], { "--shown": '["/w/a.ts","/w/b.ts"]' }], [["--commit", id], { "--message": "Fix it", "--shown": '["/w/a.ts"]' }],
+      [["--undo", id, "--file", "/w/a.ts"], undefined]]);
+  } finally {
+    panes.dispose();
+  }
+});
+
 // The Review tab's comparison (pane.py --review): compared ahead once for a chat on screen at rest that changed files,
 // then kept while nothing it compared changed; compared again when a file it compared changes, when the chat edits
 // again, and on Compare Again; two asks at once, one comparison

@@ -3969,6 +3969,23 @@ class ReviewTests(PaneFixture):
         with open(self.transcript, "a") as f:
             f.write(lines(tool_use(n, "Edit", {"file_path": str(path), "old_string": was, "new_string": now}, at, n), done))
 
+    def test_undo_all_and_commit_touch_only_what_review_shows(self):
+        a, new, other = (self.folder / n for n in ("a.py", "new.py", "other.py"))
+        with mock.patch.object(pane, "REVIEW_FILES", 1):
+            r = self.cli("--review", SID)
+            self.assertEqual(([f["label"] for f in r["files"]], r["unshown"]), (["a.py"], 1))
+            answer = self.cli("--undo", SID)
+            self.assertEqual(answer["message"], "Put back 1 file as before the chat. 1 more file it changed wasn't shown in Review: left as it is")
+            self.assertEqual((a.read_text(), new.read_text()), ("x = 1\ny = 2\n", "z = 0\n"))
+            write(a, "x = 3\ny = 2\n")
+            # (what a front end showed, whatever this shows now; a file that isn't the chat's is never one)
+            self.assertIn("a.py", str(self.cli("--commit", SID, "--message", "New", "--shown", json.dumps([str(new), str(other)])) and self.git("status", "--porcelain")))
+            self.assertEqual(self.git("show", "--name-only", "--format=", "HEAD").split(), ["new.py"])
+        for shown in ("[]", "{", '[1]'):
+            self.assertEqual(self.cli("--undo", SID, "--shown", shown)["message"], "Nothing to put back. 2 more files it changed weren't shown in Review: left as they are")
+        self.assertTrue(self.cli("--undo", SID, "--shown", json.dumps([str(a), str(other)]))["ok"])
+        self.assertEqual((a.read_text(), new.read_text(), other.read_text()), ("x = 1\ny = 2\n", "z = 0\n", "mine, not the chat's\n"))
+
     def filed(self, folder):
         """The chat, filed as Claude files it: under the folder it started in (its first "cwd")."""
         text = self.transcript.read_text().replace(json.dumps(td.first_cwd(self.transcript)), json.dumps(str(folder)))

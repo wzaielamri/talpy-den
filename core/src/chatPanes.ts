@@ -27,7 +27,7 @@ import type { AcpHost, SharedQuestion } from "./agents/acp/host";
 import type { AgentChat, AgentFolders, AgentOpens } from "./agents/acp/panes";
 import { keepStarts, modelsUsed, noteModel, setStarred } from "./agents/choices";
 import { agentInfo } from "./agents/info";
-import type { Backend } from "./agents/claudeCode/backend";
+import type { Backend, PaneTexts } from "./agents/claudeCode/backend";
 import { sessionDirs } from "./agents/claudeCode/live";
 import { wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
@@ -98,6 +98,12 @@ function isAgentChat(chat: Pick<ChatRef, "profileDir">): boolean {
   return isAcp(chat.profileDir as AgentId);
 }
 
+
+// The files Review shows (their paths), which Undo All and Commit act on alone, as pane.py takes them; none: it goes by
+// those it shows itself
+function shownFiles(paths: unknown): PaneTexts {
+  return Array.isArray(paths) && paths.every((p) => typeof p === "string") ? { "--shown": JSON.stringify(paths) } : {};
+}
 
 // A command's name, as the box has it ("/config"; "!": a shell command), for what's said of it
 function commandNameOf(text: string): string {
@@ -2271,7 +2277,8 @@ class Pane implements Disposable, ReadPlace {
           break;
         }
         if (typeof m.path !== "string") break;
-        const r = await backend.pane(["--undo", this.chatId, ...(m.path !== "*" ? ["--file", m.path] : []), ...profile, ...where]);
+        const r = m.path !== "*" ? await backend.pane(["--undo", this.chatId, "--file", m.path, ...profile, ...where])
+          : await backend.pane(["--undo", this.chatId, ...profile, ...where], undefined, undefined, shownFiles(m.shown));
         this.result("undo", { ok: !!r.ok, message: String(r.message ?? "") });
         await this.loadReview(true);
         this.owner.refresh(this.host);
@@ -2283,7 +2290,7 @@ class Pane implements Disposable, ReadPlace {
           break;
         }
         if (typeof m.message !== "string" || !m.message.trim()) break;
-        const r = await backend.pane(["--commit", this.chatId, ...profile, ...where], 180000, undefined, { "--message": m.message });
+        const r = await backend.pane(["--commit", this.chatId, ...profile, ...where], 180000, undefined, { "--message": m.message, ...shownFiles(m.shown) });
         this.result("commit", { ok: !!r.ok, message: String(r.message ?? "") });
         await this.loadReview(true);
         break;

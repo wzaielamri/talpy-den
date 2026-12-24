@@ -2636,11 +2636,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     setCtxMenu(null);
   };
   // The Review tab's commit box: its button, or Ctrl+Enter in it, as in VS Code's own
+  const shownFiles = () => (review?.files ?? []).map((f) => f.path); // (Undo All and Commit act on these alone)
   const canCommit = !!commitText.trim() && !!review?.repos.length && !committing;
   const commitNow = () => {
     if (!canCommit) return;
     setCommitting(true);
-    post({ type: "commit", message: commitText });
+    post({ type: "commit", message: commitText, shown: shownFiles() });
   };
   const continueNew = () => {
     send("auto", typedLater(chat), HANDOFF_PROMPT);
@@ -4401,7 +4402,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               <>
                 <div class="review-head">
                   <strong>
-                    {plural(review.files.length, "file")} changed since the chat started <span class="add mono">+{sums[0]}</span> <span class="del mono">−{sums[1]}</span>
+                    {plural(review.files.length + (review.unshown ?? 0), "file")} changed since the chat started <span class="add mono">+{sums[0]}</span> <span class="del mono">−{sums[1]}</span>
                   </strong>
                   {tests ? <TestsTag tests={tests} /> : null}
                   {/* (every file side by side in VS Code's changes view, as the dashboard's ±N did; a host's or a
@@ -4417,6 +4418,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                     title="Side by Side: each change as before | after, where the tab is wide enough; else removed and added lines one after the other."
                     onClick={() => sideBySide(!split)} />
                 </div>
+                {review.unshown ? (
+                  <div class="muted">
+                    {`The first ${review.files.length.toLocaleString("en-US")} are shown here. ` + (can.undo ? "Undo All and Commit leave the others alone." : "")}
+                  </div>
+                ) : null}
+                {review.leftOut ? <div class="muted">{review.leftOut}</div> : null}
                 {review.files.map((f) => (
                   <div key={f.path} class="review-file">
                     <div class="review-line">
@@ -4490,8 +4497,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           ) : null}
           {undoAsk === "*" ? (
             <div class="confirm">
-              <span>Put all of them back as they were before this chat? Files it made are deleted for good; later changes to them are lost too.</span>
-              <button type="button" class="btn secondary small" onClick={() => { setUndoAsk(""); post({ type: "undo", path: "*" }); }}><Icon name={I.undo} />Undo All</button>
+              <span>Put {review?.unshown ? "the files shown here" : "all of them"} back as they were before this chat? Files it made are deleted for good; later changes to them are lost too.</span>
+              <button type="button" class="btn secondary small" onClick={() => { setUndoAsk(""); post({ type: "undo", path: "*", shown: shownFiles() }); }}><Icon name={I.undo} />Undo All</button>
               <button type="button" class="btn secondary small" onClick={() => setUndoAsk("")}>Cancel</button>
             </div>
           ) : null}
