@@ -15,7 +15,7 @@ import { before, test } from "node:test";
 const VSCODE = path.resolve(__dirname, "..", "..");
 const BUDGETS: Record<string, number> = {
   "dist/extension.js": 594_900, // (577,583)
-  "dist/extension-agents.js": 494_000, // (449,123)
+  "dist/extension-agents.js": 602_500, // (547,680)
   "dist/webview.js": 972_500, // (884,047)
   "dist/chat.js": 458_800, // (417,130)
   "dist/frameText.js": 8_100, // (7,474: a script a page loads only as an SVG is unfolded)

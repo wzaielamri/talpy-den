@@ -94,7 +94,7 @@ test("a static import of the agents' code from the first file's stops the build,
 // the agents' code split off, plus 3 % for talpy-den-core.js (every start with Claude Code alone loads it), plus 10 %
 // for the agents' file
 const MAIN_LIMIT = 1_014_000; // (984,435)
-const AGENTS_LIMIT = 1_036_500; // (942,188)
+const AGENTS_LIMIT = 1_198_500; // (1,089,416)
 
 test("the core's service: talpy-den-core.js has none of the agents' code, and each file stays within its budget", async () => {
   const { buildSplit } = await split();

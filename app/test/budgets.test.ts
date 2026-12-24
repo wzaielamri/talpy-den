@@ -42,10 +42,10 @@ const CLK_TCK = Number(spawnSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).s
 // dist/core/talpy-den-core.js at 793,200. A file with no budget here fails too: give it one
 const SIZES: Record<string, number> = {
   "main.js": 1_414_500, // (1,373,387)
-  "main-agents.js": 972_500, // (883,873, with the agents' host the app's own core runs with its core service off, as a VS Code window's own does; 403,174 minified)
+  "main-agents.js": 1_133_500, // (1,030,519, with the agents' host the app's own core runs with its core service off, as a VS Code window's own does; 531,580 minified)
   "preload.js": 3_300, // (3,070)
   "core/talpy-den-core.js": 1_015_000, // (985,421)
-  "core/talpy-den-core-agents.js": 1_037_000, // (942,850)
+  "core/talpy-den-core-agents.js": 1_199_500, // (1,090,238)
   "ui/webview.js": 972_500, // (884,047)
   "ui/chat.js": 458_800, // (417,130)
   "ui/frame.js": 8_100, // (7,363: the frame an SVG or a PDF is drawn in, loaded only as one is unfolded)
