@@ -18,7 +18,7 @@ and the other agents in the [ACP registry](https://github.com/agentclientprotoco
 [![Python 3.7+](https://img.shields.io/badge/python-3.7%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-<img src="docs/screenshots/dashboard-dark.png" alt="The Talpy Den dashboard with demo data: Talpy says one chat needs you; plan usage; then a list for an SSH host and one for this computer, with chats of Codex, GitHub Copilot, Claude, Gemini CLI, goose and a model server, one of them asking to run a command" width="300">&nbsp;<img src="docs/screenshots/dashboard-light.png" alt="The same dashboard in a light theme" width="300">
+<img src="docs/screenshots/side-by-side.webp" alt="Talpy Den's window with demo data: four chats side by side, of GitHub Copilot, Codex, Claude and Gemini CLI, each writing its reply, and the list of chats beside them" width="880">
 
 </div>
 
@@ -42,6 +42,8 @@ and the other agents in the [ACP registry](https://github.com/agentclientprotoco
 Using VS Code? Install [Talpy Den from the Marketplace](https://marketplace.visualstudio.com/items?itemName=wzaielamri.talpy-den) instead. [Get it](#get-it) has the details.
 
 ## What it does
+
+<p align="center"><img src="docs/screenshots/dashboard-dark.png" alt="The Talpy Den dashboard with demo data: Talpy says one chat needs you; plan usage; then a list for an SSH host and one for this computer, with chats of Codex, GitHub Copilot, Claude, Gemini CLI, goose and a model server, one of them asking to run a command" width="300">&nbsp;<img src="docs/screenshots/dashboard-light.png" alt="The same dashboard in a light theme" width="300"></p>
 
 - **One list for every agent's chats,** per machine: this computer, your SSH hosts and your Docker or Podman containers. The chats that need you come first, each with what it asks; then what the others are working on, and which are done. Filter it by agent, machine, state or color. Chats you start in Talpy Den show live, whatever the agent. One started in an agent's own terminal shows live for Claude Code, and in **Recent chats** for the agents that list theirs.
 - **Start any agent the same way:** pick the agent, the machine and the folder, then its model, effort and mode, as far as it has them. **Add Agent…** walks you through installing and signing in. Your own OpenAI-compatible model servers work too, through OpenCode, with their keys in your desktop keyring.
