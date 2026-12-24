@@ -18,6 +18,7 @@ const BUDGETS: Record<string, number> = {
   "dist/extension-agents.js": 494_000, // (449,123)
   "dist/webview.js": 972_500, // (884,047)
   "dist/chat.js": 413_700, // (376,097)
+  "dist/frameText.js": 5_800, // (5,281: a script a page loads only as an SVG is unfolded)
   "dist/doc.js": 32_500, // (29,576)
   "dist/webview-style.css": 183_700, // (167,025)
 };

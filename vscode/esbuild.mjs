@@ -7,6 +7,10 @@
 // bundles the dev pages' scripts (dev/*.tsx) into dev/out, to look at the
 // webview with demo data in a browser.
 //
+// What draws an SVG in a chat, in a frame of its own (webview/sealed/make.ts), is in a script of its own, which a page has
+// only once one is unfolded: dist/frame.js, as the app's pages load it into theirs (--webview), or its text and that text's
+// hash (dist/frameText.js), for VS Code's, whose pages write it into theirs.
+//
 // Every run first copies into vendor/ the parts of the widget (the rest of
 // this repository) that the extension ships or bundles: the Python backend,
 // Talpy (the pet), codeview.mjs, ansi.mjs (a command's colours), the icon table (icons.mjs), Talpy Chat's keys (keys.mjs), its search and folding (find.mjs), its New since … line (newsince.mjs) and the status-line snippet. They are changed
@@ -23,6 +27,7 @@
 // the same build, with the Python backend beside it in out/test/code (as core/esbuild.mjs does): coreClient.test.ts
 // connects to it.
 import * as esbuild from "esbuild";
+import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, watch as watchFolder, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -134,8 +139,42 @@ const webview = {
   jsxImportSource: "preact",
 };
 
+const alone = {
+  ...common,
+  minify: true,
+  sourcemap: false,
+  platform: "browser",
+  format: "iife",
+  target: "chrome114",
+  legalComments: "none",
+};
+const frameEntry = "webview/sealed/frame.ts";
+// A script that leaves the frame's text, and its hash, for the page (it has nothing of another package's, which the
+// notices would miss: its metafile hasn't what it was made from)
+const frameText = (outdir) => ({
+  ...alone,
+  stdin: { contents: 'import text from "script:text"; self.TALPY_FRAME = text;', resolveDir: process.cwd() },
+  outdir,
+  entryNames: "frameText",
+  plugins: [{
+    name: "script-text",
+    setup(build) {
+      build.onResolve({ filter: /^script:text$/ }, () => ({ path: "text", namespace: "script" }));
+      build.onLoad({ filter: /.*/, namespace: "script" }, async () => {
+        const made = await esbuild.build({ ...alone, entryPoints: [frameEntry], write: false, metafile: true, logLevel: "warning" });
+        const code = made.outputFiles[0].text;
+        return {
+          contents: JSON.stringify({ code, sha256: createHash("sha256").update(code).digest("base64") }),
+          loader: "json",
+          watchFiles: Object.keys(made.metafile.inputs).map((from) => path.resolve(from)),
+        };
+      });
+    },
+  }],
+});
+
 const builds = onlyWebview
-  ? [webview]
+  ? [webview, { ...alone, entryPoints: { frame: frameEntry }, outdir: webviewOut }]
   : harness
   ? [{
       ...common,
@@ -146,7 +185,7 @@ const builds = onlyWebview
       target: "chrome114",
       jsx: "automatic",
       jsxImportSource: "preact",
-    }]
+    }, frameText(harnessOut)]
   : tests
   ? [{
       ...common,
@@ -183,6 +222,7 @@ const builds = onlyWebview
         external: ["vscode"],
       },
       webview,
+      frameText("dist"),
     ];
 
 // An esbuild build, or a split one (split: buildSplit's entry, outdir and name)

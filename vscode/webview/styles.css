@@ -4480,6 +4480,32 @@ span.cv-unmarked {
   background: repeating-conic-gradient(#d8d8d8 0% 25%, #f4f4f4 0% 50%) 50% / 16px 16px;
 }
 
+/* An SVG, drawn in a frame of its own (SvgPicture.tsx): as large as the picture itself would be. Till it's there, it
+   takes no height */
+.pane-made-pic.framed {
+  width: min(100%, var(--pic-width), 70cqh * var(--pic-ratio));
+  aspect-ratio: var(--pic-ratio);
+  overflow: hidden;
+}
+
+/* (its borders within the chat, as a block's are; another's are around it) */
+.pane-made-pic.framed.wide {
+  width: min(100% - 2px, 70cqh * var(--pic-ratio));
+}
+
+.pane-made-pic.framed iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.pane-made-svg.waiting {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 /* (room for its controls before its size is known; never wider than the chat, and no taller than what shows of the
    conversation, between the chat's header and its reply box, its line in sight too) */
 .pane-made-player {

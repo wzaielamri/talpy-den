@@ -44,7 +44,9 @@
 // session.test.ts, a core of another build (out/test/other-core/talpy-den-core.js), which refuses the app; the
 // fake coding agent (core/test/support/fakeAcpAgent.ts, as out/test/fake-acp-agent.js), the test world's gemini
 // command (test/support/world.ts); and a world its process leaves (test/support/worldLeft.ts, as
-// out/test/world-left.js), for smoke.test.ts.
+// out/test/world-left.js), for smoke.test.ts; and, for sealed.test.ts, a stand-in that's
+// hostile on purpose in a sealed frame (test/support/hostileFrame.ts, as out/test/hostile-frame.js), also with a seal that
+// takes nothing away (unsealed-frame.js), and a script with none (test/support/bare.ts, as out/test/bare.js).
 import * as esbuild from "esbuild";
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -61,7 +63,11 @@ process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 // context menu's page; the tray's badge for a chat that finishes unseen; Hide This Computer; another agent's chat):
 // every other test gets the Electron stub.
 const ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts", "contextMenu.test.ts", "newChat.test.ts", "chatPage.test.ts", "uiPages.test.ts", "trayBadge.test.ts", "thisComputer.test.ts",
-                        "agents.test.ts"];
+                        "agents.test.ts", "sealed.test.ts"];
+// (sealed/seal.ts with a seal that takes nothing away)
+const NO_SEAL = { name: "no-seal", setup(build) {
+  build.onLoad({ filter: /[\\/]sealed[\\/]seal\.ts$/ }, ({ path }) => ({ contents: readFileSync(path, "utf8").replace("export function seal(): void {", "$&\n  return;"), loader: "ts" }));
+} };
 const tests = process.argv.includes("--tests");
 const themes = process.argv.includes("--themes");
 const production = process.argv.includes("--production");
@@ -201,10 +207,10 @@ if (themes) {
 // dist/licenses (see above, and tools/notices.mjs, which the extension's build shares): metafiles, the app's own
 // bundles' (their cwd: app/)
 async function licenses(metafiles) {
-  // (VS Code's pages, as vscode/esbuild.mjs bundles them: webview.js, chat.js, their styles)
+  // (VS Code's pages, as vscode/esbuild.mjs bundles them: webview.js, chat.js, a sealed frame's, their styles)
   const pages = await esbuild.build({
     absWorkingDir: resolve("..", "vscode"), bundle: true, write: false, metafile: true, logLevel: "warning", outdir: "out",
-    entryPoints: { webview: "webview/main.tsx", chat: "webview/chat.tsx", "webview-style": "webview/styles.css" },
+    entryPoints: { webview: "webview/main.tsx", chat: "webview/chat.tsx", frame: "webview/sealed/frame.ts", "webview-style": "webview/styles.css" },
     loader: { ".svg": "dataurl" }, platform: "browser", format: "iife", target: "chrome114", jsx: "automatic", jsxImportSource: "preact",
   });
   rmSync(join("dist", "licenses"), { recursive: true, force: true });
@@ -240,7 +246,7 @@ if (!tests) {
   await licenses(bundles);
   rmSync("dist/ui", { recursive: true, force: true });
   mkdirSync("dist/ui", { recursive: true });
-  for (const name of ["webview.js", "chat.js", "webview-style.css"]) copyFileSync(join(built, name), join("dist", "ui", name));
+  for (const name of ["webview.js", "chat.js", "frame.js", "webview-style.css"]) copyFileSync(join(built, name), join("dist", "ui", name));
   copyFileSync(join("..", "vscode", "webview", "theme.css"), join("dist", "ui", "theme.css"));
   for (const name of readdirSync("pages").filter((f) => f.endsWith(".html"))) copyFileSync(join("pages", name), join("dist", "ui", name));
   rmSync("dist/tray", { recursive: true, force: true });
@@ -260,5 +266,11 @@ if (tests) {
                     external: ["electron", "playwright-core"] }),
     buildSplit(esbuild, { ...node, define: { TALPY_DEN_BUILD: JSON.stringify("another build") } }, { entry: "../core/src/service/main.ts", outdir: "out/test/other-core", name: "talpy-den-core" }),
     esbuild.build({ ...node, entryPoints: { "fake-acp-agent": "../core/test/support/fakeAcpAgent.ts" }, outdir: "out/test" }),
+    ...[false, true].map((unsealed) => esbuild.build({
+      ...node, entryPoints: { [unsealed ? "unsealed-frame" : "hostile-frame"]: "test/support/hostileFrame.ts" },
+      outdir: "out/test", platform: "browser", format: "iife", target: "chrome114",
+      plugins: unsealed ? [NO_SEAL] : [],
+    })),
+    esbuild.build({ ...node, entryPoints: { bare: "test/support/bare.ts" }, outdir: "out/test", platform: "browser", format: "iife", target: "chrome114" }),
   ]);
 }

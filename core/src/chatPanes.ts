@@ -1724,12 +1724,13 @@ class Pane implements Disposable, ReadPlace {
   get profileDir(): string {
     return this.chat.profileDir;
   }
-  // (your pictures, small: those in Talpy Den's folder of them, by the address its page can load; not an SSH host's)
+  // (your pictures, small: those in Talpy Den's folder of them, by the address its page can load; not an SSH host's, and
+  // none that's an SVG: what you paste never is, and one can take all the time and memory there is to draw)
   show(answer: Record<string, any>): void {
     if (this.disposed || this.fresh) return;
     const items = answer.ok && Array.isArray(answer.items) && !this.host
       ? (answer.items as Record<string, any>[]).map((it) => (Array.isArray(it.pictures)
-        ? { ...it, thumbs: it.pictures.filter((f: unknown): f is string => typeof f === "string" && inPictures(f, this.env))
+        ? { ...it, thumbs: it.pictures.filter((f: unknown): f is string => typeof f === "string" && inPictures(f, this.env) && !/\.svg$/i.test(f))
             .map((f: string) => ({ path: f, src: this.surface.resourceUri(f) })) } : it))
       : undefined;
     this.post({ type: "conversation", answer: (items ? { ...answer, items } : answer) as never });

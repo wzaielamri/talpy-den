@@ -48,6 +48,7 @@ const SIZES: Record<string, number> = {
   "core/talpy-den-core-agents.js": 1_037_000, // (942,850)
   "ui/webview.js": 972_500, // (884,047)
   "ui/chat.js": 413_700, // (376,097)
+  "ui/frame.js": 5_700, // (5,170: the frame an SVG is drawn in, loaded only as one is unfolded)
 };
 const DIST = path.resolve(__dirname, "..", "..", "dist");
 test("each of the app's bundles has a size", () => {

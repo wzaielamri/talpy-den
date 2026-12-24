@@ -1,6 +1,6 @@
 // What the extension hands the webview, and the way back to it.
 
-import type { AppPageMessage, WindowPageMessage } from "../../core/src/shared/app";
+import type { AppPageMessage, FramesPageMessage, WindowPageMessage } from "../../core/src/shared/app";
 import type { TilePageMessage } from "../../core/src/shared/area";
 import type { WebviewMessage } from "../../core/src/shared/types";
 
@@ -35,6 +35,11 @@ export function postTile(message: TilePageMessage): void {
 
 // What the page's own title bar asks of its window (components/WindowControls.tsx): the app's window does it, nobody else
 export function postWindow(message: WindowPageMessage): void {
+  api.postMessage(message);
+}
+
+// Whether an SVG is being drawn (sealed/make.ts): the app's window looks at the memory it takes
+export function postFrames(message: FramesPageMessage): void {
   api.postMessage(message);
 }
 

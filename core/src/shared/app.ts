@@ -38,7 +38,8 @@ export type AppHostMessage = DialogHostMessage
 // shows), and where the desktop's right-click on its bar's drag region was (the page's point), for the bar's menu
 export type WindowHostMessage =
   | { type: "appWindow"; focused: boolean; maximized: boolean }
-  | { type: "appWindowMenu"; x: number; y: number };
+  | { type: "appWindowMenu"; x: number; y: number }
+  | { type: "framesEnded" };
 
 // What a page with its own title bar asks of its window (its buttons, its menu's items), as VS Code's custom title
 // bar asks its native host (minimizeWindow, maximizeWindow, unmaximizeWindow, closeWindow): the window's own, never
@@ -51,6 +52,16 @@ const WINDOW_ACTS: ReadonlySet<string> = new Set<WindowAct>(["minimize", "maximi
 export function isWindowPageMessage(m: unknown): m is WindowPageMessage {
   const f = m && typeof m === "object" ? (m as { type?: unknown; act?: unknown }) : null;
   return f?.type === "windowAct" && typeof f.act === "string" && WINDOW_ACTS.has(f.act);
+}
+
+// What a page tells its window of the sealed frames it draws an SVG in (vscode/webview/sealed/make.ts): whether
+// any is at work, so the window looks how much memory they take (app/src/main/frameMemory.ts); and what the window
+// says once it ended them for it
+export interface FramesPageMessage { type: "framesDraw"; on: boolean }
+
+export function isFramesPageMessage(m: unknown): m is FramesPageMessage {
+  const f = m && typeof m === "object" ? (m as { type?: unknown; on?: unknown }) : null;
+  return f?.type === "framesDraw" && typeof f.on === "boolean";
 }
 
 // What a window that draws its own title bar starts its page with (app/src/preload/preload.ts: the page's config's

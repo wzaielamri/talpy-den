@@ -61,7 +61,8 @@ import type { BesideWant, Rect } from "../../../core/src/app/beside";
 import type { DialogTarget } from "../../../core/src/app/dialogs";
 import type { PlaceKey, PlacesKept } from "../../../core/src/app/placesKept";
 import { Emitter, type Event } from "../../../core/src/events";
-import { type AppHostMessage, type AppPageMessage, isAppPageMessage, isWindowPageMessage } from "../../../core/src/shared/app";
+import { type AppHostMessage, type AppPageMessage, isAppPageMessage, isFramesPageMessage, isWindowPageMessage } from "../../../core/src/shared/app";
+import { FrameMemory } from "./frameMemory";
 import { titleBarStyle, WindowState } from "./titleBar";
 import { makeWindow, OFFSCREEN, onPage, onWayland, type PageName, type WindowBounds } from "./windows";
 
@@ -255,6 +256,7 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
   readonly win: BrowserWindow;
   // (its own title bar's: how the window is, told to its page; none with the desktop's frame)
   readonly bar: WindowState | undefined;
+  private readonly frames: FrameMemory;
   private current: P | undefined;
   private shown = false;
   private everShown = false; // (shown before: its first show on GNOME with Wayland is inactive, see above)
@@ -290,6 +292,7 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
       });
     }
     const contents = win.webContents;
+    this.frames = new FrameMemory(contents, () => this.current?.send({ type: "framesEnded" } satisfies AppHostMessage), o.log);
     contents.on("render-process-gone", () => this.rendererGone(contents));
     onPage(contents, "talpy:config", () => this.load(contents));
     onPage(contents, "talpy:post", (_event, m) => this.said(m));
@@ -450,6 +453,7 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
   // A document began in the window (its preload asked for its config): a page of its own
   private load(contents: WebContents): void {
     this.unload();
+    this.frames.draws(false);
     if (!this.documentSeen) this.viewed({ documentSeen: true }); // (a new document: seen till it says)
     const page = this.o.load(contents);
     this.current = page;
@@ -467,6 +471,7 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
     const page = this.current;
     if (!page) return;
     if (isWindowPageMessage(m)) return this.bar?.act(m.act); // (its own bar's: the window's, nobody else's)
+    if (isFramesPageMessage(m)) return this.frames.draws(m.on);
     if (isAppPageMessage(m)) return this.o.route(m, page.target);
     const readied = isReady(m) && page.readied();
     this.o.receive(m, page, readied);

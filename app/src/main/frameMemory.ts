@@ -1,0 +1,63 @@
+// How much memory the sealed frames of a window's page take, which draw an SVG anyone may have made
+// (vscode/webview/sealed/make.ts). Chromium gives them a process of their own, one for all of a page's, and no limit but
+// one meant for whole pages: up to most of what the computer has. So the app looks, every LOOK_MS while the page says one
+// is at work and now and then while there is one, and ends that process past MEMORY_MAX: the frames are gone, and the page
+// is told, which says so in their place (framesEnded).
+// - MEMORY_MAX: the heaviest honest ones tried took up to 0.4 GB, and a few of them may be drawn at once.
+// - Between two looks it can take more: 0.2 GB as one is drawn, 1 GB when nothing should be at work (IDLE_MS).
+
+import { app, BrowserWindow, type WebContents } from "electron";
+
+export const MEMORY_MAX = 3 << 29;
+const LOOK_MS = 200;
+const IDLE_MS = 1000;
+
+export class FrameMemory {
+  private atWork = false;
+  private timer: NodeJS.Timeout | undefined;
+
+  constructor(private readonly contents: WebContents, private readonly ended: () => void, private readonly log: (m: string) => void) {
+    contents.on("frame-created", (_event, { frame }) => {
+      if (frame && frame !== contents.mainFrame) this.next();
+    });
+    contents.once("destroyed", () => clearTimeout(this.timer));
+  }
+
+  // Whether any of them is at work, as the page says
+  draws(on: boolean): void {
+    this.atWork = on;
+    if (on) this.look();
+  }
+
+  private next(): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.look(), this.atWork ? LOOK_MS : IDLE_MS);
+  }
+
+  // (the processes of its frames that aren't any page's own)
+  private processes(): Set<number> {
+    const pids = new Set<number>();
+    if (this.contents.isDestroyed()) return pids;
+    for (const frame of this.contents.mainFrame.framesInSubtree) pids.add(frame.osProcessId);
+    for (const { webContents: page } of BrowserWindow.getAllWindows()) if (!page.isDestroyed()) pids.delete(page.mainFrame.osProcessId);
+    return pids;
+  }
+
+  private look(): void {
+    clearTimeout(this.timer);
+    const pids = this.processes();
+    if (!pids.size && !this.atWork) return;
+    for (const { pid, type, memory } of pids.size ? app.getAppMetrics() : []) {
+      const bytes = memory.workingSetSize * 1024;
+      if (type !== "Tab" || !pids.has(pid) || bytes <= MEMORY_MAX) continue;
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // (gone already)
+      }
+      this.log(`What draws SVGs in a chat took ${Math.round(bytes / (1 << 20))} MB, more than it may: ended`);
+      this.ended();
+    }
+    this.next();
+  }
+}

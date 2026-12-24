@@ -1,16 +1,16 @@
 // What a chat made, under the step that made it or the reply that names it (pane.py made.py,
 // Plasma's MadeLine.qml: the same words and rules; another agent's chat: agents/acp/made.ts):
 // "icon.svg · 2 KB", folded, on both tabs.
-// Unfolded: a picture at the tab's width; a video in a player, which starts when you press play and goes full screen; a
-// plan rendered; a page never drawn here, Open in Browser and Show Source. A PDF isn't drawn: a click opens it in your
-// PDF viewer (one that can't be opened from here unfolds, to say where it is). What it shows is read only then (the
-// extension: pane.py --made, a picture as a data: URL, a video by its file's address in Talpy
-// Den's folder), again at each unfold (the file as it is now; a picture Claude read: what it saw,
-// from the transcript; one another agent sent as its bytes: those). A picture's and a video's line has
-// Open and Save As… at its right, a PDF's Open, shown on hover or focus (a picture's and a video's in its
-// right-click menu too: ChatView's editGroups), folded or not: an SSH host's,
-// or a picture Claude saw that isn't here any more, is brought here first (the core's madeHere);
-// one that can't be, they say why. In a narrow chat the two are icons, over the line's end
+// Unfolded: a picture at the tab's width (an SVG in a sealed frame: SvgPicture.tsx); a video in a player, which
+// starts when you press play and goes full screen; a plan rendered; a page never drawn here, Open in Browser and
+// Show Source. A PDF isn't drawn: a click opens it in your PDF viewer (one that can't be opened from here unfolds,
+// to say where it is). What it shows is read only then (the extension: pane.py --made, a picture as a data: URL, a
+// video by its file's address in Talpy Den's folder), again at each unfold (the file as it is now; a picture Claude
+// read: what it saw, from the transcript; one another agent sent as its bytes: those). A picture's and a video's
+// line has Open and Save As… at its right, a PDF's Open, shown on hover or focus (a picture's and a video's in its
+// right-click menu too: ChatView's editGroups), folded or not: an SSH host's, or a picture Claude saw that isn't
+// here any more, is brought here first (the core's madeHere); one that can't be, they say why. In a narrow chat the
+// two are icons, over the line's end
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { madeAsk, madeLine, type Made, type PaneHostMessage, type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
 import { hostLabel, hostWhere, showControls } from "../../../core/src/shared/model";
@@ -18,6 +18,8 @@ import { I, Icon, SAVE_ICON } from "../util/icons";
 import { Markdown } from "../util/markdown";
 import { shell } from "../util/shell";
 import { words } from "../util/words";
+import { DRAWS } from "../sealed/make";
+import { isSvg, SvgPicture } from "./SvgPicture";
 
 type Shown = Extract<PaneHostMessage, { type: "made" }>;
 
@@ -147,7 +149,10 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
         </div>
         {open && !atOnce ? (
           <div class="pane-made-shown">
-            {m.type === "picture" && shown?.ok && shown.src ? (
+            {m.type === "picture" && shown?.ok && shown.src ? DRAWS && isSvg(shown.src) ? (
+              <SvgPicture key={shown.src} src={shown.src} name={showControls(m.name)} viewer={cant ? "" : `Open shows it ${opens.charAt(0).toLowerCase()}${opens.slice(1)}.`}
+                onGrew={grew} onClick={cant ? undefined : openIt} />
+            ) : (
               <img class="pane-made-pic" src={shown.src} alt={showControls(m.name)} decoding="async" onLoad={grew} onError={grew} onClick={cant ? undefined : openIt} />
             ) : null}
             {video && shown?.ok && shown.src && !cantPlay ? (

@@ -28,6 +28,7 @@ import { AREA_VIEWS, type AreaView, nextView, validArea, withView } from "../../
 import type { HostMessage } from "../../core/src/shared/types";
 import { bindingMatches, bindingsOf } from "../vendor/keys.mjs";
 import { zoomOf } from "../../core/src/shared/pane";
+import { framesTold } from "./sealed/make";
 import { areaLayout, areaTold, changeArea, gotNewestLive, gotNewestState, tellAreaTo } from "./area/areaStore";
 import { ChatArea } from "./area/ChatArea";
 import { ViewMenu } from "./area/ViewSwitch";
@@ -46,7 +47,7 @@ import { gotStoredChats, OldChatsTab } from "./components/StoredChats";
 import { gotSettingRow, SettingsPage, settingsShown, settingsTold, themeTold } from "./components/SettingsPage";
 import { TitleBar } from "./components/TitleBar";
 import { followWindow } from "./components/WindowControls";
-import { isDark, ownTab, post, postApp, postTile, postWindow } from "./env";
+import { isDark, ownTab, post, postApp, postFrames, postTile, postWindow } from "./env";
 import { pets } from "./pets";
 import { beatShown } from "./pets/beat";
 import { commandsTold, openCommandMenu } from "./util/appCommands";
@@ -397,6 +398,7 @@ function start(): void {
   // back. The rest of the app's below, once the page's layers are made)
   if (shell === "app") {
     tellAreaTo(postApp);
+    framesTold(postFrames);
     tilesTalkTo(postTile, post);
     const told = (window as { TALPY_DEN?: { area?: unknown; bothSize?: { width?: unknown; height?: unknown } } }).TALPY_DEN;
     const kept = validArea(told?.area);

@@ -6,6 +6,7 @@
 !dist/extension-agents.js
 !dist/webview.js
 !dist/chat.js
+!dist/frameText.js
 !dist/doc.js
 !dist/webview-style.css
 !media/**

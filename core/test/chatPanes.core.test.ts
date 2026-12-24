@@ -601,7 +601,7 @@ test("Open on a picture of your message: only a picture, by its name and by the 
   const [shot, link, desktop, page, gone] = ["shot.png", "link.png", "x.desktop", "x.html", "gone.png"].map((n) => path.join(images, n));
   for (const file of [shot, desktop, page]) fs.writeFileSync(file, "x");
   fs.symlinkSync(desktop, link);
-  const { fake, surfaces, panes } = setup([{ kind: "you", key: "u1", at: NOW, text: "Look", pictures: [shot, link, desktop, page, gone, "/etc/passwd"] } as never]);
+  const { fake, surfaces, panes } = setup([{ kind: "you", key: "u1", at: NOW, text: "Look", pictures: [shot, link, path.join(images, "x.SVG"), desktop, page, gone, "/etc/passwd"] } as never]);
   fake.environment.variables.HOME = home;
   delete fake.environment.variables.XDG_CACHE_HOME;
   try {
@@ -610,7 +610,7 @@ test("Open on a picture of your message: only a picture, by its name and by the 
     surface.say({ type: "ready" });
     await until(() => surface.of("conversation").length > 0, 3000);
     const shown = (surface.of("conversation").at(-1) as unknown as { answer: { items: { thumbs: { path: string }[] }[] } }).answer.items[0].thumbs;
-    assert.deepEqual(shown.map((t) => t.path), [shot, link, gone], "only names of pictures are shown small");
+    assert.deepEqual(shown.map((t) => t.path), [shot, link, gone], "only names of pictures are shown small, and no SVG");
     for (const file of [desktop, page, "/etc/passwd", link, gone, shot]) surface.say({ type: "openPicture", path: file });
     await until(() => fake.recorded.files.length > 0 && surface.of("result").length > 1, 3000);
     assert.deepEqual([fake.recorded.files, fake.recorded.inApp], [[shot], []]);
