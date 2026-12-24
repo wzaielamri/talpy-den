@@ -253,6 +253,7 @@ Python 3.7+ and the standard library only.
 import base64
 import contextlib
 import difflib
+import errno
 import itertools
 import json
 import os
@@ -2724,12 +2725,48 @@ def tool_originals(transcripts, wanted):
     return found
 
 
-def originals(profiles, path, cwd, roots=None):
+def only_its_edits(transcripts, full, was, now):
+    """Are the chat's edits of the file full all that's between was and now (its contents)? False when that can't be told."""
+    edits, waits = [], {}
+    for t in transcripts:
+        try:
+            f = open(t, "rb")
+        except OSError:
+            return False
+        with f:
+            for line in f:
+                try:
+                    if td.EDIT_LINE.search(line):
+                        e = json.loads(line)
+                        for c in td.blocks_of(e)[1] if isinstance(e, dict) and e.get("type") == "assistant" else []:
+                            inp = c.get("input") if c.get("name") in EDITS and isinstance(c.get("input"), dict) else {}
+                            path = inp.get("file_path") or inp.get("notebook_path")
+                            if isinstance(path, str) and os.path.normpath(path) == full and isinstance(c.get("id"), str):
+                                waits[c["id"]] = (td.to_ms(e.get("timestamp")) or 0, c["name"], inp)
+                    elif waits and b'"tool_result"' in line:
+                        for tid, done in td.tool_results(td.result_entry(line)):
+                            edit = waits.pop(tid, None)
+                            edits += [edit] if edit and done else []
+                except (ValueError, RecursionError):
+                    return False
+    try:
+        text, now = was.decode("utf-8"), now.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    for _, name, inp in sorted(edits, key=lambda edit: edit[0]):
+        text = td.apply_plan_tool(text, name, inp) if name != "NotebookEdit" else None
+        if text is None:
+            return False
+    return text == now
+
+
+def originals(profiles, path, cwd, roots=None, committed=None):
     """[(file, its content before the chat (b"" if it didn't exist; None if
     unknown), created)] of each file the chat changed (outside Claude's own
     folders), from Claude's backups, else what its Edit or Write calls gave
     back (a file outside the chat's folder has no backups), else git's last
-    commit (roots: git_root's, for one run)."""
+    commit (roots: git_root's, for one run; committed: a set those files are
+    added to)."""
     rec = td.chat_edits(path)
     skip = td.own_folders(profiles)
     unbacked = {td.absolute_path(key, cwd) for key, first in rec["files"].items() if first[0] is False}
@@ -2750,7 +2787,9 @@ def originals(profiles, path, cwd, roots=None):
         else:
             original, created = backup_content(profiles, rec["sessions"], backup), False
             if original is None:  # Claude removed the backup since
-                original = git_original(full, missing=None, roots=roots)
+                original, backup = git_original(full, missing=None, roots=roots), False
+        if backup is False and full not in told and committed is not None:
+            committed.add(full)
         out[full] = (original, created)
     return [(f, o, c) for f, (o, c) in sorted(out.items())]
 
@@ -2997,7 +3036,8 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=(), shown=None):
     those are touched, None: those it shows now; or only those in wanted)
     back as they were before it: (ok, message). A file it made is removed,
     one it removed comes back; one whose earlier version isn't known stays,
-    as does one behind a link in the chat's folder (td.real_way)."""
+    as does one behind a link in the chat's folder (td.real_way), and one of
+    which only git's last commit is known, when you changed it too."""
     profiles = td.discover_profiles(home, extra_dirs)
     profile, path = find_transcript(home, extra_dirs, chat_id, profile_key)
     if path is None:
@@ -3010,8 +3050,8 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=(), shown=None):
     done, unknown, unshown, left, started = 0, 0, 0, LeftAlone(), td.start_folder(path)
     if not wanted and shown is None:
         shown = [f["path"] for f in chat_review(home, extra_dirs, chat_id, profile_key).get("files") or []]
-    wanted, one = set(wanted or shown), bool(wanted)
-    for full, original, created in originals(profiles, path, cwd):
+    wanted, one, committed = set(wanted or shown), bool(wanted), set()
+    for full, original, created in originals(profiles, path, cwd, committed=committed):
         if full not in wanted:
             if not one and original is not None:
                 current = read_bytes(full)
@@ -3032,6 +3072,9 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=(), shown=None):
                         os.unlink(name, dir_fd=at)
                     done += 1
             elif current != original:
+                if current is not None and full in committed and not only_its_edits(
+                        [path, *td.subagent_transcripts(path)], full, original, current):
+                    raise OSError(errno.ESTALE, "no earlier version kept, and it has other changes since git's last commit")
                 mode = None  # (as the file is now, else as you'd make it)
                 # (with your umask, not this run's private one: a file or
                 # folder it brings back is as you'd have made it)

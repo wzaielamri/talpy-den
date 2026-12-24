@@ -3894,7 +3894,7 @@ class ReviewTests(PaneFixture):
         filled = tool_result("bl1", t + 3)
         filled["toolUseResult"] = {"filePath": str(blank), "originalFile": "", "structuredPatch": []}
         with open(self.transcript, "a") as f:
-            f.write(lines(tool_use("in1", "NotebookEdit", {"notebook_path": str(init), "new_source": "x"}, t, "in1"),
+            f.write(lines(tool_use("in1", "Write", {"file_path": str(init), "content": "VERSION = 2\n"}, t, "in1"),
                           tool_result("in1", t + 1),
                           tool_use("bl1", "Edit", {"file_path": str(blank), "old_string": "", "new_string": "x"}, t + 2, "bl1"),
                           filled))
@@ -4076,6 +4076,28 @@ class ReviewTests(PaneFixture):
         self.assertEqual((other.read_text(), late.read_text()), ("mine, not the chat's\n", "yours, not committed\n"))
 
     @unittest.skipUnless(HAVE_GIT, "needs git")
+    def test_undo_puts_the_last_commit_over_the_chats_edits_only(self):
+        # (a subagent's edit: Claude keeps no backup, so git's last commit is all there is; what you hadn't committed went with it)
+        dirty, clean, t = self.folder / "other.py", self.folder / "clean.py", self.now - 50
+        write(clean, "one\ntwo\n")
+        self.git("add", "clean.py")
+        self.git("commit", "-qm", "clean")
+        edits = ((dirty, "keep", "KEPT"), (clean, "one", "1"), (clean, "two", "2"), (clean, "2", "never"))
+        write(self.transcript.parent / SID / "subagents/agent-a1.jsonl", lines(*(e for i, (path, old, new) in enumerate(edits) for e in (
+            tool_use(f"s{i}", "Edit", {"file_path": str(path), "old_string": old, "new_string": new}, t + i),
+            tool_result(f"s{i}", t + i, error=new == "never")))))
+        write(dirty, "KEPT\nyours, not committed\n")
+        write(clean, "1\n2\n")
+        ok, said = pane.undo(self.home, [], SID)
+        self.assertEqual((ok, said), (False, "Put back 3 files as before the chat. Left 1 file alone: other.py (no earlier version kept, "
+                                             "and it has other changes since git's last commit)."))
+        self.assertEqual((dirty.read_text(), clean.read_text()), ("KEPT\nyours, not committed\n", "one\ntwo\n"))
+        write(clean, "1\n2\n")
+        os.unlink(dirty)   # (gone since: nothing of yours to lose)
+        self.assertEqual(pane.undo(self.home, [], SID), (True, "Put back 2 files as before the chat"))
+        self.assertEqual(dirty.read_text(), "keep\n")
+
+    @unittest.skipUnless(HAVE_GIT, "needs git")
     def test_undo_never_takes_what_agents_and_git_run_from_the_last_commit(self):
         # (an agent can commit what it likes as .claude/settings.local.json: Undo would have written its hooks)
         settings, worktree = self.folder / ".claude/settings.local.json", self.folder / ".claude/worktrees/wt/a.py"
@@ -4087,7 +4109,7 @@ class ReviewTests(PaneFixture):
         write(worktree, "x = 3\n")
         with open(self.transcript, "a") as f:
             f.write(lines(*(e for i, path in enumerate((settings, worktree)) for e in (
-                tool_use(f"s{i}", "Edit", {"file_path": str(path), "old_string": "a", "new_string": "b"}, self.now - 50), tool_result(f"s{i}", self.now - 49)))))
+                tool_use(f"s{i}", "Edit", {"file_path": str(path), "old_string": "x = 1", "new_string": "x = 3"}, self.now - 50), tool_result(f"s{i}", self.now - 49)))))
         unknown = {f["label"]: f["unknown"] for f in self.cli("--review", SID)["files"]}
         self.assertEqual(unknown, {".claude/settings.local.json": True, ".claude/worktrees/wt/a.py": False, "a.py": False, "new.py": False})
         self.assertEqual(self.cli("--undo", SID)["message"], "Put back 3 files as before the chat (1 with no earlier version kept)")
