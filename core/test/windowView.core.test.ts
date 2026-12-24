@@ -256,29 +256,24 @@ test("planFolders lists the plans folders of the extra config dirs and the proje
   assert.deepEqual(view.planFiles, []);
 });
 
-// Talpy Chat's view with no chat in it: a new chat in each folder this window has open, on the default account
-// of their machine (named when it has more), or any other; a Remote-SSH window's are the host's
-test("the empty chat view offers the window's folders on its machine's default account", () => {
+// Talpy Chat's view with no chat in it: a new chat in each folder this window has open (a Remote-SSH window's are the
+// host's), with the first six of the agents and accounts it's handed (Actions.startsHere)
+test("the empty chat view offers the window's folders on its machine, and six of what can start there", () => {
   const { settings } = windowSettings();
   const folders: WindowFolder[] = [
     { name: "talpy-den", path: "/home/me/repos/talpy-den", remote: false, uri: "file:///home/me/repos/talpy-den" },
     { name: "api", path: "/srv/api", remote: true, uri: "vscode-remote://ssh-remote%2Bbuild-server/srv/api" },
   ];
   const state = demoState(NOW);
-  const personal = state.status!.groups[0];
-  // one account here: not named
-  assert.deepEqual(windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), folders).emptyChat,
-    { folders: [{ uri: "file:///home/me/repos/talpy-den", name: "talpy-den", path: "/home/me/repos/talpy-den" }], account: undefined });
-  // two: the default one, named
-  state.status!.groups.push({ ...personal, id: "work", title: "work · Team", profileKeys: [".claude-work"], defaultHere: true, sessions: [] });
-  assert.deepEqual(windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), folders).emptyChat.account, "work · Team");
-  // a window on build-server: its folders there, on its account
-  const remote = windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), folders, "build-server");
+  const starts = [1, 2, 3, 4, 5, 6, 7].map((i) => ({ id: `\tacp:a${i}`, name: `Agent ${i}`, group: { id: "g" } }));
+  const shown = (open: WindowFolder[], host?: string, from = starts) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), open, host, from);
+  assert.deepEqual(shown(folders).emptyChat, {
+    folders: [{ uri: "file:///home/me/repos/talpy-den", name: "talpy-den", path: "/home/me/repos/talpy-den" }], starts: starts.slice(0, 6).map(({ id, name }) => ({ id, name })) });
+  const remote = shown(folders, "build-server", []);
   assert.equal(remote.currentHost, "build-server");
-  assert.deepEqual(remote.emptyChat, { folders: [{ uri: "vscode-remote://ssh-remote%2Bbuild-server/srv/api", name: "api", path: "build-server:/srv/api" }],
-                                       account: undefined });
+  assert.deepEqual(remote.emptyChat, { folders: [{ uri: "vscode-remote://ssh-remote%2Bbuild-server/srv/api", name: "api", path: "build-server:/srv/api" }], starts: [] });
   // (no folder open: New Chat… only)
-  assert.deepEqual(windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).emptyChat.folders, []);
+  assert.deepEqual(shown([]).emptyChat.folders, []);
 });
 
 // The tray's menu: the chats that need you (the one waiting longest first), then those at work, ten at most

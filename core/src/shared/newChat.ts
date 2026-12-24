@@ -6,7 +6,7 @@
 // bundles it.
 
 import { agentKeyOf, CLAUDE_CODE, isAcp, type AgentId } from "../agents";
-import { type AgentOptions, listOf, OPTION_KINDS, type StartsWith } from "./agentOptions";
+import { type AgentOptions, asksNothing, listOf, OPTION_KINDS, type StartsWith } from "./agentOptions";
 
 // Where the chat opens: Talpy Chat, a terminal, Claude Code's chat tab in VS Code
 export type NewChatPlace = "talpy" | "terminal" | "panel";
@@ -110,6 +110,17 @@ export function opensOnOf<T extends Startable>(ready: readonly T[], machine?: st
   return defaultOf(there.filter((e) => e.id !== not), added) ?? there[0] ?? (machine === undefined ? defaultOf(ready, added) : undefined);
 }
 
+// Those used last (their ids, newest first) that can start, on machine (none asked for: any), but not the one left out
+export const usedLast = <T extends Startable>(ready: readonly T[], last: readonly string[] = [], machine?: string, not?: string): T[] =>
+  last.flatMap((id) => ready.find((e) => e.id === id && id !== not && (machine === undefined || e.machine === machine)) ?? []);
+
+// A machine's entries, the one New Chat opens on there first, the others as listed
+export function opensFirst<T extends Listed & Startable>(entries: readonly T[], machine: string, last?: readonly string[], added?: string): T[] {
+  const all = listed(entries, last);
+  const first = usedLast(all, last, machine)[0] ?? opensOnOf(all, machine, undefined, added);
+  return first ? [first, ...all.filter((e) => e !== first)] : all;
+}
+
 // A machine of the dialog's Machine menu; note: why nothing (more) is listed there yet ("Checking…", "Didn't answer");
 // needs: which agents you added are there without their adapters, so they aren't listed
 export interface NewChatMachine { id: string; label: string; note: string; needs?: string }
@@ -207,6 +218,18 @@ export function answerOf(raw: unknown, form: NewChatForm): NewChatAnswer | null 
   else if (f.kind === "none") folder = { kind: "none" };
   else return null;
   return { ...none, go: a.go, entry: entry.id, folder, place: a.place as NewChatPlace, when: a.when as NewChatWhen, ...picked };
+}
+
+// The answer that starts at once what a form opens on, as Start pressed with no task: in the folder it opens on, in Talpy
+// Chat, else a terminal, with what that agent's chats start with. null: the dialog has to be seen first, since it can't
+// start there (yet), or its mode asks nothing
+export function answerAtOnce(form: NewChatForm): NewChatAnswer | null {
+  const e = form.entries.find((x) => x.id === form.entry);
+  if (!e || e.problem || e.account.needsTask || asksNothing(e.starts.mode, e.options.modes)) return null;
+  const { places, opensHome, folders } = e.account;
+  const place = (["talpy", "terminal"] as const).find((p) => places.some((x) => x.place === p));
+  const folder: NewChatFolderAnswer | undefined = opensHome ? { kind: "home" } : folders[0] && { kind: "listed", path: folders[0].path };
+  return place && folder ? answerOf({ go: true, machine: e.machine, entry: e.id, task: "", folder, place, when: "now", ...e.starts }, form) : null;
 }
 
 // A model starred in the dialog's model menu, or not any more (dialogStar), checked against the form told

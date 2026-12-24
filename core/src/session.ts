@@ -23,6 +23,7 @@ import { Dashboard } from "./dashboard";
 import { CHAT_ID, chatProfileOf, DashboardPages } from "./dashboardPages";
 import { dictationModels } from "./dictation";
 import { type Disposable, Emitter, type Event } from "./events";
+import { windowFolders } from "./folders";
 import type { HostServices } from "./host";
 import { noLinks, Notifier } from "./notify";
 import { answerOldest as answerOldestOf } from "./oldest";
@@ -82,7 +83,8 @@ export interface SessionOptions {
 // - chatKey: one of Talpy Chat's keys, to the chat tab in front (keys.mjs's id);
 // - answerOldest: the permission prompt that has waited longest, of any agent, allowed or denied (oldest.ts);
 // - refresh, forgetRecapHistory, oldChats, pickHosts, newChat, findChat: as the dashboard's buttons;
-// - newChatHere: a new chat in one of the window's folders (uri: the host's name for it, WindowFolder.uri);
+// - newChatHere: a new chat in one of the window's folders (uri: the host's name for it, WindowFolder.uri), with an agent
+//   or account at once (entry: its id, EmptyChatView.starts), else New Chat… there;
 // - showHidden: what's hidden of a kind, to show again;
 // - play: a game with the big Talpy (none named: any) on the dashboard's Chats tab;
 // - toggleDemo: made-up chats, or yours again;
@@ -103,7 +105,7 @@ export type SessionCall =
   | { call: "chatTab"; host: string; id: string }
   | { call: "refresh" } | { call: "forgetRecapHistory" } | { call: "oldChats" } | { call: "pickHosts" }
   | { call: "hideThisComputer" } | { call: "showThisComputer" }
-  | { call: "newChat" } | { call: "newChatHere"; uri?: string } | { call: "findChat" }
+  | { call: "newChat" } | { call: "newChatHere"; uri?: string; entry?: string } | { call: "findChat" }
   | { call: "showHidden"; kind: HiddenKind } | { call: "play"; game?: GameName } | { call: "toggleDemo" }
   | { call: "answerPermissions" } | { call: "liveMode" } | { call: "dictationModels" } | { call: "suggestHiddenReplies" }
   | { call: "sendPlanFeedback"; file: string; slug: string }
@@ -286,7 +288,10 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   let windowShown = "";
   const showWindow = (state: ViewState = dash.state()) => {
     const unseen = { finished: dash.unseenCount(state), waiting: dash.unseenWaitingCount(state), finishes: dash.unseenFinishes() };
-    const next = windowView(state, unseen, accountShown, settings, projectPlans(), host.workspaceFolders(), dash.currentHost);
+    // (what Talpy Chat's empty view offers to start: VS Code's, with a folder open)
+    const folders = host.workspaceFolders();
+    const offers = host.environment.client === "vscode" && windowFolders(folders, dash.currentHost, dash.currentHost).length > 0;
+    const next = windowView(state, unseen, accountShown, settings, projectPlans(), folders, dash.currentHost, offers ? actions.startsHere(state) : []);
     // (an agent's chat at work: the app's Quit asks the core about them first; none, no question and no request)
     const agents = options.agentsIfMade?.();
     if (agents || atWorkWatch) atWorkOf().hear(agents);
@@ -365,6 +370,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     host.settings.onDidChange(() => showWindow()),
     host.onDidChangeWorkspaceFolders(() => showWindow()),
   );
+  actions.onUsed = () => showWindow();
   const first = dash.state();
   accountShown = account.update(first);
   showWindow(first);
@@ -433,7 +439,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
         case "newChat":
           return actions.newChat();
         case "newChatHere":
-          return actions.newChatHere(call.uri);
+          return actions.newChatHere(call.uri, call.entry);
         case "findChat":
           return actions.findChat();
         case "showHidden":

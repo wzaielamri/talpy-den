@@ -44,7 +44,7 @@ export class ChatSurfaces implements PaneSurfaces {
   // talpyDen.chatPlace changed)
   readonly onDidChangePlace: Event<void> = this.placeChanged.event;
 
-  // window: what the empty view offers, as the window shows it (the folders it has open, the account they start on)
+  // window: what the empty view offers, as the window shows it (the folders it has open, the agents to start there)
   constructor(private extensionUri: vscode.Uri, private host: HostServices,
               private window: Pick<VsCodeWindow, "emptyChat" | "onDidChangeEmptyChat">) {
     this.settings = settingsOf(host);
@@ -93,7 +93,7 @@ export class ChatSurfaces implements PaneSurfaces {
         if (!e.affectsConfiguration("talpyDen.chatPlace")) return;
         this.placeChanged.fire(undefined); // (the next chat opens in the other place; the view and its chat stay)
       }),
-      // (the empty view's buttons: the folders this window has open, the account they start on)
+      // (the empty view's buttons: the folders this window has open, the agents to start there)
       this.window.onDidChangeEmptyChat(() => this.emptyAgain()),
       vscode.commands.registerCommand(CHAT_TO_TAB, () => {
         if (this.side) this.move(this.side, "tab");
@@ -106,9 +106,8 @@ export class ChatSurfaces implements PaneSurfaces {
     return { dispose: () => made.forEach((d) => d.dispose()) };
   }
 
-  // The view with no chat in it: a new chat in each folder this window has open, on the default account of
-  // their machine (named when it has more), or any other (chatSurface.ts emptyView; the core's windowView.ts
-  // works out what it offers)
+  // The view with no chat in it: a new chat in a folder this window has open, with each agent you can start there, or
+  // any other (chatSurface.ts emptyView; the core's windowView.ts works out what it offers)
   private showEmpty(view: vscode.WebviewView): void {
     emptyView(view, this.window.emptyChat);
   }

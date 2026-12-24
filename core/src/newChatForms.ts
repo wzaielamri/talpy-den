@@ -7,7 +7,7 @@
 import { Emitter } from "./events";
 import type { NewChatForms } from "./host";
 import { hostLabel } from "./shared/model";
-import { type NewChatEntry, type NewChatForm, type NewChatMachine, listed, opensOnOf, starOf } from "./shared/newChat";
+import { type NewChatEntry, type NewChatForm, type NewChatMachine, listed, opensOnOf, starOf, usedLast } from "./shared/newChat";
 
 // Where the other agents' entries come from: the ones ready now, the machines looked at (as they are now), and what's
 // still to come there
@@ -89,8 +89,7 @@ export class NewChatDialogForms implements NewChatForms {
   private byDefault(entries: readonly NewChatEntry[], was: string | undefined): NewChatEntry | undefined {
     const { machine, not, last, added } = this.opensOn;
     const ready = entries.filter((e) => !e.problem);
-    const used = last?.flatMap((id) => ready.find((e) => e.id === id && id !== not && (machine === undefined || e.machine === machine)) ?? [])
-      .find((e) => !was || e.id === was || e.machine === (machine ?? ""));
+    const used = usedLast(ready, last, machine, not).find((e) => !was || e.id === was || e.machine === (machine ?? ""));
     if (used) return used;
     const on = opensOnOf(ready, machine, not, added);
     const opened = entries.find((e) => e.id === was);

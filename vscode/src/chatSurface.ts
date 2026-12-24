@@ -7,6 +7,7 @@
 // editor tab (a webview panel), so the view is handed to it as one (ViewSurface).
 
 import * as vscode from "vscode";
+import type { EmptyChatView } from "../../core/src/ports";
 import { NOT_ON_WINDOWS } from "../../core/src/shared/model";
 
 export const CHAT_VIEW = "talpyDen.chatView";
@@ -79,27 +80,29 @@ export class ViewSurface implements vscode.WebviewPanel {
   }
 }
 
-// The command the empty view's "New Chat in <folder>" runs (a folder this window has open, by its URI)
+// The command the empty view's buttons run: a folder this window has open, by its URI, and the agent or account to
+// start there at once, by its id (none: New Chat… opens in that folder)
 export const NEW_CHAT_HERE = "talpyDen.newChatHere";
-
-// What the empty view offers: a new chat in each folder this window has open (on the default account,
-// named when the machine has more), and New Chat… for any other folder or account
-export interface EmptyStarts {
-  folders: { uri: string; name: string; path: string }[];
-  account?: string;
-}
 
 function escaped(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-// The view with no chat in it, in the theme's colours (no script: its buttons are command links); on Windows, where no
-// chat can be started yet, that alone
-export function emptyHtml(starts: EmptyStarts, windows = process.platform === "win32"): string {
-  const here = starts.folders.map((f) =>
-    `<a class="button" href="command:${NEW_CHAT_HERE}?${escaped(encodeURIComponent(JSON.stringify([f.uri])))}" title="${escaped(f.path)}">New Chat in ${escaped(f.name)}</a>`);
-  const other = `<a class="button${here.length ? " secondary" : ""}" href="command:talpyDen.newChat">${here.length ? "Other Folder or Account…" : "New Chat…"}</a>`;
-  const account = here.length && starts.account ? `<p class="small">On ${escaped(starts.account)}, the default account.</p>` : "";
+// The view with no chat in it, in the theme's colours (no script: its buttons are command links): a button for each
+// agent or account that can start in the window's folder, the one New Chat… opens on first; with several folders, one for
+// each, which opens New Chat… there; with one agent in all, New Chat in <folder> starts it. More… is New Chat… for
+// anything else; nothing known to start: New Chat… alone. On Windows, where no chat can be started yet, that alone
+export function emptyHtml({ folders, starts = [] }: EmptyChatView, windows = process.platform === "win32"): string {
+  type Folder = EmptyChatView["folders"][number];
+  const button = (text: string, tip: string, command: string, args: string[] = [], kind = "") =>
+    `<a class="button${kind}" href="command:${command}${args.length ? `?${escaped(encodeURIComponent(JSON.stringify(args)))}` : ""}"${tip ? ` title="${escaped(tip)}"` : ""}>${escaped(text)}</a>`;
+  const start = (f: Folder, s: { id: string; name: string }, text: string, kind = "") => button(text, `New chat with ${s.name} in ${f.path}`, NEW_CHAT_HERE, [f.uri, s.id], kind);
+  const here = !starts.length ? []
+    : starts.length === 1 ? folders.map((f) => start(f, starts[0], `New Chat in ${f.name}`))
+    : folders.length === 1 ? starts.map((s, i) => start(folders[0], s, s.name, i ? " secondary" : ""))
+    : folders.map((f) => button(`New Chat in ${f.name}…`, f.path, NEW_CHAT_HERE, [f.uri]));
+  const heading = folders.length === 1 && starts.length > 1 ? `<p class="where" id="where">New chat in ${escaped(folders[0].name)}</p>\n` : "";
+  const more = here.length ? button("More…", "New Chat… with any other agent, folder or machine", "talpyDen.newChat", [], " more") : button("New Chat…", "", "talpyDen.newChat");
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -114,17 +117,19 @@ export function emptyHtml(starts: EmptyStarts, windows = process.platform === "w
             color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
   .button:hover { background: var(--vscode-button-hoverBackground); }
   .button:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+  .where { margin: 12px 0 0; }
+  .where + .starts { margin-top: 6px; }
   .button.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
   .button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
-  .small { margin: 0; font-size: 0.9em; }
+  .button.more { color: var(--vscode-textLink-foreground); background: none; border-color: transparent; }
+  .button.more:hover { color: var(--vscode-textLink-activeForeground); text-decoration: underline; }
 </style>
 <title>Talpy Chat</title>
 </head>
 <body>
 <p><strong>No chat here yet.</strong></p>
-${windows ? `<p>${escaped(NOT_ON_WINDOWS)}.</p>` : `<div class="starts">
-${[...here, other].join("\n")}
-${account}
+${windows ? `<p>${escaped(NOT_ON_WINDOWS)}.</p>` : `${heading}<div class="starts"${heading ? ' role="group" aria-labelledby="where"' : ""}>
+${[...here, more].join("\n")}
 </div>
 <p>Or click a chat in Talpy Den's list: it opens here, one at a time. Open in Editor Tab, at the top, puts it in a tab of its own.</p>
 <p>For an editor tab for each chat instead, set <em>Talpy Den: Chat Place</em> to <em>tab</em> in the settings.</p>`}
@@ -133,9 +138,9 @@ ${account}
 }
 
 // The view with no chat in it: what to start (only set when it changes: a new page reloads the view)
-export function emptyView(view: vscode.WebviewView, starts: EmptyStarts = { folders: [] }): void {
+export function emptyView(view: vscode.WebviewView, shown: EmptyChatView = { folders: [] }): void {
   view.description = undefined;
-  const html = emptyHtml(starts);
+  const html = emptyHtml(shown);
   if (view.webview.options.enableScripts === false && view.webview.html === html) return;
   view.webview.options = { enableScripts: false, enableCommandUris: [NEW_CHAT_HERE, "talpyDen.newChat"] };
   view.webview.html = html;

@@ -31,7 +31,7 @@ import { readPlain } from "./cacheFile";
 import type { Dashboard } from "./dashboard";
 import type { Disposable } from "./events";
 import type { HostServices, PickButton, PickItem } from "./host";
-import { folderOf, recentFolders, tildeFolder, typedFolder, windowFolders } from "./folders";
+import { folderOf, homeThere, recentFolders, tildeFolder, typedFolder, windowFolders } from "./folders";
 import { chatRef, noLinks } from "./notify";
 import { canRaiseWindows, isGnome } from "./platform/linux/desktop";
 import type { ChatPanesPort, EditorPort, TerminalHandle, TerminalPort } from "./ports";
@@ -62,6 +62,7 @@ import {
   findPaneRow,
   queuedChat,
   hasTurn,
+  hereChecked,
   HIDDEN_NOUNS,
   hiddenCount,
   hiddenIdOf,
@@ -86,14 +87,14 @@ import {
   talpyPlace,
 } from "./shared/model";
 import {
-  AGENTS_GONE, answerOf, entryId, NEW_CHAT_PLACES, TALPY_CHAT_ONLY, typedTask, type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder,
+  AGENTS_GONE, answerAtOnce, answerOf, entryId, NEW_CHAT_PLACES, opensFirst, TALPY_CHAT_ONLY, typedTask, type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder,
   type NewChatPlace, type NewChatPlaceOffer,
 } from "./shared/newChat";
 import { continueBrief, editedFiles, type ContinuedChat } from "./shared/continueWith";
 import { ADD_AGENT_ON } from "./shared/agentsAt";
 import { asWords } from "./shared/dialogs";
 import { remoteControlPage, type ChatFind, type PaneItem } from "./shared/pane";
-import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, Memory, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
+import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, Memory, MoveAnswer, PlanItem, Project, Session, ViewState } from "./shared/types";
 import { attachClients, localAncestors, type Place, terminalLine, typeInto } from "./terminal";
 
 const CHAT_LINK = "vscode://anthropic.claude-code/open?session=";
@@ -124,6 +125,10 @@ interface NewChatOffer {
 }
 // The Claude Code extension's chat tab as an account's place to open in: what happens there (shared/newChat.ts)
 type PanelOffer = Omit<NewChatPlaceOffer, "place">;
+
+// What a new chat in this window's folder can start with (Actions.startsHere): an entry of New Chat…'s list, of a Claude
+// account with its group
+type StartHere = Pick<NewChatEntry, "id" | "agent" | "name" | "machine" | "isDefault" | "defaultAccount"> & { group?: Group };
 
 // Where claude was looked for (the status check's cached_find_claude), as New Chat… says it isn't there
 const CLAUDE_LOOKED = "it isn't on PATH, in ~/.local/bin, npm's or nvm's folders, on the login shell's PATH, nor in VS Code's Claude Code extension.";
@@ -357,6 +362,8 @@ export class Actions {
   }
 
   private unsentTask = ""; // New Chat…'s task until the chat starts with it
+  private startingHere = ""; // (what newChatHere starts now: a second click on its button starts no second chat)
+  onUsed?: () => void; // (a chat started: whose the last one was, which New Chat… opens on, may have changed)
 
   // (also for what the view's tabs do with a chat: its tab, an answer, a queued task)
   demoOnly(): boolean {
@@ -1541,8 +1548,7 @@ export class Actions {
   // Claude's accounts as New Chat… lists them, by machine: those that can start a chat there: signed in, or with no
   // login to need (noLogin: an API key…), or a chat runs on it now. One to sign in first is Add Agent…'s, as another
   // agent that wants a sign-in is. all: every one
-  claudeRows(all = false): ClaudeRow[] {
-    const state = this.dash.state();
+  claudeRows(all = false, state: Pick<ViewState, "status" | "hosts"> = this.dash.state()): ClaudeRow[] {
     const every = claudeGroups(allGroups(state.status, state.hosts));
     const rows = all ? every : every.filter((g) => !g.loggedOut || !!g.noLogin || g.sessions.length > 0);
     const claude = this.settings.newChatAgent() === CLAUDE_CODE.id;
@@ -1551,6 +1557,39 @@ export class Actions {
       const own = defaultOn.get(group.host ?? "") === group;
       return { name: agentTag(group, every), group, isDefault: claude && own, ...(own ? { defaultAccount: true as const } : {}) };
     });
+  }
+
+  // What a new chat in this window's folder can start with, on the machine the window is on: Claude's accounts there, the
+  // agents you added and your model servers, by the names New Chat… has them, the one it opens on first, the others in
+  // its order. Talpy Chat's empty view offers these, drawn as the state is, so it goes by what's known: no agent is looked
+  // for, and one that turns out not to be there says so in New Chat… (newChatHere). None till that machine's accounts are known
+  startsHere(state: Pick<ViewState, "status" | "hosts" | "errorText"> = this.dash.state()): StartHere[] {
+    const host = this.dash.currentHost;
+    const machine = host ?? "";
+    const there = machineStatus(state, host);
+    if (!hereChecked(there) && (host || !state.errorText)) return [];
+    const agent = this.settings.newChatAgent();
+    const claude = !cliInstalled(there) ? [] : this.claudeRows(false, state).filter((c) => (c.group.host ?? "") === machine).map(({ group, name, isDefault, defaultAccount }): StartHere =>
+      ({ id: entryId(machine, group.id), agent: CLAUDE_CODE.id, name, machine, isDefault, ...(defaultAccount ? { defaultAccount } : {}), group }));
+    const others = this.agentsAdded().map((a): StartHere => ({ id: entryId(machine, a.agent), ...a, machine, isDefault: agent === agentKeyOf(a.agent) }));
+    const { last, added } = this.usedBefore();
+    return opensFirst([...claude, ...others], machine, last, added);
+  }
+
+  // The agents you added and your model servers; their code, loaded for them alone, can't be: none (New Chat… says so)
+  private agentsAdded(): ReturnType<AgentChats["added"]> {
+    const servers = this.host.settings.get<unknown>("modelServers", []);
+    if (!Object.values(this.settings.agents()).includes(true) && !(Array.isArray(servers) && servers.length)) return [];
+    try {
+      return (this.agentChats ?? this.madeAgentChats()).added();
+    } catch {
+      return [];
+    }
+  }
+
+  // Whose the last chats were and the agent added last, which New Chat… opens on; none with a default agent set
+  private usedBefore(): Pick<OpensOn, "last" | "added"> {
+    return this.settings.newChatAgent() ? {} : { last: lastUsed(this.host), added: lastAdded(this.host) };
   }
 
   // Add Agent…, on a machine (none: this computer): its window, over the Agents page (HostServices.openSettings)
@@ -1624,9 +1663,10 @@ export class Actions {
   // machine that answers it (again), looked at then. on: what it opens on, else the default; first: a project's folder,
   // listed first on its machine (host); given: the account it opens on, listed whether it's signed in or not (a
   // function's: once it's known). going: the title of one that goes on from a chat (Continue With…): on its machine alone,
-  // its task the summary, kept for the next New Chat only when you pressed Start and it didn't start
-  private async newChatInDialog(on: OpensOn, plan?: PlanItem, task?: string, first?: ProjectFolder, given?: Group | (() => Group | undefined), host?: string, going?: string): Promise<void> {
-    const agents = plan ? undefined : this.withAgents; // (none: said, and the dialog has Claude's accounts alone)
+  // its task the summary, kept for the next New Chat only when you pressed Start and it didn't start. atOnce: what it
+  // opens on started in the folder first without the dialog (answerAtOnce), which shows only where that can't be
+  private async newChatInDialog(on: OpensOn, plan?: PlanItem, task?: string, first?: ProjectFolder, given?: Group | (() => Group | undefined), host?: string, going?: string, atOnce = false): Promise<void> {
+    const agents = plan || (atOnce && given) ? undefined : this.withAgents; // (none: said, and the dialog has Claude's accounts alone)
     const wanted = typeof on.entry === "string" ? (on.entry.split("\t")[1] as AgentId) : undefined;
     const pinned = isAcp(wanted) ? wanted : undefined;
     if (pinned && !agents) return;
@@ -1638,7 +1678,7 @@ export class Actions {
     const readClaude = async (): Promise<void> => {
       const account = givenNow();
       const listed = this.claudeRows().filter((c) => !going || (c.group.host ?? "") === on.machine);
-      const rows = this.claudeRows(true).filter((c) => sameGroup(account, c.group) || (!(plan && account) && listed.some((x) => sameGroup(c.group, x.group))));
+      const rows = this.claudeRows(true).filter((c) => sameGroup(account, c.group) || (!((plan || atOnce) && account) && listed.some((x) => sameGroup(c.group, x.group))));
       offers = await Promise.all(rows.map(async (row) => ({
         id: entryId(row.group.host ?? "", row.group.id), row,
         offer: await this.newChatOffer(row.group, plan, first && (row.group.host ?? "") === (host ?? "") ? first : undefined),
@@ -1660,9 +1700,14 @@ export class Actions {
       return offers.find((o) => o.id === e.id)?.offer.blocked || (row?.group.loggedOut ? `Sign in to ${e.name}${e.machine ? ` ${hostWhere(e.machine)}` : ""} first.`
         : `${e.name} isn't listed ${e.machine ? hostWhere(e.machine) : "on this computer"} anymore.`);
     };
-    await search?.heard((going && on.machine) || "", this.agentLookMs ?? agentsNewChat().lookHereMs(process.env));
+    const wanting = () => search?.offers().find((o) => o.id === asked?.agent && o.machine === asked.machine);
+    const now = atOnce ? wanting() : undefined;
+    if (!now) await search?.heard((going && on.machine) || "", this.agentLookMs ?? agentsNewChat().lookHereMs(process.env));
+    else if (!now.ready)
+      await this.host.progress({ where: "window", title: `Starting ${now.name}…` }, () => search!.heard(now.machine, this.agentLookMs ?? agentsNewChat().LOOK_AT_ONCE_MS));
     if (this.disposed) return search?.stop();
-    if (asked && search && !search.offers().some((o) => o.id === asked.agent && o.machine === asked.machine && (o.ready || o.looking))) {
+    const there = wanting();
+    if (asked && search && !(there && (atOnce || there.ready || there.looking))) {
       search.stop();
       return agents!.whyNot(search, asked.agent, asked.machine);
     }
@@ -1675,7 +1720,15 @@ export class Actions {
     }, claude, agents && search ? {
       entries: () => agents.entries(search, first && { host: host ?? "", folder: first }, asked), machines: search.machines, noteOn: (m) => search.noteOn(m),
       adaptersOn: (m) => search.adaptersOn(m),
-    } : undefined, this.settings.newChatAgent() ? on : { ...on, last: lastUsed(this.host), added: lastAdded(this.host) }, (e, model, starred) => setStarred(this.host, agentKeyOf(e.agent), model, starred), gone);
+    } : undefined, { ...on, ...this.usedBefore() }, (e, model, starred) => setStarred(this.host, agentKeyOf(e.agent), model, starred), gone);
+    const once = atOnce ? answerAtOnce(forms.last) : null;
+    if (atOnce && !once) {
+      this.startingHere = "";
+      if (!search) {
+        forms.dispose();
+        return this.newChatInDialog(on, plan, task, first, given, host); // (with every agent)
+      }
+    }
     if (!plan && !going)
       forms.typed = (raw) => {
         const text = typedTask({ task: raw });
@@ -1686,7 +1739,7 @@ export class Actions {
     const followed = plan ? undefined : this.followDashboard(search, readClaude, () => open && forms.tell(), going ? on.machine : undefined);
     let raw: unknown;
     try {
-      raw = await this.host.newChatDialog(forms.last, forms);
+      raw = once ?? (await this.host.newChatDialog(forms.last, forms));
     } finally {
       open = false;
       followed?.dispose();
@@ -1695,7 +1748,7 @@ export class Actions {
       forms.dispose();
     }
     const answer = answerOf(raw, forms.last);
-    const typed = answer?.task ?? typedTask(raw);
+    const typed = once ? null : answer?.task ?? typedTask(raw); // (at once: with no task, the one kept stays)
     const pressed = (raw as { go?: unknown } | undefined)?.go === true;
     const before = this.unsentTask;
     if (!plan && (!going || pressed) && typed !== null) this.unsentTask = typed.trim(); // (till it starts with it: every question after answered; kept on a Cancel)
@@ -1714,6 +1767,7 @@ export class Actions {
     const keepChoices = (): void => {
       const key = agentKeyOf(entry.agent);
       Promise.all([...(plan ? [] : [noteUsed(this.host, entry.id)]), noteModel(this.host, key, answer.model), keepStarts(this.host, key, entry.starts, answer, entry.options.modes)])
+        .then(() => this.onUsed?.())
         .catch((e: unknown) => this.host.log.warn(`New chat: what it started with isn't kept: ${e instanceof Error ? e.message : String(e)}`));
     };
     if (isAcp(entry.agent)) {
@@ -1725,7 +1779,7 @@ export class Actions {
     const hasTask = !!text || !!plan;
     const why = hasTask ? "" : o.needsTask;
     if (why) return this.fail(why);
-    if (!elsewhere || answer.place !== this.dialogAccount(o).places[0]?.place) void this.host.state.update(NEW_CHAT_PLACE, answer.place); // (the one it opened on: not picked)
+    if (!once && (!elsewhere || answer.place !== this.dialogAccount(o).places[0]?.place)) void this.host.state.update(NEW_CHAT_PLACE, answer.place); // (the one it opened on: not picked)
     const start = this.dialogStart(o, answer, hasTask);
     if (typeof start === "string") return this.fail(start);
     keepChoices();
@@ -1840,11 +1894,10 @@ export class Actions {
     return { start: a.place === "panel" ? "panel" : "terminal", folder };
   }
 
-  // A new chat started where the dialog's answer says (dialogStart), or in a folder this window has open (newChatHere).
-  // options: the model, effort and mode it starts with (none: those the settings say)
-  private async startNewChat(o: NewChatOffer, at: NewChatStart, task: string | undefined, plan: PlanItem | undefined, options?: ChatStartOptions): Promise<void> {
+  // A new chat started where the dialog's answer says (dialogStart). options: the model, effort and mode it starts with
+  private async startNewChat(o: NewChatOffer, at: NewChatStart, task: string | undefined, plan: PlanItem | undefined, options: ChatStartOptions): Promise<void> {
     const { group, host, chat } = o;
-    const opts = options ? chatOptionArgsOf(options) : this.settings.chatOptionArgs();
+    const opts = chatOptionArgsOf(options);
     const hasTask = !!task || !!plan;
     // (every question answered: it goes)
     const taken = () => {
@@ -1955,21 +2008,28 @@ export class Actions {
     return this.refresh();
   }
 
-  // A new chat in a folder this window has open (the empty Talpy Chat view's button, by the folder's URI; the
-  // first one without it): on the default account of the machine it's on, at once, in Talpy Chat where it can (else a
-  // terminal); where neither can, New Chat… on that account
-  async newChatHere(uri?: string): Promise<void> {
+  // A new chat in a folder this window has open (Talpy Chat's empty view: the folder by its URI, the first one without
+  // it), on the machine the window is on. entry: with that agent or account of those offered there (startsHere, by its
+  // id), at once, as New Chat… answered with it; none, or one not offered: New Chat… in that folder. Both come from a
+  // command anyone can run: a folder the window doesn't have opens New Chat… alone
+  async newChatHere(uri?: string, entry?: string): Promise<void> {
     if (this.demoOnly() || this.notHere()) return;
     const host = this.dash.currentHost;
     const open = windowFolders(this.host.workspaceFolders(), host, host);
     const path = (uri ? open.find((f) => f.uri === uri) : open[0])?.path;
-    const group = defaultGroup(claudeGroups(machineStatus(this.dash.state(), host)?.groups ?? []));
-    if (!path || !group) return this.newChat();
-    const offer = await this.newChatOffer(group);
-    const folder = offer.folders.find((f) => f.path === path);
-    if (!folder || offer.needsTask || !(offer.talpy || offer.cli)) return this.newChat(group.id, host);
-    const talpy = offer.talpy && offer.canTrust(folder);
-    return this.startNewChat(offer, talpy ? { start: "talpy", folder, ...offer.check(folder) } : { start: "terminal", folder }, undefined, undefined);
+    if (!path) return this.newChat();
+    const there = machineStatus(this.dash.state(), host);
+    const first: ProjectFolder = { path, short: tildeFolder(path, host ? homeThere(there, claudeGroups(there?.groups ?? [])) : os.homedir()) };
+    const start = entry ? this.startsHere().find((s) => s.id === entry) : undefined;
+    if (!start) return this.newChat(undefined, host, undefined, undefined, first);
+    const starting = `${path}\t${start.id}`;
+    if (this.startingHere === starting) return;
+    this.startingHere = starting;
+    try {
+      await this.newChatInDialog({ entry: start.id, machine: start.machine }, undefined, undefined, first, start.group, host, undefined, true);
+    } finally {
+      if (this.startingHere === starting) this.startingHere = "";
+    }
   }
 
   // Whether Claude trusts a folder, for a chat that starts in the background (picked in the dialog, or one

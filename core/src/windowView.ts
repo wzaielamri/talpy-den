@@ -18,10 +18,11 @@ import { windowFolders } from "./folders";
 import type { WindowFolder } from "./host";
 import type { StatusBarView, TrayChat, TrayMenuView, WindowView } from "./ports";
 import type { Settings } from "./settings";
-import { allGroups, chatMark, chatRefOf, markIdOf, claudeCodeGroup, claudeGroups, type FocusItem, focusLists, countStates, defaultGroup, hasClaude, type HiddenKind, hereChecked, hiddenCount, machineStatus, overallState, panelWindow, planAccount, tooltipLines, usageBarsWanted } from "./shared/model";
+import { allGroups, chatMark, chatRefOf, markIdOf, claudeCodeGroup, type FocusItem, focusLists, countStates, hasClaude, type HiddenKind, hereChecked, hiddenCount, machineStatus, overallState, panelWindow, planAccount, tooltipLines, usageBarsWanted } from "./shared/model";
 import type { GameName, Status, ViewState } from "./shared/types";
 
 const HIDDEN_KINDS: HiddenKind[] = ["chats", "plans", "memories", "projects"];
+const STARTS_MAX = 6; // (the agents and accounts Talpy Chat's empty view has a button for: more are New Chat…'s)
 const GAMES: GameName[] = ["peekaboo", "run", "dig"]; // (the widget's menu's order)
 
 // What's hidden of each kind, here (not while this computer is hidden) and on the hosts shown (Show Hidden … Again's
@@ -86,9 +87,10 @@ export function trayChats(state: ViewState, max = 10): TrayChat[] {
 // (Dashboard.unseenFinishes; none given: 0); account:
 // the one VS Code's Claude runs on, as the account switch shows it (none: one account); projectPlans: the files
 // of the plans in projects' own plans folders the view lists; folders: those the window has open; currentHost:
-// the SSH host or container it's on
+// the SSH host or container it's on; starts: what a new chat there can start with (Actions.startsHere)
 export function windowView(state: ViewState, unseen: { finished: number; waiting: number; finishes?: number }, account: AccountShown | null, settings: Settings,
-                           projectPlans: ReadonlySet<string>, folders: readonly WindowFolder[], currentHost?: string): WindowView {
+                           projectPlans: ReadonlySet<string>, folders: readonly WindowFolder[], currentHost?: string,
+                           starts: readonly { id: string; name: string }[] = []): WindowView {
   const waiting = countStates(allGroups(state.status, state.hosts)).waiting;
   // (Go to the Chat That Needs You shows in the view's ⋯ menu only while one does)
   const context: Record<string, unknown> = { "talpyDen.needsYou": waiting > 0 };
@@ -117,9 +119,6 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
   // machine shown has Claude, as far as their checks said)
   const known = [state.status, ...state.hosts.map((h) => h.result)].filter((s): s is Status => !!s && !s.agentsOnly);
   context["talpyDen.noClaude"] = known.length > 0 && !known.some(hasClaude);
-  // Talpy Chat's empty view: a new chat in each folder this window has open, on the default account of their
-  // machine (named when it has more), or any other
-  const groups = claudeGroups(machine?.groups ?? []);
   return {
     status: statusBarView(state, account, settings.showUsageInStatusBar()),
     badge: { waiting, finished: unseen.finished },
@@ -130,7 +129,7 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
     emptyChat: {
       folders: windowFolders(folders, currentHost, currentHost)
         .map((f) => ({ uri: f.uri, name: f.name, path: (currentHost ? `${currentHost}:` : "") + f.path })),
-      account: groups.length > 1 ? defaultGroup(groups)?.title : undefined,
+      starts: starts.slice(0, STARTS_MAX).map(({ id, name }) => ({ id, name })),
     },
     chats: trayChats(state),
     menu: trayMenu(state),

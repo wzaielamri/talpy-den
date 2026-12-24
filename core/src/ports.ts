@@ -228,12 +228,12 @@ export interface StatusBarView {
   label: string;
 }
 
-// Talpy Chat's view with no chat in it (VS Code: chatSurface.ts EmptyStarts): a new chat in each folder of
-// these (uri: the host's own name for it, handed back for "New Chat in <folder>"; path: as shown, with its
-// machine), on account (named when the machine has more than one), or any other
+// Talpy Chat's view with no chat in it (VS Code: chatSurface.ts emptyHtml): a new chat in each folder of
+// these (uri: the host's own name for it, handed back; path: as shown, with its machine), with each agent or account of
+// starts (id: handed back too; name: as New Chat… has it), the one New Chat… opens on first; none: none known there (yet)
 export interface EmptyChatView {
   folders: { uri: string; name: string; path: string }[];
-  account?: string;
+  starts?: { id: string; name: string }[];
 }
 
 // A chat in the tray's menu (windowView.ts trayChats): one that needs you or works, with its colour (null: none)

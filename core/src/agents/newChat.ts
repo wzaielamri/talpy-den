@@ -2,9 +2,10 @@
 // each agent you added (talpyDen.agents) and each of your model servers, on every machine ("" this computer, else an SSH
 // host or a container: acp/offers.ts) where a chat with it can start now: it's installed there and signed in. Add Agent…
 // is where one gets ready (agentsPage.ts).
-// The agents are looked for as New Chat… opens, never before: their code (acp/*) is loaded then, so a window whose New
-// Chat… never opens loads none of it. This computer's answer is waited for, LOOK_HERE_MS at most, before New Chat…
-// shows; each host's and container's is told as it comes, never waited for.
+// The agents are looked for as New Chat… opens, never before (added() gives their names alone, for Talpy Chat's empty view
+// in VS Code): their code (acp/*) is loaded then, so a window that needs neither loads none of it. This computer's answer
+// is waited for, LOOK_HERE_MS at most, before New Chat… shows; each host's and container's is told as it comes, never
+// waited for.
 
 import * as os from "node:os";
 import { agentKeyOf, type AcpAgentId } from "../agents";
@@ -30,6 +31,8 @@ import type { Backend } from "./claudeCode/backend";
 
 // (this computer's answer, at most this long before New Chat… shows: what it finds then decides it)
 export const LOOK_HERE_MS = 150;
+// (a chat to start at once, with an agent not known to be there: its machine's answer, at most this long, then New Chat…)
+export const LOOK_AT_ONCE_MS = 5000;
 
 // LOOK_HERE_MS, unless the environment says (TALPY_DEN_AGENT_LOOK_MS: a test's own, for one that must never miss it)
 export function lookHereMs(env: Readonly<NodeJS.ProcessEnv>): number {
@@ -80,6 +83,16 @@ const commandShown = (command: string) => shortLine(showControls(command), 160);
 
 export class AgentChats {
   constructor(private readonly p: AgentChatPorts) {}
+
+  // The agents you added and your model servers, by the names the search has them: nothing looked for
+  added(): { agent: AcpAgentId; name: string }[] {
+    const settings = settingsOf(this.p.host);
+    const servers = settings.modelServers();
+    const { agentInfo } = require("./info") as typeof import("./info");
+    const { serverAgentId, serverAgentName } = require("./acp/opencode") as typeof import("./acp/opencode");
+    return [...offersCode().offeredAgents(settings.agents()).map((agent) => ({ agent, name: agentInfo(agent).name })),
+      ...servers.map((s) => ({ agent: serverAgentId(s.id), name: serverAgentName(s) }))];
+  }
 
   // A search for other coding agents, started now (its code loaded now), on this computer and each host or container
   // that answers (on: that machine alone): those you added, each listed where it can start; ready unless it said it

@@ -91,30 +91,38 @@ test("the view is a chat's place until the chat closes: its name beside the view
   assert.match(view.webview.html, /No chat here yet/);
 });
 
-test("the empty view starts a chat in each folder this window has open, or any other: command links, no script", () => {
-  const page = emptyHtml({ folders: [{ uri: "file:///home/me/repos/talpy-den", name: "talpy-den", path: "/home/me/repos/talpy-den" },
-                                     { uri: "file:///home/me/a&b", name: "<a&b>", path: "/home/me/a&b" }], account: "work" });
-  const links = [...page.matchAll(/<a class="([^"]+)" href="([^"]+)"[^>]*>([^<]+)<\/a>/g)]
-    .map((m) => [m[1], decodeURIComponent(m[2].replace(/&#38;/g, "&")), m[3]]);
-  assert.deepEqual(links, [
-    ["button", 'command:talpyDen.newChatHere?["file:///home/me/repos/talpy-den"]', "New Chat in talpy-den"],
-    ["button", 'command:talpyDen.newChatHere?["file:///home/me/a&b"]', "New Chat in &#60;a&#38;b&#62;"],
-    ["button secondary", "command:talpyDen.newChat", "Other Folder or Account…"],
-  ]);
-  assert.match(page, /On work, the default account\./);
-  assert.doesNotMatch(page, /<script/);
-  const none = emptyHtml({ folders: [], account: "work" });
-  assert.match(none, /<a class="button" href="command:talpyDen.newChat">New Chat…<\/a>/, "no folder open: New Chat… only");
-  assert.doesNotMatch(none, /default account/);
-  const windows = emptyHtml({ folders: [{ uri: "file:///c%3A/p", name: "p", path: "c:\\p" }] }, true);
+// The empty view's buttons as its page has them: each one's look, its command and what it says
+const buttonsOf = (page: string) => [...page.matchAll(/<a class="button([^"]*)" href="command:([^"]+)"[^>]*>([^<]+)<\/a>/g)]
+  .map((m) => [m[3], m[1].trim(), decodeURIComponent(m[2].replace(/&#38;/g, "&"))]);
+
+test("the empty view starts any agent in the window's folder: command links, no script", () => {
+  const den = { uri: "file:///home/me/repos/talpy-den", name: "talpy-den", path: "/home/me/repos/talpy-den" };
+  const odd = { uri: "file:///home/me/a&b", name: "<a&b>", path: "/home/me/a&b" };
+  const claude = { id: "\twork", name: "Claude (work)" }, server = { id: "\tacp:server-1", name: "<Lab> (OpenCode)" };
+  const here = (uri: string, entry?: string) => `talpyDen.newChatHere?${JSON.stringify([uri, ...(entry ? [entry] : [])])}`;
+  const more = ["More…", "more", "talpyDen.newChat"];
+  // one folder: each agent and account by its name, the first the main one
+  const one = emptyHtml({ folders: [den], starts: [claude, server] }, false);
+  assert.deepEqual(buttonsOf(one), [["Claude (work)", "", here(den.uri, claude.id)], ["&#60;Lab&#62; (OpenCode)", "secondary", here(den.uri, server.id)], more]);
+  assert.match(one, /New chat in talpy-den</);
+  assert.match(one, /title="New chat with Claude \(work\) in \/home\/me\/repos\/talpy-den"/);
+  // several: New Chat… in the one picked
+  assert.deepEqual(buttonsOf(emptyHtml({ folders: [den, odd], starts: [claude, server] }, false)),
+    [["New Chat in talpy-den…", "", here(den.uri)], ["New Chat in &#60;a&#38;b&#62;…", "", here(odd.uri)], more]);
+  // one agent in all: it, whichever it is
+  assert.deepEqual(buttonsOf(emptyHtml({ folders: [den], starts: [server] }, false)), [["New Chat in talpy-den", "", here(den.uri, server.id)], more]);
+  // none known yet, or no folder open: New Chat… only
+  for (const shown of [{ folders: [den] }, { folders: [], starts: [claude, server] }]) assert.deepEqual(buttonsOf(emptyHtml(shown, false)), [["New Chat…", "", "talpyDen.newChat"]]);
+  assert.doesNotMatch(one, /<script/);
+  const windows = emptyHtml({ folders: [den], starts: [claude] }, true);
   assert.match(windows, /No chat here yet.*\n.*Talpy Den doesn&#39;t run on Windows yet\./);
   assert.doesNotMatch(windows, /<a |command:/, "on Windows: nothing to start");
 
   const { view } = fakeView();
-  emptyView(view as never, { folders: [{ uri: "file:///p", name: "p", path: "/p" }] });
+  emptyView(view as never, { folders: [den], starts: [claude] });
   const set = view.webview.options as { enableScripts?: boolean; enableCommandUris?: unknown };
   assert.deepEqual([set.enableScripts, set.enableCommandUris], [false, ["talpyDen.newChatHere", "talpyDen.newChat"]], "only its own two commands");
-  emptyView(view as never, { folders: [{ uri: "file:///p", name: "p", path: "/p" }] });
+  emptyView(view as never, { folders: [den], starts: [claude] });
   assert.equal(view.webview.options, set, "the same page isn't set again (it would reload)");
 });
 
@@ -342,8 +350,8 @@ test("Open in Editor Tab and Move to Side Bar move a chat between the view and a
   }
 });
 
-// The empty view offers what the window shows (the core's windowView: the folders this window has open, the
-// default account they start on), shown again when that changes, and not over a chat the view holds
+// The empty view offers what the window shows (the core's windowView: the folders this window has open, the agents to
+// start there), shown again when that changes, and not over a chat the view holds
 test("Talpy Chat's empty view offers what the window shows, again when that changes", () => {
   const window = new VsCodeWindow(new ViewHost(vscode.Uri.file("/ext") as never));
   const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, window);
@@ -356,12 +364,11 @@ test("Talpy Chat's empty view offers what the window shows, again when that chan
     const made = fakeView();
     provider.resolveWebviewView(made.view);
     assert.match(made.view.webview.html, /<a class="button" href="command:talpyDen.newChat">New Chat…<\/a>/, "nothing shown yet: New Chat… only");
-    window.show(windowView(state, { finished: 0, waiting: 0 }, null, settingsOf(host), new Set(), folders));
-    assert.match(made.view.webview.html, /New Chat in talpy-den/);
-    assert.doesNotMatch(made.view.webview.html, /default account/, "one account: not named");
-    state.status!.groups.push({ ...state.status!.groups[0], id: "work", title: "work · Team", defaultHere: true, sessions: [] });
-    window.show(windowView(state, { finished: 0, waiting: 0 }, null, settingsOf(host), new Set(), folders));
-    assert.match(made.view.webview.html, /On work · Team, the default account\./);
+    const shown = (starts: { id: string; name: string }[]) => window.show(windowView(state, { finished: 0, waiting: 0 }, null, settingsOf(host), new Set(), folders, undefined, starts));
+    shown([{ id: "\tacp:goose", name: "goose" }]);
+    assert.match(made.view.webview.html, />New Chat in talpy-den<.*\n.*>More…</);
+    shown([{ id: "\twork", name: "Claude (work)" }, { id: "\tacp:goose", name: "goose" }]);
+    assert.match(made.view.webview.html, />Claude \(work\)<.*\n.*>goose<.*\n.*>More…</);
     // (a chat in the view: what the window shows next doesn't take its place)
     const page: ChatPage = { tab: "chat", local: true, scale: 1, split: false, font: "", suggest: true, side: { open: false, pick: "" }, fresh: false };
     surfaces.open("|c1", "fix the tests", page);

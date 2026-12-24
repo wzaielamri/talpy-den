@@ -42,7 +42,7 @@ const VIEW: WindowView = {
   context: { "talpyDen.needsYou": true, "talpyDen.planFolders": ["/home/u/.claude/plans"] },
   planFiles: ["/home/u/.claude/plans/fix-the-parser.md"],
   currentHost: "lab",
-  emptyChat: { folders: [{ uri: "file:///home/u/den", name: "den", path: "~/den" }], account: "work" },
+  emptyChat: { folders: [{ uri: "file:///home/u/den", name: "den", path: "~/den" }], starts: [{ id: "\tacp:gemini", name: "Gemini CLI" }] },
   chats: [],
   menu: { hidden: [{ kind: "plans", count: 2 }], games: ["peekaboo", "run", "dig"], level: "playful",
           accounts: [{ profile: ".claude", title: "personal · Max", isDefault: false }, { profile: ".claude-work", title: "work · Team", isDefault: true }] },

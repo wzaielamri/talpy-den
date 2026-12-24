@@ -267,13 +267,13 @@ test("New Chat… lists the folder this window has open first, also one no chat 
       await actions.newChat("work");
       assert.deepEqual([opened.length, runs], [1, [`cd ${fresh} 2>/dev/null; claude --model opus --effort xhigh`]]);
 
-      // the empty view's button: on the default account, at once, no dialog
+      // the empty view's button: on that account, at once, no dialog
       trusted = true;
       helpers.length = 0;
       const shown = forms.length;
-      await actions.newChatHere(uri.toString());
+      await actions.newChatHere(uri.toString(), "\twork");
       assert.equal(forms.length, shown, "nothing to pick from");
-      assert.deepEqual(helpers.map((a) => a.slice(0, 2)), [["--pick-folder", ".claude-work"]], "work: the default account");
+      assert.deepEqual(helpers.map((a) => a.slice(0, 2)), [["--pick-folder", ".claude-work"]]);
       assert.deepEqual(opened.at(-1), ["work", fresh]);
     });
   } finally {

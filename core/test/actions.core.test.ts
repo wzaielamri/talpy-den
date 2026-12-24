@@ -1157,7 +1157,7 @@ test("Ultracode is an effort after Max, and a new chat starts with claude --effo
   const vscode = setup({ groups: [{ ...withFolders(), projects: withFolders().projects.map((f) => ({ ...f, trusted: false })) } as unknown as Group] });
   vscode.fake.values.set("newChatEffort", "ultracode");
   vscode.fake.folders = [{ name: "app", path: "/w/app", uri: "file:///w/app" }] as never;
-  await vscode.actions.newChatHere();
+  await vscode.actions.newChatHere(undefined, "\tw");
   assert.equal(vscode.terminals.runs.at(-1)?.command, "cd /w/app 2>/dev/null; claude --model opus --effort ultracode");
 
   // the setting offers the same choices, and so do Plasma's new-chat box and its Talpy Chat's ⚙ line
@@ -2125,6 +2125,88 @@ test("New Chat Here, on a project: the dialog on its machine and folder, the def
   assert.deepEqual(forms.map(opens), [["Claude", "lab", "/w/pay"], ["Gemini CLI", "lab", "/w/pay"], ["Gemini CLI", "", "/w/pay"]]);
 });
 
+// ---------------------------------------------------------------- a new chat in the window's folder (Talpy Chat's empty view)
+
+const APP_URI = "file:///w/app";
+// A VS Code window with the folder ~/app open, its machine's accounts, Gemini CLI and goose added
+const inWindow = (opts: Parameters<typeof setup>[0] = {}) => {
+  const w = setup({ groups: [withFolders()], ...opts });
+  const remote = !!opts.currentHost;
+  w.fake.folders = [{ name: "app", path: "/w/app", remote, uri: APP_URI }, { name: "other", path: "/w/other", remote: !remote, uri: "file:///w/other" }] as never;
+  w.fake.values.set("agents", { gemini: true, goose: true });
+  return { ...w, acp: agentsOf(w.actions), ...answering(w.fake), names: () => w.actions.startsHere().map((s) => s.name) };
+};
+
+test("what the window's folder can start: Claude's accounts signed in there, the agents added and the model servers, the one New Chat opens on first; nothing is looked for", async () => {
+  const second = { ...work(), id: "p", title: "personal", name: "personal" } as Group, out = { ...work(), id: "o", name: "old", loggedOut: true } as unknown as Group;
+  const w = inWindow({ groups: [withFolders(), second, out], hostGroups: [work("lab")] });
+  w.actions.agentFind = async () => assert.fail("nothing looked for");
+  w.fake.values.set("modelServers", [{ name: "Lab", url: "https://a.example/v1" }]);
+  assert.deepEqual(w.names(), ["Claude (work)", "Claude (personal)", "Gemini CLI", "goose", "Lab (OpenCode)"]);
+  await noteUsed(w.fake, "\tp");
+  await noteUsed(w.fake, "lab\tacp:gemini");
+  assert.deepEqual(w.names(), ["Claude (personal)", "Claude (work)", "Gemini CLI", "goose", "Lab (OpenCode)"], "used last here");
+  w.fake.values.set("newChatAgent", "goose");
+  assert.deepEqual(w.names(), ["goose", "Claude (work)", "Claude (personal)", "Gemini CLI", "Lab (OpenCode)"], "the default agent");
+  assert.equal(w.acp.made(), 0);
+  // (a Remote-SSH window's: its host's accounts; its check not answered: none yet)
+  assert.deepEqual(inWindow({ currentHost: "lab" }).actions.startsHere().map((s) => s.id), ["lab\tw", "lab\tacp:gemini", "lab\tacp:goose"]);
+  assert.deepEqual(inWindow({ currentHost: "lab", hosts: [{ name: "lab", ok: false, result: null }] }).names(), []);
+});
+
+test("an agent picked for the window's folder starts there at once, as New Chat answered with it, and New Chat opens on it next", async () => {
+  const w = inWindow();
+  let used = 0;
+  w.actions.onUsed = () => void used++;
+  w.fake.values.set("agentStartsWith", { gemini: { model: "flash", mode: "plan" } });
+  // (a task left in New Chat stays there)
+  w.answers.push((f) => answer(f, { go: false, task: "Fix it" }));
+  await w.actions.newChat();
+  await Promise.all([w.actions.newChatHere(APP_URI, "\tacp:gemini"), w.actions.newChatHere(APP_URI, "\tacp:gemini")]); // (a double click: one)
+  assert.deepEqual(w.acp.started.map((s) => [s.machine, s.agent, s.cwd, s.with, s.text]), [[{ kind: "here" }, "acp:gemini", "/w/app", { model: "flash", effort: "", mode: "plan" }, undefined]]);
+  assert.deepEqual([openedChats(w.opened).map((o) => o[2]), w.forms.length, w.errors], [["acp:gemini"], 1, []]);
+  await until(() => used === 1);
+  assert.equal(w.names()[0], "Gemini CLI");
+  await w.actions.newChatHere(APP_URI);
+  assert.deepEqual([w.forms[1].entry, w.forms[1].task, w.forms[1].entries[0].account.folders[0].path], ["\tacp:gemini", "Fix it", "/w/app"], "no agent named: New Chat in that folder");
+  // a Claude account's, on it; a Remote-SSH window's agent, on its host
+  await w.actions.newChatHere(APP_URI, "\tw");
+  assert.deepEqual(w.opened.at(-1), [w.actions.startsHere()[0].group, { path: "/w/app", short: "~/app" }, "", undefined, "", { model: "opus", effort: "xhigh", mode: "" }]);
+  const lab = inWindow({ currentHost: "lab", answering: ["lab"], which: { lab: { gemini: "/usr/bin/gemini" } } });
+  lab.fake.answer.message = () => "Start"; // (its command isn't in a folder agents are installed in: asked first, as New Chat does)
+  await lab.actions.newChatHere(APP_URI, "lab\tacp:gemini");
+  assert.deepEqual([lab.acp.started.map((s) => [s.machine, s.cwd]), lab.fake.recorded.messages.length, lab.forms.length], [[[{ kind: "remote", ident: "lab" }, "/w/app"]], 1, 0]);
+});
+
+test("one that can't start in the window's folder, or would ask nothing there, opens New Chat on it, which says so; what isn't offered starts nothing", async () => {
+  const w = inWindow();
+  const last = () => { const f = w.forms.at(-1)!, e = f.entries.find((x) => x.id === f.entry); return [e?.name, e?.account.folders[0]?.path, e?.problem]; };
+  await w.actions.newChatHere(APP_URI, "\tacp:goose");
+  assert.deepEqual(last(), ["goose", "/w/app", "goose isn't installed on this computer."]);
+  w.fake.values.set("agentStartsWith", { gemini: { mode: "yolo" } });
+  await w.actions.newChatHere(APP_URI, "\tacp:gemini");
+  assert.deepEqual(last(), ["Gemini CLI", "/w/app", undefined]);
+  w.fake.values.set("newChatMode", "bypassPermissions");
+  await w.actions.newChatHere(APP_URI, "\tw");
+  assert.deepEqual([last(), w.forms.at(-1)!.entries.length], [["Claude", "/w/app", undefined], 2], "with the other agents to pick");
+  // (a command's words: an agent not added, one on another machine, a folder the window doesn't have there)
+  w.fake.values.set("newChatMode", "");
+  for (const entry of ["\tacp:codex-acp", "lab\tw", "acp:gemini"]) {
+    await w.actions.newChatHere(APP_URI, entry);
+    assert.deepEqual(last().slice(0, 2), ["Claude", "/w/app"], entry);
+  }
+  await w.actions.newChatHere("file:///w/other", "\tacp:gemini");
+  assert.equal(w.forms.length, 7);
+  assert.deepEqual([w.acp.started, w.opened, w.terminals.runs, w.fake.recorded.messages], [[], [], [], []]);
+  // (a host slow to answer: New Chat on it, still checking)
+  const hosts = held();
+  const slow = inWindow({ currentHost: "lab", answering: ["lab"], hold: hosts.hold });
+  slow.actions.agentLookMs = 20;
+  slow.fake.answer.newChat = (f) => (hosts.go(), slow.forms.push(f), undefined);
+  await slow.actions.newChatHere(APP_URI, "lab\tacp:gemini");
+  assert.deepEqual(slow.forms.map((f) => [f.entry, f.entries.find((e) => e.id === f.entry)?.problem]), [["lab\tacp:gemini", "Checking lab…"]]);
+});
+
 // Continue With… on a chat: a new chat in its folder on its machine, with its summary to read first (what it says:
 // continueWith.test.ts). The conversation is read by pane.py; the chat itself is left as it is
 const parser = { key: ".claude-work/c1/live", sessionId: "c1", chatId: "c1", profileDir: ".claude-work", name: "Fix the parser", cwd: "/w/pay", cwdShort: "~/pay", profile: "work",
@@ -2362,6 +2444,7 @@ test("claude missing where a chat would start: Carry out a plan says so, with Ad
   }
   const vscode = setup({ groups: [withFolders()], cli: false });
   vscode.fake.folders = [{ name: "app", path: "/w/app", uri: "file:///w/app" }] as never;
-  await vscode.actions.newChatHere("file:///w/app");
+  assert.deepEqual(vscode.actions.startsHere(), [], "no button for it");
+  await vscode.actions.newChatHere("file:///w/app", "\tw");
   assert.deepEqual([vscode.fake.recorded.newChats.map((f) => f.entries), vscode.terminals.runs, vscode.opened], [[[]], [], []]);
 });

@@ -163,8 +163,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("talpyDen.openInEditor", () => viewHost.openInEditor()),
     // (a chat's resource dropped on the editor area, or its tab brought back: its Talpy Chat in a tab there)
     chatEditor(surfaces, (call) => session.run(call)),
-    // (the empty Talpy Chat view's "New Chat in <folder>": a folder this window has open, by its URI)
-    vscode.commands.registerCommand(NEW_CHAT_HERE, (uri?: unknown) => session.run({ call: "newChatHere", uri: typeof uri === "string" ? uri : undefined })),
+    // (the empty Talpy Chat view's buttons: a folder this window has open, by its URI, and the agent or account to start)
+    vscode.commands.registerCommand(NEW_CHAT_HERE, (uri?: unknown, entry?: unknown) =>
+      session.run({ call: "newChatHere", uri: typeof uri === "string" ? uri : undefined, entry: typeof entry === "string" ? entry : undefined })),
     vscode.commands.registerCommand("talpyDen.setupUsageBars", () => setUpUsageBars(context.extensionUri, host, settings)),
     vscode.commands.registerCommand("talpyDen.removeUsageBars", () => setUpUsageBars(context.extensionUri, host, settings, true)),
     vscode.commands.registerCommand("talpyDen.openUsagePage", () =>

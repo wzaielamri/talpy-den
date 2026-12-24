@@ -159,6 +159,8 @@
   `AGENTS.md`, Gemini CLI's `GEMINI.md` and so on, to read or edit, with **Create…** for one that isn't there yet.
 - The Projects tab has every agent's chats by project, on every machine, with the header's Filter.
 - A project's new chat can be with any agent: its button opens New Chat… on its machine and in its folder.
+- The empty Talpy Chat view starts a chat with any of your agents and accounts in the open folder, a button for each; it
+  offered Claude's default account alone.
 - **The Permissions tab has every agent's permissions**, each line with whose it is: Claude's, the agents you allowed to
   start, and GitHub Copilot's own *Always Allow* rules, each with Revoke, and a filter by agent and machine.
 - **The Recap counts every coding agent** beside Claude, from their first turn after this update. A row at the top
