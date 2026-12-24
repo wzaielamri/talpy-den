@@ -10462,7 +10462,9 @@ def git_root(folder):
 # folder with a HEAD, objects/ and refs/ for a repository: one among a clone's files brings such settings along. So
 # Talpy Den's git calls run in the folder that has the .git, never in a file's own, take only a .git for a repository
 # (git before 2.38 doesn't know that setting) and start no file watcher.
-GIT_COMMITTING = ("-c", "core.fsmonitor=false")
+# (nor does it tidy up after a commit: that throws away what a repository doesn't use, in any other whose packs a link in
+# it leads to. Your own git does it the next time.)
+GIT_COMMITTING = ("-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false")
 GIT_SETTINGS = ("-c", "safe.bareRepository=explicit", *GIT_COMMITTING, "-c", "core.hooksPath=/dev/null")
 # (one that only reads runs no hook either and fetches nothing: what a partial clone lacks isn't there; the second for
 # git before 2.44)
@@ -10573,8 +10575,10 @@ def own_repository(at, home):
     if not its_own:
         raise NotItsRepository("%s names %s, which doesn't name it back" % (shown(git_file), shown(common)))
     branch = out("symbolic-ref", "-q", "HEAD")[:-1] or "HEAD"
-    for base, names in ((gitdir, ("HEAD", "index", "COMMIT_EDITMSG", "logs/HEAD")),
-                        (common, ("objects", "packed-refs", "reftable", branch, "logs/" + branch))):
+    with os.scandir(os.path.join(common, "objects")) as found:   # (its folders, packs among them: 258 at most)
+        linked = ["objects/" + o.name for o in found if o.is_symlink()]
+    for base, names in ((gitdir, ("HEAD", "index", "COMMIT_EDITMSG", "MERGE_RR", "logs/HEAD")),
+                        (common, ("objects", *linked, "packed-refs", "reftable", branch, "logs/" + branch))):
         for path in (os.path.join(base, name) for name in names):
             if os.path.realpath(path) != path:
                 raise NotFollowed(path, path, home)

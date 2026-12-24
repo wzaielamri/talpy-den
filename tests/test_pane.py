@@ -4203,12 +4203,14 @@ class ReviewTests(PaneFixture):
             (fake.parent / "lnk").symlink_to(other / ".git/objects")
             write(dot, f"gitdir: {fake}\n")
         def works_there(): git(sub, "init", "-q"), git(sub, "config", "core.worktree", str(other))
+        def tidies_up_there(): git(sub, "init", "-q"), (dot / "objects/pack").rmdir(), (dot / "objects/pack").symlink_to(other / ".git/objects/pack")
         def writes_over_a_file(): git(sub, "init", "-q"), (dot / "COMMIT_EDITMSG").symlink_to(other / "notes")
         whys = {is_a_link: "~/repos/app/sub/.git is a link to ~/other/.git", works_there: "git works in ~/other there, not in ~/repos/app/sub",
                 goes_by_a_link: "~/repos/app/sub/.git/objects is a link to ~/other/.git/objects",
+                tidies_up_there: "~/repos/app/sub/.git/objects/pack is a link to ~/other/.git/objects/pack",
                 writes_over_a_file: "~/repos/app/sub/.git/COMMIT_EDITMSG is a link to ~/other/notes"}
         write(other / "notes", "yours\n")
-        for case in (is_a_link, names_it, shares_its_branches, goes_by_a_link, a_made_up_worktree, works_there, writes_over_a_file):
+        for case in (is_a_link, names_it, shares_its_branches, goes_by_a_link, a_made_up_worktree, works_there, tidies_up_there, writes_over_a_file):
             with self.subTest(case.__name__):
                 case()
                 answer = self.cli("--commit", SID, "--message", "x", "--file", str(sub / "b.py"))
@@ -4216,7 +4218,11 @@ class ReviewTests(PaneFixture):
                 self.assertEqual((answer["ok"], answer["message"].split(". Talpy")[0]), (False, f"Nothing committed. Left 1 file alone: sub/b.py ({why})"))
                 self.assertEqual((git(other, "log", "--format=%s").split(), (other / "notes").read_text()), (["yours"], "yours\n"))
             dot.unlink() if dot.is_symlink() or dot.is_file() else shutil.rmtree(dot)
-        # a worktree and a submodule of the project: they're named there
+        # a worktree and a submodule of the project: they're named there (and git doesn't tidy up after the commit: it threw
+        # away what the project didn't use in the packs a link led to)
+        hook = self.folder / ".git/hooks/post-commit"
+        write(hook, f"#!/bin/sh\ngit config gc.auto > {self.home}/tidies; git config maintenance.auto >> {self.home}/tidies\n")
+        hook.chmod(0o755)
         git(self.folder, "worktree", "add", "-q", ".claude/worktrees/wt")
         git(self.folder, "submodule", "--quiet", "add", str(other), "lib")
         for i, path in enumerate((self.folder / ".claude/worktrees/wt/c.py", self.folder / "lib/c.py")):
@@ -4225,6 +4231,7 @@ class ReviewTests(PaneFixture):
             answer = self.cli("--commit", SID, "--message", "honest", "--file", str(path))
             self.assertTrue(answer["ok"], answer)
             self.assertEqual(git(path.parent, "log", "-1", "--format=%s", "--name-only").split(), ["honest", "c.py"])
+        self.assertEqual((self.home / "tidies").read_text().split(), ["0", "false"])
 
     def test_a_long_file_is_compared_only_where_it_changed_and_a_big_one_not_read(self):
         # (difflib over all of a long file took minutes; a file of GBs was read whole)

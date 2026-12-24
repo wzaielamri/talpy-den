@@ -3155,6 +3155,10 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=(), show
             ok, _, err = git(root, "add", "-A", "--", *to_add, reading=False) if to_add else (True, "", "")
             if not ok:
                 return False, f"git add in {td.short_path(root, home)}: {last_line(err)}"
+            try:   # (again, as an agent at work can swap it meanwhile)
+                td.own_repository(root, home)
+            except OSError as exc:
+                return False, f"git commit in {td.short_path(root, home)}: {exc.strerror}"
             ok, out, err = git(root, "commit", "-q", "-F", "-", "--only", "--", *paths, data=message.encode(), timeout=120,
                                reading=False)
         if not ok:
