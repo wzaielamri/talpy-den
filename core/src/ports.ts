@@ -119,9 +119,9 @@ export interface ChatPanesPort {
 export type { ChatPage } from "./shared/pane";
 
 // One chat's page, where the host shows it (VS Code: an editor tab, or Talpy Chat's view in the side bar).
-// The surface handles the page's "focus" and "paste" messages itself, once however many listen, so they never
-// reach the core: "focus" is what `active` rests on, "paste" reads the clipboard for the page. onDidReceive
-// delivers the rest, to each listener.
+// The surface handles the page's "paste" message itself, once however many listen, so it never reaches the core: it
+// reads the clipboard for the page. onDidReceive delivers the rest, to each listener; also "focus", on which VS Code's
+// `active` rests too (the core's: which chat you're in).
 export interface PaneSurface {
   post(message: PaneHostMessage): void; // (ChatPanes posts nothing once it's closed)
   reveal(): void; // brought to the front

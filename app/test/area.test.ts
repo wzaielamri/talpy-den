@@ -836,6 +836,29 @@ describe("tiles", () => {
     assert.deepEqual(tw!.answers().map((a) => [a.chat, (a.decision as { behavior?: string }).behavior]), [[LONG, "allow"]], "only that tile's chat");
   });
 
+  test("the dashboard marks the rows of the chats in tiles, the one you're in as the current one: it follows the keyboard, stays as you go to the dashboard, and a click on the other's row goes there", skip, async () => {
+    const [short, long] = [rowOf("Bench short chat"), rowOf("Bench long chat")];
+    const marks = async () => JSON.stringify(await Promise.all([short, long].map(async (r) => [await r.getAttribute("data-chat-open"), await r.locator("button.session-name").getAttribute("aria-current")])));
+    const [IN, OPEN] = [["in", "true"], ["open", null]];
+    const marked = async (want: unknown[], why: string) => assert.ok(await until(async () => (await marks()) === JSON.stringify(want), 5000), `${why}: ${await marks()}`);
+    const heights = () => Promise.all([short, long].map(async (r) => (await r.boundingBox())!.height));
+    await tile(LONG).locator(".pane-list").click({ position: { x: 20, y: 20 } });
+    await marked([OPEN, IN], "the keyboard in the long chat's tile");
+    const were = await heights();
+    await tile(SHORT).locator(".pane-list").click({ position: { x: 20, y: 20 } });
+    await marked([IN, OPEN], "in the short one's");
+    assert.deepEqual(await heights(), were, "nothing moves for it");
+    await short.locator(".folder").click();
+    assert.equal(await dash.evaluate(() => document.activeElement?.closest(".area-tile") ?? null), null, "the keyboard in the dashboard");
+    await new Promise((done) => setTimeout(done, 500));
+    await marked([IN, OPEN], "in the dashboard");
+    await long.locator("button.session-name").click(); // (its tile comes forward and has the keyboard)
+    await marked([OPEN, IN], "a click on the long chat's row");
+    assert.equal(await dash.locator("#area .area-tile").count(), 2, "the tile it had");
+    await short.locator(".folder").click(); // (the keyboard in the dashboard again)
+    await marked([OPEN, IN], "in the dashboard again");
+  });
+
   test("a key in the dashboard reaches no tile; its Ctrl+F finds a chat", skip, async () => {
     const answers = tw!.answers().length;
     await rowOf("Bench short chat").locator("button.session-name").focus(); // (the keyboard in the dashboard: its row)

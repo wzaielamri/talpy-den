@@ -53,6 +53,7 @@ html[data-theme="dark"] {
   --vscode-list-hoverBackground: #2a2d2e; /* registry: "#2A2D2E" */
   --vscode-list-activeSelectionBackground: #04395e; /* registry: "#04395E" */
   --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
+  --vscode-list-inactiveSelectionBackground: #37373d; /* registry: "#37373D" */
   /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #0078d4; /* registry: focusBorder */
@@ -229,6 +230,7 @@ html[data-theme="light"] {
   --vscode-list-hoverBackground: #f2f2f2;
   --vscode-list-activeSelectionBackground: #e8e8e8;
   --vscode-list-activeSelectionForeground: #000000;
+  --vscode-list-inactiveSelectionBackground: #e4e6f1; /* registry: "#E4E6F1" */
   /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #005fb8; /* registry: focusBorder */
@@ -409,6 +411,7 @@ html[data-theme="dark-2026"] {
   /* (VS Code's context menu, the item with the keyboard: the workbench's default menu style's list.hoverBackground and
      list.hoverForeground) */
   --vscode-list-hoverForeground: #bfbfbf;
+  --vscode-list-inactiveSelectionBackground: #2c2d2e;
   /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: rgba(57, 148, 188, 0.7);
@@ -589,6 +592,7 @@ html[data-theme="light-2026"] {
   /* (VS Code's context menu, the item with the keyboard: the workbench's default menu style's list.hoverBackground and
      list.hoverForeground) */
   --vscode-list-hoverForeground: #202020;
+  --vscode-list-inactiveSelectionBackground: rgba(218, 218, 218, 0.6);
   /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #0069cc;
@@ -765,6 +769,7 @@ html[data-theme="dark-plus"] {
   --vscode-list-hoverBackground: #2a2d2e; /* registry: "#2A2D2E" */
   --vscode-list-activeSelectionBackground: #04395e; /* registry: "#04395E" */
   --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
+  --vscode-list-inactiveSelectionBackground: #37373d; /* registry: "#37373D" */
   /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #007fd4; /* registry: focusBorder */
@@ -936,6 +941,7 @@ html[data-theme="light-plus"] {
   --vscode-list-hoverBackground: #e8e8e8; /* light_vs.json */
   --vscode-list-activeSelectionBackground: #0060c0; /* registry: "#0060C0" */
   --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
+  --vscode-list-inactiveSelectionBackground: #e4e6f1; /* registry: "#E4E6F1" */
   /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #0090f1; /* registry: focusBorder */
@@ -1111,6 +1117,7 @@ html[data-theme="dark-vs"] {
   --vscode-list-hoverBackground: #2a2d2e; /* registry: "#2A2D2E" */
   --vscode-list-activeSelectionBackground: #04395e; /* registry: "#04395E" */
   --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
+  --vscode-list-inactiveSelectionBackground: #37373d; /* registry: "#37373D" */
   /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #007fd4; /* registry: focusBorder */
@@ -1282,6 +1289,7 @@ html[data-theme="light-vs"] {
   --vscode-list-hoverBackground: #e8e8e8;
   --vscode-list-activeSelectionBackground: #0060c0; /* registry: "#0060C0" */
   --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
+  --vscode-list-inactiveSelectionBackground: #e4e6f1; /* registry: "#E4E6F1" */
   /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #0090f1; /* registry: focusBorder */
@@ -1605,6 +1613,7 @@ html[data-theme="hc-light"] {
   --vscode-panel-border: #0f4a85; /* registry: contrastBorder */
   --vscode-list-hoverBackground: rgba(15, 74, 133, 0.1); /* registry: transparent("#0F4A85", 0.1) */
   --vscode-list-activeSelectionBackground: rgba(15, 74, 133, 0.1); /* registry: transparent("#0F4A85", 0.1) */
+  --vscode-list-inactiveSelectionBackground: rgba(15, 74, 133, 0.1); /* registry: transparent("#0F4A85", 0.1) */
   /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #006bbd; /* registry: contrastActiveBorder */

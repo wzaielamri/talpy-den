@@ -58,9 +58,10 @@ export function colorKeyOf(s: Pick<Session, "sessionId" | "profileDir"> & { chat
 
 // The colours of every machine's running chats (all of them, whatever the filter shows), from the ones they had; the very
 // same map when nothing changed. A chat has the colour you picked, else it keeps its own; a new one gets one no other
-// chat of its machine has, picked or not (nor another machine's, while there is one), and once each is taken, one no
-// Talpy there wears. One it got by itself gives way only to a colour you pick for another chat there, and on the stage
-// to a Talpy that wears it already, for a free one. Two you gave the same colour both have it
+// chat of its machine has, picked or not (nor another machine's, while there is one), and once each is taken, the one
+// fewest of them have, of those as rare one no Talpy there wears. One it got by itself gives way only to a colour you
+// pick for another chat there, and on the stage to a Talpy that wears it already, for a free one. Two you gave the same
+// colour both have it
 export function giveColors(had: ChatColors, machines: readonly (readonly ColorWant[])[]): ChatColors {
   const given = new Map<string, GivenColor>();
   const before = new Map<string, GivenColor>(); // (what each had, under whichever id)
@@ -74,21 +75,21 @@ export function giveColors(had: ChatColors, machines: readonly (readonly ColorWa
     }
   }
   for (const chats of machines) {
-    // (the colours the others here have; the ones their Talpys wear)
-    const others = (key: string, pets = false) => new Set(chats.flatMap((c) => (c.key !== key && (!pets || c.pet) ? given.get(c.key)?.color ?? [] : [])));
+    // (the colours the others here have, one for each; the ones their Talpys wear)
+    const others = (key: string, pets = false) => chats.flatMap((c) => (c.key !== key && (!pets || c.pet) ? given.get(c.key)?.color ?? [] : []));
     const picks = new Set(chats.flatMap((c) => (c.picked && !(before.get(c.key)?.picked && before.get(c.key)!.color === c.picked) ? [c.picked] : [])));
     for (const { key, pet, picked } of chats) {
       const own = given.get(key);
       if (picked) continue;
       if (!own) {
-        const everywhere = new Set([...given.values()].map((g) => g.color));
-        const color = free(key, everywhere) ?? free(key, others(key)) ?? free(key, others(key, true)) ?? free(key, new Set())!;
+        const everywhere = [...given.values()].map((g) => g.color);
+        const color = free(key, everywhere) ?? free(key, others(key)) ?? rarest(key, others(key), others(key, true))!;
         given.set(key, { color, picked: false, pet });
         continue;
       }
-      const twin = pet && others(key, true).has(own.color);
+      const twin = pet && others(key, true).includes(own.color);
       if (picks.has(own.color) || (twin && !before.get(key)?.pet)) {
-        const color = free(key, others(key)) ?? (twin ? free(key, others(key, true)) : null) ?? own.color;
+        const color = free(key, others(key)) ?? (twin ? rarest(key, others(key), [], others(key, true)) : null) ?? own.color;
         given.set(key, { ...own, color });
       }
     }
@@ -100,15 +101,25 @@ export function giveColors(had: ChatColors, machines: readonly (readonly ColorWa
   return same ? had : given;
 }
 
-// One that isn't used, the key's own first (it comes from the key); null: none left
-function free(key: string, used: ReadonlySet<ShownColor>): ShownColor | null {
+// One that none of had is, the key's own first (it comes from the key); null: none left
+function free(key: string, had: readonly ShownColor[]): ShownColor | null {
+  return rarest(key, [], [], had);
+}
+
+// The one fewest of had are, of those as rare one that isn't worn, then the key's own first; never one of not (null:
+// none left)
+function rarest(key: string, had: readonly ShownColor[], worn: readonly ShownColor[], not: readonly ShownColor[] = []): ShownColor | null {
   let h = 0;
   for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  let best: ShownColor | null = null;
+  let least = Infinity;
   for (let n = 0; n < CHAT_COLORS.length; n++) {
     const color = CHAT_COLORS[(h + n) % CHAT_COLORS.length];
-    if (!used.has(color)) return color;
+    if (not.includes(color)) continue;
+    const often = had.filter((c) => c === color).length + (worn.includes(color) ? 0.5 : 0);
+    if (often < least) [best, least] = [color, often];
   }
-  return null;
+  return best;
 }
 
 // The colour a chat of host's (none: this computer's) shows: the one it has while it runs, else the one you gave it

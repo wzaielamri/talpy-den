@@ -45,6 +45,20 @@ test("more chats than colors: they repeat, never on two pets", () => {
   assert.deepEqual(of(then, ...stay), of(first, ...stay));
 });
 
+test("more chats than colors: the one fewest of its machine's chats have repeats, first of those as rare one no pet there wears", () => {
+  const some = (n: number) => wants(n, (i) => ({ pet: i < 4 }));
+  const first = giveColors(none, [some(8)]);
+  const more = giveColors(first, [some(12)]);
+  assert.deepEqual(of(more, "|c8", "|c9", "|c10", "|c11").sort(), of(first, "|c4", "|c5", "|c6", "|c7").sort());
+  const twice = giveColors(more, [some(16)]);
+  assert.deepEqual(CHAT_COLORS.map((c) => all(twice).filter((x) => x === c).length), CHAT_COLORS.map(() => 2));
+  assert.deepEqual(of(twice, ...more.keys()), of(more, ...more.keys()), "the ones listed keep theirs");
+  // (rarer than any other, though a pet wears it)
+  const [once] = of(twice, "|c1");
+  const left = some(16).filter((x) => x.key === "|c1" || twice.get(x.key)!.color !== once);
+  assert.deepEqual(of(giveColors(twice, [[...left, want("|new")]]), "|new"), [once]);
+});
+
 test("a color you pick is its chat's at once; the one that had it by itself moves to a free one, one you gave it to keeps it", () => {
   const first = giveColors(none, [wants(3)]);
   const [c1, c2] = of(first, "|c1", "|c2") as ShownColor[];

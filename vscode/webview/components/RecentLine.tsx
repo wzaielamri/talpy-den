@@ -7,6 +7,7 @@ import { post } from "../env";
 import { dragSource } from "../area/drag";
 import { apartTitle, recentRef } from "../util/chat";
 import { colorOfChat } from "../util/chatColors";
+import { openAttr, openCurrent, openTip, useOpenMark } from "../util/openChats";
 import { useWoken } from "../util/lazy";
 import { ChatMenuButton, chatMenuOn } from "./ChatMenu";
 import { chatTint, ColorBar } from "./ColorBar";
@@ -91,9 +92,11 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
                          post: (act: ChatAct, id: number) => post({ type: "chatAct", chat, act, id }) } : null;
   // the colour you gave it: a bar at the line's start, in the lists' indent (no line's text moves for it), the line tinted
   const { color, picked } = colorOfChat(view.status, c, group.host);
+  // (open in Talpy Chat: only a line of the Projects tab, the Chats tab lists such a chat with the running ones)
+  const open = useOpenMark(where === "row" ? c : null, group.host);
   return (
     <>
-    <li class={"recent-item chat-line" + (agent ? " agent-chat" : "") + (accountTag ? " tagged" : "") + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...(menu ? chatMenuOn(menu) : {})} {...chatTint(picked ? color : null)}
+    <li class={"recent-item chat-line" + (agent ? " agent-chat" : "") + (accountTag ? " tagged" : "") + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...(menu ? chatMenuOn(menu) : {})} {...chatTint(picked ? color : null)} {...openAttr(open)}
       ref={where === "row" ? (el) => dragSource(el, chat) : undefined}>
       {picked ? <ColorBar color={color} picked /> : null}
       <button
@@ -109,8 +112,10 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
           (c.shared ? `\nShared between accounts; ${c.movedAt ? "moved to" : "last used on"} ${c.profile}.` : "") +
           (c.apart?.length ? `\n${apartTitle(c.apart)}` : "") +
           (c.stopped ? `\n\n${stopText(c.stopped)}` : "") +
-          (c.recap?.text ? `\n\nRecap: ${c.recap.text}` : "")
+          (c.recap?.text ? `\n\nRecap: ${c.recap.text}` : "") +
+          (open ? `\n${openTip(open)}` : "")
         }
+        aria-current={openCurrent(open)}
         onClick={() => (paneFirst ? post({ type: "openPane", chat }) : canOpen && reopenIt())}
       >
         {c.name}

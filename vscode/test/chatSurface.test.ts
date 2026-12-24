@@ -466,10 +466,11 @@ test("a chat page's paste runs VS Code's paste once and isn't passed on; the res
     panel.receive({ type: "paste" });
     await settle();
     assert.equal(pastes(), 1, "once");
-    panel.receive({ type: "focus", on: true }); // (a tab's: VS Code says which tab is in front)
+    panel.receive({ type: "focus", on: true });
     panel.receive({ type: "ready" });
     panel.receive({ type: "dialogAnswer", id: 1, newChat: null }); // (New Chat's dialog drawn on it: the window's)
-    assert.deepEqual(heard, [[{ type: "ready" }], [{ type: "ready" }]]);
+    const passed = [{ type: "focus", on: true }, { type: "ready" }];
+    assert.deepEqual(heard, [passed, passed]);
     answers.set("executeCommand", (id: string) => (id === "editor.action.clipboardPasteAction" ? Promise.reject(new Error("no editor")) : undefined));
     panel.receive({ type: "paste" });
     await settle();
@@ -481,5 +482,5 @@ test("a chat page's paste runs VS Code's paste once and isn't passed on; the res
   panel.receive({ type: "paste" });
   panel.receive({ type: "ready" });
   await settle();
-  assert.deepEqual([pastes(), heard[0].length, heard[1].length], [2, 1, 1], "closed: nothing more");
+  assert.deepEqual([pastes(), heard[0].length, heard[1].length], [2, 2, 2], "closed: nothing more");
 });

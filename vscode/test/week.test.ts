@@ -433,7 +433,7 @@ function setup() {
   const dash = {
     onState: () => ({ dispose() {} }),
     onPetEvent: () => ({ dispose() {} }),
-    onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), onRuleWaits: () => ({ dispose() {} }),
+    onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), onRuleWaits: () => ({ dispose() {} }), onInChat: () => ({ dispose() {} }),
     ruleWaits: () => ({ waits: [{ id: "a1b2c3d4e5f6", host: "", chats: 2 }], notes: [] }),
     state: () => state,
     setVisible() {},

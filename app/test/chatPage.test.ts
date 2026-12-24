@@ -3096,11 +3096,14 @@ test("words in the state colours read at 4.5:1 or more on their ground in all te
     return changed;
   }, theme);
 
-  type Scene = { name: string; page: string; query: string; width: number; height: number; ready: string; hover?: string[]; tiles?: boolean };
+  type Scene = { name: string; page: string; query: string; width: number; height: number; ready: string; hover?: string[]; tiles?: boolean; in?: boolean };
   const colors = (kind: string) => Array(5).fill(kind).join(",");
   const scenes = (kind: "yellow" | "purple"): Scene[] => [
     { name: "the dashboard", page: "harness.html", query: `width=440&banner=0&still=1&stopped=1&tags=1&open=1&agents=1&colors=${colors(kind)}`, width: 460, height: 1500,
       ready: ".session", hover: [".session.st-waiting", ".session.st-working", ".session .tag.warning", ".agent-head"] },
+    // (every row as the one you're in has it: its ground)
+    { name: "the dashboard, the chat you're in", page: "harness.html", query: `width=440&banner=0&still=1&stopped=1&tags=1&agents=1&colors=${colors(kind)}`, width: 460, height: 1500,
+      ready: ".session", hover: [".session.st-waiting", ".session .tag.warning", ".agent-head"], in: true },
     { name: "the dashboard, its queue", page: "harness.html", query: `width=440&banner=0&still=1&live=1&digest=1&unseen=1&colors=${colors(kind)}`, width: 460, height: 1200,
       ready: ".session" },
     { name: "the Focus view", page: "harness.html", query: "width=440&banner=0&still=1&focus=1", width: 460, height: 900, ready: ".focus-title" },
@@ -3137,6 +3140,7 @@ test("words in the state colours read at 4.5:1 or more on their ground in all te
           t.open(t.HOST_CHAT, { state: "working", stateText: "Working · 6m", busy: true, atWork: true, watchTrouble: "check" });
         });
       await page.locator(scene.ready).first().waitFor({ timeout: 20000 });
+      if (scene.in) await page.locator(".session").evaluateAll((all) => all.forEach((e) => e.setAttribute("data-chat-open", "in")));
       // (the hero's light at its brightest; nothing eased, the pets and stars out of the way: they move over it)
       await page.addStyleTag({ content: ".td-stage-light { --td-glow: 1 !important; } .td-stage-pets, .td-stage-stars { visibility: hidden !important; }"
         + " *, *::before, *::after { transition: none !important; }"

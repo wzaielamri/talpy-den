@@ -180,6 +180,11 @@ export class Dashboard implements Disposable {
   lookingAt: (id: string) => boolean = () => false; // (a chat's tab shows it: ChatPanes)
   // The chats Talpy Chat has open in this window (ChatPanes: setOpenChats), for the page: each is listed (model.ts openRows)
   private openChats: OpenChat[] = [];
+  // ... and the one of them you're in (ChatPanes.openChanged), by its placeKeyOf; null: none. Told by itself (onInChat):
+  // it changes as you go from chat to chat, and the page only marks two rows anew
+  inChat: string | null = null;
+  private readonly onInChatEmitter = new Emitter<void>();
+  readonly onInChat = this.onInChatEmitter.event;
   // Where a chat opens by default, in a window that has Talpy Chat's view in the side bar besides tabs (VS Code 1.106
   // or later; the session's, from its window's PaneSurfaces.place): the view's settings say so (ViewSettings.chatPlace)
   chatPlace: () => "sideBar" | "tab" | null = () => null;
@@ -264,6 +269,7 @@ export class Dashboard implements Disposable {
       this.phone,
       this.live,
       this.onLiveEmitter,
+      this.onInChatEmitter,
       // looking at the view: what finished is seen. (Each change of the window's state, its focus or its
       // use, as VS Code's window state tells both: heard after away's, as before; the window that notifies
       // claims the lead on the focus, before either)
@@ -1750,10 +1756,14 @@ export class Dashboard implements Disposable {
     return found;
   }
 
-  // The chats Talpy Chat has open (ChatPanes, as they open, close and follow their chat to a new id): the page told, once
-  // they changed
-  setOpenChats(open: OpenChat[]): void {
+  // The chats Talpy Chat has open (ChatPanes, as they open, close and follow their chat to a new id), and the one you're
+  // in: the page told, once they changed
+  setOpenChats(open: OpenChat[], inChat: string | null = null): void {
     this.seenInFront(); // (told as a chat's tab is shown too)
+    if (inChat !== this.inChat) {
+      this.inChat = inChat;
+      this.onInChatEmitter.fire();
+    }
     const word = (o: OpenChat) => `${o.host}|${o.chatId}|${o.key}|${o.name}|${o.cwd}|${o.profileDir}|${o.openCommand ?? ""}|${!!o.closed}`;
     if (open.length === this.openChats.length && open.every((o, i) => word(o) === word(this.openChats[i]))) return;
     this.openChats = open;

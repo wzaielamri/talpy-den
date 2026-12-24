@@ -53,6 +53,7 @@ import { beatShown } from "./pets/beat";
 import { commandsTold, openCommandMenu } from "./util/appCommands";
 import { HeldView } from "./util/heldView";
 import { onHostMessage } from "./util/hostMessages";
+import { inChat } from "./util/openChats";
 import { pageScrollbarWidth, pageScrollTo, pageScrollTop } from "./util/pageScroll";
 import { shell, titleBar } from "./util/shell";
 import { boxesFollowText } from "./util/textDirection";
@@ -269,6 +270,9 @@ onHostMessage((message) => {
     case "live":
       gotNewestLive(msg.live ?? {});
       held.gotLive(msg.live ?? {});
+      break;
+    case "inChat":
+      inChat.set(msg.chat ?? null);
       break;
     case "petEvent":
       pets.dispatchPetEvent(msg.kind, msg.text, msg.key);

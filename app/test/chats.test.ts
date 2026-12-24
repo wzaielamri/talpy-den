@@ -184,7 +184,7 @@ test("the user closing it disposes the surface; dispose closes the window", () =
   assert.equal(two.disposed, 1, "once");
 });
 
-test("focus and paste are the surface's own, never the core's", () => {
+test("paste is the surface's own, never the core's; focus is the core's (which chat you're in)", () => {
   const c = chats();
   const one = c.open("|f-1");
   one.begin();
@@ -192,7 +192,7 @@ test("focus and paste are the surface's own, never the core's", () => {
   one.say({ type: "focus", on: true });
   one.say({ type: "paste" });
   one.say({ type: "focus", on: false });
-  assert.deepEqual(one.heard.map(type), ["ready"]);
+  assert.deepEqual(one.heard.map(type), ["ready", "focus", "focus"]);
   assert.equal(one.win.webContents.pastes, 1, "the window's native paste, as VS Code's paste action");
   assert.deepEqual(c.routed, []);
 });

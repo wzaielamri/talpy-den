@@ -107,10 +107,10 @@ test("what the page says of a tile goes to its surface, never the session", asyn
   w.session.length = 0;
   w.say({ type: "tile", key: "|c-1", m: { type: "ready" } });
   w.say({ type: "tile", key: "|c-2", m: { type: "more" } });
-  w.say({ type: "tile", key: "|c-1", m: { type: "focus", on: true } }); // (the surface's own: active is the page's tileView)
+  w.say({ type: "tile", key: "|c-1", m: { type: "focus", on: true } });
   w.say({ type: "tile", key: "|c-3", m: { type: "more" } }); // (no such tile)
   w.say({ type: "tile", key: "|c-1" }); // (not a message)
-  assert.deepEqual(one.heard, [{ type: "ready" }]);
+  assert.deepEqual(one.heard, [{ type: "ready" }, { type: "focus", on: true }]);
   assert.deepEqual(two.heard, [{ type: "more" }]);
   assert.deepEqual(w.session, [], "the session's page hears none of it");
   // the session's own messages still go to it
@@ -122,7 +122,7 @@ test("what the page says of a tile goes to its surface, never the session", asyn
   assert.deepEqual([one.disposed, two.disposed], [1, 0]);
   assert.equal(w.sent().length, count);
   w.say({ type: "tile", key: "|c-1", m: { type: "more" } });
-  assert.deepEqual(one.heard, [{ type: "ready" }], "nothing once it's gone");
+  assert.equal(one.heard.length, 2, "nothing once it's gone");
   w.tiles.dispose();
   assert.equal(two.disposed, 1, "the tiles go with AppTiles");
 });

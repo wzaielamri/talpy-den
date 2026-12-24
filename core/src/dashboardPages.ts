@@ -121,6 +121,7 @@ export class DashboardPages implements Disposable {
       dash.onPetEvent((e) => this.broadcast({ type: "petEvent", kind: e.kind, text: e.text, key: e.key })),
       // (each step between checks: only what the chats do now, not the whole state)
       dash.onLive((e) => this.broadcast({ type: "live", live: e.live })),
+      dash.onInChat(() => this.broadcast({ type: "inChat", chat: dash.inChat })),
       dash.onRuleWaits(() => {
         const waits = dash.ruleWaits();
         if (waits) this.broadcast({ type: "ruleWaits", ...waits });
@@ -226,12 +227,13 @@ export class DashboardPages implements Disposable {
   }
 
   // A page that's ready (its script said so, or it was before this core began): the state, whether it's in
-  // sight, the tab it shows first if one waits for it, the games' bests
+  // sight, the chat you're in, the tab it shows first if one waits for it, the games' bests
   private sendAll(page: ViewPage): void {
     this.ready.add(page);
     page.post({ type: "state", state: dashboardState(this.dash.state()) });
     page.post({ type: "visible", visible: this.inSight(page.visible) });
     if (page.agents) return;
+    if (this.dash.inChat) page.post({ type: "inChat", chat: this.dash.inChat });
     if (this.shownTab) page.post({ type: "showTab", tab: this.shownTab });
     page.post({ type: "gameBest", game: "run", best: this.gameBest("run") });
     page.post({ type: "gameBest", game: "dig", best: this.gameBest("dig") });

@@ -92,6 +92,7 @@ body.vscode-high-contrast-light {
 /* (--td-s: the channels' scale, --td-t: then the share of white; the luminance as WCAG's, from linear channels) */
 body,
 .session:hover,
+[data-chat-open="in"],
 .session .tag.clickable:hover,
 .session button.wf-phase-line:hover,
 .agent-headrow:hover > .agent-head,
@@ -117,10 +118,11 @@ body,
 }
 
 /* The grounds lighter (dark theme) or darker (light theme) than the list's, where words in a state colour need more
-   than the list's level: what a click works on in a row, under the pointer (a shade over the row's own); in a dark
-   theme, the reply box while it has the focus and Talpy's line on the hero's light; in a light theme, a question's
-   asked answers and a change's removed lines; in High Contrast Light, the answers and Talpy's line. Elsewhere a
-   colour keeps the list's level, so one that reads there stays as it is (a change's added lines too) */
+   than the list's level: the row of the chat you're in; what a click works on in a row, under the pointer (a shade over
+   the row's own); in a dark theme, the reply box while it has the focus and Talpy's line on the hero's light; in a light
+   theme, a question's asked answers and a change's removed lines; in High Contrast Light, the answers and Talpy's line.
+   Elsewhere a colour keeps the list's level, so one that reads there stays as it is (a change's added lines too) */
+[data-chat-open="in"],
 .session .tag.clickable:hover,
 .session button.wf-phase-line:hover,
 .agent-headrow:hover > .agent-head,
@@ -133,9 +135,14 @@ body.vscode-high-contrast-light :is(.pane-chip.asked, .td-hero-headline) {
   --pane-you-text: var(--td-working-text);
 }
 
-/* (High Contrast's own colours where they don't read: High Contrast Light's on a row's shade under the pointer, High
-   Contrast Dark's red and blue on what a click works on in a row, under the pointer) */
-body.vscode-high-contrast-light .session:hover {
+/* (both at once in a dark theme) */
+body.vscode-dark [data-chat-open="in"] :is(.tag.clickable:hover, button.wf-phase-line:hover, .agent-headrow:hover > .agent-head) {
+  --td-floor: 0.56;
+}
+
+/* (High Contrast's own colours where they don't read: High Contrast Light's on a row's shade, under the pointer or as
+   the chat you're in, High Contrast Dark's red and blue on what a click works on in a row, under the pointer) */
+body.vscode-high-contrast-light :is(.session:hover, [data-chat-open="in"]) {
   --td-cap: 0.127;
 }
 
@@ -7675,7 +7682,7 @@ body.vscode-high-contrast .pane-list code[data-shows] {
 }
 
 .focus-line:hover {
-  background-color: var(--vscode-list-hoverBackground, color-mix(in srgb, var(--td-fg) 8%, transparent));
+  background-color: var(--td-hover);
 }
 
 .focus-line .pet-bar {
@@ -11163,6 +11170,32 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
 
 :is(body.vscode-light, body.vscode-high-contrast-light) [data-chat-tint] {
   --row-tint: 6%;
+}
+
+/* A chat Talpy Chat has open (its row, its Focus line, its line on the Projects tab: util/openChats.ts) is framed, as its
+   tile is: a line round it in the text's colour, drawn in the row's own room, so nothing moves. The one you're in is
+   filled too, as VS Code's Explorer fills the file you're in, under the pointer as well (--td-hover: its buttons' ground
+   takes it), its line stronger. A shape, so neither is taken for the pointer's shade, a colour's tint (which shows over
+   the fill) or the keyboard's outline (focusBorder). High Contrast draws the line in the theme's border, twice as wide
+   round the one you're in. On the fill the dim text goes halfway to the theme's text: 4.5:1 or more, or as much as the
+   theme's own hovered row has */
+[data-chat-open] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--td-fg) 35%, transparent);
+}
+
+[data-chat-open="in"] {
+  --td-hover: var(--vscode-list-inactiveSelectionBackground, color-mix(in srgb, var(--td-fg) 10%, transparent));
+  --td-muted: color-mix(in srgb, var(--vscode-descriptionForeground), var(--td-fg));
+  background-color: var(--td-hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--td-fg) 65%, transparent);
+}
+
+body.vscode-high-contrast [data-chat-open] {
+  box-shadow: inset 0 0 0 1px var(--vscode-contrastBorder);
+}
+
+body.vscode-high-contrast [data-chat-open="in"] {
+  box-shadow: inset 0 0 0 2px var(--vscode-contrastBorder);
 }
 
 /* The app's log (LogPanel.tsx): VS Code's Output view on the Talpy Den channel, in the editor's font; the date and time

@@ -19,7 +19,7 @@ const SETTINGS = "@ext:talpy-den.test"; // (what Open Settings shows: VS Code's 
 // A dashboard that tells nothing by itself (no state, pet events, live views, usage or waiting revokes come in)
 const quiet = () => ({
   onState: () => ({ dispose() {} }), onPetEvent: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }),
-  onRuleWaits: () => ({ dispose() {} }),
+  onRuleWaits: () => ({ dispose() {} }), onInChat: () => ({ dispose() {} }),
 });
 
 // The pages over a FakeHost and FakePages, with a dashboard that answers from state, the Projects tab's
@@ -551,6 +551,18 @@ test("a page open before the pages began gets the whole state when adopted", () 
   pages.refresh();
   early.say({ type: "ready" });
   assert.deepEqual([early.of("readAgain").length, early.of("state").length], [1, 1], "disposed: no more");
+});
+
+test("the chat you're in is told to a page as it's ready, and alone as it changes", () => {
+  const moved = new Emitter<void>();
+  const dash = { ...quiet(), state: () => demoState(NOW), setVisible() {}, onInChat: moved.event, inChat: "|c1" as string | null };
+  const surfaces = new FakePages();
+  const page = surfaces.open({ ready: true });
+  const pages = new DashboardPages(new FakeHost(), surfaces, dash as never, {} as never, new FakeWindow(), SETTINGS);
+  dash.inChat = null;
+  moved.fire(undefined);
+  assert.deepEqual([page.of("inChat").map((m) => m.chat), page.of("state").length], [["|c1", null], 1]);
+  pages.dispose();
 });
 
 // Talpy's Run and Deep Dig keep their best in the host's state, every window's (VS Code: the extension's

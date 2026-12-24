@@ -152,6 +152,9 @@
 - A chat has one color: its row's bar, its Talpy and the filter show the same, kept as long as it's listed. One you pick
   in its menu takes the place of the one it got by itself, and tints its row and frames its Talpy Chat; the stripe and
   the dot are gone. Orange and Purple are new; Black and White, no longer offered, show gray.
+- With more running chats than colors, the color fewest of a machine's chats have is the one that repeats.
+- The rows of the chats open in Talpy Chat are framed, and the one you're in is filled, as the Explorer shows the file
+  you're in.
 - **Instructions** lists every agent's file, not only Claude's: GitHub Copilot's `copilot-instructions.md`, OpenCode's
   `AGENTS.md`, Gemini CLI's `GEMINI.md` and so on, to read or edit, with **Create…** for one that isn't there yet.
 - The Projects tab has every agent's chats by project, on every machine, with the header's Filter.

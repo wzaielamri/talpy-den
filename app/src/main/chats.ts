@@ -28,9 +28,9 @@
 //   chat's beat and blinking dot then hold still). title sets the window's. reveal() restores, shows and focuses it;
 //   dispose() closes it; closed (by you, Ctrl+W, or dispose), onDidDispose. resourceUri(path):
 //   talpy://pictures/<the path>, which the protocol serves only inside the pictures folder (pages.ts pictureFile).
-// - What the page says that's the surface's own, as VS Code's ChatSurface does it, never the core's: "focus" (nothing
-//   to do: active is the window's focus) and "paste" (the window's native paste into the focused field, as VS Code's
-//   editor.action.clipboardPasteAction: a picture too). The app's (its dialogs' answers) go to route, with its page.
+// - What the page says that's the surface's own, as VS Code's ChatSurface does it, never the core's: "paste" (the
+//   window's native paste into the focused field, as VS Code's editor.action.clipboardPasteAction: a picture too). The
+//   app's (its dialogs' answers) go to route, with its page.
 // - The page's state (VS Code's setState) is kept by chat while the app runs, as VS Code keeps a panel's; not on disk.
 // - The window's keys, before its page has them (keys.mjs's app column: "close", "chats"): Ctrl+W closes it; Ctrl+Tab
 //   and Ctrl+Shift+Tab bring up the chat window core/src/app/windowCycle.ts names (Plasma's order; the dashboard isn't
@@ -236,7 +236,6 @@ class ChatWindow implements PaneSurface {
 
   private receive(m: unknown): void {
     const type = m && typeof m === "object" ? (m as { type?: unknown }).type : undefined;
-    if (type === "focus") return; // (active is the window's focus)
     if (type === "paste") {
       // (the right-click menu's Paste in the reply box: what Ctrl+V does there, so a picture on the clipboard comes in
       // as a pasted one)

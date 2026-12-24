@@ -8,8 +8,8 @@
 //   the keyboard in it); dispose() closes it on the page (tileClose: the session went; the page keeps it in its layout
 //   and asks for it again once the session's back).
 // - What the page says of its tiles comes here (AppPages hands isTilePageMessage messages to tileRoute before the
-//   session's), never to the session: a tile's view's messages to its surface ("focus" and "paste" are the surface's
-//   own, as a chat window's; "draftChanged" goes to AppChats: onDidChangeDraft), which tiles the page shows and which
+//   session's), never to the session: a tile's view's messages to its surface ("paste" is the surface's own, as a chat
+//   window's; "draftChanged" goes to AppChats: onDidChangeDraft), which tiles the page shows and which
 //   one has the keyboard (tileView), a tile you closed (tileClose: its surface goes, and its Pane), and a tile that
 //   followed its chat to a new id (tileKey: a new chat that started, one Claude moved; its surface goes on under that
 //   key, onDidChangeKey telling AppChats, whose draft and window of it follow).
@@ -178,7 +178,6 @@ export class AppTiles implements Disposable {
       return;
     }
     const said = m.m;
-    if (said.type === "focus") return; // (active is the page's tileView)
     if (said.type === "paste") {
       // (the right-click menu's Paste in its box: the window's native paste into the focused field, a picture too)
       const contents = this.pages.window?.webContents;

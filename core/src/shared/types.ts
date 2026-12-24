@@ -1691,6 +1691,9 @@ export type HostMessage =
   | { type: "gameBest"; game: ScoredGame; best: number } // the big Talpy's best in a scored game, metres (as the page is ready, and when it grew)
   | { type: "visible"; visible: boolean }
   | { type: "live"; live: Record<string, LiveView> }
+  // (the chat you're in, by its placeKeyOf: of those Talpy Chat has open on screen, the one that had the keyboard last;
+  // null: none. As the page is ready, and by itself as it changes: the page marks its row)
+  | { type: "inChat"; chat: string | null }
   | { type: "week"; back: number; accounts: string[]; span: WeekSpan; machines: string[]; recap: WeekRecap | null; error: string }
   | { type: "limits"; account: string; data: LimitHistory | null; error: string }
   | { type: "weekRule"; id: string; host: string; ok: boolean; message: string }

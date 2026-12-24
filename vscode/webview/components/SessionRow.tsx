@@ -42,6 +42,7 @@ import type { Group, Session, ShownColor } from "../../../core/src/shared/types"
 import { post } from "../env";
 import { alsoOnTag, alsoOnTitle, APART_TAG, apartTitle, chatRefOf, isBackground, openHint, rowKeyOf, sharedTagTitle, stopTitle } from "../util/chat";
 import { colorOfChat } from "../util/chatColors";
+import { type OpenMark, openAttr, openCurrent, openTip, useOpenMark } from "../util/openChats";
 import { dragSource } from "../area/drag";
 import { useStore } from "../util/store";
 import { useLiveView } from "../util/stores";
@@ -113,6 +114,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const rowKey = rowKeyOf(s, host);
   const chat = chatRefOf(s, host);
   const color = colorOfChat(view.status, s, host).color;
+  const open = useOpenMark(place === "row" ? s : null, host);
   const agents = s.agents;
   const showAgents = !!agents && !!ui.agents[rowKey];
   // its running workflows: a tag ("Workflow 2/3") that shows their lines under it, each unfolding its phases and agents
@@ -172,7 +174,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   // (an unfolded agent's Open Its Chat, its own or a workflow's: the chat's Talpy Chat opens with that agent's panel)
   return (
     <AgentChatOpen.Provider value={(agentId) => post({ type: "openAgentChat", chat, agentId })}>
-    <RowShell tone={`${agent ? "agent-chat " : ""}${s.notRunning ? "st-not-running" : stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={flip ?? rowKey} menu={menu} color={color}
+    <RowShell tone={`${agent ? "agent-chat " : ""}${s.notRunning ? "st-not-running" : stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={flip ?? rowKey} menu={menu} color={color} open={open}
       rowRef={place === "row" ? (el) => dragSource(el, chat) : undefined}
       stop={stop && s.state === "working" ? { label: stop, title: menu.facts.stopTitle ?? stopTitle(chat),
                                                 // (another agent's: its turn stops through its own interrupt, as its menu's Stop)
@@ -181,8 +183,9 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           <button
             type="button"
             class="link session-name"
-            title={paneFirst || agent ? (s.notRunning ? "Show this chat in Talpy Chat, where it's open" : "Open this chat in Talpy Chat: its conversation as it goes, a box to reply, and what it changed")
-              : openHint(s, host, reopenInCode, inTalpy)}
+            title={(paneFirst || agent ? (s.notRunning || open ? "Show this chat in Talpy Chat, where it's open" : "Open this chat in Talpy Chat: its conversation as it goes, a box to reply, and what it changed")
+              : openHint(s, host, reopenInCode, inTalpy)) + (open === "in" || !(paneFirst || agent) ? openTip(open) : "")}
+            aria-current={openCurrent(open)}
             onClick={() => post({ type: "open", chat })}
           >
             {s.name}
@@ -418,14 +421,15 @@ type RowMenu = Parameters<typeof ChatMenuButton>[0];
 // A chat's row, around what it says (children: its lines): the bar in its colour (color; the whole row tinted in one you
 // gave it, its menu's), its state's dot (tone: its state's class, the row's colour), then the one button its state calls for
 // (Stop while it works) and its ⋯: everything else, also on a right-click on it and Shift+F10. SessionRow's, and a chat
-// area card's line for a chat no list shows (area/CardRow.tsx). rowRef: a dashboard row's drag source; flip: its key
-export function RowShell({ tone, flip, menu, color, rowRef, stop, children }: {
-  tone: string; flip?: string; menu: RowMenu | null; color: ShownColor | null; rowRef?: (el: HTMLDivElement | null) => void;
+// area card's line for a chat no list shows (area/CardRow.tsx). open: a dashboard row's, its
+// chat open in Talpy Chat, or the one you're in; rowRef: its drag source; flip: its key
+export function RowShell({ tone, flip, menu, color, open = null, rowRef, stop, children }: {
+  tone: string; flip?: string; menu: RowMenu | null; color: ShownColor | null; open?: OpenMark; rowRef?: (el: HTMLDivElement | null) => void;
   stop: { label: string; title?: string; onClick(): void } | null; children: ComponentChildren;
 }) {
   const picked = shownColor(menu?.facts.color ?? null);
   return (
-    <div class={`session ${tone}`} data-flip={flip} {...(menu ? chatMenuOn(menu) : {})} {...chatTint(picked)} ref={rowRef}>
+    <div class={`session ${tone}`} data-flip={flip} {...(menu ? chatMenuOn(menu) : {})} {...chatTint(picked)} {...openAttr(open)} ref={rowRef}>
       <ColorBar color={color} picked={picked !== null} />
       <span class="state-dot" aria-hidden="true" />
       <div class="session-main">

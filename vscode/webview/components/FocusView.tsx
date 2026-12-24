@@ -4,6 +4,7 @@ import type { Group } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { rowKeyOf } from "../util/chat";
 import { chatColors, colorOfChat } from "../util/chatColors";
+import { openAttr, openCurrent, openTip, useOpenMark } from "../util/openChats";
 import { useLiveView } from "../util/stores";
 import { setFocus } from "../util/ui";
 import { I, Icon } from "../util/icons";
@@ -72,9 +73,10 @@ export function FocusLine({ item, finished = false, tag, inPlace = false }:
     ? s.reason === "failed" ? "Failed: look at what happened" : "Finished: results to look at"
     : doing || stateText(s, view.now);
   const { color, picked } = colorOfChat(view.status, s, host);
+  const open = useOpenMark(s, host);
   return (
     <button type="button" class={"focus-line" + (finished ? " finished" : "")} data-row={rowKeyOf(s, host)} {...chatTint(picked ? color : null)}
-      title={`${s.name}\n${what}\nClick to open this chat`} onClick={() => post({ type: "open", chat: chatRefOf(s, host) })}>
+      {...openAttr(open)} aria-current={openCurrent(open)} title={`${s.name}\n${what}\nClick to ${open ? "show" : "open"} this chat${openTip(open)}`} onClick={() => post({ type: "open", chat: chatRefOf(s, host) })}>
       <ColorBar color={color} picked={picked} />
       <span class={"focus-dot" + (finished ? "" : " " + dotClass(s))} aria-hidden="true" />
       <span class="focus-who">

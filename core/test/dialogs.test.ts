@@ -678,7 +678,7 @@ test("a dialog message reaching the dashboard's pages or a chat's pane does noth
   });
   const state = demoState(NOW);
   const none = () => ({ dispose() {} });
-  const dash = recorder({ onState: none, onPetEvent: none, onLive: none, onUsageCameIn: none, onRuleWaits: none, state: () => state, setVisible() {} });
+  const dash = recorder({ onState: none, onPetEvent: none, onLive: none, onUsageCameIn: none, onRuleWaits: none, onInChat: none, state: () => state, setVisible() {} });
   const host = new FakeHost();
   const surfaces = new FakePages();
   const window = new FakeWindow();

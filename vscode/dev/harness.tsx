@@ -10,7 +10,7 @@ import type { ChatColor, HostMessage, Session, WebviewMessage } from "../../core
 import { CHAT_STATES, machineKeyOf } from "../../core/src/shared/machine";
 import { projectKey, setFilter, setFocus, setTab, toggleAgentDetail, toggleAgents, toggleProject, toggleRecent, toggleStarred, toggleWorkflows, uiState, workflowRunKey } from "../webview/util/ui";
 import { rowKeyOf } from "../webview/util/chat";
-import { agentDetailKey } from "../../core/src/shared/model";
+import { agentDetailKey, placeKeyOf } from "../../core/src/shared/model";
 import { askMove } from "../webview/components/MoveAsk";
 import { chosenFor, newChatForm } from "./newChatForm";
 import { tellStory } from "./story";
@@ -281,7 +281,17 @@ function sendState(): void {
     const h = state.hosts[state.hosts.length - 1];
     Object.assign(h, { name: "docker:api-db", ok: false, error: "", login: false, stopped: true, updatedAt: Date.now() - 7_200_000 });
   }
+  // ?shown=0,2,h0: the chats Talpy Chat has open, by their place in this computer's list (h: the host's; r: its recent
+  // ones, listed Not running), the first the one you're in
+  const shown = (params.get("shown") ?? "").split(",").flatMap((at) => {
+    const host = at.startsWith("h") ? state.hosts[0] : undefined;
+    const from = host?.result?.groups ?? groups;
+    const c = at.startsWith("r") ? from.flatMap((g) => g.recent ?? [])[Number(at.slice(1))] : from.flatMap((g) => g.sessions)[at ? Number(at.replace("h", "")) : NaN];
+    return c ? [{ host: host?.name ?? "", chatId: ("chatId" in c && c.chatId) || c.sessionId, key: `${c.profileDir}/${c.sessionId}/open`, name: c.name, cwd: c.cwd, cwdShort: c.cwdShort, profileDir: c.profileDir }] : [];
+  });
+  if (shown.length) state.open = shown;
   send({ type: "state", state });
+  if (shown.length) send({ type: "inChat", chat: placeKeyOf(shown[0].host, shown[0].profileDir, shown[0].chatId) });
 }
 
 // ?story=1: four coding agents' chats that go on as they're told and answered (story.ts), nothing by itself

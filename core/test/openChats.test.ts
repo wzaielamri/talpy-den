@@ -157,14 +157,15 @@ const panesSetup = (client: "app" | "vscode") => {
   const backend = { pane: async (args: string[]) => (args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items: [], more: false, stamp: "s1" }) } as unknown as Backend;
   const state = demoState(NOW);
   const told: OpenChat[][] = [];
+  const ins: (string | null)[] = []; // (the chat you're in, as told with it)
   const dash = {
     opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
     onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false, moreRecentChat: () => null,
-    setOpenChats: (o: OpenChat[]) => void told.push(o),
+    setOpenChats: (o: OpenChat[], inChat: string | null) => void (told.push(o), ins.push(inChat)),
   } as unknown as Dashboard;
   const actions = { canMoveToClaudeCode: () => false, demoOnly: () => false } as unknown as Actions;
   const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
-  return { surfaces, panes, state, told };
+  return { surfaces, panes, state, told, ins };
 };
 
 test("Talpy Chat tells the dashboard what it has open (a chat in a window and a tile once); Hide's close shuts its window and its tile", async () => {
@@ -187,6 +188,31 @@ test("Talpy Chat tells the dashboard what it has open (a chat in a window and a 
     tile.dispose(); // (the page closed it: tileClose)
     await tick();
     assert.deepEqual(told.at(-1), [], "nothing open: nothing listed");
+  } finally {
+    panes.dispose();
+  }
+});
+
+test("the chat you're in is the one that had the keyboard last, while it's on screen; another agent's chat too", async () => {
+  const { surfaces, panes, state, ins } = panesSetup("app");
+  const recent = state.status!.groups.flatMap((g) => g.recent)[0];
+  const ref: ChatRef = { key: recent.key, sessionId: recent.sessionId, chatId: recent.sessionId, profileDir: recent.profileDir, name: recent.name, cwd: recent.cwd };
+  const agent: ChatRef = { key: "acp||acp:gemini|g1", sessionId: "g1", chatId: "g1", profileDir: "acp:gemini", name: "Gemini", cwd: "/r" };
+  try {
+    panes.open(ref, "chat", false);
+    panes.open(agent, "chat", false);
+    await tick();
+    const [a, b] = surfaces.opened;
+    const [A, B] = [`|${recent.sessionId}`, "|acp:gemini|g1"];
+    assert.equal(ins.at(-1), null, "opened, not gone into");
+    const now = (then: () => void) => (then(), ins.at(-1));
+    assert.equal(now(() => a.say({ type: "focus", on: true })), A);
+    assert.equal(now(() => b.say({ type: "focus", on: true })), B);
+    assert.equal(now(() => b.say({ type: "focus", on: false })), B, "the dashboard has the keyboard: still that one");
+    assert.equal(now(() => (b.visible = false)), A, "out of sight");
+    assert.equal(now(() => (b.visible = true)), B);
+    assert.equal(now(() => b.dispose()), A);
+    assert.equal(now(() => a.dispose()), null);
   } finally {
     panes.dispose();
   }
@@ -249,6 +275,12 @@ test("the dashboard's state carries what Talpy Chat has open, told again only wh
     assert.equal(dash.openChatById("", "old"), null);
     dash.setOpenChats([]);
     assert.equal(dash.state().open, undefined);
+    // the chat you're in: its own news, never the whole state
+    told = 0;
+    const ins: (string | null)[] = [];
+    dash.onInChat(() => void ins.push(dash.inChat));
+    for (const at of ["|old", "|old", null]) dash.setOpenChats([], at);
+    assert.deepEqual([ins, told], [["|old", null], 0]);
   } finally {
     dash.dispose();
     fs.rmSync(home, { recursive: true, force: true });
@@ -267,7 +299,7 @@ test("the dashboard's page: a Not running row's acts reach its chat; Delete clos
   const ref: ChatRef = { key: ".claude-work/far/open", sessionId: "far", chatId: "far", profileDir: ".claude-work", name: "Far", kind: "chat", pid: null };
   const dash = {
     onState: () => ({ dispose() {} }), onPetEvent: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }),
-    onRuleWaits: () => ({ dispose() {} }),
+    onRuleWaits: () => ({ dispose() {} }), onInChat: () => ({ dispose() {} }),
     state: () => state, shownHosts: () => [], setVisible() {}, moreChat: () => null, moreRecentChat: () => null,
     openChat: (host: unknown, key: unknown) => (!host && key === ref.key ? ref : null),
   };

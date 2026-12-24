@@ -538,6 +538,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // closes as the new one opens there, at once in this process, a moment later across the connection (the window says so
   // then): it isn't listed meanwhile, so both tell the same. Not while a pane's surface is made (the chat it replaces
   // closes then, in this process: what's open is told once it's in place), nor as the window closes.
+  // The one you're in is told with them: of the panes on screen, the one that had the keyboard last (gotKeyboard), so it
+  // stays that one while you're in the dashboard; none for a new chat that isn't listed yet
   openChanged(): void {
     if (this.makingPane || this.ending) return;
     const panes = [...this.all()];
@@ -547,7 +549,13 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       const o = p.inSideBar && p.made < side ? null : p.openChat;
       if (o && !open.some((x) => paneKeyOf(x.host, x.profileDir, x.chatId) === paneKeyOf(o.host, o.profileDir, o.chatId))) open.push(o);
     }
-    this.dash.setOpenChats?.(open);
+    const last = panes.filter((p) => p.keyboardAt && p.visible).sort((a, b) => b.keyboardAt - a.keyboardAt)[0]?.openChat;
+    this.dash.setOpenChats?.(open, last ? paneKeyOf(last.host, last.profileDir, last.chatId) : null);
+  }
+  private keyboards = 0;
+  gotKeyboard(pane: Pane): void {
+    pane.keyboardAt = ++this.keyboards;
+    this.openChanged();
   }
   private makingPane = 0;
   private ending = false;
@@ -1190,6 +1198,7 @@ function tildePath(file: string, env: Readonly<NodeJS.ProcessEnv>): string {
 class Pane implements Disposable, ReadPlace {
   private surface: PaneSurface;
   readonly made = ++panesMade; // (the order the panes were made in: ChatPanes.openChanged)
+  keyboardAt = 0; // (when its page last got the keyboard, in their order; 0: never yet)
   readonly host: string;   // (its chat's SSH host or container, "" for this computer)
   private chatId: string;
   private chat: ChatRef;
@@ -2020,9 +2029,11 @@ class Pane implements Disposable, ReadPlace {
     const { host: services, backend, actions } = this.owner.ext;
     const where = this.host ? ["--host", this.host] : this.settings.configDirArgs();
     const profile = this.chat.profileDir ? ["--profile", this.chat.profileDir] : [];
-    // ("focus" and "paste" are its surface's own: whether the side bar's view has the focus, which its keys
-    // follow, and the host's paste: VS Code's chatPane.ts)
+    // ("paste" is its surface's own: the host's paste, VS Code's chatPane.ts)
     switch (m.type) {
+      case "focus":
+        if (m.on === true) this.owner.gotKeyboard(this);
+        return;
       case "ready":
         if (this.ready) this.pageAgain();
         this.ready = true;

@@ -1979,6 +1979,12 @@ export function notRunningTip(s: Pick<Session, "agent" | "agentName">): string {
 }
 export const notRunningWhere = (s: Pick<Session, "agent" | "agentName">) => ({ tag: "Talpy Chat", title: `Open in Talpy Chat\n${notRunningTip(s)}` });
 
+// Whether a row (or a line) is the chat key names (its chatIdKey): by its chat's id, its session's, or the one it had
+// before Claude moved it
+export function isChatOf(s: Pick<Session, "sessionId" | "profileDir"> & Partial<Pick<Session, "chatId" | "movedFrom">>, key: string): boolean {
+  return [s.chatId, s.sessionId, s.movedFrom?.id].some((id) => !!id && chatIdKey(s.profileDir, id) === key);
+}
+
 // The chats Talpy Chat has open on host (an SSH host or a container; none: this computer) that no row of groups (its
 // machine's accounts) lists, each with the account that lists it: the one whose Recent or ★ Starred chats have it,
 // else the one of its profile (none: an account not shown, it isn't listed). A chat is known by its chatIdKey, and
@@ -1992,8 +1998,7 @@ function openUnlisted(open: readonly OpenChat[] | undefined, groups: readonly Gr
     if ((o.host || "") !== (host || "") || out.some((x) => chatIdKey(x.o.profileDir, x.o.chatId) === key)) continue;
     const agent = isAcp(o.profileDir as AgentId);
     const mine = groups.filter((g) => (agent ? ofAgent(g, o.profileDir) : !isAcp(g.agent)));
-    const same = (s: Session, id: string | null | undefined) => !!id && chatIdKey(s.profileDir, id) === key;
-    if (mine.some((g) => (g.sessions ?? []).some((s) => same(s, s.chatId) || same(s, s.sessionId) || same(s, s.movedFrom?.id)))) continue;
+    if (mine.some((g) => (g.sessions ?? []).some((s) => isChatOf(s, key)))) continue;
     const g = mine.find((x) => !!lineIn(x, key)) ?? mine.find((x) => x.chatProfile === o.profileDir || (x.profileKeys ?? []).includes(o.profileDir));
     if (g) out.push({ o, g, line: lineIn(g, key) });
   }

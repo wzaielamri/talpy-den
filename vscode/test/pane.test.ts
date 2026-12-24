@@ -322,7 +322,7 @@ test("a click on a chat opens its tab, unless clicks open the chat itself; answe
   const calls: { name: string; args: unknown[] }[] = [];
   const record = (name: string) => (...args: unknown[]) => void calls.push({ name, args });
   const actions = new Proxy({}, { get: (_t, name: string) => (name === "demoOnly" ? () => false : record(name)) });
-  const dash = { opened() {}, onState: () => ({ dispose() {} }), onPetEvent: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), onRuleWaits: () => ({ dispose() {} }), liveHook: false, state: () => state, setVisible() {}, moreChat: () => null, openChat: () => null };
+  const dash = { opened() {}, onState: () => ({ dispose() {} }), onPetEvent: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), onRuleWaits: () => ({ dispose() {} }), onInChat: () => ({ dispose() {} }), liveHook: false, state: () => state, setVisible() {}, moreChat: () => null, openChat: () => null };
   const pages = new ViewHost(vscode.Uri.file("/ext") as never);
   const view = new DashboardPages(host, pages, dash as never, actions as never, { show() {}, setUpUsageBars() {} }, "@ext:test");
   view.panes = { open: record("panes.open"), answer: record("panes.answer") } as never;

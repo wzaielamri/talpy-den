@@ -272,10 +272,11 @@ function chatWebviewOptions(uri: vscode.Uri, env: Readonly<NodeJS.ProcessEnv>): 
 }
 
 // A chat's page in its panel (an editor tab, or the side bar's view as one), as the core's ChatPanes uses it.
-// Four things the page says are VS Code's alone, done here once (whoever listens) and not passed on: "focus"
-// (the side bar's view: whether its keys are this chat's, as VS Code doesn't say which view has the focus),
-// "paste", "keep" (where the page is: kept for the page a move loads), and its answers to a dialog it draws (dialogs);
-// onDidReceive passes on the rest, until it closes. A move (moveInto) puts its page in another panel: the surface stays, its listeners with it
+// Three things the page says are VS Code's alone, done here once (whoever listens) and not passed on: "paste", "keep"
+// (where the page is: kept for the page a move loads), and its answers to a dialog it draws (dialogs). onDidReceive
+// passes on the rest, until it closes: "focus" too, which also tells the side bar's view whether its keys are this
+// chat's (VS Code doesn't say which view has the focus). A move (moveInto) puts its page in another panel: the surface
+// stays, its listeners with it
 class ChatSurface implements PaneSurface {
   private panel!: vscode.WebviewPanel;
   private bound: vscode.Disposable[] = []; // (what it listens to its panel with)
@@ -387,9 +388,8 @@ class ChatSurface implements PaneSurface {
   private receive(m: unknown): void {
     if (this.dialogs.take(m)) return;
     const type = m && typeof m === "object" ? (m as { type?: unknown }).type : undefined;
-    if (type === "focus") {
-      if (this.panel instanceof ViewSurface) this.panel.focus((m as { on?: unknown }).on === true);
-    } else if (type === "paste") {
+    if (type === "focus" && this.panel instanceof ViewSurface) this.panel.focus((m as { on?: unknown }).on === true);
+    if (type === "paste") {
       // (the right-click menu's Paste in the reply box: what Ctrl+V runs there, so a picture on the
       // clipboard comes in as a pasted one)
       Promise.resolve(vscode.commands.executeCommand("editor.action.clipboardPasteAction"))
