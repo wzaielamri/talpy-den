@@ -46,7 +46,7 @@ import { useActionBar } from "../util/actionBar";
 import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, hostTip, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
 import { Diff, Listing } from "../components/CodeView";
 import type { AgentUsage, Answers, Decision, PermissionAsk, Session } from "../../../core/src/shared/types";
-import { agentsNow, agentStatusText, agentUsageTitle, clockText, costLine, formatTokens, hostLabel, hostWhere, modeTagTitle, modeText, ranFor, setClock, usageLevel, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
+import { agentsNow, agentStatusText, agentUsageTitle, clockText, costLine, formatTokens, hostLabel, hostWhere, modeTagTitle, modeText, ranFor, setClock, showControls, usageLevel, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
 import { alsoOnTag, alsoOnTitle, APART_TAG, apartTitle, sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, opensAtOnce, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
@@ -4473,7 +4473,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             <div class="commit-box">
               <div>
                 {review.repos.length
-                  ? `Commit only these files in ${review.repos.join(", ")} (yours that aren't this chat's stay as they are):`
+                  ? `Commit only these files in ${review.repos.map((r) => `“${showControls(r)}”`).join(", ")} (yours that aren't this chat's stay as they are):`
                   : "None of these files is in a git repository."}
               </div>
               <textarea

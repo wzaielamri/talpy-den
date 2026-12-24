@@ -7559,6 +7559,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   flex-direction: column;
   gap: 6px;
   margin-top: 8px;
+  overflow-wrap: anywhere; /* (a repository's folder is named whole) */
 }
 
 /* the commit message: an input in the editor's font */
