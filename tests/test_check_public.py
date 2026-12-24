@@ -16,12 +16,16 @@ check_public = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(check_public)
 
 
-def labels(line, notes=True):
-    """The planning labels the check finds in one line of what a commit adds (notes: as --staged and --all read)."""
-    # (nothing of this machine's, nor its ssh config: only the notes are asked here)
+def a_checker():
+    """A check that knows nothing of this machine's, nor its ssh config."""
     with mock.patch.object(check_public, "personal_strings", return_value=[]), \
             mock.patch.object(check_public, "public_identities", return_value=set()):
-        checker = check_public.Checker()
+        return check_public.Checker()
+
+
+def labels(line, notes=True):
+    """The planning labels the check finds in one line of what a commit adds (notes: as --staged and --all read)."""
+    checker = a_checker()
     checker.notes = notes
     checker.check_notes("a file:1", line)
     return [f.rsplit(": ", 1)[1] for f in checker.findings if ": planning label: " in f]
@@ -53,6 +57,16 @@ class PlanningLabelTests(unittest.TestCase):
     def test_only_where_notes_are_read(self):
         # (the history and a built package's files keep what they hold)
         self.assertEqual(labels("(R10, checklist area 9)", notes=False), [])  # check-public: ok
+
+
+class EmailTests(unittest.TestCase):
+    def test_brotlis_dictionary_holds_no_address(self):
+        # (the app's pdf.js has that dictionary, on one line with all the rest of its code: an address there is still found)
+        checker = a_checker()
+        checker.check_line("pdf.js:1", "QfobwfgF`lmlnz#jm@kbswfq.pkbgltMlwbaof?,wg=")  # check-public: ok
+        self.assertEqual(checker.findings, [])
+        checker.check_line("pdf.js:1", "jm@kbswfq.pkbgltMlwbaof?,wg= someone@somewhere.net")  # check-public: ok
+        self.assertEqual(len(checker.findings), 1)
 
 
 class PasswordInUrlTests(unittest.TestCase):
