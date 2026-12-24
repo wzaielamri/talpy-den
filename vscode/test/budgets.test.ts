@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { test } from "node:test";
+import { before, test } from "node:test";
 
 const VSCODE = path.resolve(__dirname, "..", "..");
 const BUDGETS: Record<string, number> = {
@@ -22,18 +22,22 @@ const BUDGETS: Record<string, number> = {
   "dist/webview-style.css": 183_700, // (167,025)
 };
 
-test("each of the .vsix's bundles stays within its budget", { timeout: 120000 }, (t) => {
+const sizes: Record<string, number> = {};
+before(() => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-budgets-"));
-  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const file = path.join(temp, "sizes.json");
   const built = spawnSync(process.execPath, ["esbuild.mjs", "--production", "--sizes", file], { cwd: VSCODE, encoding: "utf8" });
+  if (!built.status) Object.assign(sizes, JSON.parse(fs.readFileSync(file, "utf8")));
+  fs.rmSync(temp, { recursive: true, force: true });
   assert.equal(built.status, 0, built.stderr);
-  const sizes = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, number>;
-  assert.deepEqual(Object.keys(sizes).sort(), Object.keys(BUDGETS).sort(), "a budget for each file");
-  for (const [name, bytes] of Object.entries(sizes)) {
-    t.diagnostic(`${name}: ${bytes} bytes (budget ${BUDGETS[name]})`);
-    assert.ok(bytes <= BUDGETS[name], `${name}: ${bytes} bytes, over its budget of ${BUDGETS[name]}`);
-  }
+}, { timeout: 120000 });
+
+test("each of the .vsix's bundles has a budget", () => assert.deepEqual(Object.keys(sizes).sort(), Object.keys(BUDGETS).sort()));
+
+// (each a test of its own: one that's over hides no other)
+for (const [name, budget] of Object.entries(BUDGETS)) test(`${name} stays within its budget`, (t) => {
+  t.diagnostic(`${name}: ${sizes[name]} bytes (budget ${budget})`);
+  assert.ok(sizes[name] <= budget, `${name}: ${sizes[name]} bytes, over its budget of ${budget}`);
 });
 
 // The .vsix as a whole, as `npm run package` packs it (esbuild.mjs --production --stage lays its files out in a folder

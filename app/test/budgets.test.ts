@@ -49,15 +49,16 @@ const SIZES: Record<string, number> = {
   "ui/webview.js": 972_500, // (884,047)
   "ui/chat.js": 413_700, // (376,097)
 };
-test("the app's bundles stay within their sizes", (t) => {
-  const dist = path.resolve(__dirname, "..", "..", "dist");
-  const files = ["", "core", "ui"].flatMap((dir) => fs.readdirSync(path.join(dist, dir)).filter((f) => f.endsWith(".js")).map((f) => path.posix.join(dir, f)));
-  assert.deepEqual(files.sort(), Object.keys(SIZES).sort(), "a budget for each file");
-  for (const name of files) {
-    const bytes = fs.statSync(path.join(dist, name)).size;
-    t.diagnostic(`dist/${name}: ${bytes} bytes (budget ${SIZES[name]})`);
-    assert.ok(bytes <= SIZES[name], `dist/${name}: ${bytes} bytes, over its budget of ${SIZES[name]}`);
-  }
+const DIST = path.resolve(__dirname, "..", "..", "dist");
+test("each of the app's bundles has a size", () => {
+  const files = ["", "core", "ui"].flatMap((dir) => fs.readdirSync(path.join(DIST, dir)).filter((f) => f.endsWith(".js")).map((f) => path.posix.join(dir, f)));
+  assert.deepEqual(files.sort(), Object.keys(SIZES).sort());
+});
+// (each a test of its own: one that's over hides no other)
+for (const [name, most] of Object.entries(SIZES)) test(`dist/${name} stays within its size`, (t) => {
+  const bytes = fs.statSync(path.join(DIST, name)).size;
+  t.diagnostic(`dist/${name}: ${bytes} bytes (budget ${most})`);
+  assert.ok(bytes <= most, `dist/${name}: ${bytes} bytes, over its budget of ${most}`);
 });
 
 test("this file drives the real Electron", () => {
