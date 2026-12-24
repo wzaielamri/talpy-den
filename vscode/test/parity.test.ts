@@ -565,6 +565,8 @@ async function inTheSideBar(w: Window): Promise<void> {
   assert.ok(await until(() => side.view.description === "Bench short chat", 20000), "the chat in Talpy Chat's view");
   side.page({ type: "ready" });
   assert.ok(await until(() => hasType(side.sent, "conversation"), 30000), "its conversation");
+  // (its review comes on its own time: a leg that ended before it had one message fewer than the other)
+  assert.ok(await until(() => hasType(side.sent, "review"), 30000), "its review");
   await rec.quiet();
   rec.record("the short chat in the side bar");
 
@@ -580,6 +582,7 @@ async function inTheSideBar(w: Window): Promise<void> {
   assert.ok(await until(() => side.view.description === "Bench turn chat" && side.view.visible, 20000), "the turn chat in the view, shown");
   side.page({ type: "ready" });
   assert.ok(await until(() => hasType(side.sent.slice(from), "conversation"), 30000), "its conversation");
+  assert.ok(await until(() => hasType(side.sent.slice(from), "review"), 30000), "its review");
   assert.equal(rec.panes().length, 0, "never a tab");
   await rec.quiet();
   rec.record("the turn chat in the side bar, opened while it was closed");
