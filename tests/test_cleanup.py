@@ -988,8 +988,14 @@ class LongestTests(Home):
         self.assertTrue(td.note_kept(self.cache, remote.cleanup_note("docker:box")))
         self.talpy(30)
         self.assertEqual(self.daily(dry=True), (1, None))
-        # nor does its id alone make a note its own: a computer set up with a copy of its home folder has it too
+        # nor does its id alone make a note its own: a computer set up with a copy of its home folder has it too. Nor its
+        # machine alone: another user's
         self.talpy(cleanup.FOREVER)
+        own = td.state_dir(self.cache) / td.COMPUTER_ID
+        had, _text = own.read_text(), own.write_text("e" * 32)
+        theirs = json.loads(remote.cleanup_note("docker:box"))
+        own.write_text(had)
+        self.assertNotIn(td.computer_word(self.cache), ("", theirs["computer"]))
         with mock.patch.object(td, "machine_id", return_value="another"):
             self.assertTrue(td.note_kept(self.cache, remote.cleanup_note("docker:box")))
         self.talpy(30)
