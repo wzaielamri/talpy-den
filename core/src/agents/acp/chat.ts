@@ -115,6 +115,7 @@ export interface AcpChatState {
   historyTill: number; // its entries till then (ms) are its history, replayed as it opened: when they were isn't known (0: none)
   chars: number; // of its entries (but the note on earlier ones) and their steps together: CHAT_CHARS at most
   edits: number; // counts each time what its finished steps changed may be another: a step with a change that ended, or was dropped (status.ts changesOf)
+  finished: number; // counts each word of a step that has gone through, its end's too: what it left may be another (made.ts)
   plan: { content: string; status: string }[];
   commands: { name: string; description: string; hint?: string }[];
   mode: string | null;
@@ -187,6 +188,7 @@ export function newChatState(sessionId: string, cwd: string, now: number): AcpCh
     historyTill: 0,
     chars: 0,
     edits: 0,
+    finished: 0,
     plan: [],
     commands: [],
     mode: null,
@@ -750,7 +752,10 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
       else delete t.moreDiffs;
     }
   }
-  if (t.diffs.length && (t.status !== before || t.diffs !== had) && (t.status === "completed" || before === "completed")) s.edits++;
+  if (t.status === "completed" || before === "completed") {
+    s.finished++;
+    if (t.diffs.length && (t.status !== before || t.diffs !== had)) s.edits++;
+  }
   printed(s, t, u);
   const was = t.chars;
   t.chars = stepChars(t);

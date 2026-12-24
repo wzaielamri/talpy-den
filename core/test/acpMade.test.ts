@@ -117,6 +117,56 @@ test("a turn is asked about again only when it has something new, whole; the oth
   f.dispose();
 });
 
+test("what streams in is no reason to go through a long chat again: only a reply that ended, or a step that went through, is", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+  const { f, asked } = finder();
+  const s = chat();
+  const shoot = (id: string, status: "in_progress" | "completed", text: string) =>
+    applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: id, title: "shoot", kind: "execute", status, content: [{ type: "content", content: { type: "text", text } }] }, T0 + 1);
+  for (let i = 0; i < 300; i++) {
+    turnStarted(s, "more", T0 + 1);
+    shoot(`t${i}`, "completed", `wrote ${i}.png`);
+  }
+  // (how many of its steps a look reads)
+  let read = 0;
+  const get = s.tools.get.bind(s.tools);
+  const look = async () => {
+    read = 0;
+    s.tools.get = (id) => (read++, get(id));
+    f.look(s, T0);
+    s.tools.get = get;
+    await settle();
+    t.mock.timers.tick(PACE_MS);
+    return read;
+  };
+  assert.deepEqual([await look() >= 300, asked.length], [true, 1]);
+  await look();
+  const pieces: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    applyUpdate(s, said("in new.png ", "m1"), T0 + 2);
+    pieces.push(await look());
+  }
+  shoot("now", "in_progress", "");
+  await look();
+  for (let i = 0; i < 5; i++) {
+    shoot("now", "in_progress", "a line\n".repeat(i));
+    pieces.push(await look());
+  }
+  assert.deepEqual([pieces.slice(1).filter(Boolean), asked.length], [[], 2], "a reply's pieces, asked about as the step came, and an output's");
+  // a step of an old turn has more to say: its turn is asked about again, alone
+  shoot("t7", "completed", "wrote 7.png and 7b.png");
+  await look();
+  assert.deepEqual(asked[2].items.map((i) => i.key ?? i.kind), ["you", "tool/t7"]);
+  // the last reply's words after the turn's end
+  applyUpdate(s, said("In last.png", "m2"), T0 + 3);
+  turnEnded(s, "end_turn", null, T0 + 4);
+  await look();
+  applyUpdate(s, said(" and end.png", "m2"), T0 + 5);
+  await look();
+  assert.deepEqual(asked.slice(3).map((a) => a.items.at(-1)!.text), ["In last.png", "In last.png and end.png"]);
+  f.dispose();
+});
+
 test("between two that could name a file, how many steps there were is said; none before the first, after the last, or across your message", async () => {
   const { f, asked } = finder();
   const s = chat();

@@ -4,6 +4,7 @@
 // - A reply once it has ended (never as it streams) and a step that went through, each by a quick look at its words
 //   first (NAMES, NAMES_DOC: what made.py's own first look finds, or more), so a chat that names no such file starts no process.
 //   Between two that could name one, only how many steps there were: a reply after a step has its own line.
+//   The chat is gone through again only once there's such a one more, never for each piece of a reply or an output (whatOf).
 // - A turn at a time (made.py shows a file once a turn), again when it has something new: one ask at a time, the next
 //   after PACE_MS at least and four times as long as the last one took. Nobody looking: none (read.ts asks look only then).
 //   Shown again after AGAIN_MS: every turn's files looked at anew (one may be gone).
@@ -54,6 +55,7 @@ export class AcpMade {
   private state: AcpChatState | null = null; // (the state they're of: one replayed anew is another)
   private readonly looked = new Map<string, { mark: string; keys: string[] }>(); // (each turn as last asked about, by its first entry)
   private quick = new WeakMap<AcpEntry | AcpToolCall, { mark: string; said: Naming | null }>();
+  private found: { of: string; turns: Turn[] } | null = null; // (its turns, and what the chat had as they were found: whatOf)
   private asking = false;
   private notBefore = 0;
   private askedAt = 0;
@@ -70,9 +72,15 @@ export class AcpMade {
       this.state = s;
       this.lines.clear();
       this.looked.clear();
+      this.found = null;
     }
     if (this.asking || s.state === "starting") return;
-    const { turns, more } = this.turnsOf(s, began);
+    const of = whatOf(s, began);
+    let turns = this.found?.of === of ? this.found.turns : null, more = false;
+    if (!turns) {
+      ({ turns, more } = this.turnsOf(s, began));
+      this.found = more ? null : { of, turns };
+    }
     const due = turns.filter((t) => this.looked.get(t.first)?.mark !== t.mark);
     if (!due.length) return;
     const wait = this.notBefore - Date.now();
@@ -159,7 +167,7 @@ export class AcpMade {
       const e = s.entries[i];
       let named = false;
       const replayed = e.at <= s.historyTill;
-      const ended = e.kind !== "reply" || e !== last || s.apart || s.state !== "working";
+      const ended = e !== last || endedReply(s);
       const of = e.kind === "tool" ? s.tools.get(e.id) : e.kind === "reply" && ended ? e : undefined;
       if (of && left > 0) {
         const mark = "text" in of ? `${of.text.length}|${of.files?.length ?? 0}` : `${of.status}|${of.chars}|${of.files?.length ?? 0}`;
@@ -187,6 +195,17 @@ export class AcpMade {
     return { turns, more };
   }
 }
+
+// What of a chat could name a file, by what changes with it: its entries, the last one's words once it has ended, its
+// steps that went through, and what of it is its history
+function whatOf(s: AcpChatState, began: number | null): string {
+  const last = s.entries.at(-1);
+  const said = last?.kind === "reply" && endedReply(s) ? `${last.text.length}|${last.files?.length ?? 0}` : "";
+  return `${s.entries.length} ${last?.id} ${said} ${s.finished} ${s.historyTill} ${began}`;
+}
+
+// The last entry, a reply, has ended: nothing is added to it
+const endedReply = (s: AcpChatState) => s.apart || s.state !== "working";
 
 function replySaid(key: string, r: { text: string; files?: string[] }): Naming | null {
   const names = NAMES.test(r.text) || NAMES_DOC.test(r.text) || NAMES_DOC_SPAN.test(r.text);
