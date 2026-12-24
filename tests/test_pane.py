@@ -3969,6 +3969,7 @@ class ReviewTests(PaneFixture):
         with open(self.transcript, "a") as f:
             f.write(lines(tool_use(n, "Edit", {"file_path": str(path), "old_string": was, "new_string": now}, at, n), done))
 
+    @unittest.skipUnless(HAVE_GIT, "needs git")
     def test_undo_all_and_commit_touch_only_what_review_shows(self):
         a, new, other = (self.folder / n for n in ("a.py", "new.py", "other.py"))
         with mock.patch.object(pane, "REVIEW_FILES", 1):
