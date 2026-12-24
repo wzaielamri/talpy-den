@@ -462,6 +462,22 @@ class InUseTests(Home):
             self.assertIn(str(path), r["errors"][0])
         self.assertEqual(self.run_here()["chats"], 1)
 
+    def test_one_left_empty_by_a_process_thats_gone_counts_for_a_month(self):
+        for rel, pid in (("sessions/%d.json", ENDED), ("sessions/%d.json", os.getpid()), ("jobs/j2/state.json", 0), ("daemon/roster.json", 0)):
+            for days, text in ((29, ""), (31, ""), (31, "\0" * 40), (31, "{")):
+                (self.work / "projects/-w").mkdir(exist_ok=True)
+                old, path = self.chat(A, 40), self.work / (rel % pid if pid else rel)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+                aged(path, days, self.now)
+                goes, r = days == 31 and text != "{" and pid != os.getpid(), self.run_here()
+                self.assertEqual((r["ok"], old.exists()), (goes, not goes), (rel, days, text))
+                if not goes:
+                    self.assertEqual("(%s can't be read). No more chats are deleted until it can%s" % (
+                        path, "" if text == "{" else ". The file is empty: if Claude Code isn't running, you can delete it"), r["errors"][0].partition("told ")[2])
+                path.unlink()
+                old.exists() and old.unlink()
+
     def test_what_is_beside_a_chat_stays_wherever_the_chat_is(self):
         self.chat(A, 1)
         (self.work / "projects/-w").rename(self.work / "projects/-moved")
@@ -834,11 +850,13 @@ class OpenTests(Home):
         old, note = self.chat(A, 80), td.state_dir(self.cache) / td.OPEN_CHATS / ("%d-ab.json" % ENDED)
         note.parent.mkdir(parents=True)
         note.write_text("")
-        self.talpy()
-        for days, pid, goes in ((20, ENDED, False), (40, os.getpid(), False), (40, ENDED, True)):
+        for limit, days, pid, goes in ((30, 20, ENDED, False), (30, 40, os.getpid(), False), (365, 29, ENDED, False), (365, 40, ENDED, True), (30, 40, ENDED, True)):
+            self.talpy(limit)
             note = note.rename(note.with_name("%d-ab.json" % pid)) or note.with_name("%d-ab.json" % pid)
             aged(note, days, self.now)
-            self.assertEqual((self.run_here()["ok"], old.exists()), (goes, not goes), (days, pid))
+            r = self.run_here()
+            self.assertEqual((r["ok"], old.exists()), (goes, not goes or limit == 365), (days, pid))
+            self.assertTrue(goes or r["errors"][0].endswith("The file is empty: if Talpy Den isn't running, you can delete it"), r)
 
 
 class OneGuardTests(unittest.TestCase):
@@ -1306,6 +1324,7 @@ class OthersTests(Home):
         r = self.run_here()
         self.assertEqual((r["ok"], r["chats"], old.exists()), (False, 0, True))
         self.assertIn("can't be read", r["errors"][0])
+        self.assertFalse(td.note_there(self.cache, "a" * 32), "sent anew")
 
 
 from test_remote import FakeSSH  # noqa: E402  (a stand-in ssh: runs the command here, in a made-up home)

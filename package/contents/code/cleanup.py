@@ -614,7 +614,8 @@ def noted(cache_root, now):
     known, out = {td.computer_word(cache_root)}, []
     for path, note, when in sorted(notes, key=lambda n: -n[2]):
         if note is None:
-            raise OSError(f"What another computer keeps here can't be read ({path}). No more chats are deleted until it can")
+            raise OSError(f"What another computer keeps here can't be read ({path}). No more chats are deleted until it can. "
+                          "If you no longer use that computer, you can delete the file")
         who, renewed = note.get("computer") or path, now - when <= NOTE_HOLDS_DAYS * 86400
         if renewed or who not in known:
             out.append(note if renewed and who not in known else dict(note, days=0))
@@ -672,7 +673,7 @@ def opened_since(opened, cutoff):
 
 def moved_since(cache_root, cutoff):
     """The chats moved to another account since cutoff: not used there yet, and their files as old as they were."""
-    td.read_sure(td.state_dir(cache_root) / td.MOVED_ACCOUNTS_FILE)
+    td.read_sure(td.state_dir(cache_root) / td.MOVED_ACCOUNTS_FILE, whose="Talpy Den")
     return {chat for chat, m in td.load_moved_accounts(cache_root).items() if not m["at"] or m["at"] / 1000 >= cutoff}
 
 
@@ -740,16 +741,18 @@ def running(profiles):
     chats, live = set(td.starting_chats(profiles)), set()  # (one just starting has no session yet)
     for p in profiles:
         for name in names_in(p.path / "sessions"):
-            entry = td.read_sure(p.path / "sessions" / name) if name.endswith(".json") else None
+            gone = not (name[:-5].isdigit() and td.pid_alive(int(name[:-5])))
+            entry = td.read_sure(p.path / "sessions" / name, gone) if name.endswith(".json") else None
             chats.update(chats_of_job(entry or {}))
             live |= {job for job in [(entry or {}).get("jobId")] if isinstance(job, str)}
-        workers = (td.read_sure(p.path / "daemon" / "roster.json") or {}).get("workers")
+        # (a service that runs writes it anew)
+        workers = (td.read_sure(p.path / "daemon" / "roster.json", gone=True) or {}).get("workers")
         live |= {job for job, w in (workers.items() if isinstance(workers, dict) else ())
                  if isinstance(w, dict) and isinstance(w.get("pid"), int) and td.pid_alive(w["pid"])}
     jobs = set()
     for p in profiles:
         for name in names_in(p.path / "jobs"):
-            job = td.read_sure(p.path / "jobs" / name / "state.json")
+            job = td.read_sure(p.path / "jobs" / name / "state.json", gone=name not in live)
             if job is not None and (name in live or not td.job_finished(job) or td.is_recurring(job)):
                 jobs.add(name)
                 chats.update(chats_of_job(job, "forkParentSessionId"))

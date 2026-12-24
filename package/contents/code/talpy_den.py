@@ -13219,9 +13219,20 @@ def cleanup_days(data):
 IN_USE_UNREAD = "Which chats are in use can't be told (%s can't be read). No more chats are deleted until it can"
 
 
-def read_sure(path):
-    """The JSON object of a file another program writes, None when there's none. One that's there but isn't read as one
-    (caught half written: looked at again) is an OSError: what it says isn't known then, for what deletes."""
+LEFT_EMPTY_S = 30 * 86400
+LEFT_EMPTY = ". The file is empty: if %s isn't running, you can delete it"
+
+
+def left_empty(path):
+    """Whether a file has nothing in it, as a power cut leaves one."""
+    data = read_plain(path, 65536)
+    return data is not None and not data.strip(b"\0 \t\r\n")
+
+
+def read_sure(path, gone=False, whose="Claude Code"):
+    """The JSON object of a file another program (whose) writes, None when there's none. One that's there but isn't read as
+    one (caught half written: looked at again) is an OSError: what it says isn't known then, for what deletes. gone: the
+    process that writes it is gone, so one left empty says nothing once it's LEFT_EMPTY_S old."""
     for wait in (0, 0.02, 0.1):
         time.sleep(wait)
         data = read_json(path)
@@ -13229,7 +13240,10 @@ def read_sure(path):
             return data
         if not os.path.lexists(str(path)):
             return None
-    raise OSError(IN_USE_UNREAD % path)
+    empty = left_empty(path)
+    if empty and gone and time.time() - (mtime(path) or time.time()) > LEFT_EMPTY_S:
+        return None
+    raise OSError(IN_USE_UNREAD % path + (LEFT_EMPTY % whose if empty else ""))
 
 
 def kept_on(cache_root, host=""):
@@ -13276,7 +13290,8 @@ CLAUDE_ACP = "acp:claude-acp|"
 def opened_on(cache_root, host="", since=0):
     """{chat id: when it was last open in Talpy Den, ms (now: it's open)} of the chats on host ("": this computer; None: on
     any machine). OSError when any of it is there but can't be read: whether a chat may go isn't known then. since (s): a
-    process's note that wasn't written since says nothing that counts, read or not, once the process is gone."""
+    process's note that wasn't written since says nothing that counts, read or not, once the process is gone, nor does one
+    left empty that's LEFT_EMPTY_S old."""
     state, now, out = state_dir(cache_root), int(time.time() * 1000), {}
 
     def add(key, at):
@@ -13287,7 +13302,8 @@ def opened_on(cache_root, host="", since=0):
                     out[c] = max(int(at), out.get(c, 0))
 
     def refuse(path):
-        raise OSError(f"Which chats are open, or were opened last, can't be read ({path}). No more chats are deleted until it can")
+        raise OSError(f"Which chats are open, or were opened last, can't be read ({path}). No more chats are deleted until it can"
+                      + (LEFT_EMPTY % "Talpy Den" if left_empty(path) else ""))
 
     path = state / OPENED
     data = read_json(path)
@@ -13312,7 +13328,8 @@ def opened_on(cache_root, host="", since=0):
             if not (isinstance(data, dict) and isinstance(data.get("open"), list) and isinstance(data.get("was"), dict)
                     and type(data.get("at")) is int):
                 pid = re.match(r"\d+", path.name)
-                if (mtime(path) or 0) < since and not (pid and may_run({"pid": int(pid.group())})):
+                at, ended = mtime(path) or 0, not (pid and may_run({"pid": int(pid.group())}))
+                if ended and (at < since or at < time.time() - LEFT_EMPTY_S and left_empty(path)):
                     continue
                 refuse(path)
             at = now if may_run({"pid": data.get("pid"), "procStart": data.get("start")}) else data["at"]
@@ -13399,8 +13416,9 @@ def note_kept(cache_root, text):
 
 
 def note_there(cache_root, by):
-    """Whether the note of the computer that goes by this word is kept here."""
-    return bool(KEPT_NOTE_BY.match(by)) and os.path.lexists(str(state_dir(cache_root) / KEPT_NOTES_DIR / (by + ".json")))
+    """Whether the note of the computer that goes by this word is kept here (one left empty is sent anew)."""
+    path = state_dir(cache_root) / KEPT_NOTES_DIR / (by + ".json")
+    return bool(KEPT_NOTE_BY.match(by)) and os.path.lexists(str(path)) and not left_empty(path)
 
 
 def cleanup_waits(now, ran, chosen, found, days):
