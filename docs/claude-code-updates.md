@@ -1640,6 +1640,20 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     misjudge a failed command.
   - Test: TestsAfterEditTests.test_tests_since_the_last_edit, test_what_counts_as_a_test_run,
     AwayTests.test_since_your_last_message (test_pane.py; is_error from fixtures).
+- [ ] **is_error on edits.** An Edit, Write, MultiEdit or NotebookEdit that a No, a rule or a hook refused, that
+  was interrupted or that failed has `is_error: true`, in subagents' transcripts too. Only one without it changed
+  its file. A refused one leaves no file-history record (below) either.
+  - Used in: talpy_den.py tool_results, fold_edits, scan_edits (a chat's changed files: its row, the Review tab,
+    Undo, Commit).
+  - Check: say No to an edit in a throwaway chat. The first command should give true, the second nothing.
+
+    ```bash
+    jq -c 'select(.type=="user")|.message.content[]?|select(.type=="tool_result")|{is_error}' "$T" | tail -1
+    grep '"type":"file-history-' "$T" | grep -F "<the file's name>"
+    ```
+  - Breaks: Undo puts git's last commit over what you hadn't committed in a file Claude never changed.
+  - Test: ChangedFilesTests.test_an_edit_counts_once_it_was_carried_out (test_talpy_den.py),
+    ReviewTests.test_undo_and_commit_leave_what_claude_was_refused_or_failed_to_change (test_pane.py).
 - [ ] **Edit results.** Edit and MultiEdit results carry `toolUseResult`
   `{filePath, originalFile, structuredPatch:[{oldStart, oldLines, newStart, newLines, lines}]}`. A Write that
   creates a file gives `{type:'create', content}`. The Review tab takes a file's content before the chat from

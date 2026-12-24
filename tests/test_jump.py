@@ -2468,7 +2468,8 @@ class ChangesTests(Fixture):
             {"type": "file-history-snapshot", "messageId": "p1", "isSnapshotUpdate": False,
              "snapshot": {"messageId": "p1", "trackedFileBackups": {}}},
             self.delta("p1", "src/edited.py", "e@v1"),
-            self.delta("p1", "src/same.py", "s@v1"),
+            {"type": "file-history-delta", "snapshotMessageId": "p1", "trackingPath": "src/same.py",   # (as older Claude Code: no folder)
+             "backup": {"backupFileName": "s@v1", "version": 1}},
             self.delta("p1", "src/new.py", None),
             self.delta("p1", "src/gone.py", "g@v1"),
             {"type": "file-history-snapshot", "messageId": "p2", "isSnapshotUpdate": False,
@@ -2476,7 +2477,10 @@ class ChangesTests(Fixture):
                  "src/edited.py": {"backupFileName": "e@v2", "version": 2, "realParentDir": str(self.proj / "src")}}}},
             {"type": "assistant", "sessionId": "chat1", "message": {"content": [
                 {"type": "tool_use", "id": "t", "name": "Edit", "input": {"file_path": str(self.proj / "notes.md")}},
+                {"type": "tool_use", "id": "e", "name": "Edit", "input": {"file_path": str(self.proj / "src/same.py")}},
                 {"type": "tool_use", "id": "u", "name": "Write", "input": {"file_path": str(self.home / ".claude-work/plans/p.md")}}]}},
+            {"type": "user", "sessionId": "chat1", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": i, "content": "ok"} for i in "teu"]}},
         ]
         write(self.home / ".claude-work/projects/-app/chat1.jsonl", "".join(json.dumps(l) + "\n" for l in lines))
         for name, data in (("e@v1", "v1\n"), ("e@v2", "v2\n"), ("s@v1", "same\n"), ("g@v1", "old\n")):
@@ -2503,6 +2507,9 @@ class ChangesTests(Fixture):
         self.assertEqual((items["src/new.py"]["created"], Path(items["src/new.py"]["original"]).read_text()), (True, ""))
         self.assertTrue(items["src/gone.py"]["deleted"])
         self.assertEqual(Path(items["notes.md"]["original"]).read_text(), "committed\n")  # no backup: git's HEAD
+        import pane
+        before = pane.originals(td.discover_profiles(self.home), self.home / ".claude-work/projects/-app/chat1.jsonl", str(self.proj))
+        self.assertIn((str(self.proj / "src/same.py"), b"same\n", False), before)  # (nor here, of a file named by two paths)
         self.assertEqual(comparison["folder"], str(self.proj))
 
     def test_last_turn(self):

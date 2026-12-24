@@ -2752,7 +2752,7 @@ def chat_comparison(home, extra_dirs, session_id, profile_dir=None, turn=False):
     wanted = {}
     for key, backup in names.items():
         full = td.absolute_path(key, cwd)
-        if td.project_file(full, skip):
+        if td.project_file(full, skip) and (backup is not False or full not in wanted):  # (named two ways: its backup)
             wanted[full] = backup
     told = {}
     if not turn:  # (what the chat's first Edit or Write of a file gave back, as the pane's review takes it)

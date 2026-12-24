@@ -1904,7 +1904,7 @@ class SharedCacheFileTests(unittest.TestCase):
         data = json.loads((self.dir / "chats.json").read_text())
         (entry,) = data["edits"].values()
         entry["size"] = path.stat().st_size
-        td.write_json_atomic(self.dir / "chats.json", {**data, "edits": {td.file_key(path.stat()): entry}})
+        td.write_json_atomic(self.dir / "chats.json", {**data, "edits": {td.EDIT_RECORDS + td.file_key(path.stat()): entry}})
         self.assertEqual(td.ChatCache(self.dir / "chats.json").edits(path)["stats"]["prompts"], 3)
 
     def test_a_failed_write_leaves_nothing_behind(self):
@@ -4115,6 +4115,12 @@ def tool_use(name, inp, i="toolu_1"):
     return {"type": "tool_use", "id": i, "name": name, "input": inp}
 
 
+def tool_result(i="toolu_1", error=False, beside=None):
+    """What came of a tool call, as Claude Code writes it: beside the message, for an edit, the whole file (toolUseResult)."""
+    e = chat_line("user", [dict({"tool_use_id": i, "type": "tool_result", "content": "ok"}, **({"is_error": True} if error else {}))])
+    return dict(e, toolUseResult=beside or {"filePath": "/w/a", "originalFile": '"tool_use_id": "other"'})
+
+
 class PeekTests(Fixture):
     """What a chat is doing and what it said last, from the end of its transcript."""
 
@@ -4281,12 +4287,46 @@ class ChangedFilesTests(Fixture):
             self.delta("p1", "src/parser.py", "aaa@v1"),
             self.delta("p1", "src/new.py", None),
             chat_line("assistant", [tool_use("Edit", {"file_path": self.proj + "/README.md"}),
-                                    tool_use("Write", {"file_path": plans})], "m1"),
+                                    tool_use("Write", {"file_path": plans}, "toolu_2")], "m1"),
+            tool_result(), tool_result("toolu_2"),
             chat_line("assistant", [tool_use("Read", {"file_path": self.proj + "/only-read.py"})], "m2"),
         )
         sub = self.home / ".claude-work/projects/-w-proj/busy/subagents/agent-a1.jsonl"
-        write(sub, json.dumps(chat_line("assistant", [tool_use("MultiEdit", {"file_path": self.proj + "/docs/guide.md"})], "s1")) + "\n")
+        write(sub, "".join(json.dumps(e) + "\n" for e in (
+            chat_line("assistant", [tool_use("MultiEdit", {"file_path": self.proj + "/docs/guide.md"}),
+                                    tool_use("Edit", {"file_path": self.proj + "/docs/refused.md"}, "toolu_2")], "s1"),
+            tool_result(), tool_result("toolu_2", error=True))))
         self.assertEqual(self.changes(), {"count": 4, "files": ["README.md", "docs/guide.md", "src/new.py", "src/parser.py"]})
+
+    def test_an_edit_counts_once_it_was_carried_out(self):
+        # (one you, a rule or a hook refused, or that failed, changed nothing: its file isn't Claude's to undo or commit)
+        edit = lambda f, i: chat_line("assistant", [tool_use("Edit", {"file_path": f"{self.proj}/{f}"}, i)], "m" + i)
+        self.add(chat_line("user", "go"), edit("refused.py", "e1"), tool_result("e1", True, "User rejected tool use"),
+                 edit("later.py", "e2"), tool_result("e2", True, "Error: String to replace not found in file."))
+        self.assertIsNone(self.changes())
+        self.add(edit("later.py", "e3"), edit("waits.py", "e4"), tool_result("e3"))   # (its file changed after a try that failed)
+        self.assertEqual(self.changes()["files"], ["later.py"])
+        self.add(tool_result("e4", True))   # (what comes of it, in the next piece read)
+        self.assertEqual(self.changes()["files"], ["later.py"])
+        self.add(edit("next.py", "e5"))
+        self.assertEqual(self.changes()["files"], ["later.py"])
+        self.add(tool_result("e5"))
+        self.assertEqual(self.changes()["files"], ["later.py", "next.py"])
+        self.assertEqual(set(td.chat_edits(self.path)["files"]), {self.proj + "/later.py", self.proj + "/next.py"})
+        for i in range(td.EDITS_WAITING + 5):   # (calls that nothing came of: the newest are kept)
+            self.add(edit(f"{i}.py", f"w{i}"))
+        waits = td.chat_edits(self.path)["waits"]
+        self.assertEqual((len(waits), list(waits)[-1]), (td.EDITS_WAITING, f"w{td.EDITS_WAITING + 4}"))
+
+    def test_what_an_older_copy_kept_doesnt_count_its_refused_edits(self):
+        # (it noted a file as soon as its edit was asked for, and may still run beside this one)
+        self.add(chat_line("user", "go"), chat_line("assistant", [tool_use("Edit", {"file_path": self.proj + "/a.py"})], "m1"))
+        st = self.path.stat()
+        old = {k: v for k, v in td.new_edits().items() if k != "waits"}
+        write(self.cache / "chats.json", {"version": td.CHAT_CACHE_VERSION, "peeks": {}, "edits": {td.file_key(st): {
+            "size": st.st_size, "rec": dict(old, statsAt=st.st_size, files={self.proj + "/a.py": [False, 0]})}}})
+        self.add(tool_result(error=True))
+        self.assertIsNone(self.changes())
 
     def test_appended_records_are_read_once(self):
         self.add(self.snapshot("p1", {}), self.delta("p1", "a.py", "a@v1"))
@@ -4666,7 +4706,8 @@ class OlderCopiesTests(Fixture):
         path = self.home / ".claude-work/projects/-w/busy.jsonl"
         write(path, json.dumps(chat_line("user", "go")) + "\n")
         old = {"version": td.CHAT_CACHE_VERSION, "peeks": {}, "edits": {
-            td.file_key(path.stat()): {"size": path.stat().st_size, "rec": {"files": {}, "snap": None, "snapFiles": {}, "turn": {}, "sessions": []}}}}
+            td.EDIT_RECORDS + td.file_key(path.stat()): {
+                "size": path.stat().st_size, "rec": {"files": {}, "snap": None, "snapFiles": {}, "turn": {}, "sessions": []}}}}
         write(self.cache / "chats.json", old)
         work = self.group(self.collect(with_tokens=False), "work")
         self.assertEqual(next(s for s in work["sessions"] if s["sessionId"] == "busy")["stats"]["prompts"], 1)

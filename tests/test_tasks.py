@@ -4166,8 +4166,10 @@ class OverlapTests(Fixture):
         write(w / "sessions/51.json", session("two", cwd="/srv/app"))
         edit = lambda f: {"type": "assistant", "timestamp": iso(self.now - 30), "message": {"id": "m" + f, "role": "assistant",
                           "content": [{"type": "tool_use", "id": "t" + f, "name": "Edit", "input": {"file_path": f}}]}}
-        write(w / "projects/-srv-app/one.jsonl", lines(prompt("go", self.now - 60), edit("/srv/app/x.py")))
-        write(w / "projects/-srv-app/two.jsonl", lines(prompt("go", self.now - 60), edit("/srv/app/x.py")))
+        done = {"type": "user", "timestamp": iso(self.now - 29), "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t/srv/app/x.py", "content": "ok"}]}}
+        write(w / "projects/-srv-app/one.jsonl", lines(prompt("go", self.now - 60), edit("/srv/app/x.py"), done))
+        write(w / "projects/-srv-app/two.jsonl", lines(prompt("go", self.now - 60), edit("/srv/app/x.py"), done))
         rows = {s["sessionId"]: s for s in self.group(self.collect(with_tokens=False), "work")["sessions"]}
         self.assertEqual([(o["name"], o["files"]) for o in rows["one"]["overlaps"]], [(rows["two"]["name"], ["x.py"])])
         # (what each changed: only when asked for, --changed-files)

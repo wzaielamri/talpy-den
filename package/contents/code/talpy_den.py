@@ -398,6 +398,14 @@ def run_folder(name):
     return ".claude" if name.startswith(".claude") else name if name in RUN_FOLDERS else ""
 
 
+CLAUDE_WORKTREE = re.compile(r"/\.claude[^/]*/worktrees/[^/.][^/]*(?=/)")
+
+
+def in_run_folder(path):
+    """Is path in one of those folders (run_folder)? A project's file in a worktree of Claude's isn't."""
+    return any(run_folder(n) for n in CLAUDE_WORKTREE.sub("", path).split("/"))
+
+
 class NotFollowed(OSError):
     """A link that isn't followed (real_way): strerror names it and where it leads; there: ": ", and the place path leads
     to by it, where that's another ("")."""
@@ -3478,7 +3486,10 @@ TOO_OLD = re.compile(r"\bClaude Code (?:\S+ does not support this model; version
 PLAN_SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")  # a plan's file name (<slug>.md)
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 EDIT_LINE = re.compile(rb'"name":\s*"(?:Edit|Write|MultiEdit|NotebookEdit)"')
+RESULT_ID = re.compile(rb'"tool_use_id":\s*"([^"\\]{1,200})"')
 SESSION_ID_FIELD = re.compile(rb'"sessionId":\s*"([0-9A-Za-z_-]{1,80})"')
+EDITS_WAITING = 200  # edit calls without a result yet that are kept, the newest
+EDIT_RECORDS = "done:"  # before the key of a transcript's kept edits (file_key): older copies count a refused edit too
 CHANGES_LISTED = 12  # file names a row carries (its tooltip lists them)
 CHAT_CACHE_VERSION = 1  # its records got "stats" without a new version (older copies keep them); one without is read again
 USER_LINE = re.compile(rb'"type":\s*"user"')
@@ -3821,7 +3832,9 @@ def new_edits():
     """What a chat changed so far (fold_edits):
     files: {path: [backup name, version]} with each file's first backup; the
         name is None for a file the chat created, False when no backup is on
-        record (an edit tool call is all there is);
+        record (an edit tool call that was carried out is all there is);
+    waits: {id: path} of its edit tool calls without a result yet
+        (EDITS_WAITING at most): one that's refused or fails changes nothing;
     snap: id of your newest prompt's snapshot; snapFiles: {path: backup name}
         as of that prompt; turn: {path: backup name} of files first backed up
         since then;
@@ -3829,7 +3842,7 @@ def new_edits():
     stats: what the chat did (fold_stats);
     mode: its permission mode, the newest one named (fold_mode);
     ultra: whether ultracode is on, as the newest note of it says (fold_ultra; None: none)."""
-    return {"files": {}, "snap": None, "snapFiles": {}, "turn": {}, "sessions": [], "stats": new_stats(), "mode": None,
+    return {"files": {}, "waits": {}, "snap": None, "snapFiles": {}, "turn": {}, "sessions": [], "stats": new_stats(), "mode": None,
             "ultra": None}
 
 
@@ -3964,8 +3977,37 @@ def fold_edits(rec, e):
         for c in blocks_of(e)[1]:
             if c.get("type") == "tool_use" and c.get("name") in EDIT_TOOLS and isinstance(c.get("input"), dict):
                 path = c["input"].get("file_path") or c["input"].get("notebook_path")
-                if isinstance(path, str) and path.startswith("/"):
-                    rec["files"].setdefault(os.path.normpath(path), [False, 0])
+                if isinstance(path, str) and path.startswith("/") and isinstance(c.get("id"), str):
+                    rec["waits"][c["id"]] = os.path.normpath(path)
+                    if len(rec["waits"]) > EDITS_WAITING:
+                        del rec["waits"][next(iter(rec["waits"]))]
+    elif kind == "user":
+        for tid, done in tool_results(e):
+            path = rec["waits"].pop(tid, None)
+            if path is not None and done:
+                rec["files"].setdefault(path, [False, 0])
+
+
+def tool_results(e):
+    """[(a tool call's id, whether it was carried out)] of the results in a user entry: not when you, a rule or a hook
+    refused it, it was interrupted or it failed (is_error)."""
+    return [(c["tool_use_id"], not c.get("is_error")) for c in blocks_of(e)[1]
+            if c.get("type") == "tool_result" and isinstance(c.get("tool_use_id"), str)]
+
+
+def result_entry(line):
+    """A transcript's line of tool results as an entry of its message alone: what's beside it (toolUseResult, for an
+    edit the whole file) isn't read. ValueError when it can't be."""
+    at, end = line.find(b'"message":'), line.find(b'"toolUseResult":')
+    if 0 <= at < end:
+        try:
+            e = {"type": "user", "message": json.JSONDecoder().raw_decode(line[at + 10:end].decode("utf-8").lstrip())[0]}
+            if tool_results(e):
+                return e
+        except ValueError:   # (another order, or half an emoji)
+            pass
+    e = json.loads(line)
+    return e if isinstance(e, dict) else {}
 
 
 def fold_mode(rec, e):
@@ -4055,6 +4097,12 @@ def scan_edits(path, rec, start=0, sessions=None):
                 talk = ASSISTANT_LINE.search(line) or (USER_LINE.search(line) and b'"tool_result"' not in line)
                 mode = b'"permissionMode"' in line
                 ultra = ULTRA_LINE.search(line)
+                if rec["waits"] and b'"tool_result"' in line and any(m.group(1).decode("utf-8", "replace") in rec["waits"]
+                                                                     for m in RESULT_ID.finditer(line)):
+                    try:
+                        fold_edits(rec, result_entry(line))
+                    except (ValueError, RecursionError):
+                        pass
                 if not talk and not rec["stats"].get("started", True) and USER_LINE.search(line):
                     rec["stats"]["started"] = True  # a fork's first entry: tool results, then its directive
                 if edits or talk or mode or ultra:
@@ -4278,10 +4326,10 @@ class ChatCache:
             st = path.stat()
         except OSError:
             return new_edits()
-        key = file_key(st)
+        key = EDIT_RECORDS + file_key(st)
         old = self._old("edits", key)
         if isinstance(old, dict) and isinstance(old.get("size"), int) and old["size"] <= st.st_size \
-                and isinstance(old.get("rec"), dict) and isinstance(old["rec"].get("stats"), dict):
+                and isinstance(old.get("rec"), dict) and all(isinstance(old["rec"].get(k), dict) for k in ("stats", "waits")):
             size, rec = old["size"], old["rec"]
             # An older copy of this script (1.8 and before) reads on without
             # counting what "stats" counts, but keeps the key: count from
@@ -10454,8 +10502,12 @@ def git_top(folder):
 
 
 def git_committed(top, path, missing=b""):
-    """A file's content as of the last commit of the repository at top: missing for one that isn't there."""
-    rel = os.path.relpath(os.path.realpath(path), os.path.realpath(top))
+    """A file's content as of the last commit of the repository at top: missing for one that isn't there. None, not
+    known, in a folder that holds what git, an agent or an editor runs: an agent can commit anything as that."""
+    real = os.path.realpath(path)
+    if in_run_folder(path) or in_run_folder(real):
+        return None
+    rel = os.path.relpath(real, os.path.realpath(top))
     code, out, _ = git(top, "cat-file", "blob", f"HEAD:{rel}", timeout=10)
     return None if code is None else out if code == 0 else missing
 

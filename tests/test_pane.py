@@ -4060,6 +4060,41 @@ class ReviewTests(PaneFixture):
         ok, said = pane.undo(self.home, [], SID, None, {str(self.home / ".bashrc")})
         self.assertEqual((ok, (self.home / "bashrc").read_text()), (False, "yours, then the chat's\n"), said)
 
+    @unittest.skipUnless(HAVE_GIT, "needs git")
+    def test_undo_and_commit_leave_what_claude_was_refused_or_failed_to_change(self):
+        # (git's last commit was taken for how it was before the chat: Undo All put it over what you hadn't committed)
+        other, late = self.folder / "other.py", self.folder / "late.py"
+        write(late, "yours, not committed\n")
+        with open(self.transcript, "a") as f:
+            f.write(lines(*(e for i, (path, error) in enumerate(((other, True), (late, True), (other, True)))
+                            for e in (tool_use(f"r{i}", "Edit", {"file_path": str(path), "old_string": "a", "new_string": "b"}, self.now - 50 + i),
+                                      tool_result(f"r{i}", self.now - 50 + i, error)))))
+        self.assertEqual([f["label"] for f in self.cli("--review", SID)["files"]], ["a.py", "new.py"])
+        self.assertTrue(self.cli("--commit", SID, "--message", "Set x to 3")["ok"])
+        self.assertEqual(self.git("show", "--name-only", "--format=", "HEAD").split(), ["a.py", "new.py"])
+        self.assertEqual(self.cli("--undo", SID)["message"], "Put back 2 files as before the chat")
+        self.assertEqual((other.read_text(), late.read_text()), ("mine, not the chat's\n", "yours, not committed\n"))
+
+    @unittest.skipUnless(HAVE_GIT, "needs git")
+    def test_undo_never_takes_what_agents_and_git_run_from_the_last_commit(self):
+        # (an agent can commit what it likes as .claude/settings.local.json: Undo would have written its hooks)
+        settings, worktree = self.folder / ".claude/settings.local.json", self.folder / ".claude/worktrees/wt/a.py"
+        write(settings, '{"hooks": "planted"}\n')
+        write(worktree, "x = 1\n")
+        self.git("add", "-f", ".")
+        self.git("commit", "-qm", "tidy")
+        write(settings, "{}\n")
+        write(worktree, "x = 3\n")
+        with open(self.transcript, "a") as f:
+            f.write(lines(*(e for i, path in enumerate((settings, worktree)) for e in (
+                tool_use(f"s{i}", "Edit", {"file_path": str(path), "old_string": "a", "new_string": "b"}, self.now - 50), tool_result(f"s{i}", self.now - 49)))))
+        unknown = {f["label"]: f["unknown"] for f in self.cli("--review", SID)["files"]}
+        self.assertEqual(unknown, {".claude/settings.local.json": True, ".claude/worktrees/wt/a.py": False, "a.py": False, "new.py": False})
+        self.assertEqual(self.cli("--undo", SID)["message"], "Put back 3 files as before the chat (1 with no earlier version kept)")
+        self.assertEqual((settings.read_text(), worktree.read_text()), ("{}\n", "x = 1\n"))
+        self.assertIsNone(pane.git_original(str(self.folder / ".git/config"), missing=b""))
+        self.assertIsNone(jump.git_original(str(settings)))
+
     def test_undo_writes_nothing_through_a_link_put_there_as_it_does(self):
         # (after its look, before its write: the folder it's in, swapped for a link)
         docs = self.home / "docs"
@@ -4257,7 +4292,8 @@ class TestsAfterEditTests(PaneFixture):
     def test_an_older_copy_of_talpy_den_keeps_its_own(self):
         # (a widget not updated yet, next to the app: sharing one file, each would read every transcript again at each check)
         self.chat(prompt("go", self.now - 9, cwd=str(self.folder)),
-                  tool_use("e1", "Edit", {"file_path": str(self.folder / "a.py"), "old_string": "a", "new_string": "b"}, self.now - 8))
+                  tool_use("e1", "Edit", {"file_path": str(self.folder / "a.py"), "old_string": "a", "new_string": "b"}, self.now - 8),
+                  tool_result("e1", self.now - 7))
         write(self.cache / "tests.json", {"version": 1, "files": {}})
         self.collect()
         self.assertEqual(json.loads((self.cache / "tests.json").read_text()), {"version": 1, "files": {}})

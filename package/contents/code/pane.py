@@ -2735,7 +2735,7 @@ def originals(profiles, path, cwd, roots=None):
     unbacked = {td.absolute_path(key, cwd) for key, first in rec["files"].items() if first[0] is False}
     told = tool_originals([path, *td.subagent_transcripts(path)], unbacked) if unbacked else {}
     out = {}
-    for key, first in rec["files"].items():
+    for key, first in sorted(rec["files"].items(), key=lambda f: f[1][0] is False):  # (named two ways: its backup)
         full = td.absolute_path(key, cwd)
         if not td.project_file(full, skip) or full in out:
             continue
