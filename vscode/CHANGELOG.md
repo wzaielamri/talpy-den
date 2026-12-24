@@ -276,6 +276,9 @@
 - Long lines in a reply no longer hold Talpy Chat up: a line of tens of thousands of characters (a heading or a
   table's rule padded with spaces, a run of `[`) took up to half a second each time the chat was drawn. A line over
   20,000 characters now shows as plain text.
+- Thousands of spaces, backticks or the like in a row no longer hold Talpy Den up: in a reply, a command, a plan or
+  Claude's recap, they kept the status check, Talpy Chat, the Recap or the window's extensions busy for seconds or
+  longer.
 - Hidden characters in code are shown: a right-to-left override, an isolate or a zero-width space is drawn as its
   escape, such as `\u202e`, in a command Claude asks to run and what it asks with, a diff, a file's lines and a file it
   asks to change, a reply's code, a step's arguments and a tool's output, so a line can't read differently from what it
@@ -382,10 +385,15 @@
 - A file you unfold, open or save in Talpy Chat is the one its line names, also when a link or another file takes its
   name at that moment, and a file you unfolded stays unfolded, and it alone, as the agent hands you more.
 - A chat that names a file on a network drive that doesn't answer opens all the same, without that file's line.
-- Why something didn't work in a chat of an SSH host or a container says which machine gave the reason.
+- What an SSH host or a container says of an action has its name in front, also why it didn't work: *lab: Moved to the
+  Trash*.
+- Undo in Review leaves a file alone where a link has taken its place, or its folder's, since the chat changed it, and
+  says so. Links of your own from before, such as dotfiles kept elsewhere, work as they did.
+- **Move to Project…** asks with the plan's name and lists your projects: it said *undefined* and had none to pick from.
 - Talpy Den's views take messages from Talpy Den alone, no longer from other extensions' pages.
-- An SSH host or container that answers in a wrong shape has the error on its own row. It emptied the whole view, and
-  kept chats elsewhere from going on. The last answer kept of a host goes once it's off your list.
+- An SSH host or container that answers in a wrong shape, or with far too much, has the error on its own row. It emptied
+  the whole view, the Recap or Projects, and kept chats elsewhere from going on. What Talpy Den can't read of an answer
+  is left out and said with the host's name. The last answer kept of a host goes once it's off your list.
 - A double click on *Allow Once* doesn't allow the chat's next prompt too.
 - The question whether you trust a folder shows its name in quotes, with line breaks and hidden characters written
   out, so a name can't add words of its own.

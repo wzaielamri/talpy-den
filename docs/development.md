@@ -158,7 +158,7 @@ tools/                    render_popup.sh (offscreen screenshots), talpy_icons.m
 
 `npm test` builds the tests and runs `node --test "out/test/**/*.test.js"`: the extension's tests are in `vscode/test`; the core's, in `core/test`, run with `npm test` in `core/`; the app's, in `app/test`, with `npm test` in `app/` (each builds to its own `out/test`). The quoted glob is expanded by Node's test runner, which needs Node 21 or newer (CI uses 22).
 
-The tests build Claude Code's files (sessions, background jobs, transcripts, shared-chat links, a switched `~/.claude` link) in temporary folders. `tests/test_remote.py` drives the SSH code through a stand-in `ssh` that runs the command locally.
+The tests build Claude Code's files (sessions, background jobs, transcripts, shared-chat links, a switched `~/.claude` link) in temporary folders. `tests/test_remote.py` drives the SSH code through a stand-in `ssh` that runs the command locally. `tests/whole_answers.py` holds each answer the tests get against the lists in `answers.py`: a field that's missing there would never arrive from a host, so the test that has it fails.
 
 **Tests and checks stay off your desktop.** Nothing a test or a check runs may reach your session: your session bus, your display, your home, your desktop's openers (a link a page opened would open in your browser) or KDE's crash reporter. Run each one through `iso`, from the repository's root:
 
