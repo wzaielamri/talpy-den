@@ -3988,6 +3988,13 @@ def tool_results(e):
             if c.get("type") == "tool_result" and isinstance(c.get("tool_use_id"), str)]
 
 
+def has_result(line, *waits):
+    """Does a transcript's line have the result of one of the calls in waits ({its id: …} each, or None)? (Its ids are
+    looked up, not each call looked for: one whose result never came would be, in every line after it.)"""
+    return b'"tool_result"' in line \
+        and any(i in w for i in (m.group(1).decode("utf-8", "replace") for m in RESULT_ID.finditer(line)) for w in waits if w)
+
+
 def result_entry(line):
     """A transcript's line of tool results as an entry, up to what it says beside its message (toolUseResult, for an edit
     the whole file), which isn't read. ValueError when it can't be."""
@@ -4090,8 +4097,7 @@ def scan_edits(path, rec, start=0, sessions=None):
                 talk = ASSISTANT_LINE.search(line) or (USER_LINE.search(line) and b'"tool_result"' not in line)
                 mode = b'"permissionMode"' in line
                 ultra = ULTRA_LINE.search(line)
-                if rec["waits"] and b'"tool_result"' in line and any(m.group(1).decode("utf-8", "replace") in rec["waits"]
-                                                                     for m in RESULT_ID.finditer(line)):
+                if rec["waits"] and has_result(line, rec["waits"]):
                     try:
                         fold_edits(rec, result_entry(line))
                     except (ValueError, RecursionError):
@@ -5228,11 +5234,6 @@ def new_tests():
     return {"editAt": None, "run": None, "pending": {}, "waits": {}}
 
 
-def tests_awaited(rec):
-    """The ids of the calls of a new_tests whose results are wanted, as bytes."""
-    return [i.encode("utf-8", "replace") for i in (*rec["pending"], *rec.get("waits", ()))]
-
-
 # (one left open: to the line's end, so a line of many is still read once)
 QUOTED = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*(?:"|\\?$)""")
 
@@ -5320,7 +5321,7 @@ def scan_tests(path, rec, start=0, agent=False):
     """Fold a transcript's lines from byte offset start into rec (new_tests);
     returns the offset read up to. agent: it's a subagent's own, whose every
     entry is a side chain's (one in the chat's own is a copy of that)."""
-    offset, ids = start, tests_awaited(rec)
+    offset = start
     try:
         with open(path, "rb") as f:
             f.seek(start)
@@ -5329,7 +5330,7 @@ def scan_tests(path, rec, start=0, agent=False):
                     break
                 offset += len(line)
                 call = ASSISTANT_LINE.search(line) and (EDIT_LINE.search(line) or BASH_LINE.search(line))
-                if not call and not (ids and b'"tool_result"' in line and any(i in line for i in ids)):
+                if not call and not ((rec["pending"] or rec.get("waits")) and has_result(line, rec["pending"], rec.get("waits"))):
                     continue
                 try:
                     e = json.loads(line) if call else result_entry(line)
@@ -5337,7 +5338,6 @@ def scan_tests(path, rec, start=0, agent=False):
                     continue
                 if isinstance(e, dict) and (agent or not e.get("isSidechain")):
                     fold_tests(rec, e)
-                    ids = tests_awaited(rec)
     except OSError:
         pass
     return offset

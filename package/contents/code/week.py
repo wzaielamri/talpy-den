@@ -490,7 +490,6 @@ def backfill_limit_resets(path, rec):
 
 
 RECAP_LINE = b'"subtype":"away_summary"'
-RESULT_LINE = b'"tool_result"'
 WORK_TOOL_LINES = tuple(('"name":"%s"' % n).encode() for n in EDIT_TOOLS + ("Bash",))  # (edits, commits, test runs)
 
 
@@ -509,14 +508,12 @@ def backfill_work(path, rec, counted):
     work_from, effort_from = data.get("workTo", 0), data.get("effortTo", 0)
     recaps, tests = data.setdefault("recaps", []), data.setdefault("tests", td.new_tests())
     calls = {}  # (the git commits those lines ran: {tool id: [ms, their messages]})
-    ids = td.tests_awaited(tests)  # (the tool calls whose results are wanted)
     # (each reply this record counted, by its id: the hour it counts in; and those lines' efforts)
     replies = ({m: h for h, agg in data["hours"].items() for m in agg.get("m", ()) if ":" not in m}
                if effort_from < hi else {})
     efforts = {}
 
     def work_line(line):
-        nonlocal ids
         if RECAP_LINE in line:
             if not rec["sub"]:
                 e = loaded(line)
@@ -532,7 +529,7 @@ def backfill_work(path, rec, counted):
                 said = commit_call(c)
                 if said is not None and ts is not None:
                     calls[c["id"]] = [ts, said]
-        elif ids and RESULT_LINE in line and any(i in line for i in ids):
+        elif td.has_result(line, calls, tests["pending"], tests.get("waits")):
             e = loaded(line)
             if not e or e.get("type") != "user":
                 return
@@ -545,7 +542,6 @@ def backfill_work(path, rec, counted):
             return
         if rec["sub"] or not e.get("isSidechain"):
             td.fold_tests(tests, e)
-        ids = [i.encode() for i in calls] + td.tests_awaited(tests)
 
     try:
         with open(path, "rb") as f:
