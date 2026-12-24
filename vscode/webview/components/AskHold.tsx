@@ -15,13 +15,14 @@ import type { PermissionAsk } from "../../../core/src/shared/types";
 const STEP = 16;        // (a key's step, px; Shift: STEP_BIG)
 const STEP_BIG = 64;
 const LEAST_EM = 4.6;   // (a line or two of what it asks, the line that says there's more, and the box's edges)
+const PLAN_EM = 3.4;    // (a plan's: two lines more, and its own edges)
 const LIST_EM = 4.5;    // (the conversation's three lines, as styles.css has them beside a box you sized; its edges, px)
 const LIST_EDGES = 12;
 
 export function AskHold({ ask, height, onKeep, children }: { ask: PermissionAsk; height: number; onKeep: (height: number) => void; children: ComponentChildren }) {
   const hold = useRef<HTMLDivElement>(null);
   const grip = useRef<HTMLDivElement>(null);
-  const least = useRef(0);   // (its title, a line or two and its buttons, or all of it where that's less)
+  const least = useRef(0);   // (its title, a line or two (a plan: a few) and its buttons, or all of it where that's less)
   const drag = useRef<{ pointer: number; y: number; from: number; height: number; frame: number; least: number; most: number } | null>(null);
   const box = () => hold.current?.querySelector<HTMLElement>(":scope > .ask-box") ?? null;
   const tall = () => hold.current?.offsetHeight ?? 0;   // (as laid out: the chat page opens with a slight zoom)
@@ -55,8 +56,10 @@ export function AskHold({ ask, height, onKeep, children }: { ask: PermissionAsk;
     const cut = () => el.toggleAttribute("data-cut", b.scrollHeight - b.scrollTop - b.clientHeight > 3);
     const measure = () => {
       const all = b.scrollHeight + 2, foot = b.querySelector<HTMLElement>(".ask-buttons")?.offsetHeight ?? 0, em = parseFloat(getComputedStyle(b).fontSize);
-      const title = Math.min(b.querySelector<HTMLElement>(".ask-title")?.offsetHeight ?? 0, 3 * em);
-      least.current = Math.min(all, Math.round(title + foot + LEAST_EM * em));
+      // (its title, and the agent's own words for it, which are over what it asks)
+      const head = Array.from(b.querySelectorAll<HTMLElement>(":scope > :is(.ask-title, .ask-said)")).reduce((sum, part) => sum + Math.min(part.offsetHeight, 3 * em), 0);
+      const few = LEAST_EM + (b.querySelector(":scope > .ask-plan") ? PLAN_EM : 0);
+      least.current = Math.min(all, Math.round(head + foot + few * em));
       set("--ask-all", all);
       set("--ask-foot", foot);
       set("--ask-least", least.current);

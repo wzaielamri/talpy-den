@@ -1319,6 +1319,29 @@ describe("the prompt's box", () => {
     assert.deepEqual([short.more, short.cut], [false, false], JSON.stringify(short));
   });
 
+  test("a plan's as short as it gets still shows a few of the plan's lines, over its buttons", skip, async () => {
+    // (its lines in sight over what says there's more)
+    const lines = () => page.evaluate(() => {
+      const r = document.createRange(), more = document.querySelector(".ask-cut")!.getBoundingClientRect(), top = document.querySelector(".ask-box")!.getBoundingClientRect().top;
+      r.selectNodeContents(document.querySelector(".ask-plan")!);
+      return new Set([...r.getClientRects()].filter((l) => l.height && l.top > top && l.top + l.height / 2 < more.bottom - 22).map((l) => Math.round(l.bottom / 8))).size;
+    });
+    for (const [query, width, height] of [["agent=acp:gemini", 420, 640], ["agent=acp:gemini", 760, 900], ["agent=acp:gemini", 520, 480]] as const) {
+      await show(`theme=dark&long=20&ask=plan&${query}`, width, height, ".ask-hold");
+      await awhile(200);
+      const at = await edge();
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.mouse.move(at.x, at.y + 200, { steps: 4 });
+      await page.mouse.move(at.x, at.y + 500, { steps: 4 });
+      await page.mouse.up();
+      await awhile(60);
+      const now = await sizes(), seen = await lines(), what = `${query}, ${width} × ${height}: ${seen} lines, ${JSON.stringify(now)}`;
+      assert.ok(seen >= 2 && now.more, what);
+      assert.ok(now.buttons.length >= 2 && now.buttons.every(Boolean), what);
+    }
+  });
+
   test("its upper edge: a drag makes it shorter or taller, the conversation at its end or where you read; the keys and a double-click too; kept for the next prompt", skip, async () => {
     await show("theme=dark&ask=hook&long=30", 760, 900, ".ask-hold");
     const lines = (n: number) => Array.from({ length: n }, (_, i) => `echo ${i}`).join("\n");

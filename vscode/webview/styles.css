@@ -4868,7 +4868,7 @@ body.vscode-high-contrast-light .pane-side {
 }
 
 /* The prompt's box and its upper edge (AskHold.tsx, which says how tall all of it and its buttons are, and its least: its
-   title, a line or two and its buttons, however many lines they take). A box you didn't size keeps a few lines more in a
+   title, a line or two (of a plan a few) and its buttons, however many lines they take). A box you didn't size keeps a few lines more in a
    view that has them, before the conversation has its whole third */
 .chat-view > .pane > .ask-hold {
   position: relative;
