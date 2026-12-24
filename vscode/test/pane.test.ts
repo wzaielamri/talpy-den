@@ -2900,6 +2900,10 @@ test("the keys table: each command's key is its default keybinding, in a chat ta
   // (an older VS Code would list a view of a container it doesn't know under Explorer)
   assert.deepEqual(manifest.contributes.viewsContainers.secondarySidebar.map((c: { id: string }) => c.id), ["talpyDenChat"]);
   assert.deepEqual(manifest.contributes.views.talpyDenChat, [{ type: "webview", id: "talpyDen.chatView", name: "Talpy Chat", when: "talpyDen.chatSideBar" }]);
+  // (Talpy's button, which opens it: in every editor's title bar but a chat's own, which has Move to Side Bar there)
+  const [button, back] = ["talpyDen.openTalpyChat", "talpyDen.chatMoveToSideBar"].map((c) => manifest.contributes.menus["editor/title"].find((m: { command: string }) => m.command === c)?.when);
+  assert.equal(button, "talpyDen.chatSideBar && !isWindows && activeWebviewPanelId != 'talpyDen.chat' && activeCustomEditorId != 'talpyDen.chatEditor'");
+  assert.match(back, /activeWebviewPanelId == 'talpyDen.chat'/);
   assert.equal(keyText("sendNow", "vscode"), "Ctrl+Enter");
   assert.equal(keyText("sendNow", "vscode", true), "Cmd+Enter");
   assert.equal(withKey("Send Now", "sendNow", "plasma"), "Send Now (Ctrl+Enter)");

@@ -334,6 +334,9 @@ test("Open in Editor Tab and Move to Side Bar move a chat between the view and a
 
     // Move to Side Bar with the view gone: VS Code makes it first, then the chat moves there
     const focusing = () => calls.filter((c) => c.method === "executeCommand" && c.args[0] === "talpyDen.chatView.focus").length;
+    const shown = focusing();
+    await command("talpyDen.openTalpyChat");
+    assert.equal(focusing(), shown + 1, "Talpy's button in an editor's title bar: the view, as it is");
     made.close();
     const asked = focusing();
     const second = recorded.panels.at(-1)!;

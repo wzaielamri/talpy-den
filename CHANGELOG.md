@@ -30,6 +30,7 @@
 - **Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy Chat,** with the agent started as that chat's was: your own command, npx, or goose's Ollama model. A Copilot CLI chat started in VS Code asks first while VS Code is open, since both would write to it.
 - **The dashboard has one list per machine, every agent's chats together** (VS Code and the app): the chats that need you first, each row with whose it is (*Claude (work)*, *GitHub Copilot*) where you have more than one agent or account. Recent chats, starred chats and plans and the instructions of a machine are one list each too.
 - **The first tab is Chats, and New Chat… is one button at the top of every tab** (VS Code and the app): it asks with whom, in place of a button on each account. Pets show per machine, up to the number in *Chat pets*.
+- **Talpy's icon at the top right of every editor in VS Code** opens Talpy Chat in the side bar; right-click it to hide it.
 - **The empty Talpy Chat view in VS Code starts a chat with any of your agents and accounts** in the open folder, a button for each; it offered Claude's default account alone.
 - **Show SSH Hosts and Containers…** is the new name of the command Show Claude on SSH Hosts and Containers….
 - **Filter the dashboard by agent, machine, state and color:** the funnel at the top, on the Chats tab and in Focus. It says how many hidden chats need you, and takes the place of Filter by Color.

@@ -15,7 +15,7 @@ import type { HostServices } from "../../core/src/host";
 import type { ChatPage, ChatPlace, ChatWhere, PaneSurface, PaneSurfaces } from "../../core/src/ports";
 import { type Settings, settingsOf } from "../../core/src/settings";
 import { type PageKept, type PaneHostMessage, type PaneMessage, pageKeptOf } from "../../core/src/shared/pane";
-import { CHAT_TO_SIDE, CHAT_TO_TAB, CHAT_VIEW, CHAT_VIEW_CONTEXT, CHAT_VIEW_HAS_CHAT, emptyView, sideBarSupported, ViewSurface } from "./chatSurface";
+import { CHAT_OPEN, CHAT_TO_SIDE, CHAT_TO_TAB, CHAT_VIEW, CHAT_VIEW_CONTEXT, CHAT_VIEW_HAS_CHAT, emptyView, sideBarSupported, ViewSurface } from "./chatSurface";
 import { PageDialogs } from "./pageDialogs";
 import type { VsCodeWindow } from "./vscodeWindow";
 
@@ -63,7 +63,7 @@ export class ChatSurfaces implements PaneSurfaces {
   }
 
   // The view's provider, the context keys it and its title bar show by (package.json: their "when"), and the title bars'
-  // Open in Editor Tab (the view's chat to a tab) and Move to Side Bar (the tab in front to the view)
+  // Open in Editor Tab (the view's chat to a tab) and Move to Side Bar (the tab in front to the view), and Open Talpy Chat
   sideBar(): vscode.Disposable {
     const context = () => void vscode.commands.executeCommand("setContext", CHAT_VIEW_CONTEXT, this.hasSide());
     context();
@@ -95,6 +95,7 @@ export class ChatSurfaces implements PaneSurfaces {
       }),
       // (the empty view's buttons: the folders this window has open, the agents to start there)
       this.window.onDidChangeEmptyChat(() => this.emptyAgain()),
+      vscode.commands.registerCommand(CHAT_OPEN, () => vscode.commands.executeCommand(`${CHAT_VIEW}.focus`)),
       vscode.commands.registerCommand(CHAT_TO_TAB, () => {
         if (this.side) this.move(this.side, "tab");
       }),

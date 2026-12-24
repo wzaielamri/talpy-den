@@ -15,6 +15,8 @@ export const CHAT_VIEW = "talpyDen.chatView";
 export const CHAT_VIEW_CONTEXT = "talpyDen.chatSideBar";
 // (set while the view shows a chat: its title bar's Open in Editor Tab)
 export const CHAT_VIEW_HAS_CHAT = "talpyDen.chatViewHasChat";
+// The view opened, with the chat it shows or its empty page: Talpy's button in every editor's title bar
+export const CHAT_OPEN = "talpyDen.openTalpyChat";
 // The title bars' commands: the view's chat to a tab of its own (Open in Editor Tab), the chat tab in front to the
 // view (Move to Side Bar)
 export const CHAT_TO_TAB = "talpyDen.chatOpenInEditor";

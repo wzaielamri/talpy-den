@@ -483,6 +483,15 @@
         "category": "Talpy Chat"
       },
       {
+        "command": "talpyDen.openTalpyChat",
+        "title": "Open Talpy Chat",
+        "category": "Talpy Den",
+        "icon": {
+          "light": "media/talpy-chat.svg",
+          "dark": "media/talpy-chat.svg"
+        }
+      },
+      {
         "command": "talpyDen.chatOpenInEditor",
         "title": "Open in Editor Tab",
         "category": "Talpy Chat",
@@ -869,6 +878,11 @@
       ],
       "editor/title": [
         {
+          "command": "talpyDen.openTalpyChat",
+          "group": "navigation",
+          "when": "talpyDen.chatSideBar && !isWindows && activeWebviewPanelId != 'talpyDen.chat' && activeCustomEditorId != 'talpyDen.chatEditor'"
+        },
+        {
           "command": "talpyDen.chatMoveToSideBar",
           "group": "navigation",
           "when": "(activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && talpyDen.chatSideBar"
@@ -909,6 +923,10 @@
         {
           "command": "talpyDen.defaultAgent",
           "when": "!isWindows"
+        },
+        {
+          "command": "talpyDen.openTalpyChat",
+          "when": "talpyDen.chatSideBar && !isWindows"
         },
         {
           "command": "talpyDen.chatOpenInEditor",
