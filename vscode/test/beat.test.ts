@@ -298,6 +298,13 @@ test("the beat keeps its pace on a 75 Hz and a 144 Hz screen: the frame nearest 
   }
 });
 
+test("frames the page misses on a 120 Hz screen don't pass for a slower screen's", () => {
+  const p = page(true, { hz: 120 });
+  let at = p.time();
+  for (const n of [1, 1, 2, 2, 1, 2, 2, 2, 1, 2, 2, 1, 2]) p.beat.tick((at += (n * 1000) / 120));
+  assert.ok(Math.abs(p.beat.screenFrame() - 1000 / 120) < 0.01, `${p.beat.screenFrame()} ms`);
+});
+
 test("a page hidden from the start gets no beat till it shows", () => {
   const p = page(true, { hidden: true });
   const pets = mover(p.beat);

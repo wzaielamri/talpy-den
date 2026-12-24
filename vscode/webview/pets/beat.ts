@@ -54,10 +54,11 @@ let pageShown = typeof document === "undefined" || document.visibilityState !== 
 const frameGaps: number[] = [];
 const beatGaps: number[] = [];
 
-function median(list: number[], otherwise: number): number {
+// (the one part of the way up from the shortest: ½, the median)
+function usual(list: number[], otherwise: number, part = 1 / 2): number {
   if (!list.length) return otherwise;
   const sorted = [...list].sort((a, b) => a - b);
-  return sorted[sorted.length >> 1];
+  return sorted[Math.floor(sorted.length * part)];
 }
 
 function keep(list: number[], gap: number): void {
@@ -65,9 +66,11 @@ function keep(list: number[], gap: number): void {
   if (list.length > 9) list.shift();
 }
 
-// The screen's frame: 16.7 ms on a 60 Hz screen, 6.9 on a 144 Hz one
+// The screen's frame: 16.7 ms on a 60 Hz screen, 6.9 on a 144 Hz one. A frame the page missed makes a gap longer, none
+// makes one shorter, so it's one of the shorter gaps (by the median, a page that missed every other frame for a moment
+// on a 120 Hz screen took it for a 60 Hz one, and the films drew all their pictures again, there and back)
 export function screenFrame(): number {
-  return median(frameGaps, FRAME_MS);
+  return usual(frameGaps, FRAME_MS, 1 / 4);
 }
 
 // How far apart the beats come here: BEAT_MS on a 60 or 120 Hz screen; on
@@ -75,7 +78,7 @@ export function screenFrame(): number {
 // 144 Hz one), which is what moves on the beat should count with (the pets'
 // films: stage.ts)
 export function beatInterval(): number {
-  return median(beatGaps, BEAT_MS);
+  return usual(beatGaps, BEAT_MS);
 }
 
 // (a frame up to half a frame early is the beat's: the frame nearest it, the
