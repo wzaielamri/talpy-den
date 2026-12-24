@@ -134,13 +134,17 @@ class CountTests(Agents):
         self.gemini(2, kind="subagent")
         empty = self.gemini(3, said="")
         self.gemini(4, name="session-2026-01-01T10-00-%s.json")
+        anew = self.gemini(5, days=NEW, said="")
+        with anew.open("a") as f:  # (its messages, set at once)
+            f.write(json.dumps({"$set": {"messages": [{"type": "user", "content": [{"text": "hi"}]}]}}, separators=(",", ":")) + "\n")
+        os.utime(str(anew), (self.now - NEW * DAY,) * 2)
         rest = [self.put(".gemini/tmp/shop/logs/session-%s.jsonl" % uid(1), "x" * 10),
                 self.put(".gemini/tmp/shop/tool-outputs/session-%s/out.txt" % uid(1), "x" * 20),
                 self.put(".gemini/tmp/shop/chats/%s/sub1.jsonl" % uid(1), "x" * 30),
                 self.put(".gemini/tmp/shop/logs/session-sub1.jsonl", "x" * 40)]
         s = self.store("gemini")
         self.assertEqual([c.id for c in s.loose], [uid(3)])
-        self.assertEqual(len(s.chats), 2)
+        self.assertEqual(sorted(c.id for c in s.chats), [uid(1), uid(4), uid(5)])
         one = next(c for c in s.chats if c.id == uid(1))
         self.assertEqual(one.size, a.stat().st_size + again.stat().st_size + 100)
         self.assertEqual(stores.folder_of(s, one), "/w/shop")

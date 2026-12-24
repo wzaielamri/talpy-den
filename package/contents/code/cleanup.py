@@ -763,9 +763,10 @@ def running(profiles):
 
 
 def shown_profiles(profiles, cache_root):
-    """The accounts whose chats go: not those you hid, in a version from before 2.0 beside this one either."""
-    older = td.load_hidden(cache_root, older=True)["accounts"]
-    return [p for p in td.shown_profiles(profiles, cache_root) if p.key not in older]
+    """The accounts whose chats go: not those you hid, in a version from before 2.0 beside this one either. None where
+    you hid all there are (td.shown_profiles shows them all then): the one that's shown may only be away."""
+    hidden = {key for older in (False, True) for key in td.load_hidden(cache_root, older)["accounts"]}
+    return [p for p in profiles if p.key not in hidden]
 
 
 def chats_of_job(job, *more):

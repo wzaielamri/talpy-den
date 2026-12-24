@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -136,6 +137,14 @@ class ChatTests(Home):
         self.assertEqual((self.run_here()["chats"], theirs.exists()), (0, True))
         td.change_hidden(self.cache, "accounts", clear=True)
         self.assertEqual((self.run_here()["chats"], theirs.exists()), (1, False))
+
+    def test_a_hidden_account_left_alone_keeps_its_chats(self):
+        theirs = self.chat(B, 40, profile="personal")
+        td.keep_list(self.cache, "hidden.json", {"accounts": {".claude-personal": 1}})
+        shutil.rmtree(str(self.home / ".claude-work"))  # (or its disk isn't there now)
+        self.assertEqual([p.key for p in td.shown_profiles(td.discover_profiles(self.home), self.cache)], [".claude-personal"])
+        self.talpy()
+        self.assertEqual((self.run_here()["chats"], theirs.exists()), (0, True))
 
     def test_an_old_chat_goes_with_its_files_what_stays_stays(self):
         old = self.chat(A, 40)
@@ -622,8 +631,8 @@ class StoredTests(Home):
         self.thing("projects/-w/memory/notes.md", 100)
         td.change_stars(self.cache, "chats", S)
         profiles = td.discover_profiles(self.home)
-        with mock.patch.object(td, "shown_profiles", side_effect=lambda ps, _c: [p for p in ps if p.label == "work"]):
-            st = cleanup.stored(self.home, self.cache, profiles, (90, 30, cleanup.FOREVER), now=self.now)
+        td.change_hidden(self.cache, "accounts", add=".claude-personal")
+        st = cleanup.stored(self.home, self.cache, profiles, (90, 30, cleanup.FOREVER), now=self.now)
         rows = {r["account"]: r for r in st["rows"]}
         self.assertEqual({k: (r["agent"], r["hidden"]) for k, r in rows.items()}, {"work": ("claude", False), "personal": ("claude", True)})
         self.assertEqual(rows["work"]["chats"] + rows["personal"]["chats"], 5)

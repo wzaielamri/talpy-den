@@ -417,7 +417,7 @@ def gemini_file(path, size):
 def is_said(line):
     """Whether a line of a chat's file is more than what Gemini writes as it starts: its notes, and where it is."""
     if line.startswith(b'{"$set"') or not line.strip():
-        return False
+        return b'"messages"' in line  # (all of them anew)
     said = object_in(line)
     return said.get("type") != "user" or "<session_context>" not in json.dumps(said.get("content"))[:80]
 
