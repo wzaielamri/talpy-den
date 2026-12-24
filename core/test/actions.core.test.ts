@@ -1894,6 +1894,17 @@ test("New chat's agent code that can't be loaded: said; an agent's + goes no fur
     "Talpy Den was updated. Quit and reopen the Talpy Den app to use other coding agents here."]);
 });
 
+// Demo mode's made-up chats, in the agents' file too: one that can't be loaded, or is another build's, is said
+test("Toggle Demo Data whose chats can't be loaded says so, in this window's words", () => {
+  for (const [client, code, said] of [["app", "MODULE_NOT_FOUND", "The demo data couldn't be loaded here."], ["app", OTHER_BUILD, "Talpy Den was updated. Quit and reopen it, then try again."],
+    ["vscode", OTHER_BUILD, "Talpy Den was updated. Quit and reopen the Talpy Den app, then try again."]] as const) {
+    const { actions, dash, errors, fake } = setup({ client });
+    Object.assign(dash, { toggleDemo: () => { throw Object.assign(new Error("not loaded"), { code }); } });
+    actions.toggleDemo();
+    assert.deepEqual([errors, fake.recorded.messages], [[said], []]);
+  }
+});
+
 // A page names the group and the machine of an agent's +: taken only where the dashboard shows that agent's group, on
 // this computer or a host or container whose last check answered; any other machine is never searched or asked
 test("an agent's group's + from a page: only a group the dashboard shows, on a machine it lists; no other is searched", async () => {

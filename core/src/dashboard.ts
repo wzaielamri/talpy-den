@@ -34,7 +34,6 @@ import type { Notifier } from "./notify";
 import { Phone, phoneTexts } from "./phone";
 import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort } from "./agents/claudeCode/remoteHost";
 import { withInstructions } from "./agents/instructions";
-import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "./shared/demo";
 import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, NOT_ON_WINDOWS, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unnamed, unseenHostItems, unseenQuiet, usageCameIn, withLive, wordList, type ChatSpot, type RecentMore } from "./shared/model";
 import { foldersOf, withAgentChats, type ProjectChat } from "./shared/projects";
 import { chatRef, noLinks } from "./notify";
@@ -96,6 +95,11 @@ function agentsRules(): typeof import("./agents/acp/rules") {
 // Their chats deleted (agents/acp/deleteChats.ts), loaded the same way
 function agentsDelete(): typeof import("./agents/acp/deleteChats") {
   return require("./agents/acp/deleteChats") as typeof import("./agents/acp/deleteChats");
+}
+
+// Demo mode's made-up chats (shared/demo.ts), loaded the same way: large, and used by few
+function madeUp(): typeof import("./shared/demo") {
+  return require("./shared/demo") as typeof import("./shared/demo");
 }
 
 export class Dashboard implements Disposable {
@@ -1507,6 +1511,7 @@ export class Dashboard implements Disposable {
       this.scheduleLocal(0);
       this.scheduleHosts(0);
     } else {
+      const { demoState } = madeUp(); // (first: a file that can't be loaded leaves demo mode off)
       this.demoPhase = 0;
       const step = () => {
         const state = demoState(Date.now(), this.demoPhase ?? 0);
@@ -1534,7 +1539,7 @@ export class Dashboard implements Disposable {
   // for some machines'). None of the machines kept there to read: an error,
   // never the others' numbers
   async week(back: number, accounts: readonly string[] = [], span: WeekSpan = "week", machines: readonly string[] = []): Promise<{ recap?: WeekRecap; error?: string }> {
-    if (this.demoPhase !== null) return { recap: demoWeek(Date.now(), back, accounts, span) };
+    if (this.demoPhase !== null) return { recap: madeUp().demoWeek(Date.now(), back, accounts, span) };
     void this.syncRecapHistory();
     const hosts = this.answeringHosts();
     const currency = this.settings.recapCurrency();
@@ -1556,7 +1561,7 @@ export class Dashboard implements Disposable {
   // The Recap's How your limits changed, unfolded: this computer's accounts
   // (week.py --limits; an SSH host's chats aren't counted, its caveat says so)
   async limits(account: string): Promise<{ data?: LimitHistory; error?: string }> {
-    if (this.demoPhase !== null) return { data: demoLimits(Date.now(), account) };
+    if (this.demoPhase !== null) return { data: madeUp().demoLimits(Date.now(), account) };
     const currency = this.settings.recapCurrency();
     return this.backend.limits([
       ...(account ? ["--account", account] : []),
@@ -1642,7 +1647,7 @@ export class Dashboard implements Disposable {
   // put in; a read that failed says why, with the ones
   // read last (as Plasma keeps them)
   async projects(): Promise<{ data?: ProjectsData; error?: string }> {
-    const answer = this.demoPhase !== null ? { data: demoProjects(Date.now()) } : await this.readProjects();
+    const answer = this.demoPhase !== null ? { data: madeUp().demoProjects(Date.now()) } : await this.readProjects();
     if (answer.data) {
       this.projectsData = answer.data;
       if (!this.disposed) this.onProjectsReadEmitter.fire(undefined);
@@ -1708,7 +1713,7 @@ export class Dashboard implements Disposable {
 
   // The hosts' projects for the view: of the hosts shown, each read (or being read the first time), in their order
   hostProjectsRead(): HostProjects[] {
-    if (this.demoPhase !== null) return demoHostProjects(Date.now());
+    if (this.demoPhase !== null) return madeUp().demoHostProjects(Date.now());
     return this.shownHosts().flatMap((host) => {
       const read = this.hostProjectsData.get(host), busy = this.hostProjectsReads.has(host);
       return read || busy ? [{ ...(read ?? { host, ok: true, error: "", projects: [] }), busy }] : [];
@@ -1717,7 +1722,7 @@ export class Dashboard implements Disposable {
 
   // A machine's projects as read last ("" or none: this computer's; a host's only while it's shown)
   projectsOn(host: string | undefined): Pick<ProjectsData, "projects"> | null {
-    if (this.demoPhase !== null && host) return demoHostProjects(Date.now()).find((h) => h.host === host) ?? null;
+    if (this.demoPhase !== null && host) return madeUp().demoHostProjects(Date.now()).find((h) => h.host === host) ?? null;
     if (!host) return this.projectsData;
     return this.shownHosts().includes(host) ? this.hostProjectsData.get(host) ?? null : null;
   }
@@ -1813,7 +1818,7 @@ export class Dashboard implements Disposable {
   }
 
   async perms(): Promise<{ data?: PermsData; error?: string }> {
-    if (this.demoPhase !== null) return { data: demoPerms(Date.now()) };
+    if (this.demoPhase !== null) return { data: madeUp().demoPerms(Date.now()) };
     const hosts = this.shownHosts().filter((name) => {
       const h = this.hosts.get(name);
       return !!h && h.ok && !!h.result; // (one out of reach would hold it up)
@@ -1871,7 +1876,7 @@ export class Dashboard implements Disposable {
   state(): ViewState {
     const now = Date.now();
     if (this.demoPhase !== null) {
-      const demo = demoState(now, this.demoPhase);
+      const demo = madeUp().demoState(now, this.demoPhase);
       return withAgent({ ...demo, ...shareUsage(demo.status, demo.hosts, this.settings.sshUsage()), settings: this.viewSettings(), actionError: this.actionError, actionInfo: this.actionInfo });
     }
     // (an account's plan usage once: shareUsage, on a host's copy first while this computer is hidden; the

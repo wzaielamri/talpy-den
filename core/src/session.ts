@@ -444,11 +444,8 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
           await host.showView();
           pages.playWithTalpy(call.game);
           return;
-        case "toggleDemo": {
-          const on = dash.toggleDemo();
-          void host.message("info", on ? "Talpy Den shows made-up demo chats now." : "Talpy Den shows your chats again.");
-          return;
-        }
+        case "toggleDemo":
+          return actions.toggleDemo();
         case "answerPermissions":
           return answerPermissionsHere(host, backend, dash);
         case "liveMode":

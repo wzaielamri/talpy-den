@@ -26,7 +26,7 @@ const SERVICE = { absWorkingDir: CORE, bundle: true, logLevel: "warning" as cons
                   format: "cjs" as const, target: "node18", define: { TALPY_DEN_BUILD: JSON.stringify("test") } };
 
 // The agents' code by its paths: what the first file must never have
-const AGENT_CODE = /node_modules\/(@agentclientprotocol\/sdk|zod|diff)\/|core\/src\/agents\/acp\/(?!recordsPath\.ts$)|core\/src\/agents\/(newChat|agentsPage)\.ts$|core\/src\/service\/agentNotices\.ts$/;
+const AGENT_CODE = /node_modules\/(@agentclientprotocol\/sdk|zod|diff)\/|core\/src\/agents\/acp\/(?!recordsPath\.ts$)|core\/src\/agents\/(newChat|agentsPage)\.ts$|core\/src\/(service\/agentNotices|shared\/demo)\.ts$/;
 
 test("two files: the agents' code loaded at its first use, never at the first file's load, one instance of each module for both", async () => {
   const { buildSplit, agentsFileOf } = await split();

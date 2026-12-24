@@ -147,6 +147,7 @@ export const AGENTS_UPDATED_VS_CODE = "Talpy Den was updated. Quit and reopen th
 // (a VS Code window that runs the core itself: the agents' file is the extension's own, read again as the window reloads)
 export const AGENTS_UPDATED_WINDOW = "Talpy Den was updated. Reload the window to use other coding agents here.";
 const CLAUDE_INSTALL_FAILED = "Claude Code's install couldn't be opened here.";
+const DEMO_FAILED = "The demo data couldn't be loaded here.";
 
 // The agent of an agent's group (its id: "acp:gemini@lab", the agent and its machine), else null (a Claude account's)
 function groupAgent(groupId: string | undefined): AcpAgentId | null {
@@ -253,15 +254,27 @@ export class Actions {
 
   // Why the agents' code couldn't be loaded, in the words for this window: another build's file is Talpy Den updated
   // as this core ran (the app's next start restarts it; a VS Code window's own core, its reload), anything else
-  // AGENTS_FAILED. (claude: for Claude Code's
-  // Install…, whose code is in that file too: its own words, never the other agents')
-  private agentsFailed(err: unknown, claude = false): string {
-    if ((err as { code?: unknown } | null)?.code !== OTHER_BUILD) return claude ? CLAUDE_INSTALL_FAILED : AGENTS_FAILED;
-    if (claude) {
+  // AGENTS_FAILED. (own: the words of what isn't the other agents' though its code is in that file too, Claude Code's
+  // Install… and the demo data)
+  private agentsFailed(err: unknown, own = ""): string {
+    if ((err as { code?: unknown } | null)?.code !== OTHER_BUILD) return own || AGENTS_FAILED;
+    if (own) {
       return this.app ? "Talpy Den was updated. Quit and reopen it, then try again."
         : this.ownCore ? "Talpy Den was updated. Reload the window, then try again." : "Talpy Den was updated. Quit and reopen the Talpy Den app, then try again.";
     }
     return this.app ? AGENTS_UPDATED : this.ownCore ? AGENTS_UPDATED_WINDOW : AGENTS_UPDATED_VS_CODE;
+  }
+
+  // Toggle Demo Data: made-up chats, or yours again; the made-up ones can't be loaded: said, and yours stay
+  toggleDemo(): void {
+    let on: boolean;
+    try {
+      on = this.dash.toggleDemo();
+    } catch (err) {
+      const said = this.agentsFailed(err, DEMO_FAILED);
+      return this.failSaying(said, `${said} (${err instanceof Error ? err.name : typeof err})`);
+    }
+    void this.host.message("info", on ? "Talpy Den shows made-up demo chats now." : "Talpy Den shows your chats again.");
   }
 
   private madeAgentChats(): AgentChats {
@@ -2211,7 +2224,7 @@ export class Actions {
     try {
       code = require("./agents/acp/setup") as typeof import("./agents/acp/setup");
     } catch (err) {
-      const said = this.agentsFailed(err, id === CLAUDE_CODE.id);
+      const said = this.agentsFailed(err, id === CLAUDE_CODE.id ? CLAUDE_INSTALL_FAILED : "");
       this.host.log.warn(`${said} (${err instanceof Error ? err.name : typeof err})`);
       return said;
     }
