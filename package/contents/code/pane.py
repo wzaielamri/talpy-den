@@ -3036,7 +3036,7 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=(), shown=None):
     those are touched, None: those it shows now; or only those in wanted)
     back as they were before it: (ok, message). A file it made is removed,
     one it removed comes back; one whose earlier version isn't known stays,
-    as does one behind a link in the chat's folder (td.real_way), and one of
+    as does one behind a link an agent could have put there (td.real_way), and one of
     which only git's last commit is known, when you changed it too."""
     profiles = td.discover_profiles(home, extra_dirs)
     profile, path = find_transcript(home, extra_dirs, chat_id, profile_key)
@@ -3061,7 +3061,7 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=(), shown=None):
             unknown += 1
             continue
         try:
-            # (through a link above the chat's folder, ~/.bashrc say: the file it
+            # (through a link in your home folder, ~/.bashrc say: the file it
             # points to is the one the chat changed, and the link stays)
             real = td.real_way(full, started, home)
             folder, name = os.path.split(real)

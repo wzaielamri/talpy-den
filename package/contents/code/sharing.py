@@ -1389,8 +1389,6 @@ def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True,
         if of:
             src = Path(td.real_way(str(src), of, home))
         if not back:
-            if os.path.islink(folder):  # (a project's folder is noted by its real path: what's there came later)
-                raise td.NotFollowed(folder, dest_dir, home)
             real_dir = td.real_way(dest_dir, folder, home)
             adds = not out["setting"] and setting
             if adds:

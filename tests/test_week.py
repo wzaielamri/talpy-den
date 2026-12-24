@@ -2158,8 +2158,8 @@ class PromptTests(Projects):
         self.assertEqual(json.loads(account.read_text()), {"permissions": {"defaultMode": "acceptEdits"}})
 
     def test_a_rule_for_a_folder_thats_a_link_by_now_goes_nowhere(self):
-        # (to another project, or to the home folder, whose rules count in every chat; one above it, ~/repos on another
-        # disk, is followed, and the answer names the file it went into)
+        # (to another project, or to the home folder, whose rules count in every chat; one in your home folder, ~/repos on
+        # another disk, is followed, and the answer names the file it went into)
         self.asked()
         week.updated_cache(self.cache_root, self.profiles(), self.now)
         self.app.rename(self.home / "other")

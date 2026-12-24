@@ -1,8 +1,8 @@
 // A file saved where you picked (Save As…), or in your Pictures (the Recap's card). An agent can put a link in the place of
-// any file or folder it works in, dated and owned as it likes, so a link on the way counts only in a folder above the one
-// its chat started in (talpy_den.py real_way, which Undo and Commit go by), and here in your home folder and above it too
-// (Pictures or Downloads on another disk), unless that's the chat's own. Written as a new file that then takes the name:
-// another name of the file that was there (a hard link) keeps what it has.
+// any file or folder it was given, dated and owned as it likes, so a link on the way counts only when it stands in your home
+// folder itself or in one above it (Pictures or Downloads on another disk), and never in the folder the chat started in or
+// below it: talpy_den.py real_way's rule, which Undo, Commit, a rule and a plan go by. Written as a new file that then takes
+// the name: another name of the file that was there (a hard link) keeps what it has.
 
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
@@ -66,7 +66,7 @@ async function realFolder(folder: string, place: SavePlace): Promise<string> {
   if (!links.length) return real;
   const started = await place.started();
   const own = started ? await way(started) : null, home = await way(place.home);
-  const count = new Set([home.real, ...home.met, ...above(home.real), ...(own ? [...own.met, ...above(own.real)] : [])].filter((f) => !own || !inside(f, own.real)));
+  const count = new Set([home.real, ...home.met, ...above(home.real)].filter((f) => !own || !inside(f, own.real)));
   const not = started === "" ? links[0] : links.find((l) => !count.has(l.in));
   if (not) throw new LinkInPlace(not.link, await realOr(not.link), false, place.home);
   return real;

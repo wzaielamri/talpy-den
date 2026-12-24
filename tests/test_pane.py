@@ -3994,7 +3994,7 @@ class ReviewTests(PaneFixture):
         self.transcript = self.home / ".claude-work/projects" / td.mangle(str(folder)) / self.transcript.name
         write(self.transcript, text)
 
-    def test_undo_through_a_link_above_the_chats_folder(self):
+    def test_undo_through_a_link_in_your_home_folder(self):
         # (a dotfile kept elsewhere, by a link to it or to its folder, and a folder of projects on another disk: the
         # chat's Edit wrote through the link)
         dots, app = self.home / "dotfiles", self.home / "disk/work/web"
@@ -4044,6 +4044,34 @@ class ReviewTests(PaneFixture):
         self.assertFalse(pane.undo(self.home, [], SID, None, {str(self.folder / "shut/thesis.txt")})[0])
         self.assertEqual(((docs / "thesis.txt").read_text(), sorted(os.listdir(docs)), conf.read_text()),
                          ("three years of work\n", ["thesis.txt"], "yours\n"))
+
+    @unittest.skipUnless(HAVE_GIT, "needs git")
+    def test_no_link_between_the_home_folder_and_the_chats_counts(self):
+        # (a folder above the chat's can be an agent's as well: one of a repository, or added to a chat; the chat's own,
+        # made a link since, is one of those)
+        docs, web, shipped = self.home / "docs", self.folder / "web", self.home / "shipped"
+        write(docs / "thesis.txt", "three years of work\n")
+        write(shipped / "b.py", "yours, not done yet\n")
+        subprocess.run(["git", "init", "-q", str(shipped)], check=True, capture_output=True)
+        self.filed(web)
+        web.symlink_to(docs)
+        (self.folder / "notes.txt").symlink_to(docs / "thesis.txt")
+        (self.folder / "sub").symlink_to(shipped)
+        for f in (web / "thesis.txt", self.folder / "notes.txt", self.folder / "sub/b.py"):
+            self.edited(f, "planted\n", "three years of work\n", time.time() + 5)
+            ok, said = pane.undo(self.home, [], SID, None, {str(f)})
+            self.assertEqual((ok, " is a link to ~/" in said, (docs / "thesis.txt").read_text()), (False, True, "three years of work\n"), said)
+        answer = self.cli("--commit", SID, "--message", "x", "--file", str(self.folder / "sub/b.py"))
+        self.assertIn("Nothing committed. Left 1 file alone: ", answer["message"])
+        self.assertEqual(subprocess.run(["git", "-C", str(shipped), "status", "--porcelain"], capture_output=True, text=True).stdout, "?? b.py\n")
+        # one in your home folder counts, but not for a chat that started there
+        (self.home / "work").symlink_to(docs)
+        for start, ok in ((web, True), (self.home, False)):
+            self.filed(start)
+            write(docs / "a.txt", "yours, then the chat's\n")
+            self.edited(self.home / "work/a.txt", "yours\n", "yours, then the chat's\n", time.time() + 5)
+            self.assertEqual(pane.undo(self.home, [], SID, None, {str(self.home / "work/a.txt")})[0], ok)
+            self.assertEqual((docs / "a.txt").read_text(), "yours\n" if ok else "yours, then the chat's\n")
 
     def test_the_folder_a_chat_started_in(self):
         # (Save As…: which links count; not the one Claude went to since)

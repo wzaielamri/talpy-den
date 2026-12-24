@@ -452,25 +452,18 @@ def way(path, link, last=True, met=None):
 
 
 def real_way(path, own, home, last=True):
-    """path's real path, for what writes or removes it. A link on the way counts only in a folder above own, the folder a
-    chat started in or a project's (as it's written, or as it really is): in own and below it agents work, and can put one
-    in the place of any file of theirs, dated and owned as they like. Any other: NotFollowed, as for one that leads into
-    git's, an agent's or an editor's folder that path doesn't name. own None: no link counts. last: as way's."""
-    above, inner, passed = set(), "", []
-    if own:
-        try:
-            inner = way(own, lambda at, here: None, met=above)
-        except OSError:
-            above, inner = set(), os.path.normpath(own)
-        up = inner
-        while up != "/":
-            up = os.path.dirname(up)
-            above.add(up)
-        above = {f for f in above if not inside(f, inner)}
+    """path's real path, for what writes, removes or commits it. A link on the way counts only when it stands in the home
+    folder itself or in one above it, and never in own, the folder the chat started in (or a project), or below it: an
+    agent can put one in the place of anything in a folder it was given, dated and owned as it likes. Any other:
+    NotFollowed, as for one that leads into git's, an agent's or an editor's folder that path doesn't name. own None: it
+    isn't known, so no link counts. last: as way's."""
+    passed, yours = [], set()
 
     def link(at, here):
+        if not passed:   # (seldom one: what it's judged by is looked up then)
+            yours.add(way(str(home), lambda at, here: None, met=yours))
         passed.append(here)
-        if at not in above:
+        if own is None or at not in yours or inside(at, way(own, lambda at, here: None)):
             raise NotFollowed(here, path, home)
     real = way(path, link, last)
     named = {run_folder(n) for n in path.split("/")}
@@ -9124,13 +9117,10 @@ def project_settings(ctx, folder, profile):
 
 def own_settings(project, home, doing="change a rule"):
     """project's settings.local.json by its real path, for what writes it; ValueError saying why not: a link leads to it
-    from the project's folder (a repository can ship one, to an account's settings.json, say), or that folder is one by
-    now itself: a chat's folder is noted by its real path, so what's there came later (real_way)."""
+    (a repository can ship one, to an account's settings.json, say) that doesn't count (real_way)."""
     project = os.path.normpath(str(project))
     path = os.path.join(project, LOCAL_SETTINGS)
     try:
-        if os.path.islink(project):
-            raise NotFollowed(project, path, home)
         return real_way(path, project, home)
     except NotFollowed as exc:
         raise ValueError("%s: Talpy Den doesn't %s through a link. Open the file it leads to and change it there%s" % (exc.strerror, doing, exc.there))

@@ -62,7 +62,7 @@ test("a made file is opened once and checked: its copy is of that file, whatever
   await Promise.all([made.close(), again.close()]);
 });
 
-test("a file is saved through a link only in a folder above the chat's own, or in your home folder, unless that's the chat's", async (t) => {
+test("a file is saved through a link only in your home folder or above it, unless that's the chat's own", async (t) => {
   const at = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-made-")));
   t.after(() => fs.rmSync(at, { recursive: true, force: true }));
   const home = path.join(at, "home"), app = path.join(home, "repos/app"), disk = path.join(at, "disk"), shot = path.join(app, "shot.png");
@@ -84,10 +84,11 @@ test("a file is saved through a link only in a folder above the chat's own, or i
   for (const started of [app, null, path.join(disk, "work/web")])
     assert.equal(await save(path.join(app, "out"), started), "~/repos/app/out is a link to ~/docs. Choose the folder it leads to instead.");
   assert.equal(await save(path.join(disk, "Pictures/work/web"), path.join(disk, "work/web")), `${disk}/Pictures/work is a link to ${disk}/work. Choose the folder it leads to instead.`);
-  // (its chat was started through a link: what's above counts as it's written, too)
-  fs.symlinkSync(path.join(disk, "work"), path.join(disk, "w"));
-  assert.equal(await save(path.join(disk, "w/web"), path.join(disk, "w/web")), "saved");
-  assert.equal(await save(path.join(disk, "w/web"), app), `${disk}/w is a link to ${disk}/work. Choose the folder it leads to instead.`);
+  // (nor one between your home folder and the chat's: an agent may have been given that one too)
+  fs.symlinkSync(path.join(disk, "Pictures"), path.join(home, "repos/pics"));
+  for (const started of [app, null]) assert.equal(await save(path.join(home, "repos/pics"), started), `~/repos/pics is a link to ${disk}/Pictures. Choose the folder it leads to instead.`);
+  fs.symlinkSync(home, path.join(at, "users")); // (your home folder by a link to it, as /home may be one)
+  assert.equal(await save(path.join(at, "users/Pictures"), app), "saved");
   // (the folder itself, swapped for a link once it was looked at)
   const plain = path.join(app, "plain");
   fs.mkdirSync(plain);
