@@ -462,7 +462,7 @@ export class Accounts {
       `Remove ${a.label}${this.where(host)}?`,
       {
         modal: true,
-        detail: `It signs out, then moves ${a.folder} to the Trash${host ? ` of ${hostLabel(host)}` : ""} with its chats, history and settings (restore it from there if you change your mind). Chats shared with your other accounts stay on them.${a.handOver ? ` ${a.handOver}` : ""}`,
+        detail: `It signs out, then moves “${a.folder.replace(/”/g, "\\u201d")}” to the Trash${host ? ` of ${hostLabel(host)}` : ""} with its chats, history and settings (restore it from there if you change your mind). Chats shared with your other accounts stay on them.${a.handOver ? ` ${a.handOver}` : ""}`,
       },
       "Remove",
     );

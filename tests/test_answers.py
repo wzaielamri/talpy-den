@@ -359,9 +359,15 @@ class OthersTests(FakeSSH):
                                              "handOvers": [{"to": "side", "items": ["CLAUDE.md\n", *("i%d" % n for n in range(500))], "others": ["third"]}]}]}):
             (work,) = remote.accounts("lab", ["--list"])["accounts"]
         self.assertEqual((work["label"], len(work["folder"]), "\n" in work["folder"]), ("work\\u202e", 201, False))
-        self.assertEqual(work["handOver"], "What your other accounts share from it moves to them first: CLAUDE.md\\n, %s and 490 more to side (third keeps "
-                                           "sharing them there)." % ", ".join("i%d" % n for n in range(10)))
+        self.assertEqual(work["handOver"], "What your other accounts share from it moves to them first: “CLAUDE.md\\n”, “i0”, “i1”, “i2”, “i3”, “i4”, “i5” and 494 more to "
+                                           "“side” (“third” keeps sharing them there).")
         self.assertNotIn("handOvers", work)
+        many = [{"to": "x” to the Trash. " * 6, "items": ["i" * 4000] * 500, "others": ["o" * 200] * 100}] * 200   # (its own words, as many as an answer holds)
+        with says({"ok": True, "accounts": [{"key": ".claude-work", "label": "work", "handOvers": many}]}):
+            (work,) = remote.accounts("lab", ["--list"])["accounts"]
+        self.assertLess(len(work["handOver"]), 1700)
+        self.assertIn(" to “x\\u201d to the Trash. x\\u201d to", work["handOver"])
+        self.assertTrue(work["handOver"].endswith(" keep sharing them there); the rest to 197 more accounts."), work["handOver"][-100:])
 
     def test_a_review_of_many_files_shows_the_first_and_says_so(self):
         file = lambda n: {"label": "m%d" % n, "path": "/srv/x/m%d" % n, "added": 1, "removed": 0, "diff": ["+x" * 30_000 if n == 1 else "+x" * 50_000]}  # noqa: E731

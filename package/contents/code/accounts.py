@@ -377,16 +377,29 @@ def hand_overs(plan):
     return list(receivers.values())
 
 
+# (so Remove's question fits its dialog: characters of a name, the things and the accounts named for each that gets some)
+NAME_ASKED, ITEMS_ASKED, OTHERS_ASKED, RECEIVERS_ASKED = 40, 8, 3, 3
+
+
 def hand_over_text(receivers, done=False):
-    """hand_overs in a sentence (done: what moved, in words), or ""."""
+    """hand_overs in a sentence (done: what moved, in words), or "". Before it's done: for Remove's question, each name in
+    quotes (some come from another machine), the first of many."""
+    def names(those, most=1):
+        if done:
+            return and_list(those)
+        first = those if len(those) <= most else those[:most - 1]
+        shown = ["“" + td.show_controls(n if len(n) <= NAME_ASKED else n[:NAME_ASKED - 1] + "…").replace("”", "\\u201d") + "”" for n in first]
+        return and_list(shown + ([f"{len(those) - len(first)} more"] if len(first) < len(those) else []))
     parts = []
     for label, items, others in ((r["to"], r["items"], r["others"]) for r in receivers):
         many = len(items) > 1
-        parts.append(f"{and_list(items)}{' moved' if done else ''} to {label}"
-                     + (f" ({and_list(others)} {'keep' if len(others) > 1 else 'keeps'} sharing "
+        parts.append(f"{names(items, ITEMS_ASKED)}{' moved' if done else ''} to {names([label])}"
+                     + (f" ({names(others, OTHERS_ASKED)} {'keep' if len(others) > 1 else 'keeps'} sharing "
                         f"{'them' if many else 'it'} there)" if others else ""))
     if not parts or done:
         return "; ".join(parts)
+    more = len(parts) - RECEIVERS_ASKED
+    parts[RECEIVERS_ASKED:] = [f"the rest to {more} more account{'s' if more > 1 else ''}"] if more > 0 else []
     return f"What your other accounts share from it moves to them first: {'; '.join(parts)}."
 
 

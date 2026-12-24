@@ -201,6 +201,7 @@ test("act runs accounts.py's flag for each act; logout and remove ask first and 
     ["warning", "Sign out of work?", true, ["Sign Out"]],
     ["warning", "Remove work?", true, ["Remove"]],
   ]);
+  assert.match(fake.recorded.messages[1].options?.detail ?? "", /^It signs out, then moves “[^“”]+” to the Trash with/, "the folder's name, in quotes");
   fake.recorded.messages.length = 0;
   answer = "Sign Out";
   await accounts.act("logout", ".claude-work");

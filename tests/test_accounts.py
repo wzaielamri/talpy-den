@@ -517,7 +517,7 @@ class RemoveTests(Home):
         listed = self.listed()[".claude-work"]
         self.assertEqual(listed["notRemovable"], "")
         self.assertEqual(listed["handOver"], "What your other accounts share from it moves to them first: "
-                                             "CLAUDE.md and projects to side (third keeps sharing them there).")
+                                             "“CLAUDE.md” and “projects” to “side” (“third” keeps sharing them there).")
         self.assertEqual(self.listed()[".claude-side"]["handOver"], "")
         ok, message = accounts.remove_account(self.home, [], ".claude-work")
         self.assertTrue(ok, message)
@@ -538,7 +538,7 @@ class RemoveTests(Home):
         third = self.home / ".claude-third"
         default = lambda home, profiles, *a, **k: (True, next(p for p in profiles if p.label == "third"))  # noqa: E731
         with mock.patch.object(td, "vscode_profile", default):
-            self.assertIn("CLAUDE.md to third (side keeps sharing it there)", self.listed()[".claude-work"]["handOver"])
+            self.assertIn("“CLAUDE.md” to “third” (“side” keeps sharing it there)", self.listed()[".claude-work"]["handOver"])
             self.assertTrue(accounts.remove_account(self.home, [], ".claude-work")[0])
         self.assertEqual((third / "CLAUDE.md").read_text(), "work's rules")
         self.assertEqual(os.readlink(self.home / ".claude-side/CLAUDE.md"), os.path.realpath(third / "CLAUDE.md"))
@@ -555,7 +555,7 @@ class RemoveTests(Home):
         os.symlink(self.home / ".claude-work/skills/a", third / "skills/a")
         default = lambda home, profiles, *a, **k: (True, next(p for p in profiles if p.label == "side"))  # noqa: E731
         with mock.patch.object(td, "vscode_profile", default):
-            self.assertIn("skills to side (third keeps sharing it there)", self.listed()[".claude-work"]["handOver"])
+            self.assertIn("“skills” to “side” (“third” keeps sharing it there)", self.listed()[".claude-work"]["handOver"])
             self.assertTrue(accounts.remove_account(self.home, [], ".claude-work")[0])
         self.assertEqual(os.readlink(third / "skills/a"), os.path.realpath(side / "skills/a"))
         self.assertEqual((third / "skills/a/SKILL.md").read_text(), "a skill")
