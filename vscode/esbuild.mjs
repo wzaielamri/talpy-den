@@ -27,7 +27,7 @@
 // Talpy Den's core compares): buildId("..") (core/build/buildId.mjs), never "dev". The tests build also bundles
 // the core as a process (core/src/service/main.ts) as out/test/talpy-den-core.js (and its agents' code beside it), of
 // the same build, with the Python backend beside it in out/test/code (as core/esbuild.mjs does): coreClient.test.ts
-// connects to it.
+// connects to it; and out/test/frameText.js, as the extension's in dist/, for sealed.test.ts.
 import * as esbuild from "esbuild";
 import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, watch as watchFolder, writeFileSync } from "node:fs";
@@ -213,7 +213,7 @@ const builds = onlyWebview
       platform: "node",
       format: "cjs",
       target: "node18",
-    }]
+    }, frameText("out/test")]
   : [
       {
         ...common,

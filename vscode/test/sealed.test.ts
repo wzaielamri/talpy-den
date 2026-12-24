@@ -55,11 +55,10 @@ test("a frame's page: its own policies, nothing allowed but its script, and a PD
   assert.equal(written("picture", code), page(both("worker-src 'none'; img-src data:"), `<img alt="">${canvas}`, '<script nonce="bm9uY2U=">run()</script>'));
 });
 
-// (built by the tests' build's own esbuild.mjs run: dist/frameText.js as the .vsix has it)
-const frameText = path.join(VSCODE, "dist", "frameText.js");
-test("a frame's script is written into its page as it is: nothing in it ends the script, and its hash is its own", { skip: !fs.existsSync(frameText) }, () => {
+// (the tests' build makes it as the extension's does, beside this file)
+test("a frame's script is written into its page as it is: nothing in it ends the script, and its hash is its own", () => {
   const page: { TALPY_FRAME?: { code: string; sha256: string } } = {};
-  new Function("self", fs.readFileSync(frameText, "utf8"))(page);
+  new Function("self", fs.readFileSync(path.join(__dirname, "frameText.js"), "utf8"))(page);
   const { code, sha256 } = page.TALPY_FRAME!;
   assert.doesNotMatch(code, /<\/script|<!--/i);
   assert.equal(createHash("sha256").update(code).digest("base64"), sha256);
