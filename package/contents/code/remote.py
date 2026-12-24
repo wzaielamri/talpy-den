@@ -2368,9 +2368,11 @@ def agent_run(host, chat_id, agent_id, profile=None, open_it=True):
     answer = answer_after_mark(r.stdout)
     if answer is None:
         return False, f"{p.label} sent an answer Talpy Den can't read.", None
+    answer = said_there(answer)
     if not answer.get("ok") or not isinstance(answer.get("markdown"), str):
         return False, f"{p.label}: {answer.get('message') or 'no such subagent'}", None
-    path = jump.save_run(Path.home(), answer.get("title"), agent_id, answer["markdown"])
+    title = answer.get("title")
+    path = jump.save_run(Path.home(), title if isinstance(title, str) else "", agent_id, answer["markdown"])
     if open_it:
         ok, why = jump.open_markdown(path)
         if not ok:
@@ -2610,9 +2612,11 @@ def put_image(host, path):
         return {"ok": False, "message": cant_run(p, exc)}
     r = subprocess.CompletedProcess(r.args, r.returncode, r.stdout.decode("utf-8", "replace"),
                                     r.stderr.decode("utf-8", "replace"))
-    answer = answer_after_mark(r.stdout)
-    if answer is not None and answer.get("path"):
-        return {"ok": True, "message": "", "path": answer["path"], "local": str(picture)}
+    there = (answer_after_mark(r.stdout) or {}).get("path")
+    # (it goes into your message: the copy's own path, no other words)
+    if isinstance(there, str) and there.startswith("/") and td.show_controls(there) == there \
+            and re.sub(r"-h\d+(?=\.)", "", os.path.basename(there)) == picture.name:
+        return {"ok": True, "message": "", "path": there, "local": str(picture)}
     ok, message = outcome(host, r)
     return {"ok": False, "message": f"{label(host)} sent an answer Talpy Den can't read." if ok else message}
 

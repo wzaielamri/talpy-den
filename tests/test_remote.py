@@ -750,6 +750,12 @@ class ActionTests(FakeSSH):
         self.assertEqual(Path(path).parent, Path(self.env["XDG_CACHE_HOME"]) / "talpy-den/agent-runs")  # saved here
         self.assertIn(td.REMOTE_MARK + ' {"ok": false}', Path(path).read_text())  # the marker in the run is just text
         self.assertEqual(opened, [Path(path)])
+        # (its reason written out, and a title that's none)
+        for said, got in (({"ok": False, "message": "no\u202e" + "x" * 900}, (False, "lab: no\\u202e" + "x" * (remote.REASON_CHARS - 9) + "…")),
+                          ({"ok": True, "message": "The run", "title": ["x"], "markdown": "# R"}, (True, "The run on lab"))):
+            with mock.patch.object(remote, "answer_after_mark", return_value=said), mock.patch.object(remote, "run_script") as ran:
+                ran.return_value.stdout = "\n" + td.REMOTE_MARK
+                self.assertEqual(remote.agent_run("lab", "abc12345", "ag1", open_it=False)[:2], got)
         self.mode("unreachable")
         self.assertFalse(remote.agent_run("lab", "abc12345", "ag1")[0])
 
@@ -1461,6 +1467,10 @@ class HostTaskTests(TwoAccountHost):
         with contextlib.redirect_stdout(out):
             remote.main(["--put-image", "lab", str(here)])
         self.assertEqual(json.loads(out.getvalue())["path"], str(there / "20261026-101500-h2.png"))
+        # (what it says goes into your message: the copy's own path, no other words)
+        for said in ("/x/20261026-101500.png\u202e", "/x/other.png", "x/20261026-101500.png", ["/x/20261026-101500.png"], None):
+            with mock.patch.object(remote, "answer_after_mark", return_value={"ok": True, "path": said}):
+                self.assertEqual(remote.put_image("lab", str(here)), {"ok": False, "message": "lab sent an answer Talpy Den can't read."})
         # only pictures pasted into a task
         for other in (self.plan, here.parent / "notes.txt"):
             self.assertEqual(remote.put_image("lab", str(other)),
