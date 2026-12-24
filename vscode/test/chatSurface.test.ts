@@ -202,7 +202,8 @@ test("a chat opens in Talpy Chat's view in the side bar, one at a time; with Cha
 
 // What VS Code's own word for its addresses (cspSource) allows is the whole of vscode-cdn.net, the web's names there too:
 // a page's videos play from Talpy Den's folder of them alone. And of this computer's files it can load the page's own, the
-// pictures of your messages and those videos
+// pictures of your messages and those videos. No frame and no worker: the sealed frame that draws an SVG
+// (webview/sealed/) needs neither, and its policy can allow no more than its page's
 test("a chat's page plays videos from Talpy Den's folder of them, loads nothing from the web and no other file", () => {
   const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) });
   setVersion("1.110.0");

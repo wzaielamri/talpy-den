@@ -88,7 +88,7 @@ export function SvgPicture({ src, name, viewer, onGrew, onClick }: {
         }));
       });
     };
-    const frame = makeFrame(el, (data, memory) => {
+    const frame = makeFrame("picture", el, (data, memory) => {
       if (memory) return fail("It takes too much memory to be shown here");
       const m = --owed < 0 ? null : heard(data);
       if (m?.is === "ready" && !begun) {

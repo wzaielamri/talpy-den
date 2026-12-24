@@ -394,6 +394,19 @@ if (params.get("answers")) {
 // can't be brought here: its Open and Save As… say why); a picture's Save As… answers as the core does.
 // ?made=video&video=ADDRESS: the videos a chat made, one that plays (from ADDRESS) and one no player here can
 // &agent=acp:gemini: another agent's chat, its files the same lines, and a picture it sent as its bytes
+// A PDF has three pages (their text in the browser's own fonts), its bytes in two parts, as the core sends a big one's
+function madePdf(): string {
+  const sheets = ["The report", "By week", "By month"].map((title) => [`BT /F1 24 Tf 64 720 Td (${title}) Tj ET`,
+    ...Array.from({ length: 28 }, (_, i) => `BT /F2 11 Tf 64 ${680 - i * 20} Td (${i + 1}. 2026 has 53 weeks, so its last four days are in week 53, not in week 1 of 2027.) Tj ET`)].join("\n"));
+  const objects = ["<</Type/Catalog/Pages 2 0 R>>", `<</Type/Pages/Count ${sheets.length}/Kids[${sheets.map((_, i) => `${5 + 2 * i} 0 R`).join(" ")}]>>`,
+    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold>>", "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    ...sheets.flatMap((s, i) => [`<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents ${6 + 2 * i} 0 R>>`, `<</Length ${s.length}>>stream\n${s}\nendstream`])];
+  let text = "%PDF-1.7\n";
+  const at = objects.map((o, i) => [text.length, (text += `${i + 1} 0 obj\n${o}\nendobj\n`)][0] as number);
+  const xref = text.length;
+  return `${text}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}`
+    + `trailer\n<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
+}
 const madeSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#2aa198"/>'
   + '<path d="M18 34l9 9 19-21" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/></svg>';
 const madeFiles: Record<string, { src?: string; sound?: boolean; text?: string; cut?: boolean } | { ok: false; message: string; big?: boolean }> = {
@@ -573,7 +586,11 @@ window.addEventListener("harness-post", (e: Event) => {
   } else if (m.type === "made") {   // (pane.py --made: a moment later, as reading it takes)
     const a = m as unknown as { id: number; path: string };
     const f = madeFiles[a.path];
-    setTimeout(() => send(f && !("ok" in f) ? { type: "made", id: a.id, ok: true, ...f }
+    if (a.path.endsWith(".pdf")) {
+      const pdf = madePdf(), half = 3000;
+      for (const at of [0, half])
+        setTimeout(() => send({ type: "made", id: a.id, ok: true, size: pdf.length, at, data: btoa(pdf.slice(at, at + (at ? pdf.length : half))), ...(at ? {} : { more: true }) }), 120 + at / 100);
+    } else setTimeout(() => send(f && !("ok" in f) ? { type: "made", id: a.id, ok: true, ...f }
                                            : f ? { type: "made", id: a.id, ...f }
                                            : { type: "made", id: a.id, ok: false, message: "It isn't there anymore", gone: true }), 120);
   } else if (m.type === "saveMade") {   // (the save dialog, then: saved, under the box)

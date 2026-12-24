@@ -1,10 +1,11 @@
-// How much memory the sealed frames of a window's page take, which draw an SVG anyone may have made
+// How much memory the sealed frames of a window's page take, which draw a PDF or an SVG anyone may have made
 // (vscode/webview/sealed/make.ts). Chromium gives them a process of their own, one for all of a page's, and no limit but
 // one meant for whole pages: up to most of what the computer has. So the app looks, every LOOK_MS while the page says one
 // is at work and now and then while there is one, and ends that process past MEMORY_MAX: the frames are gone, and the page
 // is told, which says so in their place (framesEnded).
-// - MEMORY_MAX: the heaviest honest ones tried took up to 0.4 GB, and a few of them may be drawn at once.
-// - Between two looks it can take more: 0.2 GB as one is drawn, 1 GB when nothing should be at work (IDLE_MS).
+// - MEMORY_MAX: the heaviest honest ones tried took up to 0.9 GB: pages scanned at 600 dpi, a chart of 200,000 dots. Two
+//   of them may be drawn at once.
+// - Between two looks it can take more: 0.2 GB as a page is drawn, 1 GB when nothing should be at work (IDLE_MS).
 
 import { app, BrowserWindow, type WebContents } from "electron";
 
@@ -55,7 +56,7 @@ export class FrameMemory {
       } catch {
         // (gone already)
       }
-      this.log(`What draws SVGs in a chat took ${Math.round(bytes / (1 << 20))} MB, more than it may: ended`);
+      this.log(`What draws PDFs and SVGs in a chat took ${Math.round(bytes / (1 << 20))} MB, more than it may: ended`);
       this.ended();
     }
     this.next();

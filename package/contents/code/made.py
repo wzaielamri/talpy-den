@@ -54,7 +54,7 @@ VIDEOS = {".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov
 STEP_ID = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 PAGES = (".html", ".htm")
 PLANS = (".md", ".markdown")
-FILES = {".pdf": "application/pdf"}   # (a Read result's document: opened only, never read here)
+FILES = {".pdf": "application/pdf"}   # (a Read result's document: in parts, for the frame that draws it)
 KINDS = {"picture": (PICTURES, "a picture"), "video": (VIDEOS, "a video"), "page": (PAGES, "a document"),
          "plan": (PLANS, "a document"), "file": (FILES, "a PDF")}   # (kind_of's, for opened_as)
 STEP_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
@@ -87,10 +87,12 @@ NEW_SLACK_MS = 2000   # (a file a little older than the turn's start: the clocks
 
 PICTURE_SHOW_MAX = 8 << 20   # bytes of a picture shown unfolded (an SVG: SVG_SHOW_MAX; base64, an SSH host's answer stays under remote.ANSWER_MAX)
 SVG_SHOW_MAX = 2 << 20
-PDF_SHOW_MAX = 10 << 20   # (its bytes too in one answer, under remote.ANSWER_MAX)
+PDF_SHOW_MAX = 50 << 20   # of a PDF drawn in a chat (its page has as much: PdfPages.tsx)
+PDF_BRING_MAX = 20 << 20   # of an SSH host's or a container's, brought here for it
+PDF_PART = 4 << 20   # of it in one answer
 VIDEO_COPY_MAX = 1 << 30   # bytes of a video copied to play it, when it can't have a second name (it's on another disk)
 VIDEO_BRING_MAX = 100 << 20   # of an SSH host's or a container's, brought here
-VIDEO_PART = 8 << 20   # of it in one answer (base64, it stays under remote.ANSWER_MAX)
+VIDEO_PART = 8 << 20   # of it in one answer (base64, it stays under remote.ANSWER_MAX, as PDF_PART)
 TEXT_SHOW_BYTES = 256 << 10   # of a page's or a plan's text
 PLAN_LINES = 3000
 SOURCE_LINES = 400
@@ -580,20 +582,25 @@ def begins_as_video(head):
     return head[4:8] in VIDEO_BOXES or head[:4] == b"\x1aE\xdf\xa3"
 
 
-def part_of(path, offset):
-    """An SSH host's video, a part at a time (bring): {"ok", "type", "mime", "size", "stamp"
-    (when it was written), "data" (base64: at most VIDEO_PART bytes from offset)}."""
-    fd, st = opened_as(path, VIDEOS, "a video")
+def part_of(path, offset, pdf=False, there=True):
+    """An SSH host's video, a part at a time (bring), or a PDF (there: a host's too), which has to
+    begin as one: {"ok", "type", "mime", "size", "stamp" (when it was written), "data" (base64: at
+    most VIDEO_PART bytes, PDF_PART of a PDF, from offset)}."""
+    kinds = FILES if pdf else VIDEOS
+    most = VIDEO_BRING_MAX if not pdf else PDF_BRING_MAX if there else PDF_SHOW_MAX
+    fd, st = opened_as(path, kinds, "a PDF" if pdf else "a video")
     if fd is None:
         return st
     with os.fdopen(fd, "rb") as f:
-        if st.st_size > VIDEO_BRING_MAX:
-            return too_big(st.st_size, "bring here")
-        if not begins_as_video(f.read(8)):
+        if st.st_size > most:
+            return too_big(st.st_size, "bring here" if there else "show here")
+        if pdf and f.read(5) != b"%PDF-":
+            return {"ok": False, "message": "It isn't a PDF"}
+        if not pdf and not begins_as_video(f.read(8)):
             return dict(NO_VIDEO)
         f.seek(offset)
-        data = f.read(VIDEO_PART)
-    return {"ok": True, "type": "video", "mime": VIDEOS[os.path.splitext(path)[1].lower()], "size": st.st_size,
+        data = f.read(PDF_PART if pdf else VIDEO_PART)
+    return {"ok": True, "type": "file" if pdf else "video", "mime": kinds[os.path.splitext(path)[1].lower()], "size": st.st_size,
             "stamp": str(st.st_mtime_ns), "data": base64.b64encode(data).decode("ascii")}
 
 
@@ -760,19 +767,20 @@ def bring(home, host, path, ask):
             os.unlink(part)
 
 
-def show(transcript, path, step=None, as_file=False, offset=None):
+def show(transcript, path, step=None, as_file=False, offset=None, there=False):
     """--made: a file the chat made, unfolded. A picture: {"ok", "type": "picture", "mime",
-    "data" (base64), "size"}, a PDF the same ("type": "file"); a page or a plan: {"ok", "type",
+    "data" (base64), "size"}; a PDF: its part from offset (part_of); a page or a plan: {"ok", "type",
     "text" (its first lines), "cut" (there's more), "size"}. Only a picture, a PDF, a page or
     Markdown the transcript names (transcript None: another coding agent's chat, which Talpy
     Chat's core has in memory; it asks only for a file --named gave a line), a plain file of at
-    most PICTURE_SHOW_MAX (an SVG: SVG_SHOW_MAX; a PDF, which has to begin as one: PDF_SHOW_MAX;
-    a text: its first TEXT_SHOW_BYTES), and a link only to a file of its kind; else {"ok": False, "message", "gone"|"big": True}. step (a Read's
+    most PICTURE_SHOW_MAX (an SVG: SVG_SHOW_MAX; a text: its first TEXT_SHOW_BYTES), and a link
+    only to a file of its kind; else {"ok": False, "message", "gone"|"big": True}. step (a Read's
     tool call): the picture Claude saw there, from the transcript, whatever became of the
     file since ("seen": True). as_file (Plasma's, this computer's file as it is now): a
     picture's "file" (its path, once it's known to be a plain file within the cap, so
     Qt's image reader is never given a pipe) in place of its bytes. A video: only its type
-    with as_file (pane.py: to_play), or, on an SSH host, its part from offset (part_of)."""
+    with as_file (pane.py: to_play), or, there (on an SSH host, for the computer that asks), its
+    part from offset (part_of)."""
     if step is not None:
         found = seen_in(transcript, step) if transcript is not None and isinstance(step, str) and STEP_ID.match(step) else None
         if found is None:
@@ -790,16 +798,18 @@ def show(transcript, path, step=None, as_file=False, offset=None):
     if what is None or transcript is not None and not named_in(transcript, path):
         return not_made()
     if what == "video":
-        if offset is not None:
+        if there and offset is not None:
             return part_of(path, offset)
         return {"ok": True, "type": what} if as_file else {"ok": False, "message": "It plays in your video player"}
+    if what == "file":
+        return part_of(path, offset or 0, pdf=True, there=there)
     kinds, named = KINDS[what]
     fd, st = opened_as(path, kinds, named)
     if fd is None:
         return st
     ext, size = os.path.splitext(path)[1].lower(), st.st_size
-    whole = {**PICTURES, **FILES}.get(ext)   # (its MIME type: all of it is shown, or none; a text: its first lines)
-    most = PDF_SHOW_MAX if what == "file" else SVG_SHOW_MAX if ext == ".svg" else PICTURE_SHOW_MAX
+    whole = PICTURES.get(ext)   # (its MIME type: all of it is shown, or none; a text: its first lines)
+    most = SVG_SHOW_MAX if ext == ".svg" else PICTURE_SHOW_MAX
     with os.fdopen(fd, "rb") as f:
         if whole and size > most:
             return too_big(size)
@@ -813,8 +823,6 @@ def show(transcript, path, step=None, as_file=False, offset=None):
             return {"ok": False, "message": f"It couldn't be read: {exc.strerror or exc}"}
     if whole and len(data) > most:
         return too_big(len(data))
-    if what == "file" and not data.startswith(b"%PDF-"):
-        return {"ok": False, "message": "It isn't a PDF"}
     if whole:
         return {"ok": True, "type": what, "mime": whole, "data": base64.b64encode(data).decode("ascii"), "size": len(data)}
     text = data.decode("utf-8", "replace")

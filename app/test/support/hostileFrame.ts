@@ -1,5 +1,5 @@
 // What a sealed frame runs (vscode/webview/sealed/frame.ts) with this after it: code that has taken it over, out of an
-// SVG, as if Chromium had a hole. It has all the frame has. What it does the test writes before the
+// SVG or a PDF's worker, as if Chromium had a hole. It has all the frame has. What it does the test writes before the
 // script (support/sealed.ts: ORDER).
 
 import { order } from "./frameOrder";

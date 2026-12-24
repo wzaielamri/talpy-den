@@ -34,10 +34,10 @@ test("a page takes messages of its own origin, or from its own window (the app's
 });
 
 // (but for a sealed frame, sealed/: ownFrame.ts, whose page isn't Talpy Den's, takes a port from the page around it alone,
-// and make.ts is told by the other end of that)
+// and make.ts is told by the other end of that; its worker, draw.ts and ownWorker.ts, by the frame that started it)
 test("no page listens for messages but through it", () => {
   const root = path.join(__dirname, "..", "..", "webview");
   const alone = fs.readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => /\.(tsx?|mjs|js)$/.test(f))
     .filter((f) => /addEventListener\(\s*["'`]message["'`]|\bonmessage\b/.test(fs.readFileSync(path.join(root, f), "utf8")));
-  assert.deepEqual(alone.sort(), [path.join("sealed", "make.ts"), path.join("sealed", "ownFrame.ts"), path.join("util", "hostMessages.ts")]);
+  assert.deepEqual(alone.sort(), [...["draw.ts", "make.ts", "ownFrame.ts", "ownWorker.ts"].map((f) => path.join("sealed", f)), path.join("util", "hostMessages.ts")]);
 });

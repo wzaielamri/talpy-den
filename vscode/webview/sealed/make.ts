@@ -1,66 +1,78 @@
-// The frame that an SVG anyone may have made is drawn in (frame.ts), sealed: one can be made to take all the time and
-// memory there is.
+// The frame that what anyone may have made is drawn in (frame.ts), sealed: a PDF, whose drawing is taken for running
+// what its maker wrote, and an SVG, which can be made to take all the time and memory there is.
 // - Its sandbox lets it run its script and nothing more. So its origin is one of its own, which reaches nothing of the
 //   page around it (the chat, acquireVsCodeApi, the app's bridge), has no storage and no cookies, and opens no window,
 //   sends no form, saves no file and takes the page nowhere.
-// - Its policy allows that one script, a picture of data:, and no request at all; the page's policy holds for it too,
-//   which lets no frame go anywhere. Its script is one the page could run: in the app one of its own files, in VS Code
-//   (whose files a frame like this can't read) written into the frame with the page's nonce, allowed by its hash.
-// - What no policy covers, its script takes away before anything is there to draw (seal.ts).
+// - Its policy allows that one script, for a PDF a worker of a script it was handed, for an SVG a picture of data:, and
+//   no request at all; the page's policy holds for it too, which lets no frame go anywhere. All that's in the page's for
+//   it is worker-src blob:, in the app alone. Its script is one the page could run: in the app one of its own files, in
+//   VS Code (whose files a frame like this can't read) written into the frame with the page's nonce, allowed by its hash.
+// - A PDF is drawn in that worker (draw.ts), which has no window at all: not this one, not those around it. What no
+//   policy covers, both take away before anything is there to draw (seal.ts).
 // - It's inert: nothing in it is pressed or selected, and one that asks for the keyboard all the same is ended (keysStay).
 // - The page hears it over a port of its own alone (told); what it says to the page's window, no listener there hears.
+// - VS Code draws no PDF: nothing there ends a frame that takes too much memory, as the app does (framesTold), so all that
+//   would hold back what a PDF's maker has run is time.
 // In a Chromium that draws it here (DRAWS), such a frame has a process of its own: what takes long, or all its memory,
 // takes it from no one else.
 
 import type { FramesPageMessage } from "../../../core/src/shared/app";
 import { onHostMessage } from "../util/hostMessages";
 import { shell } from "../util/shell";
-import type { ToFrame } from "./sheets";
+import { PAGES_MAX, type ToFrame } from "./sheets";
 
 declare global {
-  // (dist/frameText.js: the frame's script, and its hash)
-  interface Window { TALPY_FRAME?: { code: string; sha256: string } }
+  // (pdfText.js, the app's: the script of the worker that draws a PDF; dist/frameText.js: the frame's, and its hash)
+  interface Window { TALPY_PDF?: string; TALPY_FRAME?: { code: string; sha256: string } }
 }
 
 export const DRAWS = Number(/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 0) >= 147;
 
-// (this script's own address: the frame's is beside it)
+// (this script's own address: the others are beside it)
 const here = typeof document === "undefined" ? "" : (document.currentScript as HTMLScriptElement | null)?.src ?? "";
 const beside = (name: string) => new URL(name, here).href;
 const nonce = () => document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce ?? "";
 
-// The frame's script, once one is first needed (VS Code's)
-let text: Promise<{ code: string; sha256: string }> | null = null;
-function frameText(): Promise<{ code: string; sha256: string }> {
-  text ??= new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    const broke = () => {
-      text = null;
-      reject(new Error("no frameText.js"));
-    };
-    script.nonce = nonce();
-    script.src = beside("frameText.js");
-    script.onload = () => {
-      if (window.TALPY_FRAME) resolve(window.TALPY_FRAME);
-      else broke();
-    };
-    script.onerror = broke;
-    document.head.append(script);
-  });
+// A script of ours, once it's first needed, that leaves a text for the page
+const texts = new Map<string, Promise<unknown>>();
+function textOf<T>(file: string, left: () => T | undefined): Promise<T> {
+  let text = texts.get(file) as Promise<T> | undefined;
+  if (!text) {
+    text = new Promise<T>((resolve, reject) => {
+      const script = document.createElement("script");
+      script.nonce = nonce();
+      script.src = beside(file);
+      script.onload = () => {
+        const made = left();
+        if (made) resolve(made);
+        else reject(new Error(`no ${file}`));
+      };
+      script.onerror = () => reject(new Error(`no ${file}`));
+      document.head.append(script);
+    });
+    texts.set(file, text);
+    text.catch(() => texts.delete(file));
+  }
   return text;
 }
+// The script that draws a PDF, for its frame (ToFrame's code): the app's pages have it, VS Code's don't
+export const drawer = () => textOf("pdfText.js", () => window.TALPY_PDF);
 
+export type Kind = "pdf" | "picture";
+const OWN: Record<Kind, string> = { pdf: "worker-src blob:", picture: "worker-src 'none'; img-src data:" };
+const SHEETS: Record<Kind, string> = { pdf: "<canvas width=\"1\" height=\"1\"></canvas>".repeat(PAGES_MAX), picture: "<img alt=\"\"><canvas width=\"1\" height=\"1\"></canvas>" };
 const policy = (text: string) => `<meta http-equiv="Content-Security-Policy" content="${text}">`;
 
 // The frame's page: its script an address of the app's (from), or in VS Code written in, two policies each allowing it
 // (by its hash alone, a script of that hash could also come from an address)
-export function written(script: { from: string } | { code: string; sha256: string; nonce: string }): string {
-  const only = (from: string) => policy(`default-src 'none'; connect-src 'none'; script-src ${from}; worker-src 'none'; img-src data:; form-action 'none'; base-uri 'none'`);
+export function written(kind: Kind, script: { from: string } | { code: string; sha256: string; nonce: string }): string {
+  const only = (from: string) => policy(`default-src 'none'; connect-src 'none'; script-src ${from}; ${OWN[kind]}; form-action 'none'; base-uri 'none'`);
   const [policies, tag] = "from" in script ? [only(script.from), `<script src="${script.from}"></script>`]
     : [only(`'sha256-${script.sha256}'`) + policy("script-src 'unsafe-inline'"), `<script nonce="${script.nonce}">${script.code}</script>`];
-  return `<!DOCTYPE html><html><head><meta charset="utf-8">${policies}</head><body><img alt=""><canvas width="1" height="1"></canvas>${tag}</body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">${policies}</head><body>${SHEETS[kind]}${tag}</body></html>`;
 }
-const html = async () => written(shell === "app" ? { from: beside("frame.js") } : { ...await frameText(), nonce: nonce() });
+const html = async (kind: Kind) => written(kind, shell === "app" ? { from: beside("frame.js") }
+  : { ...await textOf("frameText.js", () => window.TALPY_FRAME), nonce: nonce() });
 
 // The windows of the frames there are and were, and what ends each
 const ours = new WeakSet<object>(), living = new Map<unknown, (memory?: true) => void>();
@@ -120,7 +132,7 @@ export interface Frame {
 
 // A frame in into, what it says to told (null: it's gone, broke, went to another page or spoke out of turn; memory: it
 // took too much)
-export function makeFrame(into: HTMLElement, told: (data: unknown, memory?: true) => void): Frame {
+export function makeFrame(kind: Kind, into: HTMLElement, told: (data: unknown, memory?: true) => void): Frame {
   const element = document.createElement("iframe");
   element.setAttribute("sandbox", "allow-scripts");
   element.inert = true;
@@ -147,7 +159,7 @@ export function makeFrame(into: HTMLElement, told: (data: unknown, memory?: true
     for (const type of ["messageerror", "close"]) port.addEventListener(type, () => broke());
     inside!.postMessage(0, "*", [way.port2]);
   }, { once: true });
-  html().then((text) => {
+  html(kind).then((text) => {
     if (over) return;
     element.srcdoc = text;
     into.append(element);

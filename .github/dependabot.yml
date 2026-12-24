@@ -6,3 +6,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # Mozilla's pdf.js draws PDFs that anyone may have made: its new releases too
+  - package-ecosystem: npm
+    directory: /vscode
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: pdfjs-dist

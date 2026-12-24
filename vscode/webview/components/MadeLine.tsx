@@ -2,15 +2,16 @@
 // Plasma's MadeLine.qml: the same words and rules; another agent's chat: agents/acp/made.ts):
 // "icon.svg · 2 KB", folded, on both tabs.
 // Unfolded: a picture at the tab's width (an SVG in a sealed frame: SvgPicture.tsx); a video in a player, which
-// starts when you press play and goes full screen; a plan rendered; a page never drawn here, Open in Browser and
-// Show Source. A PDF isn't drawn: a click opens it in your PDF viewer (one that can't be opened from here unfolds,
-// to say where it is). What it shows is read only then (the extension: pane.py --made, a picture as a data: URL, a
-// video by its file's address in Talpy Den's folder), again at each unfold (the file as it is now; a picture Claude
-// read: what it saw, from the transcript; one another agent sent as its bytes: those). A picture's and a video's
-// line has Open and Save As… at its right, a PDF's Open, shown on hover or focus (a picture's and a video's in its
-// right-click menu too: ChatView's editGroups), folded or not: an SSH host's, or a picture Claude saw that isn't
-// here any more, is brought here first (the core's madeHere); one that can't be, they say why. In a narrow chat the
-// two are icons, over the line's end
+// starts when you press play and goes full screen; a plan rendered; a page never drawn here, Open in Browser and Show
+// Source; a PDF's pages in the app, to look at and scroll through, drawn in a sealed frame (PdfPages.tsx). VS Code draws
+// no PDF: a click opens it in your PDF viewer (one that can't be opened from here unfolds, to say where it is). What it
+// shows is read only then (the core: pane.py --made, a picture as a data: URL, a PDF as its bytes, a part after the
+// other, a video by its file's address in Talpy Den's folder), again at each unfold (the file as it is now; a
+// picture Claude read: what it saw, from the transcript; one another agent sent as its bytes: those). A picture's
+// and a video's line has Open and Save As… at its right, a PDF's Open, shown on hover or focus (a picture's and a
+// video's in its right-click menu too: ChatView's editGroups), folded or not: an SSH host's, or a picture Claude saw
+// that isn't here any more, is brought here first (the core's madeHere); one that can't be, they say why. In a
+// narrow chat the two are icons, over the line's end
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { madeAsk, madeLine, type Made, type PaneHostMessage, type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
 import { hostLabel, hostWhere, showControls } from "../../../core/src/shared/model";
@@ -19,6 +20,7 @@ import { Markdown } from "../util/markdown";
 import { shell } from "../util/shell";
 import { words } from "../util/words";
 import { DRAWS } from "../sealed/make";
+import { PdfPages } from "./PdfPages";
 import { isSvg, SvgPicture } from "./SvgPicture";
 
 type Shown = Extract<PaneHostMessage, { type: "made" }>;
@@ -30,7 +32,7 @@ const waiting = new Map<number, (m: Shown) => void>();
 let lastId = Math.floor(Math.random() * 2 ** 48);
 export function madeTold(m: Shown): void {
   const cb = waiting.get(m.id);
-  waiting.delete(m.id);
+  if (!m.more) waiting.delete(m.id);   // (a PDF's parts come one after the other)
   cb?.(m);
 }
 function ask(post: (m: PaneMessage) => void, path: string, step: string | undefined, done: (m: Shown) => void): number {
@@ -67,11 +69,13 @@ export function madeWhere(host: string, path: string): string {
   return `${where.charAt(0).toUpperCase()}${where.slice(1)}: ${showControls(path)}`;
 }
 
+// A PDF unfolds to its pages in the app alone, which ends what draws them once it takes too much memory: VS Code can't
+// (sealed/make.ts). There a click on it, on its line or on its path in a reply, opens it: one of this computer that's there
 const isPdf = (m: Made) => m.type === "file" && !m.video;
+const PDF_PAGES = shell === "app";
 const OPEN_PDF = "In your PDF viewer";
-
-// A click on it, on its line or on its path in a reply, opens it: a PDF of this computer that's there
-export const opensAtOnce = (m: Made, host: string) => isPdf(m) && !host && !m.gone;
+const VIEW_PDF = "Open shows it in your PDF viewer.";
+export const opensAtOnce = (m: Made, host: string) => isPdf(m) && !PDF_PAGES && !host && !m.gone;
 
 // Where it is and what a click does (its line's tooltip, and that of its path in a reply). A picture sent as its bytes
 // is nowhere
@@ -100,7 +104,8 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
   if (!open) kept.current = false;
   const grew = () => onGrew?.(kept.current);
   // (unfolded: read now, and again at each unfold; a page's source only once asked for)
-  const wanted = open && !!what && (m.type !== "page" || source);
+  const pdf = isPdf(m);
+  const wanted = open && !!what && !pdf && (m.type !== "page" || source);
   useEffect(() => {
     if (!wanted || !what) return undefined;
     const id = ask(post, what.path, what.step, (r) => {
@@ -119,10 +124,9 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
   const video = !!m.video;
   const picture = m.type === "picture" || video;   // (either has Open and Save As…)
   const cant = picture ? pictureCant(m, host, shown) : "";
-  const pdf = isPdf(m);
-  const atOnce = opensAtOnce(m, host);
   const openIt = () => (picture ? openMade(post, m) : post({ type: "openMade", path: m.path }));
   const canOpen = !host && !m.gone;
+  const atOnce = opensAtOnce(m, host);
   const cantPlay = video && !!shown?.src && unplayed === shown.src;
   const opens = m.type === "picture" ? words(shell).openPicture : video ? words(shell).openVideo : m.type === "plan" ? words(shell).openPlan : OPEN_PDF;
   return (
@@ -185,6 +189,15 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
                 <Markdown text={shown.text} onCopy={(code) => post({ type: "copy", text: code })} />
                 {shown.cut ? <div class="pane-made-cut">…</div> : null}
               </div>
+            ) : null}
+            {pdf && PDF_PAGES && what ? (
+              <PdfPages key={`${m.path}\0${m.size}`} name={showControls(m.name)} waiting={host ? "Bringing it here…" : "Reading it…"} viewer={canOpen ? VIEW_PDF : ""} onGrew={grew}
+                read={(told) => {
+                  const id = ask(post, what.path, undefined, told);
+                  return () => {
+                    if (waiting.delete(id)) post({ type: "madeOff", id });
+                  };
+                }} />
             ) : null}
             {m.type === "page" && source && shown?.ok && typeof shown.text === "string" ? (
               <pre class="pane-made-text pane-made-source">{shown.text + (shown.cut ? "\n…" : "")}</pre>

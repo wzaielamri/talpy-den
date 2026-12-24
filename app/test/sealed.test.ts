@@ -3,6 +3,7 @@
 // that has taken over the frame, as if it had got out of what's drawn there (support/hostileFrame.ts), and a script with
 // no seal at all in its place (support/bare.ts): each reaches nothing of the chat, the computer or the network, gets no
 // key you type, says nothing the chat takes for its host's word, and has the processor and the memory only for so long.
+// (A PDF's pages, and the worker that draws them: pdf.test.ts)
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -343,8 +344,8 @@ test("a frame takes its port, and what's drawn, from the page around it alone; a
 test("anything a frame says but the numbers it owes, each once, and it's gone, the chat smooth", skip, async (t) => {
   await instead({});
   // (first: at once, before what it owes itself; what it owes: that it's there, the SVG's size, that it's drawn)
-  const [READY, PICTURE, DRAWN] = [[1], [8, 100, 100, 0], [4]];
-  for (const first of [[["<b>"]], [[]], [[9]], [["1"]], [READY], [DRAWN], [[7]], [[2]], [[4, 0]], [[8, "<b>", 100, 0]], [[8, 0, 100, 0]], [[8, 100, 2e6, 0]], [[8, 100, 100, 2]], [[8, 100, 100]], [[8, 100, 100, 0, 0]],
+  const [READY, PICTURE, DRAWN] = [[1], [8, 100, 100, 0], [4, 0, 100, 0]];
+  for (const first of [[["<b>"]], [[]], [[9]], [["1"]], [READY], [DRAWN], [[7]], [[2, 1]], [[6, 0]], [[8, "<b>", 100, 0]], [[8, 0, 100, 0]], [[8, 100, 2e6, 0]], [[8, 100, 100, 2]], [[8, 100, 100]], [[8, 100, 100, 0, 0]],
     [PICTURE, PICTURE], [PICTURE, DRAWN, DRAWN], [PICTURE, [7]], [PICTURE]]) {
     // (the last one's size once more, as it owes that it's drawn)
     await order({ frame: "hostile-frame", order: { first, mute: true, ...(first.length === 1 && first[0] === PICTURE ? { then: [[8, 200, 200, 0]] } : {}) } });

@@ -7,9 +7,11 @@
 // bundles the dev pages' scripts (dev/*.tsx) into dev/out, to look at the
 // webview with demo data in a browser.
 //
-// What draws an SVG in a chat, in a frame of its own (webview/sealed/make.ts), is in a script of its own, which a page has
-// only once one is unfolded: dist/frame.js, as the app's pages load it into theirs (--webview), or its text and that text's
-// hash (dist/frameText.js), for VS Code's, whose pages write it into theirs.
+// What draws a PDF or an SVG in a chat (webview/sealed/make.ts) is in scripts of their own, which a page has only once one
+// is unfolded. The frame's: frame.js, as the app's pages load it into theirs (--webview), or its text and that text's hash
+// (dist/frameText.js), for VS Code's, whose pages write it into theirs. The worker's that draws a PDF, Mozilla's pdf.js in
+// it: its text, for the frame that starts it (pdfText.js), for the app's pages alone. VS Code draws no PDF: the .vsix has
+// nothing of pdf.js.
 //
 // Every run first copies into vendor/ the parts of the widget (the rest of
 // this repository) that the extension ships or bundles: the Python backend,
@@ -148,23 +150,22 @@ const alone = {
   target: "chrome114",
   legalComments: "none",
 };
-const frameEntry = "webview/sealed/frame.ts";
-// A script that leaves the frame's text, and its hash, for the page (it has nothing of another package's, which the
-// notices would miss: its metafile hasn't what it was made from)
-const frameText = (outdir) => ({
+// A script that leaves the text of another (entry) for the page, as text(code) has it, on window[name]: outdir's file.js
+// (the notices would miss a package in it, as its metafile hasn't what it was made from: the frame's has none, and the
+// app's build looks at what draws a PDF itself)
+const textFile = (outdir, file, name, entry, text) => ({
   ...alone,
-  stdin: { contents: 'import text from "script:text"; self.TALPY_FRAME = text;', resolveDir: process.cwd() },
+  stdin: { contents: `import text from "script:text"; self.${name} = text;`, resolveDir: process.cwd() },
   outdir,
-  entryNames: "frameText",
+  entryNames: file,
   plugins: [{
     name: "script-text",
     setup(build) {
       build.onResolve({ filter: /^script:text$/ }, () => ({ path: "text", namespace: "script" }));
       build.onLoad({ filter: /.*/, namespace: "script" }, async () => {
-        const made = await esbuild.build({ ...alone, entryPoints: [frameEntry], write: false, metafile: true, logLevel: "warning" });
-        const code = made.outputFiles[0].text;
+        const made = await esbuild.build({ ...alone, entryPoints: [entry], write: false, metafile: true, logLevel: "warning" });
         return {
-          contents: JSON.stringify({ code, sha256: createHash("sha256").update(code).digest("base64") }),
+          contents: JSON.stringify(text(made.outputFiles[0].text)),
           loader: "json",
           watchFiles: Object.keys(made.metafile.inputs).map((from) => path.resolve(from)),
         };
@@ -172,9 +173,13 @@ const frameText = (outdir) => ({
     },
   }],
 });
+const frameEntry = "webview/sealed/frame.ts";
+const frame = (outdir) => ({ ...alone, entryPoints: { frame: frameEntry }, outdir });
+const pdfText = (outdir) => textFile(outdir, "pdfText", "TALPY_PDF", "webview/sealed/draw.ts", (code) => code);
+const frameText = (outdir) => textFile(outdir, "frameText", "TALPY_FRAME", frameEntry, (code) => ({ code, sha256: createHash("sha256").update(code).digest("base64") }));
 
 const builds = onlyWebview
-  ? [webview, { ...alone, entryPoints: { frame: frameEntry }, outdir: webviewOut }]
+  ? [webview, pdfText(webviewOut), frame(webviewOut)]
   : harness
   ? [{
       ...common,
@@ -185,7 +190,7 @@ const builds = onlyWebview
       target: "chrome114",
       jsx: "automatic",
       jsxImportSource: "preact",
-    }, frameText(harnessOut)]
+    }, pdfText(harnessOut), frameText(harnessOut), frame(harnessOut)]
   : tests
   ? [{
       ...common,

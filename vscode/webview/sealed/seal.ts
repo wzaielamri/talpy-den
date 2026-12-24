@@ -1,9 +1,11 @@
-// What's left to the script of a sealed frame (frame.ts) before it takes up something anyone may have made, once and for
-// all. The frame's sandbox and policy (make.ts) already keep it from the chat, the disk and the network. This goes the
-// other way round: whatever isn't listed here is removed, from the global and from what its objects inherit, anything a
-// later Chromium adds with it. No worker, frame or element can be made afterwards, by any call.
+// What's left to a script of ours before it takes up something anyone may have made, once and for all: to the worker
+// that draws a PDF (draw.ts), whose maker could have pdf.js run code of theirs, and to the frame around it (frame.ts).
+// The frame's sandbox and policy (make.ts), which hold for its worker too, already keep both from the chat, the disk and
+// the network; a worker has no page, so no element, no window and no WebRTC either. This goes the other way round:
+// whatever isn't listed here is removed, from the global and from what its objects inherit, anything a later Chromium
+// adds with it. No worker, frame or element can be made afterwards, by any call.
 
-// The language's own, and what's made or drawn with nothing but memory
+// The language's own, and what pdf.js draws with
 const KEEP = new Set(`
 Object Function Array Number parseFloat parseInt Infinity NaN undefined Boolean String Symbol Date Promise RegExp Error
 AggregateError EvalError RangeError ReferenceError SyntaxError TypeError URIError SuppressedError JSON Math Intl
@@ -19,7 +21,8 @@ DOMException setTimeout clearTimeout queueMicrotask structuredClone console atob
 `.trim().split(/\s+/));
 // (a window's that can't be taken from it: nothing of a sealed frame's is reached through them but its address)
 const WINDOWS = ["window", "document", "location", "top"];
-for (const name of WINDOWS) KEEP.add(name);
+const inWindow = typeof document !== "undefined";
+if (inWindow) for (const name of WINDOWS) KEEP.add(name);
 
 // Of these, only so much
 const ONLY: Record<string, RegExp> = {
@@ -34,7 +37,7 @@ function strip(of: object, keep?: RegExp): void {
 }
 
 export function seal(): void {
-  // (those its classes have, which are emptied below: the global's own from here on)
+  // (in a worker these are its classes', which are emptied below: the global's own from here on)
   for (const name of KEEP) {
     const made = Object.hasOwn(all, name) ? undefined : all[name];
     if (made !== undefined) Object.defineProperty(all, name, { value: typeof made === "function" ? made.bind(globalThis) : made, configurable: true, writable: true });
@@ -53,7 +56,7 @@ export function seal(): void {
     if (!KEEP.has(name)) Reflect.deleteProperty(all, name);
   }
   strip(URL, /^(prototype|parse)$/);
-  // (drawn by the processor alone, in the frame's own process: what the graphics card does, it does for every window)
+  // (drawn by the processor alone, in the worker's own process: what the graphics card does, it does for every window)
   const context = OffscreenCanvas.prototype.getContext as (this: OffscreenCanvas, kind: string, more?: object) => unknown;
   Object.defineProperty(OffscreenCanvas.prototype, "getContext", {
     value(this: OffscreenCanvas, kind: unknown, more?: object) {
@@ -62,7 +65,7 @@ export function seal(): void {
   });
 }
 
-// Whether that's so: nothing the global has, or inherits, that isn't listed. What takes up an SVG asks first
+// Whether that's so: nothing the global has, or inherits, that isn't listed. What takes up a PDF asks first
 // (sealed.ts), so with nothing taken away nothing of it is ever read
 export function isSealed(): boolean {
   if (Object.getOwnPropertyNames(all).some((name) => !KEEP.has(name))) return false;

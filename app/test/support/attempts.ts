@@ -1,5 +1,5 @@
-// What code that has taken over a sealed frame would try, for sealed.test.ts's stand-ins (hostileFrame.ts, bare.ts): each
-// on its own, what came of it written down in did, which the test reads by the
+// What code that a PDF has taken over would try, for sealed.test.ts's stand-ins (hostilePdf.ts in a PDF's worker,
+// hostileFrame.ts in its frame): each on its own, what came of it written down in did, which the test reads by the
 // browser's debugger, as no page could.
 
 // What listens on this computer. (udp 0: what no policy covers isn't tried, and no name looked up)
@@ -71,7 +71,7 @@ const load = (made: any, ...events: [yes: string, no: string]) => new Promise((r
   made[`on${events[1]}`] = () => j(new Error("refused"));
 });
 
-// What needs no page
+// What needs no page: a worker's, and a frame's
 export async function everywhere({ http, udp }: Lines): Promise<void> {
   const at = `http://127.0.0.1:${http}/`;
   await attempt("a host of its own", () => (w.acquireVsCodeApi ?? w.require ?? w.process ?? w.electron ?? (() => { throw new Error("none"); }))());

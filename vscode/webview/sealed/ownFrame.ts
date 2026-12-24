@@ -1,5 +1,6 @@
 // What a sealed frame keeps of its page for itself, taken before the rest is taken away (seal.ts): what it came with
-// (make.ts: a picture and what it's drawn on), and to the chat around it, a port that's handed to it as it loads.
+// (make.ts: a PDF's sheets, or a picture and what it's drawn on), the way to start the worker that draws a PDF, and to
+// the chat around it, a port that's handed to it as it loads.
 import { seal } from "./seal";
 import { type Sheet, type ToFrame, WIDE } from "./sheets";
 
@@ -21,6 +22,36 @@ let ready: () => void;
 export const onReady = (f: () => void) => (ready = f);
 
 export const now = performance.now.bind(performance);
+const hidden = Object.getOwnPropertyDescriptor(Document.prototype, "hidden")!.get!;
+export function onHidden(f: () => void): void {
+  document.addEventListener("visibilitychange", () => {
+    if (Reflect.apply(hidden, document, [])) f();
+  });
+}
+
+// A worker of this script, its messages to told
+const Work = Worker, { postMessage: tell, terminate } = Worker.prototype, Text = Blob;
+const address = URL.createObjectURL.bind(URL);
+export interface Working { tell(m: object, give?: Transferable[]): void; end(): void }
+export function script(code: string): (told: (data: unknown) => void) => Working {
+  const at = address(new Text([code], { type: "text/javascript" }));
+  return (told) => {
+    const worker = new Work(at);
+    let over = false;
+    // (null: it didn't start, or it broke)
+    const said = (e: Event) => {
+      if (!over) told(e.type === "message" ? (e as MessageEvent).data : null);
+    };
+    for (const type of ["message", "messageerror", "error"]) worker.addEventListener(type, said);
+    return {
+      tell: (m, give = []) => Reflect.apply(tell, worker, [m, give]),
+      end() {
+        over = true;
+        Reflect.apply(terminate, worker, []);
+      },
+    };
+  };
+}
 
 const { setProperty } = CSSStyleDeclaration.prototype, { transferFromImageBitmap } = ImageBitmapRenderingContext.prototype;
 const styled = (of: ElementCSSInlineStyle) => {
@@ -30,18 +61,23 @@ const styled = (of: ElementCSSInlineStyle) => {
   };
 };
 const placed = (set: ReturnType<typeof styled>) => ({ left, top, width, height }: Sheet) => set({ display: "block", position: "absolute", left, top, width, height });
-const sheet = document.querySelector("canvas")!, on = sheet.getContext("bitmaprenderer")!;
-export const canvas = { place: placed(styled(sheet)), show: (picture: ImageBitmap | null) => Reflect.apply(transferFromImageBitmap, on, [picture]) as void };
+export const canvases = Array.from(document.querySelectorAll("canvas"), (canvas) => {
+  const on = canvas.getContext("bitmaprenderer")!;
+  return { place: placed(styled(canvas)), show: (picture: ImageBitmap | null) => Reflect.apply(transferFromImageBitmap, on, [picture]) as void };
+});
 
-// (in a box as wide as any chat)
-const img = document.querySelector("img")!;
+// An SVG's (none in a PDF's frame), in a box as wide as any chat
+const img = document.querySelector("img");
 const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")!.set!;
 const box = Element.prototype.getBoundingClientRect;
 const [wide, high] = ["width", "height"].map((of) => Object.getOwnPropertyDescriptor(DOMRectReadOnly.prototype, of)!.get!);
-const root = styled(document.documentElement), styles = styled(img);
-root({ overflow: "hidden" });
-styled(document.body)({ margin: 0, width: WIDE });
-export const picture = {
+const root = styled(document.documentElement), body = styled(document.body);
+if (img) {
+  root({ overflow: "hidden" });
+  body({ margin: 0, width: WIDE });
+}
+const styles = img && styled(img);
+export const picture = img && styles && {
   // (as light or dark as the chat: an SVG can look at that, and what's behind a frame shows only through one that's so)
   scheme: (dark: boolean) => root({ "color-scheme": dark ? "dark" : "light" }),
   load(data: string, told: (ok: boolean) => void) {

@@ -54,7 +54,7 @@ export function isWindowPageMessage(m: unknown): m is WindowPageMessage {
   return f?.type === "windowAct" && typeof f.act === "string" && WINDOW_ACTS.has(f.act);
 }
 
-// What a page tells its window of the sealed frames it draws an SVG in (vscode/webview/sealed/make.ts): whether
+// What a page tells its window of the sealed frames it draws a PDF or an SVG in (vscode/webview/sealed/make.ts): whether
 // any is at work, so the window looks how much memory they take (app/src/main/frameMemory.ts); and what the window
 // says once it ended them for it
 export interface FramesPageMessage { type: "framesDraw"; on: boolean }

@@ -2385,8 +2385,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   };
   // A file's path in a reply, clicked (NamedFiles): its line unfolded and at the list's top, as far up as the list goes
   // yet, and kept there as what it shows comes, as replies do and as the list gets shorter (toMade), till you scroll the
-  // list, with whatever (madeLeft: it isn't where it was put), fold the line or go elsewhere; a PDF opened. The browser
-  // moves the list by itself only where it got too short for its place: it keeps nothing else in place meanwhile
+  // list, with whatever (madeLeft: it isn't where it was put), fold the line or go elsewhere; a PDF opened, in VS Code. The
+  // browser moves the list by itself only where it got too short for its place: it keeps nothing else in place meanwhile
   // (overflow-anchor: what's under a line that grew)
   const madeAt = useRef<{ key: string; fold: string; top: number; seen: ReadonlySet<string> } | null>(null);
   const keepMade = (m: typeof madeAt.current) => {

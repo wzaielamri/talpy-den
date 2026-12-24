@@ -632,7 +632,7 @@ class ShowMadeTests(MadeFixture):
                 self.assertEqual(got, {"ok": False, "message": "The picture didn't come whole"})
 
 
-    def test_a_pdf_comes_as_its_bytes(self):
+    def test_a_pdf_comes_as_its_bytes_a_part_at_a_time(self):
         paper, fake, other, key = (self.folder / n for n in ("paper.pdf", "fake.pdf", "link.pdf", "secret.key"))
         paper.write_bytes(b"%PDF-1.7\nbytes")
         write(key, "SECRET")
@@ -644,14 +644,21 @@ class ShowMadeTests(MadeFixture):
         self.assertEqual(base64.b64decode(got["data"]), b"%PDF-1.7\nbytes")
         self.assertEqual(self.show(fake), {"ok": False, "message": "It isn't a PDF"})
         self.assertEqual(self.show(other), {"ok": False, "message": "It leads to a file that isn't a PDF"})
+        with mock.patch.object(made, "PDF_PART", 8):
+            parts = [self.show(paper, "--offset", str(at)) for at in (0, 8)]
+        self.assertEqual([base64.b64decode(p["data"]) for p in parts], [b"%PDF-1.7", b"\nbytes"])
+        self.assertEqual({(p["size"], p["stamp"]) for p in parts}, {(14, str(paper.stat().st_mtime_ns))})
         with mock.patch.object(made, "PDF_SHOW_MAX", 10):
-            self.assertEqual(self.show(paper).get("big"), True)
+            self.assertEqual(self.show(paper), {"ok": False, "big": True, "message": "It's too big to show here (a file of 1 MB)"})
+        with mock.patch.object(made, "PDF_BRING_MAX", 10):   # (less of a host's)
+            self.assertTrue(self.show(paper)["ok"])
+            self.assertEqual(made.show(str(self.transcript), str(paper), there=True)["message"], "It's too big to bring here (a file of 1 MB)")
         paper.unlink()
         os.mkfifo(paper)
         self.assertEqual(self.show(paper)["message"], "It isn't a plain file")
-        # (one as big as may come fits in a host's answer)
+        # (a part fits in a host's answer)
         import remote
-        self.assertLess(made.PDF_SHOW_MAX * 4 // 3 + 1000, remote.ANSWER_MAX)
+        self.assertLess(max(made.PDF_PART, made.VIDEO_PART) * 4 // 3 + 1000, remote.ANSWER_MAX)
 
     def test_a_picture_that_is_a_link_leads_to_a_picture(self):
         key, link = self.folder / "secret.key", self.folder / "logo.png"
@@ -951,7 +958,7 @@ class ShowVideoTests(MadeFixture):
 
         def answer(host, args, **kw):
             self.asked.append(args[args.index("--offset") + 1])
-            return said(args) if said else {"message": "", **made.show(str(self.transcript), str(video), offset=int(self.asked[-1]))}
+            return said(args) if said else {"message": "", **made.show(str(self.transcript), str(video), offset=int(self.asked[-1]), there=True)}
         self.asked = []
         return mock.patch("remote.host_answer", side_effect=answer)
 

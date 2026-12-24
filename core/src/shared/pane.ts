@@ -108,10 +108,10 @@ export function madeLine(it: Pick<PaneItem, "text" | "made">): string {
   return [it.text ?? m?.name ?? "", m?.gone ? "not there anymore" : size].filter(Boolean).join(" · ");
 }
 
-// What unfolding it asks the extension for (null: nothing to read: another file, not a video, or one gone)
+// What unfolding it asks the extension for (null: nothing to read: one gone)
 export function madeAsk(m: Made): { path: string; step?: string } | null {
   if (m.step) return { path: m.path, step: m.step };
-  return m.gone || (m.type === "file" && !m.video) ? null : { path: m.path };
+  return m.gone ? null : { path: m.path };
 }
 
 // The files and Read steps a conversation shows as made: the only ones its tab may ask for (the
@@ -575,8 +575,9 @@ export type PaneHostMessage =
   | { type: "answered"; id: number; ok: boolean }
   | { type: "copied"; id: number; ok: boolean; message: string } // a copyItem on the clipboard (ok), or why not
   // a made file unfolded (madeAsk; pane.py --made): a picture as a data: URL (src), a plan's or a page's
-  // first lines (text; cut: there's more), or why not (gone: not there any more; big: too big to show)
-  | { type: "made"; id: number; ok: boolean; sound?: boolean; src?: string; text?: string; cut?: boolean; message?: string; gone?: boolean; big?: boolean }
+  // first lines (text; cut: there's more), a PDF's bytes, a part after the other (data: base64, from byte at of size;
+  // more: another comes), or why not (gone: not there any more; big: too big to show)
+  | { type: "made"; id: number; ok: boolean; sound?: boolean; src?: string; text?: string; cut?: boolean; data?: string; at?: number; size?: number; more?: boolean; message?: string; gone?: boolean; big?: boolean }
   // a bookmark kept or taken away (pane.py --bookmark, the page's id): the chat's whole list and its
   // version, or why not (the page undoes it)
   | { type: "bookmarks"; id: number; chatId: string; ok: boolean; message: string; bookmarks: Bookmark[]; bookmarksV: number }
@@ -658,6 +659,7 @@ export type PaneMessage =
   | { type: "askHeight"; height: number }
   | { type: "openPicture"; path: string } // a picture of yours, in VS Code's image viewer
   | { type: "made"; id: number; path: string; step?: string } // a made file unfolded (madeAsk): answered with "made"
+  | { type: "madeOff"; id: number } // a PDF folded before all of it came
   // a made file opened (this computer's): a picture in VS Code's image viewer (the app: the system's), a plan in its
   // editor, a page or another file in your browser or the app for it; a picture of an SSH host's chat, or one Claude
   // saw (step) that isn't here any more, from its copy here (pane.py --made --as-file)

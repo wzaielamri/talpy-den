@@ -1,6 +1,7 @@
 // The real app (world.ts) with an agent's chat that names files anyone may have made, for the tests of what draws them,
-// in a sealed frame (vscode/webview/sealed/): sealed.test.ts. And, for each part of the seal, what puts code that has
-// taken over the frame in its place (hostileFrame.ts), and a script with no seal at all (bare.ts).
+// in a sealed frame (vscode/webview/sealed/): sealed.test.ts and pdf.test.ts. And, for each part of the seal, what puts
+// code that has taken over what draws them in its place: in the frame, as if it had got out into it (hostileFrame.ts), in
+// a PDF's worker (hostilePdf.ts), and a script with no seal at all in either's (bare.ts).
 
 import assert from "node:assert/strict";
 import * as dgram from "node:dgram";
@@ -68,19 +69,19 @@ export async function begin(...replies: (() => Record<string, Buffer>)[]): Promi
     const files = (process as unknown as { getBuiltinModule(name: "fs"): typeof import("node:fs") }).getBuiltinModule("fs").promises;
     const read = files.readFile, others = ((globalThis as unknown as { others: Record<string, string> }).others = {} as Record<string, string>);
     files.readFile = (async (file: string, ...more: unknown[]) => {
-      const other = others[/[\\/]ui[\\/](frame)\.js$/.exec(String(file))?.[1] ?? ""];
+      const other = others[/[\\/]ui[\\/](pdfText|frame)\.js$/.exec(String(file))?.[1] ?? ""];
       return other === undefined ? (read as (...a: unknown[]) => unknown)(file, ...more) : Buffer.from(other);
     }) as typeof read;
   });
 }
 
-// Another script in the place of the frame's (frame.js), from the app's own address with the app's own policy: the page as
-// it begins with it
+// Another script in the place of the one that draws a PDF (pdfText.js) or of the frame's (frame.js), from the app's own
+// address with the app's own policy: the page as it begins with it
 // (first of all what it begins with, of which nothing it's to be without may be left: its classes, and a key pressed)
 const BEFORE = `globalThis[Symbol.for("classes")] = Object.getOwnPropertyNames(globalThis).filter((n) => /^([A-Z]|webkit)/.test(n)).map((n) => [n, globalThis[n]]);
 if (globalThis.KeyboardEvent) globalThis[Symbol.for("key")] = new KeyboardEvent("keydown", { key: "x" });`;
 const built = (name: string) => fs.readFileSync(path.join(APP, "out", "test", `${name}.js`), "utf8");
-export interface Instead { frame?: string; order?: object }
+export interface Instead { worker?: string; frame?: string; order?: object }
 export async function instead(o: Instead): Promise<void> {
   await order(o);
   await chat.reload();
@@ -89,6 +90,7 @@ export async function instead(o: Instead): Promise<void> {
 // (a frame's alone, which each new frame has: the page stays)
 export async function order(o: Instead): Promise<void> {
   const others = {
+    ...(o.worker ? { pdfText: `self.TALPY_PDF = ${JSON.stringify(BEFORE + built(o.worker))};` } : {}),
     ...(o.frame ? { frame: `${BEFORE}self.ORDER = ${JSON.stringify({ ...o.order, ...lines() })};${built(o.frame)}` } : {}),
   };
   await app.evaluate(({}, now) => {
@@ -157,7 +159,8 @@ export const quicker = (by: number) => chat.evaluate((by) => {
   w.setTimeout = (f: () => void, ms = 0, ...a: unknown[]) => by === Infinity && ms >= 5000 ? real(() => undefined, 0) : real(f, ms >= 5000 ? ms / by : ms, ...a);
 }, by);
 
-// What a stand-in wrote down (support/attempts.ts), read by the browser's debugger, as no page could
+// What a stand-in wrote down (support/attempts.ts), read by the browser's debugger, as no page could: a frame's, or its
+// worker's
 const DID = "JSON.stringify({ ...globalThis.did, keys: globalThis.keys })";
 export type Did = Record<string, string>;
 // (asked for again while the browser's still taking it for a frame before it, whose process was ended)
@@ -185,14 +188,29 @@ export async function inFrame(name: string): Promise<(expression: string) => Pro
   const session = await toFrame(name);
   return async (expression) => (await session.send("Runtime.evaluate", { expression })).result.value as string;
 }
-export async function finished(ask: (expression: string) => Promise<string>): Promise<{ tried: Did; left: string[]; still: string[] }> {
+export async function inWorker(name: string): Promise<(expression: string) => Promise<string>> {
+  const session = await toFrame(name);
+  const attached = new Promise<string>((r) => session.on("Target.attachedToTarget", (e) => r(e.sessionId)));
+  await session.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false });
+  const sessionId = await attached;
+  let id = 0;
+  return (expression) => new Promise((resolve) => {
+    const mine = ++id;
+    session.on("Target.receivedMessageFromTarget", (e) => {
+      const m = JSON.parse(e.message);
+      if (m.id === mine) resolve(m.result.result.value);
+    });
+    void session.send("Target.sendMessageToTarget", { sessionId, message: JSON.stringify({ id: mine, method: "Runtime.evaluate", params: { expression } }) });
+  });
+}
+export async function finished(ask: (expression: string) => Promise<string>): Promise<{ tried: Did; left: string[]; still: string[]; drawing: unknown[] }> {
   let did: Did = {};
   assert.ok(await until(async () => {
     did = JSON.parse(await ask(DID)) as Did;
     return did.done === "yes";
   }, 60000), JSON.stringify(did));
-  const { "what's left": left = "", "still there": still = "", done: _, keys, ...tried } = did;
-  return { tried, left: left.split("\n"), still: still.split(",") };
+  const { "what's left": left = "", "still there": still = "", options, filter, annotations, done: _, keys, ...tried } = did;
+  return { tried, left: left.split("\n"), still: still.split(","), drawing: [JSON.parse(options ?? "null"), filter, annotations] };
 }
 // What there is besides the language itself: what a page is drawn with, and the way to the frame
 export const LANGUAGE = new Set([...(runInNewContext("Object.getOwnPropertyNames(globalThis)") as string[]).filter((n) => !/^(WebAssembly|SharedArrayBuffer)$/.test(n)),

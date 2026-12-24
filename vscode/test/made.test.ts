@@ -36,11 +36,11 @@ test("a made file's folded line: its name and size, or that it isn't there anymo
   assert.equal(madeLine(made("t1/made/0", { path: "/tmp/shot.png", size: 90, gone: true })), "shot.png · not there anymore");
 });
 
-test("unfolding asks for the file as it is now, or what Claude saw; nothing for a file gone or another file", () => {
+test("unfolding asks for the file as it is now, or what Claude saw; nothing for a file gone", () => {
   assert.deepEqual(madeAsk(made("a", { path: "/a/icon.svg" }).made!), { path: "/a/icon.svg" });
   assert.deepEqual(madeAsk(made("a", { path: "/tmp/shot.png", step: "toolu_1" }).made!), { path: "/tmp/shot.png", step: "toolu_1" });
   assert.equal(madeAsk(made("a", { path: "/a/icon.svg", gone: true }).made!), null);
-  assert.equal(madeAsk(made("a", { path: "/a/paper.pdf", type: "file" }).made!), null);
+  assert.deepEqual(madeAsk(made("a", { path: "/a/paper.pdf", type: "file" }).made!), { path: "/a/paper.pdf" });
   const items: PaneItem[] = [{ kind: "tool", key: "r1", at: NOW, name: "Read" }, made("r1/made/0", { path: "/tmp/shot.png", step: "r1" }),
                              { kind: "claude", key: "c1", at: NOW, text: "see /a/b.png" }, made("c1/made/0", { path: "/a/b.png" })];
   const of = madeOf(items);

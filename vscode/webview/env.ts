@@ -38,7 +38,7 @@ export function postWindow(message: WindowPageMessage): void {
   api.postMessage(message);
 }
 
-// Whether an SVG is being drawn (sealed/make.ts): the app's window looks at the memory it takes
+// Whether a PDF or an SVG is being drawn (sealed/make.ts): the app's window looks at the memory it takes
 export function postFrames(message: FramesPageMessage): void {
   api.postMessage(message);
 }

@@ -41,14 +41,15 @@ const CLK_TCK = Number(spawnSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).s
 // build stops at any of it in the first). For comparison, 1.32.0's build wrote dist/main.js at 1,132,917 bytes and
 // dist/core/talpy-den-core.js at 793,200. A file with no budget here fails too: give it one
 const SIZES: Record<string, number> = {
-  "main.js": 1_371_000, // (1,331,247)
+  "main.js": 1_414_500, // (1,373,387)
   "main-agents.js": 972_500, // (883,873, with the agents' host the app's own core runs with its core service off, as a VS Code window's own does; 403,174 minified)
   "preload.js": 3_300, // (3,070)
   "core/talpy-den-core.js": 1_015_000, // (985,421)
   "core/talpy-den-core-agents.js": 1_037_000, // (942,850)
   "ui/webview.js": 972_500, // (884,047)
-  "ui/chat.js": 413_700, // (376,097)
-  "ui/frame.js": 5_700, // (5,170: the frame an SVG is drawn in, loaded only as one is unfolded)
+  "ui/chat.js": 458_800, // (417,130)
+  "ui/frame.js": 8_100, // (7,363: the frame an SVG or a PDF is drawn in, loaded only as one is unfolded)
+  "ui/pdfText.js": 1_837_100, // (1,670,331: what draws a PDF in it, only as one is)
 };
 const DIST = path.resolve(__dirname, "..", "..", "dist");
 test("each of the app's bundles has a size", () => {

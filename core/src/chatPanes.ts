@@ -1156,10 +1156,11 @@ let panesMade = 0;
 const MADE_PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i;
 // (a video it made, sent you or named: made.py VIDEOS)
 const MADE_VIDEO = /\.(mp4|m4v|webm|mov|mkv)$/i;
+const MADE_PDF = /\.pdf$/i;
 // (what's opened, by its name: these two in the host's viewer, a page, a PDF (made.py PAGES and FILES) or a video in the
 // system's app for it; never a program or a .desktop file)
 const VIEWED = [MADE_PICTURE, /\.(md|markdown)$/i];
-const OPENED = [...VIEWED, /\.html?$/i, /\.pdf$/i, MADE_VIDEO];
+const OPENED = [...VIEWED, /\.html?$/i, MADE_PDF, MADE_VIDEO];
 // A made file here opened to look at, once it's checked (madeFile.ts). Why not, "" once it's open. (The app that shows it
 // gets the name of the file itself, no link's, and opens that anew: all that can change in between is that file)
 async function openedHere(host: HostServices, file: string): Promise<string> {
@@ -1471,11 +1472,12 @@ class Pane implements Disposable, ReadPlace {
 
   // Its page loaded again, the pane the same (VS Code moves a tab into another window by loading its page anew; Open in
   // Editor Tab and Move to Side Bar load it in the other place): a message the old page held a moment goes once its moment
-  // is up, as when a tab closes (its undo went with that page); the new page is told how it shows and the settings it
+  // is up, as when a tab closes (its undo went with that page); a PDF it was given isn't read on; the new page is told how it shows and the settings it
   // follows as they are now (it starts as the chat's first page did); in sight, its box gets the cursor (focusReply's
   // rule: not while the chat asks you something). The rest comes as for any ready page: the chat, its last conversation
   // (its read's, not read again: chatRead.ts placeReady)
   private pageAgain(): void {
+    this.pdfs.clear();   // (what the page before asked for)
     for (const h of this.held.values()) this.owner.sendHeld(this.chat, h.text, h.how, h.until);
     this.held.clear();
     const { host: services } = this.owner.ext;
@@ -1818,6 +1820,46 @@ class Pane implements Disposable, ReadPlace {
   private madeArgs(file: string, ...more: string[]): string[] {
     const profile = !this.agentChat && this.chat.profileDir ? ["--profile", this.chat.profileDir] : [];
     return ["--made", this.agentChat ? "-" : this.chatId, "--path", file, ...more, ...profile, ...(this.host ? ["--host", this.host] : this.settings.configDirArgs())];
+  }
+
+  // A PDF of this chat for the frame that draws it, in the app: its bytes as they are, a part after the other (pane.py --made
+  // --offset), till all of it is there, it's folded, its time is up or the chat's page is gone. What made.py holds to
+  // (PDF_PART, PDF_SHOW_MAX, PDF_BRING_MAX, how a PDF begins) is looked at here too: from an SSH host or a container its
+  // answers are that machine's
+  private readonly pdfs = new Set<number>();
+  private async sendPdf(id: number, file: string): Promise<void> {
+    this.pdfs.add(id);
+    const PART = 4 << 20, most = (this.host ? 20 : 50) << 20, until = Date.now() + (this.host ? 180_000 : 60_000);
+    let at = 0, size = -1, stamp: unknown = "";
+    const failed = (message: string, more = {}) => this.post({ type: "made", id, ok: false, message, ...more });
+    while (this.pdfs.has(id) && !this.disposed) {
+      const left = until - Date.now();
+      const r = left > 0 ? await this.owner.ext.backend.pane(this.madeArgs(file, "--offset", String(at)), Math.min(left, this.host ? 60000 : 20000)) : null;
+      if (!this.pdfs.has(id)) break;
+      if (!r || Date.now() > until) {
+        failed(this.host ? "It took too long to bring here" : "It took too long to read");
+        break;
+      }
+      if (!r.ok) {
+        failed(String(r.message ?? "It couldn't be read"), { ...(r.gone ? { gone: true } : {}), ...(r.big ? { big: true } : {}) });
+        break;
+      }
+      const data = typeof r.data === "string" ? r.data : "", had = Buffer.byteLength(data, "base64");
+      if (at && (r.size !== size || r.stamp !== stamp)) {
+        failed("It was written again while it was read: unfold it again");
+        break;
+      }
+      [size, stamp] = [typeof r.size === "number" ? r.size : 0, r.stamp];
+      if (!had || size > most || had !== Math.min(PART, size - at) || (!at && !Buffer.from(data.slice(0, 8), "base64").toString("latin1").startsWith("%PDF-"))) {
+        failed("It couldn't be read");
+        break;
+      }
+      const more = at + had < size;
+      this.post({ type: "made", id, ok: true, data, at, size, ...(more ? { more } : {}) });
+      at += had;
+      if (!more) break;
+    }
+    this.pdfs.delete(id);
   }
 
   // A made file as a file here, to open or save: this computer's own, as it is; a picture of an SSH host's chat, or one
@@ -2375,6 +2417,12 @@ class Pane implements Disposable, ReadPlace {
           this.post({ type: "made", id: m.id, ok: false, message: "Not a file this chat made" });
           break;
         }
+        if (MADE_PDF.test(m.path)) {
+          // (only the app draws it: VS Code opens it, and its page is given none of it, whatever it asks)
+          if (services.environment.client === "app") await this.sendPdf(m.id, m.path);
+          else this.post({ type: "made", id: m.id, ok: false, message: "It can't be shown here" });
+          break;
+        }
         const video = MADE_VIDEO.test(m.path);
         const r = await backend.pane(this.madeArgs(m.path, ...(step ? ["--step", step] : []), ...(video ? ["--as-file"] : [])), video ? VIDEO_BRING_MS : this.host ? 60000 : 20000);
         if (video && r.ok) {
@@ -2389,6 +2437,9 @@ class Pane implements Disposable, ReadPlace {
           : { type: "made", id: m.id, ok: false, message: String(r.message ?? "It couldn't be read"), ...(r.gone ? { gone: true } : {}), ...(r.big ? { big: true } : {}) });
         break;
       }
+      case "madeOff":
+        this.pdfs.delete(m.id);
+        break;
       case "openMade": {
         // this computer's: a picture in VS Code's image viewer (the app: the system's), a plan in its editor, a page in
         // your browser, a video or a PDF in its app; an SSH host's picture or video, or a picture Claude saw that isn't

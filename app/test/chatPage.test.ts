@@ -32,13 +32,16 @@ before(async () => {
     assert.equal(built.status, 0, built.stderr);
   }
   for (const html of ["chat.html", "harness.html", "settings.html", "tileHarness.html"])
-    fs.writeFileSync(path.join(root, "dev", html), fs.readFileSync(path.join(VSCODE, "dev", html), "utf8")
-      .replace('href="../webview/theme.css"', `href="${pathToFileURL(path.join(VSCODE, "webview", "theme.css")).href}"`));
+    fs.copyFileSync(path.join(VSCODE, "dev", html), path.join(root, "dev", html));
+  fs.cpSync(path.join(VSCODE, "webview", "theme.css"), path.join(root, "webview", "theme.css"));
   fs.cpSync(path.join(VSCODE, "media", "icon.png"), path.join(root, "media", "icon.png"));   // (the pictures its chats made)
   fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "chat-page", main: "main.js" }));
   fs.writeFileSync(path.join(root, "main.js"), [
-    'const { app, BrowserWindow } = require("electron");',
+    'const { app, BrowserWindow, net, protocol } = require("electron");',
+    // (the app's pages have an address of the app's, whose scripts a sealed frame loads: it can't load a file)
+    'protocol.registerSchemesAsPrivileged([{ scheme: "served", privileges: { standard: true, secure: true } }]);',
     "app.whenReady().then(() => {",
+    '  protocol.handle("served", (r) => net.fetch(require("node:url").pathToFileURL(__dirname + new URL(r.url).pathname).href));',
     '  const w = new BrowserWindow({ show: false, width: 720, height: 800, useContentSize: true, webPreferences: { sandbox: true, offscreen: true } });',
     "  globalThis.paints = 0;",
     '  w.webContents.on("paint", () => void globalThis.paints++);',
@@ -70,7 +73,7 @@ async function show(query: string, width = 720, height = 800, ready = ".pane-lis
   await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height), { width, height });
   const params = new URLSearchParams(`width=${width - 20}&agents=0&tasks=0`);
   for (const [k, v] of new URLSearchParams(query)) params.set(k, v);
-  await page.goto(`${pathToFileURL(path.join(root, "dev", "chat.html")).href}?${params}`);
+  await page.goto(`${params.get("shell") === "app" ? "served://ui/dev/chat.html" : pathToFileURL(path.join(root, "dev", "chat.html")).href}?${params}`);
   await page.waitForFunction((s) => innerWidth === s.width && innerHeight === s.height, { width, height });
   await page.locator(ready).first().waitFor({ timeout: 20000 });
 }
@@ -788,33 +791,71 @@ describe("a picture's Open and Save As…", () => {
   });
 });
 
-// Any agent's chat has the same lines. A PDF isn't drawn: a click on its line, or on its path in the reply, opens it, as its
-// Open does; one of an SSH host's chat says where it is. A picture an agent sent as its bytes is asked for by its id alone
+// Any agent's chat has the same lines. A click on one, or on its path in the reply, unfolds it, a PDF's in the app to its
+// pages (what draws them: pdf.test.ts), its Open beside it. VS Code draws no PDF: there a click opens it, as its Open
+// does, and none of it is asked for. One of an SSH host's chat says where it is. A picture an agent sent as its bytes is
+// asked for by its id alone
 describe("an agent's chat with files", () => {
   const listen = () => page.evaluate(() => {
     (window as unknown as { posts: unknown[] }).posts = [];
     addEventListener("harness-post", (e) => (window as unknown as { posts: unknown[] }).posts.push((e as CustomEvent).detail));
   });
   const asked = () => page.evaluate(() => (window as unknown as { posts: { type: string; id?: number }[] }).posts
-    .filter((p) => /^(openMade|saveMade|made)$/.test(p.type)).map(({ id: _, ...p }) => p));
+    .filter((p) => /^(openMade|saveMade|made|madeOff)$/.test(p.type)).map(({ id: _, ...p }) => p));
   const row = (key: string) => page.locator(`.pane-list > [data-key="${key}"]`);
   const pdf = "/home/alice/projects/webapp/out/report.pdf";
+  const pages = () => row("m2/made/1").locator(".pane-made-pdf:not(.waiting)");
 
-  test("a document's path unfolds it, a PDF's opens it; a sent picture unfolds from what the core keeps", skip, async () => {
+  test("in VS Code a PDF's line, its path and its Open open it: it never unfolds, and none of it is asked for", skip, async () => {
     await show("theme=dark&agent=acp:gemini&ask=none&made=1");
     await listen();
-    const line = row("m2/made/1").locator(".pane-made-line");
+    const line = row("m2/made/1").locator(".pane-made-line"), code = row("m2").locator("code", { hasText: "out/report.pdf" });
     assert.deepEqual([await line.getAttribute("title"), await line.getAttribute("aria-expanded")], [`${pdf}\nClick to open it in your PDF viewer`, null]);
+    assert.equal(await line.locator(".chevron").evaluate((c) => getComputedStyle(c).visibility), "hidden");
     await line.click();
     await row("m2/made/1").hover();
     await row("m2/made/1").getByRole("button", { name: "Open", exact: true }).click();
-    const code = (text: string) => row("m2").locator("code", { hasText: text });
-    await code("out/report.pdf").hover();
-    assert.equal(await code("out/report.pdf").getAttribute("title"), `${pdf}\nClick to open it in your PDF viewer`);
-    await code("out/report.pdf").click();
+    await code.hover();
+    assert.equal(await code.getAttribute("title"), `${pdf}\nClick to open it in your PDF viewer`);
+    await code.click();
     assert.ok(await until(async () => (await asked()).length === 3, 2000));
     assert.deepEqual(await asked(), Array(3).fill({ type: "openMade", path: pdf }));
-    assert.equal(await row("m2/made/1").locator(".pane-made-shown").count(), 0);
+    assert.equal(await row("m2/made/1").locator(".pane-made-shown, iframe").count(), 0);
+  });
+
+  test("in VS Code an SSH host's PDF: where it is, nothing asked", skip, async () => {
+    await show("theme=light&agent=acp:gemini&ask=none&made=1&host=lab", 400);
+    await listen();
+    await row("m2").locator("code", { hasText: "out/report.pdf" }).click();
+    assert.ok(await until(async () => (await row("m2/made/1").locator(".pane-made-note").count()) === 1, 3000));
+    assert.equal(await row("m2/made/1").locator(".pane-made-note").textContent(), `On lab: ${pdf}`);
+    assert.deepEqual([await asked(), await row("m2/made/1").getByRole("button").count(), await page.locator("iframe").count()], [[], 1, 0]);
+  });
+
+  test("a file's path unfolds it as its line does, a PDF in the app to its pages; a sent picture unfolds from what the core keeps", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&ask=none&made=1&shell=app");
+    await listen();
+    const line = row("m2/made/1").locator(".pane-made-line");
+    assert.deepEqual([await line.getAttribute("title"), await line.getAttribute("aria-expanded")], [`${pdf}\nClick to see it`, "false"]);
+    const code = (text: string) => row("m2").locator("code", { hasText: text });
+    await code("out/report.pdf").hover();
+    assert.equal(await code("out/report.pdf").getAttribute("title"), `${pdf}\nClick to see it`);
+    await code("out/report.pdf").click();
+    await pages().waitFor({ timeout: 15000 });
+    assert.equal(await pages().getAttribute("aria-label"), "report.pdf, 3 pages");
+    // (its frame has the sandbox and nothing else, and no way in: not for a click, a key or a screen reader)
+    assert.deepEqual(await pages().locator("iframe").evaluate((f: HTMLIFrameElement) => [f.getAttribute("sandbox"), f.inert, f.tabIndex, f.getAttribute("aria-hidden"), f.src]),
+                     ["allow-scripts", true, -1, "true", ""]);
+    // (no higher than most of the chat, and scrolled with the keyboard as with the wheel: it's one stop for Tab)
+    const { box, room } = await pages().evaluate((el) => ({ box: el.clientHeight, room: el.scrollHeight }));
+    assert.ok(box < 600 && room > 2000, `${box} of ${room}`);
+    await pages().focus();
+    await page.keyboard.press("End");
+    assert.ok(await until(() => pages().evaluate((el) => el.scrollTop > 1000), 3000), "scrolled to its end");
+    await row("m2/made/1").getByRole("button", { name: "Open", exact: true }).click();
+    await line.click();
+    assert.equal(await page.locator("iframe").count(), 0);
+    assert.deepEqual(await asked(), [{ type: "made", path: pdf }, { type: "openMade", path: pdf }]);
     await code("docs/week-53.md").click();
     assert.ok(await until(async () => (await row("m2/made/0").locator(".pane-made-text table").count()) === 1, 3000), "unfolded");
     const sent = row("m1/picture/0").locator(".pane-made-line");
@@ -822,16 +863,21 @@ describe("an agent's chat with files", () => {
     await sent.click();
     await row("m1/picture/0").locator(".pane-made-pic").waitFor({ timeout: 3000 });
     await row("m1/picture/0").getByRole("button", { name: "Save As…" }).click();
-    assert.deepEqual((await asked()).slice(3), [{ type: "made", path: "/home/alice/projects/webapp/docs/week-53.md" }, { type: "made", path: "", step: "acp-9" }, { type: "saveMade", path: "", step: "acp-9" }]);
+    assert.deepEqual((await asked()).slice(2), [{ type: "made", path: "/home/alice/projects/webapp/docs/week-53.md" }, { type: "made", path: "", step: "acp-9" }, { type: "saveMade", path: "", step: "acp-9" }]);
   });
 
-  test("an SSH host's PDF: where it is, nothing asked", skip, async () => {
-    await show("theme=light&agent=acp:gemini&ask=none&made=1&host=lab", 400);
+  test("an SSH host's PDF in the app: its pages too, and where it is, with nothing to open it with here; folded early, no more of it is asked for", skip, async () => {
+    await show("theme=light&agent=acp:gemini&ask=none&made=1&host=lab&shell=app", 400);
     await listen();
     await row("m2").locator("code", { hasText: "out/report.pdf" }).click();
-    assert.ok(await until(async () => (await row("m2/made/1").locator(".pane-made-note").count()) === 1, 3000));
-    assert.equal(await row("m2/made/1").locator(".pane-made-note").textContent(), `On lab: ${pdf}`);
-    assert.deepEqual([await asked(), await row("m2/made/1").getByRole("button").count()], [[], 1]);
+    await pages().waitFor({ timeout: 15000 });
+    assert.deepEqual(await row("m2/made/1").locator(".pane-made-note").allTextContents(), [`On lab: ${pdf}`]);
+    assert.equal(await row("m2/made/1").getByRole("button").count(), 1);
+    const line = row("m2/made/1").locator(".pane-made-line");
+    await line.click();
+    await line.evaluate((b: HTMLButtonElement) => (b.click(), setTimeout(() => b.click(), 60)));
+    assert.ok(await until(async () => (await asked()).length === 3, 3000), JSON.stringify(await asked()));
+    assert.deepEqual(await asked(), [{ type: "made", path: pdf }, { type: "made", path: pdf }, { type: "madeOff" }]);
   });
 
   test("an answer to the page as it was before it was loaded again is no file's here; a name with characters nobody sees shows them", skip, async () => {

@@ -17,8 +17,8 @@ const BUDGETS: Record<string, number> = {
   "dist/extension.js": 594_900, // (577,583)
   "dist/extension-agents.js": 494_000, // (449,123)
   "dist/webview.js": 972_500, // (884,047)
-  "dist/chat.js": 413_700, // (376,097)
-  "dist/frameText.js": 5_800, // (5,281: a script a page loads only as an SVG is unfolded)
+  "dist/chat.js": 458_800, // (417,130)
+  "dist/frameText.js": 8_100, // (7,474: a script a page loads only as an SVG is unfolded)
   "dist/doc.js": 32_500, // (29,576)
   "dist/webview-style.css": 183_700, // (167,025)
 };
@@ -44,7 +44,7 @@ for (const [name, budget] of Object.entries(BUDGETS)) test(`${name} stays within
 // The .vsix as a whole, as `npm run package` packs it (esbuild.mjs --production --stage lays its files out in a folder
 // of the test's own, vsce packs them there with the script's own options), within its budget: its size measured
 // then, plus 10 %. For comparison, 1.32.0's was 1,241,089 bytes
-const VSIX_BUDGET = 1_683_000; // (1,529,861)
+const VSIX_BUDGET = 1_854_200; // (1,685,640)
 
 test("the .vsix stays within its budget", { timeout: 180000 }, (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-vsix-"));
@@ -52,6 +52,8 @@ test("the .vsix stays within its budget", { timeout: 180000 }, (t) => {
   const stage = path.join(temp, "extension");
   const staged = spawnSync(process.execPath, ["esbuild.mjs", "--production", "--stage", stage], { cwd: VSCODE, encoding: "utf8" });
   assert.equal(staged.status, 0, staged.stderr);
+  // (VS Code draws no PDF: pdf.js is in the app's pages alone)
+  assert.doesNotMatch(fs.readFileSync(path.join(stage, "THIRD-PARTY-NOTICES.txt"), "utf8"), /pdf\.?js/i);
   const script = (JSON.parse(fs.readFileSync(path.join(VSCODE, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts.package;
   const options = script.slice(script.indexOf("vsce package") + "vsce package".length).trim().split(/\s+/);
   const vsix = path.join(temp, "talpy-den.vsix");

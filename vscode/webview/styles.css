@@ -4455,7 +4455,7 @@ span.cv-unmarked {
   transform: rotate(90deg);
 }
 
-/* (a PDF opens: its place kept, so the lines' names line up) */
+/* (a PDF that opens: its place kept, so the lines' names line up) */
 .pane-made-line .chevron.none {
   visibility: hidden;
 }
@@ -4579,6 +4579,33 @@ span.cv-unmarked {
   border: 1px solid var(--td-border);
   border-radius: 4px;
   background: var(--pane-ground, transparent); /* (a scroller, on the ground it sits on: opaque) */
+}
+
+/* A PDF's pages, in the app: a frame as high as all of them, which takes no pointer and no focus (it's inert), in a box that
+   scrolls; the room for its scrollbar kept, so the pages have one width */
+.pane-made-pdf {
+  position: relative;
+  max-height: 60cqh;
+  overflow: auto;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+  border: 1px solid var(--td-border);
+  border-radius: 4px;
+  background: var(--td-hover);
+}
+
+.pane-made-pdf.waiting {
+  height: 0;
+  border-width: 0 1px;
+  visibility: hidden;
+}
+
+/* (light, as its page is: a frame of another scheme is drawn on an opaque ground) */
+.pane-made-pdf iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+  color-scheme: light;
 }
 
 .pane-made-source {

@@ -166,7 +166,8 @@ its permission prompt and its review.
         it's known to be a plain file, an SSH host's or one Claude saw a copy.
         A video: always --as-file, a file in Talpy Den's folder that the chat's
         page may play from (made.py to_play; an SSH host's: bring, its parts
-        asked for there with --offset). A PDF: its bytes, as a picture's. CHAT "-":
+        asked for there with --offset). A PDF: its bytes, a part at a time from
+        --offset ("size", "stamp": when it was written). CHAT "-":
         another coding agent's chat, a file of its lines (--named: the caller asks for
         no other)
   --named - --text ITEMS
@@ -4128,7 +4129,7 @@ def main(argv=None):
         elif action == "--made":
             import made   # (a module of its own, as replies.py: compiled once and kept)
             found = find_transcript(home, config_dirs, target, profile)[1] if target != "-" and td.valid_id(target) else None
-            result = made.show(found, made_path, step, as_file and not remote, offset if remote else None) if found is not None or target == "-" \
+            result = made.show(found, made_path, step, as_file and not remote, offset, there=remote) if found is not None or target == "-" \
                 else {"ok": False, "missing": True, "message": NO_CHAT}
             if result.get("ok") and result.get("type") == "video" and not remote:   # (a file the chat's page may play)
                 result = made.to_play(home, made_path)

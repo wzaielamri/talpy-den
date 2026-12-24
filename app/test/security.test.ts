@@ -17,7 +17,7 @@ after(() => fs.rmSync(temp, { recursive: true, force: true }));
 
 test("the content security policy allows only the app's own files", async () => {
   assert.equal(CSP, "default-src 'none'; script-src talpy:; style-src talpy: 'unsafe-inline'; img-src talpy: data:; font-src talpy:; "
-    + "connect-src 'none'; media-src talpy:; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'");
+    + "connect-src 'none'; media-src talpy:; object-src 'none'; frame-src 'none'; worker-src blob:; base-uri 'none'; form-action 'none'");
   // every response carries it: a page, a script, a picture, and what isn't there
   const ui = path.join(temp, "ui");
   const pictures = path.join(temp, "images");

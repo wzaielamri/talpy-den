@@ -1102,7 +1102,7 @@ test("a dialog answer from a page never reaches the session", () => {
     ready: true, focus: true, more: true, send: true, hold: true, unhold: true, unqueue: true, answer: true, review: true, diff: true, undo: true,
     commit: true, reviewed: true, openWindow: true, reopen: true, handoff: true, stop: true, stopAndSend: true, remoteControl: true, openRemoteControl: true, chatOptions: true,
     openPlan: true, openAgentRun: true, moveToClaudeCode: true, chatAct: true, copy: true, paste: true, copyItem: true, bookmark: true, reach: true, later: true, latest: true, findAll: true,
-    sideAsk: true, sideRemove: true, sideFold: true, sidePart: true, sidePrefs: true, askHeight: true, openPicture: true, made: true, openMade: true, saveMade: true, textSize: true,
+    sideAsk: true, sideRemove: true, sideFold: true, sidePart: true, sidePrefs: true, askHeight: true, openPicture: true, made: true, madeOff: true, openMade: true, saveMade: true, textSize: true,
     diffLayout: true, chatWidth: true, pickFiles: true, picture: true, attach: true, screenshot: true, complete: true, typeIn: true, openPermissions: true,
     setOptions: true, setOption: true, replies: true, hideReply: true, dictate: true, draftChanged: true, keep: true, agentOpen: true, agentClose: true, agentRelay: true, openOriginal: true, starModel: true,
   };

@@ -45,8 +45,8 @@ const until = async (what: () => boolean, ms: number) => {
 
 // The core's ChatPanes over a FakeHost and FakeSurfaces; items: what a read of the conversation gives; other: pane.py's
 // answer to anything else
-const setup = (items: PaneItem[] = [], other?: (args: string[]) => Record<string, unknown>) => {
-  const fake = new FakeHost();
+const setup = (items: PaneItem[] = [], other?: (args: string[]) => Record<string, unknown>, client: "app" | "vscode" = "vscode") => {
+  const fake = new FakeHost({ client });
   const surfaces = new FakeSurfaces();
   const backend = {
     pane: async (args: string[]) => (args[0] !== "--conversation" && other ? other(args)
@@ -2782,7 +2782,8 @@ test("an agent's reply that ends with a question: its chips worked out from its 
 });
 
 // The files an agent's chat names, unfolded, opened and saved as Claude's are: only one its conversation shows (else no
-// process at all), asked for by its path alone, where the chat runs. A picture it sent as its bytes: from memory
+// process at all), asked for by its path alone, where the chat runs. A picture it sent as its bytes: from memory. A PDF's
+// bytes go to the app's pages alone: VS Code opens it
 test("an agent's chat: a file it names unfolds and opens, one it doesn't isn't asked for; a picture it sent shows from memory", async () => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-agent-made-"));
   const [paper, secret, fifo] = ["paper.pdf", "secret.pdf", "pipe.pdf"].map((n) => path.join(at, n));
@@ -2790,16 +2791,16 @@ test("an agent's chat: a file it names unfolds and opens, one it doesn't isn't a
   for (const f of [paper, secret, kept]) fs.writeFileSync(f, "%PDF-");
   execFileSync("mkfifo", [fifo]);
   const PNG = "iVBORw0KGgoAAAA=";
-  for (const host of ["", "lab"]) {
+  for (const [host, client] of [["", "app"], ["lab", "app"], ["", "vscode"], ["lab", "vscode"]] as const) {
     const agents = new FakeAgents(host ? { machine: { kind: "remote", ident: host } } : {});
     applyUpdate(agents.state, { sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: `In ${paper} and ${fifo}` } }, NOW + 1);
     applyUpdate(agents.state, { sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "image", mimeType: "image/png", data: PNG } }, NOW + 1);
-    const { surfaces, panes, fake, backend } = setup();
+    const { surfaces, panes, fake, backend } = setup([], undefined, client);
     const asked: string[][] = [], saved: string[][] = [];
     Object.assign(backend, {
       pane: async (args: string[]) => {
         asked.push(args);
-        if (args[0] !== "--named") return { ok: true, type: "file", mime: "application/pdf", data: "JVBERi0=" };
+        if (args[0] !== "--named") return { ok: true, type: "file", mime: "application/pdf", size: 5, stamp: "1", data: "JVBERi0=" };
         const of = agents.state.entries[0].id;
         return { ok: true, lines: [paper, fifo].map((f, n) => ({ kind: "made", key: `${of}/made/${n}`, of, made: { path: f, type: "file", size: 5 } })) };
       },
@@ -2827,7 +2828,9 @@ test("an agent's chat: a file it names unfolds and opens, one it doesn't isn't a
       page.say({ type: "made", id: 9, path: paper });
       page.say({ type: "made", id: 10, path: "", step: sent.made!.step });
       await until(() => page.of("made").length === 7, 3000);
-      assert.deepEqual(asked.splice(0).map((a) => (host ? a : a.slice(0, 4))), [["--made", "-", "--path", paper, ...where]]);
+      assert.deepEqual(asked.splice(0).map((a) => (host ? a : a.slice(0, 6))), client === "app" ? [["--made", "-", "--path", paper, "--offset", "0", ...where]] : []);
+      assert.deepEqual(page.of("made").find((m) => m.id === 9), client === "app" ? { type: "made", id: 9, ok: true, data: "JVBERi0=", at: 0, size: 5 }
+        : { type: "made", id: 9, ok: false, message: "It can't be shown here" });
       assert.deepEqual(page.of("made").find((m) => m.id === 10), { type: "made", id: 10, ok: true, src: `data:image/png;base64,${PNG}` });
       page.say({ type: "openMade", path: "", step: sent.made!.step });
       await until(() => fake.recorded.files.length === 1, 3000);
@@ -2844,6 +2847,106 @@ test("an agent's chat: a file it names unfolds and opens, one it doesn't isn't a
     }
   }
   fs.rmSync(at, { recursive: true, force: true });
+});
+
+// A PDF comes a part after the other, till all of it is there; one that changes meanwhile, whose parts don't add up, that
+// isn't one, is larger than one may be, or takes too long, stops with why, whatever the machine it's on answers; and one
+// folded stops asking
+test("an unfolded PDF's bytes come in parts, checked as they come, for so long, and no more once it's folded", async (t) => {
+  const paper = "/w/paper.pdf", MB = 1 << 20, PART = 4 * MB;
+  const made = fs.readFileSync(path.join(__dirname, "../../../package/contents/code/made.py"), "utf8");
+  for (const said of ["PDF_SHOW_MAX = 50 << 20", "PDF_BRING_MAX = 20 << 20", "PDF_PART = 4 << 20"]) assert.ok(made.includes(`\n${said} `), `made.py: ${said}`);
+  for (const host of ["", "lab"]) {
+    const agents = new FakeAgents(host ? { machine: { kind: "remote", ident: host } } : {});
+    applyUpdate(agents.state, { sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: `In ${paper}` } }, NOW + 1);
+    const { surfaces, panes, backend } = setup([], undefined, "app");
+    const asked: string[] = [], times: number[] = [];
+    let part: (at: number) => Record<string, unknown> | Promise<Record<string, unknown>> = () => ({});
+    Object.assign(backend, {
+      pane: async (args: string[], ms: number) => {
+        if (args[0] === "--named") return { ok: true, lines: [{ kind: "made", key: `${agents.state.entries[0].id}/made/0`, of: agents.state.entries[0].id, made: { path: paper, type: "file", size: 5 } }] };
+        asked.push(args[args.indexOf("--offset") + 1]);
+        times.push(ms);
+        return part(Number(asked.at(-1)));
+      },
+    });
+    panes.agents = () => agents.host;
+    try {
+      panes.open(agentRef(agents, host ? { host } : {}));
+      const page = surfaces.opened[0];
+      page.say({ type: "ready" });
+      await until(() => ((page.of("conversation").at(-1)?.answer as { items?: PaneItem[] })?.items ?? []).some((i) => i.kind === "made"), 3000);
+      const whole = Buffer.alloc(2 * PART + 7, "%PDF-1.7 all of it");
+      const piece = (at: number, more = {}) => ({ ok: true, type: "file", size: whole.length, stamp: "1", data: whole.subarray(at, at + PART).toString("base64"), ...more });
+      const told = async (id: number, n: number) => {
+        page.say({ type: "made", id, path: paper });
+        await until(() => page.of("made").filter((m) => m.id === id).length === n, 3000);
+        return page.of("made").filter((m) => m.id === id).map(({ type, id: _, ...m }) => m);
+      };
+      part = (at) => piece(at);
+      assert.deepEqual(await told(1, 3), [
+        { ok: true, data: whole.subarray(0, PART).toString("base64"), at: 0, size: whole.length, more: true },
+        { ok: true, data: whole.subarray(PART, 2 * PART).toString("base64"), at: PART, size: whole.length, more: true },
+        { ok: true, data: whole.subarray(2 * PART).toString("base64"), at: 2 * PART, size: whole.length }]);
+      assert.deepEqual(asked.splice(0), ["0", `${PART}`, `${2 * PART}`]);
+      const later = (at: number, more: object) => piece(at, at ? more : {});
+      const cut = (length: number) => ({ data: whole.subarray(0, length).toString("base64") });
+      const real = Date.now;
+      const slow = t.mock.method(Date, "now", real);
+      for (const [answer, why, asks] of [
+        [(at) => later(at, { stamp: "2" }), "It was written again while it was read: unfold it again", 2],
+        [(at) => later(at, { size: 40 }), "It was written again while it was read: unfold it again", 2],
+        [(at) => (at ? { ok: false, message: "It isn't there anymore", gone: true } : piece(at)), "It isn't there anymore", 2],
+        [(at) => later(at, { data: "" }), "It couldn't be read", 2],
+        [(at) => later(at, cut(PART - 1)), "It couldn't be read", 2],
+        [(at) => later(at, cut(PART + 1)), "It couldn't be read", 2],
+        [(at) => piece(at, cut(1)), "It couldn't be read", 1],
+        [(at) => piece(at, { size: 5 }), "It couldn't be read", 1],
+        [(at) => piece(at, { data: Buffer.alloc(PART).toString("base64") }), "It couldn't be read", 1],
+        [(at) => piece(at, { size: ((host ? 20 : 50) << 20) + 1 }), "It couldn't be read", 1],
+        [(at) => piece(at), host ? "It took too long to bring here" : "It took too long to read", 2],
+      ] as [typeof part, string, number][]) {
+        slow.mock.mockImplementation(/too long/.test(why) ? () => real() + (asked.length > 1 ? 200_000 : 0) : real);
+        part = answer;
+        const [last, came] = [(await told(2, asks)).at(-1)!.message, asked.splice(0)];
+        assert.deepEqual([last, came.length], [why, asks], why);
+        page.posts.length = 0;
+      }
+      // (the largest there is: every part of it; the last ones asked for only what time is left)
+      slow.mock.mockImplementation(() => real() + asked.length * (host ? 35_000 : 4_000));
+      const parts = host ? 5 : 13, size = (host ? 20 : 50) << 20;
+      times.length = 0;
+      part = (at) => piece(at, { size, data: whole.subarray(0, Math.min(PART, size - at)).toString("base64") });
+      assert.deepEqual([(await told(4, parts)).map((m) => m.ok), asked.splice(0).length], [Array(parts).fill(true), parts]);
+      assert.ok(times[0] === (host ? 60_000 : 20_000) && times.at(-1)! <= (host ? 40_000 : 12_000), `${times}`);
+      slow.mock.restore();
+      page.posts.length = 0;
+      let answer = (_: Record<string, unknown>) => {};
+      part = () => new Promise((resolve) => (answer = resolve));
+      page.say({ type: "made", id: 3, path: paper });
+      await until(() => asked.length === 1, 3000);
+      page.say({ type: "madeOff", id: 3 });
+      answer(piece(0));
+      await new Promise((r) => setTimeout(r, 50));
+      assert.deepEqual([asked.splice(0), page.of("made")], [["0"], []]);
+      // (nor once its page is loaded again, nor for what isn't an ask)
+      page.say({ type: "made", id: 5, path: paper });
+      await until(() => asked.length === 1, 3000);
+      page.say({ type: "ready" });
+      answer(piece(0));
+      for (const odd of [{ id: "6", path: paper }, { id: 6, path: [paper] }, { path: paper }]) page.say({ type: "made", ...odd } as never);
+      await new Promise((r) => setTimeout(r, 50));
+      assert.deepEqual([asked.splice(0), page.of("made")], [["0"], []]);
+      page.say({ type: "made", id: 7, path: paper });
+      await until(() => asked.length === 1, 3000);
+      page.dispose();
+      answer(piece(0));
+      await new Promise((r) => setTimeout(r, 50));
+      assert.deepEqual([asked, page.of("made")], [["0"], []]);
+    } finally {
+      panes.dispose();
+    }
+  }
 });
 
 // A claude-acp chat has the id of the Claude chat it is, and pane.py finds a Claude chat by its id whatever profile it's

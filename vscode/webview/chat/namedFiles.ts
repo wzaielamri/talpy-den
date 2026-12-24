@@ -1,7 +1,7 @@
 // A file's path in a reply, as code (`~/notes/design.md`): a click shows the file in the chat, unfolding its line
-// (MadeLine: under the reply, or under the step that made it) and going to it; a PDF opens in your PDF viewer, as a click
-// on its line does. Only a file that has a line in the conversation, so a path an agent writes reads nothing by itself
-// and starts no program.
+// (MadeLine: under the reply, or under the step that made it) and going to it; in VS Code a PDF opens in your PDF viewer,
+// as a click on its line does. Only a file that has a line in the conversation, so a path an agent writes reads nothing by
+// itself and starts no program.
 import { useEffect, useRef } from "preact/hooks";
 import type { PaneItem } from "../../../core/src/shared/pane";
 import { madeTip } from "../components/MadeLine";
