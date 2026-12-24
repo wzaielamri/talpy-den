@@ -1629,7 +1629,7 @@ describe("the frame and the card", () => {
     assert.equal(tint, await dash.evaluate(() => (document.body.classList.contains("vscode-light") ? "18%" : "30%")));
     const tinted = await dash.evaluate((pc) => {
       const probe = document.createElement("span");
-      probe.style.background = `color-mix(in srgb, var(--vscode-terminal-ansiRed) ${pc}, var(--vscode-editorGroupHeader-tabsBackground))`;
+      probe.style.background = `color-mix(in srgb, #e5534b ${pc}, var(--vscode-editorGroupHeader-tabsBackground))`;
       document.body.append(probe);
       const c = getComputedStyle(probe).backgroundColor;
       probe.remove();
@@ -1638,7 +1638,7 @@ describe("the frame and the card", () => {
     assert.equal(await style(f, "background-color"), tinted, "Red mixed into the bar's ground");
     const edge = tile(SHORT).locator(".area-frame-edge");
     assert.deepEqual(await edge.evaluate((e) => ["boxShadow", "top", "zIndex", "position", "pointerEvents"].map((k) => getComputedStyle(e)[k as "top"])),
-      [`${await color("--vscode-terminal-ansiRed")} 0px 0px 0px 3px inset`, "2px", "2", "absolute", "none"], "its frame, inside the waiting outline, over the tile");
+      ["rgb(229, 83, 75) 0px 0px 0px 3px inset", "2px", "2", "absolute", "none"], "its frame, inside the waiting outline, over the tile");
     const outline = (id: string) => tile(id).locator(".area-tile-in").evaluate((e) => {
       const c = getComputedStyle(e, "::after");
       return c.content === "none" ? null : [c.borderTopWidth, c.borderTopStyle, c.borderTopColor, c.position, c.zIndex, c.top, c.left];
@@ -2444,42 +2444,27 @@ describe("the frame and the card, on a page of their own", () => {
     assert.ok(right >= reach && top >= reach, `${what}: the frame ${reach} px in, the last button ${right} px from the right, ${top} from the top`);
   };
 
-  test("Black on a dark theme and White on a light one are edged; a chat no list shows: its line and when it was last active", hskip, async () => {
-    for (const [theme, colour] of [["dark", "black"], ["light", "white"]] as const) {
-      await fresh();
-      await hp.evaluate(([th, c]) => {
-        const t = (window as unknown as Win).tiles;
-        t.start({ tiles: [{ chat: t.HOST_CHAT, card: false }], theme: th });
-        t.open(t.HOST_CHAT, {}, { color: c });
-      }, [theme, colour]);
-      const edge = tileEl().locator(`.area-frame-edge[data-bar-color=${colour}]`);
-      await edge.waitFor({ timeout: 10000 });
-      const [fg, col] = [await colorOf("--vscode-foreground"), await colorOf(`--vscode-terminal-ansi${colour === "black" ? "Black" : "White"}`)];
-      assert.equal(await edge.evaluate((e) => getComputedStyle(e).boxShadow),
-        `${fg} 0px 0px 0px 1px inset, ${col} 0px 0px 0px 4px inset, ${fg} 0px 0px 0px 5px inset`, `${theme}: its frame edged in the text's colour`);
-      assert.equal(await frameEl().evaluate((e) => getComputedStyle(e).borderBottomColor), fg, `${theme}: its bar too`);
-      await assertClear(`${theme}, ${colour}`);
-      // waiting: the waiting outline its outer side, only its inner line, the colour 2 px (no further in than the others)
-      const at = (await clear()).right;
-      await hp.evaluate((c) => {
-        const t = (window as unknown as Win).tiles;
-        t.chat(t.HOST_CHAT, { state: "waiting", stateText: "Needs input · 1m", stateShort: "Needs input" }, { color: c });
-      }, colour);
-      await hp.locator("#area .area-tile.waiting").waitFor({ timeout: 5000 });
-      assert.equal(await edge.evaluate((e) => getComputedStyle(e).boxShadow), `${col} 0px 0px 0px 2px inset, ${fg} 0px 0px 0px 3px inset`,
-        `${theme}: waiting`);
-      await assertClear(`${theme}, ${colour}, waiting`);
-      assert.equal((await clear()).right, at, `${theme}: nothing in the bar moves as it starts to wait`);
-    }
-    // the other way round, no edge: Black on a light theme
+  test("a tile's frame in its chat's colour leaves the bar's buttons clear, waiting too; a chat no list shows: its line and when it was last active", hskip, async () => {
+    await fresh();
     await hp.evaluate(() => {
       const t = (window as unknown as Win).tiles;
-      t.chat(t.HOST_CHAT, {}, { color: "black" });
+      t.start({ tiles: [{ chat: t.HOST_CHAT, card: false }], theme: "dark" });
+      t.open(t.HOST_CHAT, {}, { color: "black" });
     });
-    const plain = tileEl().locator(".area-frame-edge[data-bar-color=black]");
-    await plain.waitFor({ timeout: 5000 });
-    assert.equal(await plain.evaluate((e) => getComputedStyle(e).boxShadow), `${await colorOf("--vscode-terminal-ansiBlack")} 0px 0px 0px 3px inset`);
-    await assertClear("Black on a light theme");
+    const edge = tileEl().locator(".area-frame-edge[data-bar-color=gray]"); // (Black, not offered any more: gray)
+    await edge.waitFor({ timeout: 10000 });
+    const shadow = () => edge.evaluate((e) => getComputedStyle(e).boxShadow);
+    assert.equal(await shadow(), "rgb(139, 145, 154) 0px 0px 0px 3px inset");
+    await assertClear("idle");
+    const at = (await clear()).right;
+    await hp.evaluate(() => {
+      const t = (window as unknown as Win).tiles;
+      t.chat(t.HOST_CHAT, { state: "waiting", stateText: "Needs input · 1m", stateShort: "Needs input" }, { color: "black" });
+    });
+    await hp.locator("#area .area-tile.waiting").waitFor({ timeout: 5000 });
+    assert.equal(await shadow(), "rgb(139, 145, 154) 0px 0px 0px 3px inset", "inside the waiting outline");
+    await assertClear("waiting");
+    assert.equal((await clear()).right, at, "nothing in the bar moves as it starts to wait");
     // a chat no list shows (an older one): its card's line from what its chat says, and its frame, say when it was last
     // active, as a dashboard line words it
     await fresh();
@@ -2492,7 +2477,7 @@ describe("the frame and the card, on a page of their own", () => {
     await own.waitFor({ timeout: 10000 });
     assert.deepEqual([(await own.locator(".session-name").innerText()).trim(), (await own.locator(".state-text").innerText()).trim()],
       ["Train the ranking model", "not running · 2h 0m ago"]);
-    assert.equal(await own.locator(".chat-dot").count(), 1, "its colour");
+    assert.equal(await own.locator(".pet-bar").getAttribute("title"), "Green: the color you gave this chat");
     assert.equal(await own.getByRole("button", { name: "More Actions...", exact: true }).count(), 1, "its ⋯");
     assert.equal(await frameEl().locator(".area-frame-state").innerText(), "not running · 2h 0m ago");
   });

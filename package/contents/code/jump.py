@@ -3433,7 +3433,7 @@ USAGE = ("usage: jump.py [--stop [--busy] | --interrupt] SESSION_ID [--profile P
          "       jump.py --unqueue TASK_ID[,TASK_ID]... | --start-queued TASK_ID [--now]\n"
          "               (--now: Start It Now; a chat's go-on ends the background commands it waits for at once)\n"
          "       jump.py --star|--unstar CHAT_ID [--host HOST]   (starred: listed under the account's Starred)\n"
-         "       jump.py --mark CHAT_ID [--color black|red|green|yellow|blue|magenta|cyan|white|none] [--notify on|off]\n"
+         "       jump.py --mark CHAT_ID [--color red|orange|yellow|green|cyan|blue|purple|magenta|black|white|none] [--notify on|off]\n"
          "               [--hold done|snooze|none [--until MS] [--said WORD] [--ask TOOL_USE] [--held-at MS]]\n"
          "               [--host HOST]   (its colour, Notify me and hold, only what's given; off: it never notifies;\n"
          "               a hold: you put it aside while it needed you, until --until; --held-at: only that hold goes)\n"

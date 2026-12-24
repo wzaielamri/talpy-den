@@ -21,8 +21,8 @@ export const LiveViewsContext = createContext<Store<Record<string, LiveView>>>(l
 export const hostVisible = createStore(true);
 export const pageVisible = createStore(document.visibilityState !== "hidden");
 
-// Bumped when a pet's color changes, so the rows repaint their bars
-export const petColorsVersion = createStore(0);
+// Bumped when which chats have a pet of their own changes: the big Talpy speaks for the others
+export const petsVersion = createStore(0);
 
 // The Recap tab's last answer (the extension runs week.py when the tab asks)
 export const weekAnswer = createStore<Extract<HostMessage, { type: "week" }> | null>(null);

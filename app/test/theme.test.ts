@@ -13,9 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 import { BUILT_IN_THEMES, SETTING_DEFAULTS, THEME_PARTNERS, themeKind, themeLabel, THEME_RENAMES } from "../../core/src/app/followTheme";
-import { colorVar } from "../../core/src/shared/model";
 import { type ThemeKey, themeClasses } from "../../core/src/shared/theme";
-import { CHAT_COLORS } from "../../core/src/shared/types";
 import { paletteIds, PALETTE_KEYS, writePalettes } from "../build/themes";
 import { THEME_FILES, VSCODE_APP, vscodeColor, vscodeMissing, vscodeSize, vscodeSizeIds, vscodeThemes, vscodeVersion } from "../build/vscodeTheme";
 
@@ -74,7 +72,7 @@ test("every built-in theme's palette is VS Code's, each colour where its note sa
 test("each palette has the generator's ids, but those VS Code leaves unset in that theme", { skip: missing ?? false }, () => {
   const ids = paletteIds(fs.readFileSync(THEME_CSS, "utf8"));
   assert.ok(ids.length > 90, `${ids.length} ids`);
-  for (const id of ["sideBar.background", "editor.background", "terminal.ansiRed", "sash.hoverBorder", "editorGroup.border"]) assert.ok(ids.includes(id), id);
+  for (const id of ["sideBar.background", "editor.background", "terminal.ansiBrightBlue", "sash.hoverBorder", "editorGroup.border"]) assert.ok(ids.includes(id), id);
   const lacking: string[] = [];
   for (const key of KEYS) {
     const has = palette(key).map((c) => idOf(c.variable));
@@ -87,8 +85,7 @@ test("each palette has the generator's ids, but those VS Code leaves unset in th
 });
 
 // What the pages use of VS Code's variables (var(--vscode-*), and the one getPropertyValue reads): every page file's,
-// styles.css and the components (vscode/webview, theme.css aside), core's shared words (a chat's colour: colorVar) and
-// the app's pages' HTML
+// styles.css and the components (vscode/webview, theme.css aside), core's shared words and the app's pages' HTML
 function usedVariables(): Map<string, string> {
   const repo = path.join(THEME_CSS, "..", "..", "..");
   const files: string[] = [];
@@ -111,7 +108,6 @@ function usedVariables(): Map<string, string> {
       if (!used.has(name)) used.set(name, file);
     }
   }
-  for (const color of CHAT_COLORS) used.set(/^var\(--vscode-([\w-]+)\)$/.exec(colorVar(color))![1], "core/src/shared/model.ts colorVar");
   return used;
 }
 
@@ -203,28 +199,6 @@ test("the palettes are as the generator writes them", { skip: missing ?? false }
     const [a, b] = [css.split("\n"), written.split("\n")];
     const at = a.findIndex((line, i) => line !== b[i]);
     assert.fail(`theme.css differs from the generator's at line ${at + 1}: "${a[at]}", the generator's "${b[at]}" (node esbuild.mjs --themes in app/)`);
-  }
-});
-
-// A chat's colours (core/src/shared/model.ts colorVar: VS Code's terminal colours, which its sessions' group colours
-// are) in every palette, as VS Code gives them in that theme: registered from a table of the terminal's ANSI colours,
-// each with its default for each type of theme, in a loop (vs/workbench/contrib/terminal/common/terminalColorRegistry),
-// unless the theme sets its own; so a chat's stripe, dot and tile frame follow the theme the app follows
-test("theme.css has VS Code's eight terminal colours a chat can have, in every palette, as VS Code gives them", { skip: missing ?? false }, () => {
-  for (const key of KEYS) {
-    const colours = new Map(palette(key).map((c) => [c.variable, c]));
-    for (const color of CHAT_COLORS) {
-      const variable = /^var\((--vscode-[\w-]+)\)$/.exec(colorVar(color))![1];
-      const shown = colours.get(variable);
-      assert.ok(shown, `${key}: no ${variable} in theme.css`);
-      const vscode = vscodeColor(key, idOf(variable))!;
-      assert.equal(shown.value, vscode.css, `${key} ${variable}`);
-      assert.equal(shown.note, vscode.from === THEME_FILES[key] ? "" : vscode.from, `${key} ${variable}`);
-    }
-  }
-  // (the Modern themes' are the registry's own defaults: neither sets one, nor what it includes)
-  for (const key of ["dark", "light"] as const) {
-    assert.match(vscodeColor(key, "terminal.ansiRed")!.from, /^registry: "#[0-9A-Fa-f]{6}"$/, key);
   }
 });
 

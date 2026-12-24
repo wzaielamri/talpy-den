@@ -4,7 +4,7 @@
 // Code's lists open theirs). What it offers and in what order is the core's (shared/chatMenu.ts chatMenu, from the
 // facts it was given); the page draws it as VS Code's context menu (ContextMenu.tsx: its look, its keys, the keyboard
 // back where it was) and says which act, for which chat (post: the dashboard's chatAct, Talpy Chat's for its own);
-// Delete This Chat… is the row's own question (onDelete: its DeleteAsk). Its colours are a palette row, VS Code's eight
+// Delete This Chat… is the row's own question (onDelete: its DeleteAsk). Its colours are a palette row, the eight
 // with their names, then Reset to Default; Snooze's how-longs a submenu. Star, Keep Going After Limits and Notify me switch in place: the menu
 // stays open and the ✓ flips at once; the row follows when the status comes. A switch flips back only when its own
 // act failed: each act goes with an id, and the core answers that page with what came of it (chatActDone; the
@@ -16,8 +16,8 @@
 import { render, type JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { chatMenu, type ChatAct, type ChatMenuFacts, type ChatMenuItem, type ChatMenuWhere } from "../../../core/src/shared/chatMenu";
-import { colorName, colorVar } from "../../../core/src/shared/model";
-import type { ChatColor } from "../../../core/src/shared/types";
+import { colorHex } from "../../../core/src/shared/chatColors";
+import type { ShownColor } from "../../../core/src/shared/types";
 import { deleteHint, hideHint, NOT_RUNNING_HIDE, stopTitle } from "../util/chat";
 import { CODICONS } from "../util/dialogs";
 import { onHostMessage } from "../util/hostMessages";
@@ -132,27 +132,6 @@ export function ChatMenuButton(p: Props): JSX.Element | null {
   );
 }
 
-// A chat's colour, given in its menu, by its name (its row's, its line's, Talpy Chat's header): VS Code's
-// circle-filled, 8 px, in the colour (the theme's terminal colour, colorVar), titled with VS Code's name for it. Black
-// on a dark theme and White on a light one get an edge, as the menu's swatches (styles.css [data-chat-color]). None
-// without a colour: a chat you never coloured looks as before
-export function ChatDot({ color }: { color: ChatColor | null }): JSX.Element | null {
-  if (!color) return null;
-  const title = `${colorName(color)}: the color you gave this chat`;
-  return (
-    <span class="chat-dot" data-chat-color={color} style={{ color: colorVar(color) }} role="img" aria-label={title} title={title}>
-      <Icon name={CODICONS["circle-filled"]} />
-    </span>
-  );
-}
-
-// The same colour as a 3 px stripe on its row's very left edge (styles.css [data-chat-stripe], left of the pet's bar),
-// and as the row's ground, mixed in (as much of it as keeps the row's texts readable): the row's attributes, none
-// without a colour
-export function chatStripe(color: ChatColor | null): { "data-chat-stripe"?: ChatColor; style?: Record<string, string> } {
-  return color ? { "data-chat-stripe": color, style: { "--chat-stripe": colorVar(color) } } : {};
-}
-
 function ChatMenuLayer() {
   const open = useStore(shown);
   return open ? <OpenChatMenu key={open.n} open={open} /> : null;
@@ -221,8 +200,8 @@ function OpenChatMenu({ open }: { open: Open }) {
     return swatches.length ? [{
       label: COLOR_LABEL,
       palette: swatches.map((item) => {
-        const color = (item.act as { color: ChatColor }).color;
-        return { id: color, label: item.label, color: colorVar(color), checked: !!item.on, run: run(item) };
+        const color = (item.act as { color: ShownColor }).color;
+        return { id: color, label: item.label, color: colorHex(color), checked: !!item.on, run: run(item) };
       }),
     }, ...rows] : rows;
   });

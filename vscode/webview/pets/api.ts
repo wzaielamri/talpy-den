@@ -12,6 +12,7 @@ export interface StageChat {
   session: Session;
   host?: string;
   order: number; // its place in the account's list: the pets stand in that order, left to right
+  color: string; // the chat's ("#4caf50"), its row's bar's: its pet wears it, another one at once
 }
 
 export interface HeroInput {
@@ -52,15 +53,13 @@ export interface PetStage {
 
 export interface PetsModule {
   createHeroStage(el: HTMLElement, cb: StageCallbacks): PetStage;
-  createAccountStage(el: HTMLElement, stageKey: string, cb: StageCallbacks): PetStage;
+  createAccountStage(el: HTMLElement, cb: StageCallbacks): PetStage;
   // A host or UI event: the chat's own pet reacts, else the hero ("" = hero)
   dispatchPetEvent(kind: string, text: string, key: string): void;
-  // A chat's color (for the bar next to its row), its pet's when it has one; "" with no pets shown
-  petColor(key: string): string;
   // Whether the chat has a pet of its own on a stage (more chats than pets: talpyDen.chatPets)
   hasPet(key: string): boolean;
-  // Called whenever the chats' colors change, or which of them have a pet, so rows can repaint
-  onColorsChanged(listener: () => void): () => void;
+  // Called whenever which chats have one changes
+  onPetsChanged(listener: () => void): () => void;
   // Light or dark theme changed (body.vscode-dark / vscode-light / vscode-high-contrast)
   setDark(dark: boolean): void;
   // How lively Talpy is (talpyDen.talpyLevel): playful; quiet, the pets only show what the chats do; still, nothing

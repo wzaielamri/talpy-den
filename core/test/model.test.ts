@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { demoProjects } from "../src/shared/demo";
 import { demoState } from "./support/claudeState";
 import { chatMenuFacts } from "../src/shared/chatMenu";
-import { CHAT_COLORS, type ChatMark, type Group, type HostState, type LimitWindow, type RecentChat, type Session, type Status, type ViewState } from "../src/shared/types";
+import { type ChatMark, type Group, type HostState, type LimitWindow, type RecentChat, type Session, type Status, type ViewState } from "../src/shared/types";
 import {
   chatsGoOn,
   highUsage,
@@ -15,9 +15,6 @@ import {
   clockText,
   dateText,
   chatsNeedingYou,
-  colorName,
-  colorShown,
-  colorVar,
   focusNeedsText,
   findProjectChat,
   movedText,
@@ -684,30 +681,6 @@ test("chatMark: a host's chat is looked up with its host; none means no colour a
   assert.deepEqual(chatMark(status, "c3"), { color: null, notify: true });
   assert.deepEqual(chatMark({}, "c1"), { color: null, notify: true }, "an older backend's status lists none");
   assert.deepEqual(chatMark(null, "c1"), { color: null, notify: true });
-  // VS Code's own colours, in its picker's order, with its words and its theme's terminal colours
-  assert.deepEqual(CHAT_COLORS.map(colorName), ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"]);
-  assert.equal(colorVar("red"), "var(--vscode-terminal-ansiRed)");
-  assert.equal(colorVar("white"), "var(--vscode-terminal-ansiWhite)");
-});
-
-// The dashboard's colour filter (Filter by Color, ui.colors): none picked shows every chat; picked, only the chats given
-// one of them, an SSH host's chat by its id and its host (its mark is kept here, as its star)
-test("colorShown: an empty filter shows all; red shows only red chats, a host's too", () => {
-  const marks: ChatMark[] = [{ chat: "c1", color: "red" }, { chat: "c2", color: "blue" }, { chat: "c3", notify: false },
-    { chat: "c1", host: "box", color: "green" }, { chat: "h1", host: "box", color: "red" }];
-  const status = { marks };
-  const chats: [string, string | undefined][] = [["c1", undefined], ["c2", undefined], ["c3", undefined], ["c4", undefined], ["c1", "box"], ["h1", "box"], ["h1", undefined]];
-  for (const [id, host] of chats) assert.equal(colorShown(status, id, host, []), true, `${id} ${host ?? ""}: every chat`);
-  assert.equal(colorShown(null, "c1", undefined, []), true, "no status yet: every chat");
-  assert.equal(colorShown({}, "c1", undefined, []), true, "an older backend's status");
-  assert.deepEqual(chats.filter(([id, host]) => colorShown(status, id, host, ["red"])), [["c1", undefined], ["h1", "box"]],
-    "red: this computer's red chat and the host's, by their host (c1 on box is green, h1 here has none)");
-  assert.deepEqual(chats.filter(([id, host]) => colorShown(status, id, host, ["red", "blue"])), [["c1", undefined], ["c2", undefined], ["h1", "box"]],
-    "more than one colour at once");
-  assert.equal(colorShown(status, "c3", undefined, ["red"]), false, "Notify me off alone is no colour");
-  assert.equal(colorShown(status, "c1", "", ["red"]), true, "this computer's, its host empty");
-  assert.equal(colorShown(null, "c1", undefined, ["red"]), false);
-  assert.equal(colorShown({}, "c1", undefined, CHAT_COLORS), false, "every colour picked: still only the chats given one");
 });
 
 // The Focus view's heading; under a filter it never says nothing needs you: others may (the bar over it says how many)

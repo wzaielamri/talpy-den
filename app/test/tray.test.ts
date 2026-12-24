@@ -18,7 +18,8 @@ import type { TrayChat, TrayMenuView, WindowView } from "../../core/src/ports";
 import { agentsBusyOf, stopAgentsOf } from "../../core/src/agents/acp/atWork";
 import type { SessionCall } from "../../core/src/session";
 import { demoState } from "../../core/src/shared/demo";
-import { CHAT_COLORS, type ChatColor, type ChatRef, OVERALLS, type Overall, type ViewState } from "../../core/src/shared/types";
+import { SHOWN_COLORS } from "../../core/src/shared/chatColors";
+import { type ChatColor, type ChatRef, OVERALLS, type Overall, type ViewState } from "../../core/src/shared/types";
 import { statusBarView } from "../../core/src/windowView";
 import { AppPages } from "../src/main/dashboard";
 import { Log } from "../src/main/log";
@@ -839,56 +840,45 @@ test("every Overall state has its icons, and the glance its poses", () => {
 });
 
 // After "Go to the Chat That Needs You", the chats that need you and those at work: "name — waiting", "name — working",
-// each with its colour: where the panel draws a menu item's icon (KDE), as that, else as a ● before the name
+// each with the colour you gave it: where the panel draws a menu item's icon (KDE), as that, else as a ● before the name
 test("a coloured chat in the tray menu has its dot icon on KDE, and ● before its name elsewhere", () => {
-  nativeTheme.shouldUseDarkColors = false;
-  try {
-    const chats = [chat("Fix", "waiting", "red"), chat("Build", "working", "white"), chat("Plain", "working")];
-    const kde = tray({ env: { XDG_CURRENT_DESKTOP: "KDE" } });
-    kde.tray.show(view(withStates("waiting", "working"), { needsYou: true, chats }));
-    assert.deepEqual(kde.icon.menu!.labels(), ["Open Talpy Den", "Go to the Chat That Needs You", "-", "Fix — waiting", "Build — working", "Plain — working", "-",
-      "New Chat…", "Find a Chat…", "-", "Refresh", "-", "More", "-", "Open Settings", "Quit Talpy Den"]);
-    const item = (t: typeof kde, label: string) => t.icon.menu!.items.find((i) => i.label === label)! as { icon?: { path: string; representations: { scaleFactor: number; from: string }[] } };
-    assert.equal(path.basename(item(kde, "Fix — waiting").icon!.path), "dot-red-light.png");
-    assert.deepEqual(item(kde, "Fix — waiting").icon!.representations.map((r) => [r.scaleFactor, path.basename(r.from)]), [[2, "dot-red-light-2x.png"]]);
-    assert.equal(path.basename(item(kde, "Build — working").icon!.path), "dot-white-light.png");
-    assert.equal(item(kde, "Plain — working").icon, undefined, "no colour: no icon");
-    // (the desktop's dark: the dots follow it, so the menu is made again)
-    const before = kde.icon.menus;
-    nativeTheme.shouldUseDarkColors = true;
-    nativeTheme.emit("updated");
-    assert.equal(kde.icon.menus, before + 1);
-    assert.equal(path.basename(item(kde, "Fix — waiting").icon!.path), "dot-red-dark.png");
-    kde.tray.dispose();
-    for (const env of [{ XDG_CURRENT_DESKTOP: "GNOME" }, {}]) {
-      const other = tray({ env });
-      other.tray.show(view(withStates("waiting", "working"), { needsYou: true, chats }));
-      assert.deepEqual(other.icon.menu!.labels().slice(3, 6), ["● Fix — waiting", "● Build — working", "Plain — working"]);
-      assert.ok(other.icon.menu!.items.every((i) => i.icon === undefined), "no icons");
-      other.tray.dispose();
-    }
-  } finally {
-    nativeTheme.shouldUseDarkColors = false;
+  const chats = [chat("Fix", "waiting", "red"), chat("Build", "working", "white"), chat("Plain", "working")];
+  const kde = tray({ env: { XDG_CURRENT_DESKTOP: "KDE" } });
+  kde.tray.show(view(withStates("waiting", "working"), { needsYou: true, chats }));
+  assert.deepEqual(kde.icon.menu!.labels(), ["Open Talpy Den", "Go to the Chat That Needs You", "-", "Fix — waiting", "Build — working", "Plain — working", "-",
+    "New Chat…", "Find a Chat…", "-", "Refresh", "-", "More", "-", "Open Settings", "Quit Talpy Den"]);
+  const item = (t: typeof kde, label: string) => t.icon.menu!.items.find((i) => i.label === label)! as { icon?: { path: string; representations: { scaleFactor: number; from: string }[] } };
+  assert.equal(path.basename(item(kde, "Fix — waiting").icon!.path), "dot-red.png");
+  assert.deepEqual(item(kde, "Fix — waiting").icon!.representations.map((r) => [r.scaleFactor, path.basename(r.from)]), [[2, "dot-red-2x.png"]]);
+  assert.equal(path.basename(item(kde, "Build — working").icon!.path), "dot-gray.png", "White, not offered any more: gray");
+  assert.equal(item(kde, "Plain — working").icon, undefined, "no colour: no icon");
+  kde.tray.dispose();
+  for (const env of [{ XDG_CURRENT_DESKTOP: "GNOME" }, {}]) {
+    const other = tray({ env });
+    other.tray.show(view(withStates("waiting", "working"), { needsYou: true, chats }));
+    assert.deepEqual(other.icon.menu!.labels().slice(3, 6), ["● Fix — waiting", "● Build — working", "Plain — working"]);
+    assert.ok(other.icon.menu!.items.every((i) => i.icon === undefined), "no icons");
+    other.tray.dispose();
   }
 });
 
-// The pages take your VS Code theme's colours (setAppTheme), but the tray's icon and its menu's dots sit in the
-// desktop's panel: they stay the desktop's dark or light
-test("the tray's icons follow the desktop's dark or light, not VS Code's theme", () => {
+// The pages take your VS Code theme's colours (setAppTheme), but the tray's icon sits in the desktop's panel: it stays the
+// desktop's dark or light (its menu's dots are the same on both)
+test("the tray's icon follows the desktop's dark or light, not VS Code's theme", () => {
   nativeTheme.shouldUseDarkColors = true;
   try {
     const t = tray({ env: { XDG_CURRENT_DESKTOP: "KDE" } });
     t.tray.show(view(withStates("waiting"), { needsYou: true, chats: [chat("Fix", "waiting", "red")] }));
     const icon = () => path.basename(t.icon.image.path);
-    const dot = () => path.basename((t.icon.menu!.items.find((i) => i.label === "Fix — waiting") as { icon: { path: string } }).icon.path);
-    assert.deepEqual([icon(), dot()], ["waiting-dark.png", "dot-red-dark.png"]);
+    assert.equal(icon(), "waiting-dark.png");
     const [images, menus] = [t.icon.images, t.icon.menus];
     setAppTheme({ id: "Light+", key: "light-plus", kind: "light", name: "Light+" });
-    assert.deepEqual([icon(), dot(), t.icon.images, t.icon.menus], ["waiting-dark.png", "dot-red-dark.png", images, menus], "VS Code's light theme: the desktop's dark");
+    assert.deepEqual([icon(), t.icon.images], ["waiting-dark.png", images], "VS Code's light theme: the desktop's dark");
     nativeTheme.shouldUseDarkColors = false;
     nativeTheme.emit("updated");
     setAppTheme({ id: "Dark+", key: "dark-plus", kind: "dark", name: "Dark+" });
-    assert.deepEqual([icon(), dot()], ["waiting-light.png", "dot-red-light.png"], "the desktop's light, whatever VS Code's theme");
+    assert.equal(icon(), "waiting-light.png", "the desktop's light, whatever VS Code's theme");
+    assert.equal(t.icon.menus, menus, "its menu isn't made again for it");
     t.tray.dispose();
   } finally {
     nativeTheme.shouldUseDarkColors = false;
@@ -898,8 +888,7 @@ test("the tray's icons follow the desktop's dark or light, not VS Code's theme",
 
 // A panel can be dark (Breeze Dark's Plasma style) over light apps (Breeze Light's colour scheme): the
 // icon follows the panel (the core's PanelWatch), not the apps; it's painted in the panel's own text colour where that
-// isn't the one it's drawn in, as the Plasma widget's panel icon is. The menu's dots stay the apps' (the menu is drawn in
-// the colour scheme)
+// isn't the one it's drawn in, as the Plasma widget's panel icon is
 test("the icon is the panel's colours, not the apps': a dark panel over light apps gets the light glyph", () => {
   nativeTheme.shouldUseDarkColors = false;
   const panel = panelState({ dark: true, text: "#fcfcfc" });
@@ -907,8 +896,7 @@ test("the icon is the panel's colours, not the apps': a dark panel over light ap
     const t = tray({ env: { XDG_CURRENT_DESKTOP: "KDE" }, panel });
     t.tray.show(view(withStates("waiting"), { chats: [chat("Fix", "waiting", "red")] }));
     const icon = () => path.basename(t.icon.image.path);
-    const dot = () => path.basename((t.icon.menu!.items.find((i) => i.label === "Fix — waiting") as { icon: { path: string } }).icon.path);
-    assert.deepEqual([icon(), dot()], ["waiting-dark.png", "dot-red-light.png"], "Breeze Dark's text, as drawn: the file itself");
+    assert.equal(icon(), "waiting-dark.png", "Breeze Dark's text, as drawn: the file itself");
     assert.deepEqual(t.icon.image.representations.map((r) => path.basename(r.from)), ["waiting-dark-2x.png"]);
     // another style's text colour: the glyph painted in it, its 2x too
     const images = t.icon.images;
@@ -924,13 +912,12 @@ test("the icon is the panel's colours, not the apps': a dark panel over light ap
     assert.equal(icon(), "waiting-light.png");
     panel.set({ dark: true });
     assert.equal(icon(), "waiting-dark.png");
-    // the apps' theme changing moves the dots, not the icon
-    nativeTheme.shouldUseDarkColors = true;
-    nativeTheme.emit("updated");
-    assert.deepEqual([icon(), dot()], ["waiting-dark.png", "dot-red-dark.png"]);
-    nativeTheme.shouldUseDarkColors = false;
-    nativeTheme.emit("updated");
-    assert.deepEqual([icon(), dot()], ["waiting-dark.png", "dot-red-light.png"]);
+    // the apps' theme changing doesn't move it
+    for (const dark of [true, false]) {
+      nativeTheme.shouldUseDarkColors = dark;
+      nativeTheme.emit("updated");
+      assert.equal(icon(), "waiting-dark.png");
+    }
     // not known: the apps', as before
     panel.set(undefined);
     assert.equal(icon(), "waiting-light.png");
@@ -979,17 +966,14 @@ test("the menu is made again when a chat's name, state or colour changes", () =>
   t.tray.dispose();
 });
 
-test("every colour has its dot icons, light and dark, and their 2x", () => {
-  for (const color of CHAT_COLORS) {
-    for (const theme of ["light", "dark"]) {
-      for (const suffix of ["", "-2x"]) {
-        for (const dir of [ICONS, path.join(APP, "dist", "tray")]) {
-          const file = path.join(dir, `dot-${color}-${theme}${suffix}.png`);
-          const png = fs.readFileSync(file);
-          assert.equal(png.subarray(1, 4).toString("latin1"), "PNG", file);
-          assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], suffix ? [32, 32] : [16, 16], file);
-        }
-      }
+test("every colour has its dot icon, and its 2x, and no other is there", () => {
+  const names = SHOWN_COLORS.flatMap((c) => [`dot-${c}.png`, `dot-${c}-2x.png`]).sort();
+  for (const dir of [ICONS, path.join(APP, "dist", "tray")]) {
+    assert.deepEqual(fs.readdirSync(dir).filter((f) => f.startsWith("dot-")).sort(), names, dir);
+    for (const name of names) {
+      const png = fs.readFileSync(path.join(dir, name));
+      assert.equal(png.subarray(1, 4).toString("latin1"), "PNG", name);
+      assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], name.endsWith("-2x.png") ? [32, 32] : [16, 16], name);
     }
   }
 });

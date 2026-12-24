@@ -60,13 +60,11 @@
 //   or radio item as it's clicked, so the menu is made again from the view after one: it shows what the core says,
 //   never a switch that was refused or cancelled.
 //   After Go to the Chat That Needs You, the chats that need you, then those at work, ten at most (view.chats):
-//   "name — waiting" or "name — working", a click running {call: "openChat"}; each with its colour as a dot: the
-//   icon dot-<color>-<light|dark>.png (and -2x) where the panel draws a menu item's icon (trayMenuIcons: KDE), else a
-//   "● " before the name; no colour, no dot. The dots follow the apps' dark or light (nativeTheme), never VS Code's
-//   theme: the menu is drawn in the desktop's colour scheme (Plasma's tray menus are the apps' kind of menu, not the
-//   panel's), not in the panel's colours.
+//   "name — waiting" or "name — working", a click running {call: "openChat"}; each with the colour you gave it as a dot:
+//   the icon dot-<color>.png (and -2x) where the panel draws a menu item's icon (trayMenuIcons: KDE), else a "● " before
+//   the name; no colour given, no dot.
 //   Made again only when its items change (Electron's Linux tray takes a changed menu only through setContextMenu): the
-//   chats' ids, names, states and colours, whether one needs you, view.menu, the apps' theme; never on a timer.
+//   chats' ids, names, states and colours, whether one needs you, view.menu; never on a timer.
 // The icon is made once the desktop has a tray (watcher: a StatusNotifierItem watcher on the session bus), also one
 // that comes after the app started, and kept as it goes (Chromium registers it with the next watcher by itself).
 // Without one, Electron would fall back to GTK's XEmbed icon, which no Wayland desktop and no GNOME since 3.26 shows.
@@ -87,6 +85,7 @@ import { type TrayState, trayMenuIcons } from "../../../core/src/platform/linux/
 import type { StatusBarView, TrayChat, TrayMenuView, WindowPort, WindowView } from "../../../core/src/ports";
 import type { SessionCall } from "../../../core/src/session";
 import { HIDDEN_NOUNS } from "../../../core/src/shared/model";
+import { shownColor } from "../../../core/src/shared/chatColors";
 import { type ChatColor, type GameName, type Overall, TALPY_LEVELS, type TalpyLevel } from "../../../core/src/shared/types";
 import type { AppPages } from "./dashboard";
 import { activationGiven, focusedTakesToken } from "./pageWindow";
@@ -236,7 +235,6 @@ export class AppTray implements WindowPort, Disposable {
   private readonly themed = () => {
     this.pictures.clear();
     this.setIcon();
-    this.setMenu();
   };
 
   private readonly allClosed = () => void this.lastClosed();
@@ -470,7 +468,7 @@ export class AppTray implements WindowPort, Disposable {
     const view = this.shown;
     const made = JSON.stringify([view?.context["talpyDen.needsYou"] === true,
                                  (view?.chats ?? []).map((c) => [c.ref.key, c.ref.sessionId, c.ref.chatId, c.ref.host, c.name, c.state, c.color]),
-                                 view?.menu ?? NO_MENU, this.dark()]);
+                                 view?.menu ?? NO_MENU]);
     if (made === this.menuItems) return;
     this.menuItems = made;
     this.tray.setContextMenu(Menu.buildFromTemplate(clicksGiveActivation(this.menuTemplate(view))));
@@ -487,14 +485,9 @@ export class AppTray implements WindowPort, Disposable {
     });
   }
 
-  // (the menu's: the apps' dark or light, which the desktop draws its menus in)
-  private dark(): boolean {
-    return nativeTheme.shouldUseDarkColors;
-  }
-
   // A chat's dot as the menu item's icon (its 2x the image at twice the scale, as picture() has the icon's)
   private dot(color: ChatColor): NativeImage {
-    const file = path.join(this.o.iconDir, `dot-${color}-${this.dark() ? "dark" : "light"}.png`);
+    const file = path.join(this.o.iconDir, `dot-${shownColor(color)}.png`);
     const image = nativeImage.createFromPath(file);
     const double = nativeImage.createFromPath(file.replace(/\.png$/, "-2x.png"));
     if (!image.isEmpty() && !double.isEmpty()) image.addRepresentation({ scaleFactor: 2, dataURL: double.toDataURL() });

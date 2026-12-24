@@ -149,6 +149,9 @@
   button on each account. Pets show per machine, at most `talpyDen.chatPets` of them.
 - **Filter**, the funnel in the view, shows chats by agent, machine, state and color, in Focus too. It says how many
   hidden chats need you, and takes the place of Filter by Color.
+- A chat has one color: its row's bar, its Talpy and the filter show the same, kept as long as it's listed. One you pick
+  in its menu takes the place of the one it got by itself, and tints its row and frames its Talpy Chat; the stripe and
+  the dot are gone. Orange and Purple are new; Black and White, no longer offered, show gray.
 - **Instructions** lists every agent's file, not only Claude's: GitHub Copilot's `copilot-instructions.md`, OpenCode's
   `AGENTS.md`, Gemini CLI's `GEMINI.md` and so on, to read or edit, with **Create…** for one that isn't there yet.
 - The Projects tab has every agent's chats by project, on every machine, with the header's Filter.
@@ -448,8 +451,6 @@
   where it's longer.
 - Containers go by their name everywhere (*web on lab*, *in web*), and a stopped one, or a host that waits for your
   login, says so in the status bar's tooltip.
-- A chat keeps its color as long as it's listed: with more chats than pets on a machine's stage, the ones without a pet
-  lost the bar beside their row.
 - Talpy's Run and Deep Dig are smooth at full speed, also while your computer is busy: everything moves evenly from
   picture to picture, and the run no longer gets faster than it should.
 - Talpy Chat's ⋯ menu on an older chat has all its actions, **Rename…**, **Share or Move to Another Account…** and

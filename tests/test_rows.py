@@ -802,7 +802,7 @@ class HoverShadeTests(unittest.TestCase):
                 # clear it)
                 tinted = selector in (".session:hover", ".recent-item:hover", ".focus-line:hover")
                 self.assertIn("background-color: var(" if tinted else "background: var(", rule[:rule.index("}")])
-        tint = css[css.index("\n[data-chat-stripe] {"):]
+        tint = css[css.index("\n[data-chat-tint] {"):]
         self.assertIn("background-image: linear-gradient(var(--chat-tint), var(--chat-tint));", tint[:tint.index("}")])
         buttons = css[css.index("\n.row-actions {"):]
         self.assertIn("background: linear-gradient(var(--chat-tint, transparent)", buttons[:buttons.index("}")])

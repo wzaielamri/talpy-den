@@ -23,7 +23,6 @@ import {
   movedText,
   notRunningTip,
   notRunningWhere,
-  petKeyOf,
   queuedChat,
   opensInTalpyChat,
   talpyPlace,
@@ -38,15 +37,17 @@ import {
 } from "../../../core/src/shared/model";
 import { agentTag, attachedTag, chatWhere, remoteControlPage, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, reviewSeen, shownAsk, whereTag } from "../../../core/src/shared/pane";
 import { isAcp } from "../../../core/src/agents";
-import type { Group, Session } from "../../../core/src/shared/types";
+import { shownColor } from "../../../core/src/shared/chatColors";
+import type { Group, Session, ShownColor } from "../../../core/src/shared/types";
 import { post } from "../env";
-import { pets } from "../pets";
 import { alsoOnTag, alsoOnTitle, APART_TAG, apartTitle, chatRefOf, isBackground, openHint, rowKeyOf, sharedTagTitle, stopTitle } from "../util/chat";
+import { colorOfChat } from "../util/chatColors";
 import { dragSource } from "../area/drag";
 import { useStore } from "../util/store";
 import { useLiveView } from "../util/stores";
 import { toggleAgentDetail, toggleAgents, togglePeek, toggleWorkflows, uiState, workflowRunKey } from "../util/ui";
-import { ChatDot, ChatMenuButton, chatMenuOn, chatStripe } from "./ChatMenu";
+import { ChatMenuButton, chatMenuOn } from "./ChatMenu";
+import { chatTint, ColorBar } from "./ColorBar";
 import { askDelete, DeleteAsk } from "./DeleteAsk";
 import { AgentChatOpen, AgentTree } from "./AgentTree";
 import { WorkflowLine, WorkflowTree } from "./WorkflowTree";
@@ -111,7 +112,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const now = view.now;
   const rowKey = rowKeyOf(s, host);
   const chat = chatRefOf(s, host);
-  const petColor = pets.petColor(petKeyOf(s, host));
+  const color = colorOfChat(view.status, s, host).color;
   const agents = s.agents;
   const showAgents = !!agents && !!ui.agents[rowKey];
   // its running workflows: a tag ("Workflow 2/3") that shows their lines under it, each unfolding its phases and agents
@@ -171,7 +172,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   // (an unfolded agent's Open Its Chat, its own or a workflow's: the chat's Talpy Chat opens with that agent's panel)
   return (
     <AgentChatOpen.Provider value={(agentId) => post({ type: "openAgentChat", chat, agentId })}>
-    <RowShell tone={`${agent ? "agent-chat " : ""}${s.notRunning ? "st-not-running" : stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={flip ?? rowKey} menu={menu} petColor={petColor}
+    <RowShell tone={`${agent ? "agent-chat " : ""}${s.notRunning ? "st-not-running" : stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={flip ?? rowKey} menu={menu} color={color}
       rowRef={place === "row" ? (el) => dragSource(el, chat) : undefined}
       stop={stop && s.state === "working" ? { label: stop, title: menu.facts.stopTitle ?? stopTitle(chat),
                                                 // (another agent's: its turn stops through its own interrupt, as its menu's Stop)
@@ -186,7 +187,6 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           >
             {s.name}
           </button>
-          <ChatDot color={menu.facts.color} />
           {s.starred ? (
             <button
               type="button"
@@ -415,19 +415,18 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
 
 type RowMenu = Parameters<typeof ChatMenuButton>[0];
 
-// A chat's row, around what it says (children: its lines): its colour's stripe and tint (its menu's colour), the bar in
-// its pet's colour, its state's dot (tone: its state's class, the row's colour), then the one button its state calls for
+// A chat's row, around what it says (children: its lines): the bar in its colour (color; the whole row tinted in one you
+// gave it, its menu's), its state's dot (tone: its state's class, the row's colour), then the one button its state calls for
 // (Stop while it works) and its ⋯: everything else, also on a right-click on it and Shift+F10. SessionRow's, and a chat
 // area card's line for a chat no list shows (area/CardRow.tsx). rowRef: a dashboard row's drag source; flip: its key
-export function RowShell({ tone, flip, menu, petColor, rowRef, stop, children }: {
-  tone: string; flip?: string; menu: RowMenu | null; petColor?: string; rowRef?: (el: HTMLDivElement | null) => void;
+export function RowShell({ tone, flip, menu, color, rowRef, stop, children }: {
+  tone: string; flip?: string; menu: RowMenu | null; color: ShownColor | null; rowRef?: (el: HTMLDivElement | null) => void;
   stop: { label: string; title?: string; onClick(): void } | null; children: ComponentChildren;
 }) {
+  const picked = shownColor(menu?.facts.color ?? null);
   return (
-    <div class={`session ${tone}`} data-flip={flip} {...(menu ? chatMenuOn(menu) : {})} {...chatStripe(menu?.facts.color ?? null)} ref={rowRef}>
-      {/* A bar in the color of the chat's pet, to spot which pet is which (its colour, given in its menu: a stripe
-          left of it, on the row's very edge, and a dot after its name) */}
-      <span class="pet-bar" style={{ background: petColor || "transparent" }} aria-hidden="true" />
+    <div class={`session ${tone}`} data-flip={flip} {...(menu ? chatMenuOn(menu) : {})} {...chatTint(picked)} ref={rowRef}>
+      <ColorBar color={color} picked={picked !== null} />
       <span class="state-dot" aria-hidden="true" />
       <div class="session-main">
         {children}

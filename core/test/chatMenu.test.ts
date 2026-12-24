@@ -60,8 +60,8 @@ test("a working chat: Stop and Keep Going After Limits in the menu", () => {
   assert.deepEqual(item(menu, "stop")?.act, { act: "stop" });
   const keep = item(menu, "keepGoing");
   assert.deepEqual([keep?.label, keep?.toggle, keep?.on, keep?.act], ["Keep Going After Limits", true, false, { act: "keepGoing", on: true }]);
-  // the palette first (VS Code's eight colours, then Reset to Default), the switches, where it opens, the rest
-  assert.deepEqual(menu[0].map((i) => i.label), ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Reset to Default"]);
+  // the palette first (the eight colours, then Reset to Default), the switches, where it opens, the rest
+  assert.deepEqual(menu[0].map((i) => i.label), ["Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "Pink", "Reset to Default"]);
   assert.deepEqual(ids(menu).slice(1), [["star", "keepGoing", "notify"], ["openIn"], ["rename", "continueWith"], ["stop"]]);
   assert.deepEqual([item(menu, "terminal")?.label, item(menu, "terminal")?.title], ["Terminal", "Terminal\nSwitch to the terminal running this chat"]);
   // one that keeps going: its switch is on, and a click switches it off
@@ -393,6 +393,9 @@ test("Reset to Default is always there, as VS Code's; with no colour it does not
   assert.deepEqual([none.label, none.disabled, none.act], ["Reset to Default", undefined, undefined]);
   const red = chatMenu(chatMenuFacts({ session: row() }, personal, undefined, view({ marks: [{ chat: "c1", color: "red" }] })), "row", "app", NOW)[0].at(-1)!;
   assert.deepEqual([red.label, red.disabled, red.act], ["Reset to Default", undefined, { act: "color", color: null }]);
+  // (one given Black or White, not offered anymore: none is checked, and it can be reset)
+  const black = chatMenu(chatMenuFacts({ session: row() }, personal, undefined, view({ marks: [{ chat: "c1", color: "black" }] })), "row", "app", NOW)[0];
+  assert.deepEqual([black.filter((i) => i.on), black.at(-1)!.act], [[], { act: "color", color: null }]);
 });
 
 test("Keep Going After Limits says what the row's switch and Keep going said", () => {
@@ -412,12 +415,12 @@ test("Keep Going After Limits says what the row's switch and Keep going said", (
 });
 
 test("isChatAct takes only the menu's acts, each with what it needs", () => {
-  for (const ok of [{ act: "color", color: "red" }, { act: "color", color: null }, { act: "star", on: true }, { act: "keepGoing", on: false },
+  for (const ok of [{ act: "color", color: "red" }, { act: "color", color: "purple" }, { act: "color", color: null }, { act: "star", on: true }, { act: "keepGoing", on: false },
                     { act: "notify", on: false }, { act: "window" }, { act: "place" }, { act: "goOn" }, { act: "rename" }, { act: "share" },
                     { act: "moveAccount" }, { act: "moveToClaudeCode" }, { act: "remoteControl", on: true }, { act: "stop" }, { act: "hide" }, { act: "tile" }, { act: "full" },
                     { act: "defaultSetting" }])
     assert.equal(isChatAct(ok), true, JSON.stringify(ok));
-  for (const bad of [null, "star", {}, { act: "color", color: "purple" }, { act: "color" }, { act: "star" }, { act: "notify", on: "off" },
+  for (const bad of [null, "star", {}, { act: "color", color: "black" }, { act: "color", color: "gray" }, { act: "color" }, { act: "star" }, { act: "notify", on: "off" },
                      { act: "delete" }, { act: "tiles" }, { act: "__proto__" }, { act: "clickOpens", where: "full" }])
     assert.equal(isChatAct(bad), false, JSON.stringify(bad));
 });

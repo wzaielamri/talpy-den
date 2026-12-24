@@ -11,8 +11,9 @@
 // theme), and a tile in a colour is framed in it, as the chat page is (ChatView.tsx's .chat-frame-edge).
 
 import type { JSX } from "preact";
-import { colorVar, containerOf, hostLabel } from "../../../core/src/shared/model";
-import type { ChatColor } from "../../../core/src/shared/types";
+import { colorHex, shownColor } from "../../../core/src/shared/chatColors";
+import { containerOf, hostLabel } from "../../../core/src/shared/model";
+import type { ChatColor, ShownColor } from "../../../core/src/shared/types";
 import type { MenuEntry } from "../components/ContextMenu";
 import { AGENT_ICON, Icon, TalpyChatLogo } from "../util/icons";
 
@@ -26,9 +27,10 @@ export const BAR_KEYS = { items: ":scope > button, :scope > .chat-bar-tools butt
 export const READABLE_COLUMN = "Readable Column";
 export const READABLE_COLUMN_TIP = "Readable Column\nThe conversation in a column of a comfortable reading width, in the middle, in every chat. Off, it fills the window. (The Chat width setting.)";
 
-// Its colour, as its attributes (none without one)
-export function barColor(color: ChatColor | null): { "data-bar-color"?: ChatColor; style?: Record<string, string> } {
-  return color ? { "data-bar-color": color, style: { "--bar-color": colorVar(color) } } : {};
+// The colour you gave it, as its attributes (none without one: a colour it has by itself doesn't show here)
+export function barColor(given: ChatColor | null): { "data-bar-color"?: ShownColor; style?: Record<string, string> } {
+  const color = shownColor(given);
+  return color ? { "data-bar-color": color, style: { "--bar-color": colorHex(color) } } : {};
 }
 
 // Where the chat runs, as its tooltip says it: an SSH host or a container, and why what it asks may come late (trouble:

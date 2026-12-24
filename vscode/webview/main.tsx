@@ -56,8 +56,9 @@ import { onHostMessage } from "./util/hostMessages";
 import { pageScrollbarWidth, pageScrollTo, pageScrollTop } from "./util/pageScroll";
 import { shell, titleBar } from "./util/shell";
 import { boxesFollowText } from "./util/textDirection";
+import { colorsOnState } from "./util/chatColors";
 import { FieldHold } from "./util/unseen";
-import { hostVisible, limitsAnswer, liveViews, pageVisible, permsAnswer, projectsAnswer, petColorsVersion, readAgain, recapAgain, ruleWaits, viewState, weekAnswer, weekRevokeAnswer, weekRuleAnswer } from "./util/stores";
+import { hostVisible, limitsAnswer, liveViews, pageVisible, permsAnswer, projectsAnswer, petsVersion, readAgain, recapAgain, ruleWaits, viewState, weekAnswer, weekRevokeAnswer, weekRuleAnswer } from "./util/stores";
 
 const MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 const AREA_KEYS = bindingsOf("area", "app"); // (Ctrl+B)
@@ -260,6 +261,7 @@ onHostMessage((message) => {
       chatActAnswered(msg.id, msg.ok === true);
       break;
     case "state":
+      colorsOnState(msg.state);
       gotNewestState(msg.state); // (first: the area's, never held)
       held.gotState(msg.state);
       if (shell === "app") tilesOnState(); // (a tile not drawn asked for: the page began, the session's back)
@@ -378,7 +380,7 @@ onHostMessage((message) => {
 });
 
 document.addEventListener("visibilitychange", () => pageVisible.set(document.visibilityState !== "hidden"));
-pets.onColorsChanged(() => petColorsVersion.set(petColorsVersion.get() + 1));
+pets.onPetsChanged(() => petsVersion.set(petsVersion.get() + 1));
 
 function start(): void {
   // VS Code swaps the body's theme class when the theme changes, and its

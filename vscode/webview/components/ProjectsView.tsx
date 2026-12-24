@@ -25,6 +25,7 @@ import { containerOf, duration, folderIn, hiddenCount, hostLabel, hostWhere, lis
 import { groupOfLine, projectAgents, projectKept, starredNow } from "../../../core/src/shared/projects";
 import { post } from "../env";
 import { hideHint } from "../util/chat";
+import { chatColors } from "../util/chatColors";
 import { I, Icon } from "../util/icons";
 import { useAfterFrame } from "../util/lazy";
 import { useViewVisible } from "../util/petStage";
@@ -186,7 +187,7 @@ function ProjectList({ projects, hiddenPaths, host = "", groups, now, agents, fi
       const group = groups.find((g) => g.sessions.includes(session));
       return group ? [{ session, group }] : [];
     });
-    return projectKept(view.status, p, here, host || undefined, filter) ?? [];
+    return projectKept(view.status, p, here, host || undefined, filter, chatColors()) ?? [];
   });
   if (!shown.length && filterOn(filter)) return <div class="muted host-empty">{NO_MATCH}</div>;
   return (

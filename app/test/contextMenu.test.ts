@@ -329,12 +329,12 @@ test("a row's label holds its letters, descenders too", skip, async () => {
   await gone();
 });
 
-// An entry may show a colour's dot before its name (the dashboard's Filter): the dot a chat's row
-// shows (.chat-dot, 8 px, VS Code's circle-filled in its colour, its edge for Black and White), hidden from a reader
-test("an entry's colour dot: before its name, in its colour, the size of a chat's", skip, async () => {
+// An entry may show a colour's dot before its name (the dashboard's Filter): 8 px, VS Code's circle-filled in its colour,
+// hidden from a reader
+test("an entry's colour dot: before its name, in its colour, 8 px", skip, async () => {
   await open({ x: 120, y: 120 });
   const pinned = menu().getByRole("menuitemcheckbox", { name: "Pinned" });
-  const dot = pinned.locator(".chat-dot");
+  const dot = pinned.locator(".menu-item-dot");
   assert.equal(await dot.getAttribute("data-chat-color"), "red");
   assert.equal(await dot.getAttribute("aria-hidden"), "true");
   assert.equal(await dot.evaluate((d) => getComputedStyle(d.querySelector("circle")!).fill), "rgb(241, 76, 76)");
@@ -344,7 +344,7 @@ test("an entry's colour dot: before its name, in its colour, the size of a chat'
   assert.ok(Math.abs(d.x - nameAt) <= 0.5, "where the name would start, the name after it");
   const mid = d.y + d.height / 2;
   assert.ok(Math.abs(mid - (row.y + row.height / 2)) <= 0.5, `centred in its row, in any font: ${mid} in ${row.y}..${row.y + row.height}`);
-  assert.equal(await menu().locator(".chat-dot").count(), 1, "only the entry given one");
+  assert.equal(await menu().locator(".menu-item-dot").count(), 1, "only the entry given one");
   await page.keyboard.press("Escape");
   await gone();
 });

@@ -5,7 +5,8 @@ import "../webview/main";
 import { demoClaudeChats, demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "../../core/src/shared/demo";
 import { limitsAsked } from "../webview/util/stores";
 import type { AgentId } from "../../core/src/agents";
-import { CHAT_COLORS, type ChatColor, type HostMessage, type Session, type WebviewMessage } from "../../core/src/shared/types";
+import { SHOWN_COLORS } from "../../core/src/shared/chatColors";
+import type { ChatColor, HostMessage, Session, WebviewMessage } from "../../core/src/shared/types";
 import { CHAT_STATES, machineKeyOf } from "../../core/src/shared/machine";
 import { projectKey, setFilter, setFocus, setTab, toggleAgentDetail, toggleAgents, toggleProject, toggleRecent, toggleStarred, toggleWorkflows, uiState, workflowRunKey } from "../webview/util/ui";
 import { rowKeyOf } from "../webview/util/chat";
@@ -198,7 +199,7 @@ function sendState(): void {
   const ticked = (name: string) => params.get(name)?.split(",") ?? [];
   if (["filter", "of", "on", "colored"].some((x) => params.get(x)))
     setFilter({ states: CHAT_STATES.filter((x) => ticked("filter").includes(x)), agents: ticked("of"), machines: ticked("on").map((x) => (x === "@" ? "" : x)),
-                colors: CHAT_COLORS.filter((x) => ticked("colored").includes(x)) });
+                colors: SHOWN_COLORS.filter((x) => ticked("colored").includes(x)) });
   // ?run=1, ?dig=1: no chat needs you (else he shows his sign, not the game)
   if (params.get("run") === "1" || params.get("dig") === "1")
     for (const s of groups.flatMap((g) => g.sessions).filter((s) => s.state === "waiting")) {
@@ -227,10 +228,11 @@ function sendState(): void {
   // ?banner=0: without the "Demo data" line, for the README's screenshots
   if (params.get("banner") === "0") state.demo = false;
   // ?colors=1: more of the demo's chats given a colour in their menu (the demo gives two: blue, the host's green), Black
-  // and White among them, a recent chat's line too; ?colors=red,black,…: those, in that order, over the same chats
+  // (not offered any more: gray) among them, recent chats' lines too; ?colors=red,black,…: those, in that order, over
+  // the same chats
   const colors = params.get("colors");
   if (colors && state.status) {
-    const given = (colors === "1" ? "white,black,yellow,red,magenta" : colors).split(",") as ChatColor[];
+    const given = (colors === "1" ? "purple,black,yellow,red,magenta" : colors).split(",") as ChatColor[];
     const chats = [{ chat: "acp:github-copilot-cli|demo-2" }, { chat: "acp:gemini|demo-3" }, { chat: "demo-5", host: "build-server" }, { chat: "demo-r1" }, { chat: "demo-r2" }];
     const marks = state.status.marks ?? [];
     chats.slice(0, given.length).forEach((c, i) => {

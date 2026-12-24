@@ -2,6 +2,7 @@
 // the tab's filter keeps of a project
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { ChatColors } from "../src/shared/chatColors";
 import { NO_FILTER, type ChatFilter, type MachineRow } from "../src/shared/machine";
 import { openChatsByProject, projectLists } from "../src/shared/model";
 import { foldersOf, groupOfLine, projectAgents, projectKept, starredNow, withAgentChats, type ProjectChat, type ProjectFolder } from "../src/shared/projects";
@@ -74,8 +75,9 @@ test("the tab's filter: a project shows while something in it is kept, without t
   const p = project("/r/app", [chat("c1", "/r/app", 1), agents("g1", "/r/app", 2)], { accounts: ["work", "home", "Gemini CLI"], plans: [plan], memories: [memory], recap: { text: "Done.", at: NOW } });
   const status = { marks: [{ chat: `${GEMINI}|g1`, color: "red" }, { chat: "c1", host: "lab", color: "blue" }] } as unknown as Status;
   const here = [row("open", GEMINI, group({ id: "acp:gemini@", agent: GEMINI, name: "Gemini CLI" }))];
+  const colors: ChatColors = new Map([[`|${GEMINI}|open`, { color: "orange", picked: false, pet: true }]]);
   const keeps = (filter: ChatFilter, host?: string, open = here) => {
-    const k = projectKept(status, p, open, host, filter);
+    const k = projectKept(status, p, open, host, filter, colors);
     return k && [ids(k.p), k.p.plans.length, k.p.memories.length, !!k.p.recap, k.here.length, k.p.accounts.length];
   };
   assert.deepEqual(keeps(NO_FILTER), [["c1", "g1"], 1, 1, true, 1, 3]);
@@ -84,6 +86,7 @@ test("the tab's filter: a project shows while something in it is kept, without t
   assert.deepEqual(keeps(f({ agents: ["claude|home"] })), [[], 0, 1, true, 0, 3], "a memory alone keeps it");
   assert.deepEqual(keeps(f({ colors: ["red"] })), [["g1"], 0, 0, false, 0, 3], "plans and memories have no colour");
   assert.deepEqual(keeps(f({ colors: ["blue"] })), null, "that colour is another machine's");
+  assert.deepEqual(keeps(f({ colors: ["orange"] })), [[], 0, 0, false, 1, 3], "an open chat's own color");
   assert.deepEqual(keeps(f({ colors: ["blue"] }), "lab", []), [["c1"], 0, 0, false, 0, 3]);
   assert.deepEqual(keeps(f({ machines: ["lab"] })), null);
   assert.deepEqual(keeps(f({ agents: [COPILOT] })), null);

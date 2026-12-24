@@ -4,9 +4,10 @@
 // row and line keeps its own, so sending, moving and sharing go to the account they always did.
 
 import { isAcp } from "../agents";
-import { agentTag, capabilitiesOf, chatIdKey, chatRows, colorName, colorShown, duration, hostLabel, markIdOf, needsYou, openRows, recentPage, shownState, stopOf, withoutListed,
+import { agentTag, capabilitiesOf, chatIdKey, chatRows, duration, hostLabel, markIdOf, needsYou, openRows, recentPage, shownState, stopOf, withoutListed,
          type RecentMore } from "./model";
-import { CHAT_COLORS, type ChatColor, type Group, type HostState, type LimitWindow, type Memory, type OpenChat, type PlanItem, type RecentChat, type Session, type Status } from "./types";
+import { type ChatColors, colorName, colorOf, SHOWN_COLORS } from "./chatColors";
+import type { Group, HostState, LimitWindow, Memory, OpenChat, PlanItem, RecentChat, Session, ShownColor, Status } from "./types";
 
 // ---------------------------------------------------------------- whose chat it is
 
@@ -62,7 +63,7 @@ export interface ChatFilter {
   agents: readonly string[];
   machines: readonly string[];
   states: readonly ChatState[];
-  colors: readonly ChatColor[];
+  colors: readonly ShownColor[];
 }
 export const NO_FILTER: ChatFilter = { agents: [], machines: [], states: [], colors: [] };
 
@@ -99,7 +100,7 @@ export function filterText(f: ChatFilter, choices: FilterChoices): string {
     or(choices.agents.filter((c) => f.agents.includes(c.id)).map((c) => c.label)),
     or(choices.machines.filter((c) => f.machines.includes(c.id)).map((c) => c.label)),
     or(CHAT_STATES.filter((s) => f.states.includes(s)).map((s) => STATE_NAMES[s])),
-    or(CHAT_COLORS.filter((c) => f.colors.includes(c)).map((c) => colorName(c))),
+    or(SHOWN_COLORS.filter((c) => f.colors.includes(c)).map((c) => colorName(c))),
   ].filter(Boolean).join(" · ");
 }
 
@@ -109,22 +110,29 @@ export function groupShown(g: Pick<Group, "agent" | "name" | "host">, f: ChatFil
 
 type Marks = Pick<Status, "marks"> | null | undefined;
 
-export function sessionShown(status: Marks, s: Session, g: Pick<Group, "agent" | "name" | "host">, f: ChatFilter): boolean {
-  return groupShown(g, f) && (!f.states.length || f.states.includes(chatStateOf(s))) && colorShown(status, markIdOf(s), g.host, f.colors);
+// (colors: the ones the running chats have, chatColors.ts giveColors: the filter goes by the colour you see)
+export function sessionShown(status: Marks, s: Session, g: Pick<Group, "agent" | "name" | "host">, f: ChatFilter, colors?: ChatColors): boolean {
+  return groupShown(g, f) && (!f.states.length || f.states.includes(chatStateOf(s))) && colorShown(f, status, s, g.host, colors);
 }
 
 // (a recent or starred chat: it isn't running)
 export function lineShown(status: Marks, c: Pick<RecentChat, "profileDir" | "sessionId">, g: Pick<Group, "agent" | "name" | "host">, f: ChatFilter): boolean {
-  return groupShown(g, f) && (!f.states.length || f.states.includes("notRunning")) && colorShown(status, chatIdKey(c.profileDir, c.sessionId), g.host, f.colors);
+  return groupShown(g, f) && (!f.states.length || f.states.includes("notRunning")) && colorShown(f, status, c, g.host);
+}
+
+function colorShown(f: ChatFilter, status: Marks, c: Pick<Session, "sessionId" | "profileDir"> & { chatId?: string }, host: string | undefined, colors?: ChatColors): boolean {
+  if (!f.colors.length) return true;
+  const color = colorOf(colors, status, c, host);
+  return color !== null && f.colors.includes(color);
 }
 
 // How many chats that need you the filter hides (each once: one that waits on two accounts shows with either)
-export function hiddenNeeding(status: Marks, groups: readonly Group[], f: ChatFilter): number {
+export function hiddenNeeding(status: Marks, groups: readonly Group[], f: ChatFilter, colors?: ChatColors): number {
   const needing = (gs: readonly Group[]) => {
     const id = (s: Session, host?: string) => `${host ?? ""}|${markIdOf(s)}`;
     return chatRows(gs, id).filter((r) => needsYou(r.session)).map((r) => ({ ...r, id: id(r.session, r.group.host) }));
   };
-  const shown = new Set(needing(groups.filter((g) => groupShown(g, f))).filter((r) => sessionShown(status, r.session, r.group, f)).map((r) => r.id));
+  const shown = new Set(needing(groups.filter((g) => groupShown(g, f))).filter((r) => sessionShown(status, r.session, r.group, f, colors)).map((r) => r.id));
   return needing(groups).filter((r) => !shown.has(r.id)).length;
 }
 

@@ -15128,9 +15128,9 @@ def starred_of(stars, host=""):
 
 # ---------------------------------------------------------------- a chat's colour and Notify me
 #
-# Kept with its star: a chat's colour (one of VS Code's terminal colours, as
-# its Sessions view's "Change Color...": MARK_COLORS, in its picker's order)
-# and Notify me (on unless switched off: then the chat never notifies, whatever
+# Kept with its star: a chat's colour (the one you gave it in its menu:
+# MARK_COLORS, core/src/shared/types.ts CHAT_COLORS, and the two older versions
+# offered besides) and Notify me (on unless switched off: then the chat never notifies, whatever
 # the notification settings say). They're this computer's, an SSH host's and a
 # container's chats' too (with their "host", kept here as their stars are), in
 # marks.json in the state folder, not the cache: Notify me changes what Talpy
@@ -15146,7 +15146,7 @@ def starred_of(stars, host=""):
 # snoozed while the chat waits as it did then: core/src/holds.ts) and clears
 # it once the chat changes or its snooze ends (--hold none --held-at AT).
 
-MARK_COLORS = ("black", "red", "green", "yellow", "blue", "magenta", "cyan", "white")
+MARK_COLORS = ("red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta", "black", "white")
 KEEP = object()  # (change_mark: leave this part as it is)
 HOLD_KINDS = ("done", "snooze")
 HOLD_SAID = re.compile(r"^[0-9a-f]{8}$")  # (model.ts holdSaid: FNV-1a, 8 hex digits)

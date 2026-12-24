@@ -1,5 +1,5 @@
 // The pets on their own, fed with the made-up demo data (core/src/shared/demo.ts):
-// the hero, one stage per account and agent, a list with each chat's pet color, and
+// the hero, one stage per account and agent, a list with each chat's color, and
 // buttons that fire pet events. See dev/pets.html for how to run it.
 //
 // Query: ?theme=light|dark, ?mood=done (the hero's mood), ?pets=N (pets
@@ -10,6 +10,7 @@
 import "../webview/styles.css";
 import { pets } from "../webview/pets";
 import type { AccountInput, HeroInput, PetStage, StageChat } from "../webview/pets/api";
+import { type ChatColors, colorHex, colorKeyOf, giveColors } from "../../core/src/shared/chatColors";
 import { demoState } from "../../core/src/shared/demo";
 import {
   agentsRunning,
@@ -39,13 +40,16 @@ function ref(s: Session, host?: string): ChatRef {
   return { host, key: s.key, sessionId: s.sessionId, chatId: s.chatId, profileDir: s.profileDir, name: s.name };
 }
 
+let colors: ChatColors = new Map();
+const colorOf = (s: Session, host?: string) => colorHex(colors.get(colorKeyOf(s, host))!.color);
+
 const order = { waiting: 0, working: 1, idle: 2, done: 3 };
 
 function chatsOf(g: Group): StageChat[] {
   return g.sessions
     .map((s, i) => ({ s, i }))
     .sort((a, b) => order[a.s.state] - order[b.s.state] || a.i - b.i)
-    .map(({ s, i }) => ({ key: petKeyOf(s, g.host), session: s, host: g.host, order: i }));
+    .map(({ s, i }) => ({ key: petKeyOf(s, g.host), session: s, host: g.host, order: i, color: colorOf(s, g.host) }));
 }
 
 function heroInput(state: ViewState, groups: Group[]): HeroInput {
@@ -54,7 +58,7 @@ function heroInput(state: ViewState, groups: Group[]): HeroInput {
   let contextFullText = "";
   for (const g of groups)
     for (const s of g.sessions)
-      if (!contextFullText && s.state === "working" && s.context !== null && s.context >= 85 && !pets.petColor(petKeyOf(s, g.host)))
+      if (!contextFullText && s.state === "working" && s.context !== null && s.context >= 85 && !pets.hasPet(petKeyOf(s, g.host)))
         contextFullText = `${s.name}: context ${Math.round(s.context)}% full`;
   return {
     mood: forcedMood || heroMood(state, overallState(groups, counts), groups),
@@ -91,12 +95,13 @@ const list = box("dev-list");
 function render(): void {
   const state = demoState(Date.now(), phase);
   const groups = allGroups(state.status, state.hosts).filter((g) => g.sessions.length);
+  colors = giveColors(colors, groups.map((g) => g.sessions.map((s) => ({ key: colorKeyOf(s, g.host), picked: null, pet: true }))));
   for (const g of groups) {
     const key = (g.host ? g.host + "|" : "") + g.id;
     let account = accounts.get(key);
     if (!account) {
       const title = box("dev-title", app);
-      account = { title, stage: pets.createAccountStage(box("dev-account"), key, callbacks) };
+      account = { title, stage: pets.createAccountStage(box("dev-account"), callbacks) };
       accounts.set(key, account);
     }
     account.title.textContent = (g.host ? g.host + ": " : "") + g.title;
@@ -113,7 +118,7 @@ function render(): void {
   for (const g of groups)
     for (const s of g.sessions) {
       const row = box("dev-row", list);
-      box("dev-bar", row).style.background = pets.petColor(petKeyOf(s, g.host)) || "transparent";
+      box("dev-bar", row).style.background = colorOf(s, g.host);
       row.append(s.name + " ");
       const small = document.createElement("small");
       small.textContent = stateText(s, Date.now());
@@ -122,7 +127,7 @@ function render(): void {
   app.append(buttons);
 }
 
-pets.onColorsChanged(render);
+pets.onPetsChanged(render);
 
 // Buttons: events for the hero (key "") and for a chat's pet
 const buttons = box("dev-buttons");

@@ -30,7 +30,7 @@ import { Films } from "../../vendor/talpy/films.mjs";
 import { DECOR, SCORED, pickGame, type Game, type RunThing } from "../../vendor/talpy/games.mjs";
 import { BOX, LILAC, Talpy, calmColors, drawCookie, drawHole, drawHoleSide, drawPuff, drawThing } from "../../vendor/talpy/talpy.mjs";
 import type { StageChat } from "./api";
-import { PALETTE, textOn } from "./colors";
+import { textOn } from "./colors";
 import { BEAT_MS, FRAME_MS } from "./beat";
 import { Spring, Timer, Tween, ease, reducedMotion } from "./motion";
 import { world, type Stage } from "./stage";
@@ -137,7 +137,7 @@ export class Pet {
   readonly stage: Stage;
   key: string; // the chat's key ("" for the hero; a chat Claude moved to the background takes its new one: Stage.sync)
   readonly lone: boolean;
-  readonly colorIndex: number; // -1 for the hero
+  private color = ""; // its chat's ("" for the hero)
   chat: Session | null = null; // the chat's session, null once it left the list
   lastChat: StageChat | null = null; // the last one seen (opened when clicked)
   label = ""; // short name on its tag
@@ -160,7 +160,7 @@ export class Pet {
   private landing = false; // picked up, until it has landed and dug in: drawn live
   private stillDrawn = ""; // (Talpy still: the look its picture shows, renderStill)
   private stillOne: Talpy | null = null; // (and the Talpy posed for it: his own one is left as he was)
-  private readonly colors: ReturnType<typeof calmColors>;
+  private colors = LILAC;
 
   readonly talpy: Talpy;
   // Talpy on its view (a canvas), as a film (vendor/talpy/films.mjs): each
@@ -237,20 +237,17 @@ export class Pet {
   private destroyed = false;
   missed: { kind: string; text: string; at: number } | null = null; // what happened while it wasn't seen
 
-  constructor(stage: Stage, key: string, chat: StageChat | null, colorIndex: number, homeX: number) {
+  constructor(stage: Stage, key: string, chat: StageChat | null, homeX: number) {
     this.stage = stage;
     this.key = key;
     this.lone = key === "";
-    this.colorIndex = colorIndex;
     this.homeX = homeX;
     this.px = homeX;
     this.shown = new Spring(5, 0.32, 0.2, homeX);
     if (chat) this.takeChat(chat);
 
     const clock = stage.clock;
-    this.colors = this.lone ? LILAC : calmColors(PALETTE[colorIndex]);
     this.talpy = new Talpy({
-      colors: this.colors,
       theme: stage.theme(),
       travels: this.lone && !reducedMotion(), // (no digging about, then)
       playful: world.playful,
@@ -345,9 +342,8 @@ export class Pet {
     }
     if (!this.lone) {
       this.tag = div("td-pet-tag");
-      this.tag.style.background = PALETTE[colorIndex];
-      this.tag.style.color = textOn(PALETTE[colorIndex]);
       this.tag.addEventListener("click", () => this.clicked());
+      this.wear(chat?.color ?? "");
     }
     // (the hole and the cookie's shadow first: under the pet; the cookie last:
     // over it, so it shows whole as the pet gets there, and pressed first)
@@ -461,10 +457,26 @@ export class Pet {
     this.label = (c.session.name || "").trim();
   }
 
+  // The chat's color, on its name tag, and a calm version of it on Talpy himself: another one at once, his pictures drawn
+  // again in it
+  private wear(color: string): void {
+    if (this.lone || !color || color === this.color) return;
+    this.color = color;
+    this.colors = calmColors(color);
+    this.talpy.setColors(this.colors);
+    this.stillOne?.setColors(this.colors);
+    this.tag!.style.background = color;
+    this.tag!.style.color = textOn(color);
+    this.film.reset();
+    this.stillDrawn = "";
+  }
+
   // The chat's new row (or null: it left the list)
   setChat(c: StageChat | null): void {
-    if (c) this.takeChat(c);
-    else this.chat = null;
+    if (c) {
+      this.takeChat(c);
+      this.wear(c.color);
+    } else this.chat = null;
     this.describe();
     this.checkMood();
     const leaving = !c;

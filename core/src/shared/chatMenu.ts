@@ -1,14 +1,15 @@
 // The chat menu: one ⋯ per chat, on its dashboard row, a card, a tile's frame and Talpy Chat's
 // header, and a right-click on its row, with everything you can do to that chat. What it offers is reckoned here from
 // the chat's row (chatMenuFacts: the same rules the row's buttons had, the facts a page and Talpy Chat's header are
-// given), and drawn by the page in that order (chatMenu): VS Code's context menu, a line between its groups, its
-// colours VS Code's group colours (the palette in the menu, with VS Code's words). What each act does is the
+// given), and drawn by the page in that order (chatMenu): VS Code's context menu, a line between its groups, a chat's
+// colours (chatColors.ts) as its picker has its group colours, a palette in the menu. What each act does is the
 // core's (chatActs.ts runChatAct); a page only says which act, for which chat. A chat is its id and host, never its
 // name: two chats of one name have their own facts and menu.
 
-import { atRest, canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatIdKey, chatMark, chatRefOf, claudeCodeHere, cliInstalled, clockText, colorName,
+import { atRest, canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatIdKey, chatMark, chatRefOf, claudeCodeHere, cliInstalled, clockText,
          goOnAt, hasTurn, isBackground, keptChat, keptTitle, machineStatus, markIdOf, openChatsIn, openHint, opensInTalpyChat, queuedChat, recentRef, reopensInClaudeCode, shareAccounts,
          cantMoveWhy, capabilitiesOf, moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, terminalReopenHint, hostWhere, groupOfProfile, agentNameOf, type SnoozeFor } from "./model";
+import { colorName } from "./chatColors";
 import { agentStopTitle, remoteSwitchCan, remoteSwitchTitle } from "./pane";
 import { isAcp, type AgentId } from "../agents";
 import { CHAT_COLORS, type ChatColor, type ChatRef, type ChatsOpenIn, type Group, type KeptChat, type RecentChat, type ReopenIn, type Session, type Status, type ViewState } from "./types";
@@ -279,12 +280,12 @@ function snoozeItems(now: number): ChatMenuItem[] {
   return SNOOZES.map((c) => ({ id: "hold" as const, label: label(c), act: { act: "hold" as const, hold: c } }));
 }
 
-// VS Code's words for its colour picker (vs/workbench/contrib/sessions/browser/views/sessionGroupAppearancePicker:
-// resetColor; its colours are colorName's)
+// VS Code's words for its colour picker's last item (vs/workbench/contrib/sessions/browser/views/sessionGroupAppearancePicker:
+// resetColor)
 const RESET_COLOR = "Reset to Default";
 
-// The menu's groups, in order, a line between them (a group with nothing in it isn't there): the palette (VS Code's
-// eight colours, CHAT_COLORS, then Reset to Default), a chat that needs you put aside (Mark as Done, Snooze and its
+// The menu's groups, in order, a line between them (a group with nothing in it isn't there): the palette (the eight
+// colours, CHAT_COLORS, then Reset to Default), a chat that needs you put aside (Mark as Done, Snooze and its
 // submenu) or back (Mark as Needing Me, Unsnooze), the switches, where it opens (the app: Open In ▸, Chat Area, Chat
 // Area, Side by Side and Its Own Window, the default one marked Default, then Change Default…, Settings at Open chats
 // in; VS Code: its own items),

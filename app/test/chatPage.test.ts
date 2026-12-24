@@ -1198,22 +1198,21 @@ describe("a message's hover tools", () => {
   });
 });
 
-// A chat in a colour: the page framed in it, round the whole page (Black on a dark theme and White on a light one
-// edged in the text's colour), over the page, so nothing moves; the bar's buttons sit as far in as the frame reaches,
-// or further, so their focus ring and hover ground show whole
+// A chat in a colour (Black shows gray): the page framed in it, round the whole page, over the page, so nothing moves; the
+// bar's buttons sit as far in as the frame reaches, or further, so their focus ring and hover ground show whole
 describe("A chat's colour round its page", () => {
   test("leaves the bar's buttons clear of its frame", skip, async () => {
-    for (const [theme, colour, reach] of [["dark", "red", 3], ["dark", "black", 5], ["light", "white", 5], ["light", "black", 3]] as const) {
+    for (const [theme, colour, value] of [["dark", "red", "rgb(229, 83, 75)"], ["light", "black", "rgb(139, 145, 154)"]] as const) {
       await show(`theme=${theme}&color=${colour}`);
-      const { widest, right, top } = await page.evaluate(() => {
+      const { shadow, widest, right, top } = await page.evaluate(() => {
         const view = document.querySelector(".chat-view")!.getBoundingClientRect();
         const shadow = getComputedStyle(document.querySelector(".chat-view > .chat-frame-edge")!).boxShadow;
         const last = [...document.querySelectorAll(".chat-view > .chat-bar button")].at(-1)!.getBoundingClientRect();
-        return { widest: Math.max(...[...shadow.matchAll(/([\d.]+)px inset/g)].map((m) => Number(m[1]))), right: view.right - last.right,
+        return { shadow, widest: Math.max(...[...shadow.matchAll(/([\d.]+)px inset/g)].map((m) => Number(m[1]))), right: view.right - last.right,
                  top: Math.round(last.top - view.top) };
       });
-      assert.equal(widest, reach, `${theme}, ${colour}: how far in it reaches`);
-      assert.ok(right >= reach && top >= reach, `${theme}, ${colour}: the last button ${right} px from the right, ${top} from the top`);
+      assert.equal(shadow, `${value} 0px 0px 0px 3px inset`, `${theme}, ${colour}`);
+      assert.ok(right >= widest && top >= widest, `${theme}, ${colour}: the last button ${right} px from the right, ${top} from the top`);
     }
   });
 });
@@ -2917,8 +2916,8 @@ test("the bar's state reads at 4.5:1 or more on its pill in every palette, idle,
 // under them (WCAG AA: 4.5:1, 3:1 for large words), in all ten palettes, the pointer over them too. Each element's words
 // in its colour as the page computes it (its opacity with its ancestors'), over the pixels the page draws under them
 // without them: a chat's colour, the hero's light at its brightest, the shade under the pointer; the 2nd percentile of
-// the contrast over the pixels its letters cover. The rows in the chat colour hardest to read on: White in a dark theme,
-// Magenta in a light one. A colour that already read is kept as the theme has it: a dark theme's green, Dark 2026's red,
+// the contrast over the pixels its letters cover. The rows in the chat colour hardest to read on: Yellow in a dark theme,
+// Purple in a light one. A colour that already read is kept as the theme has it: a dark theme's green, Dark 2026's red,
 // Light Modern's blue, Light 2026's red, High Contrast's own, and Talpy Chat's own where they read (a dark theme's code
 // and Claude's orange, High Contrast's). Code's syntax colours, a command's own colours and the theme's link colour
 // aren't swept.
@@ -3099,7 +3098,7 @@ test("words in the state colours read at 4.5:1 or more on their ground in all te
 
   type Scene = { name: string; page: string; query: string; width: number; height: number; ready: string; hover?: string[]; tiles?: boolean };
   const colors = (kind: string) => Array(5).fill(kind).join(",");
-  const scenes = (kind: "white" | "magenta"): Scene[] => [
+  const scenes = (kind: "yellow" | "purple"): Scene[] => [
     { name: "the dashboard", page: "harness.html", query: `width=440&banner=0&still=1&stopped=1&tags=1&open=1&agents=1&colors=${colors(kind)}`, width: 460, height: 1500,
       ready: ".session", hover: [".session.st-waiting", ".session.st-working", ".session .tag.warning", ".agent-head"] },
     { name: "the dashboard, its queue", page: "harness.html", query: `width=440&banner=0&still=1&live=1&digest=1&unseen=1&colors=${colors(kind)}`, width: 460, height: 1200,
@@ -3121,10 +3120,10 @@ test("words in the state colours read at 4.5:1 or more on their ground in all te
   ];
   const low: string[] = [];
   const changed: string[] = [];
-  for (const kind of ["white", "magenta"] as const)
+  for (const kind of ["yellow", "purple"] as const)
     for (const scene of scenes(kind)) {
       const firstScene = scene.name === "the dashboard";
-      const first = palettes.find((p) => lightKind(p) === (kind === "magenta"))!;
+      const first = palettes.find((p) => lightKind(p) === (kind === "purple"))!;
       await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height), scene);
       await page.goto(`${pathToFileURL(path.join(root, "dev", scene.page)).href}?theme=${first}&${scene.query}`);
       await page.waitForFunction((s) => innerWidth === s.width && innerHeight === s.height, scene);
@@ -3144,7 +3143,7 @@ test("words in the state colours read at 4.5:1 or more on their ground in all te
         + " html[data-words-hidden] [data-word] { -webkit-text-fill-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; }" });
       await page.mouse.move(0, 0);
       await awhile(200);
-      for (const theme of palettes.filter((p) => lightKind(p) === (kind === "magenta"))) {
+      for (const theme of palettes.filter((p) => lightKind(p) === (kind === "purple"))) {
         await palette(theme);
         if (firstScene) changed.push(...await kept(theme));
         low.push(...await sweep(`${theme}, ${scene.name}`));

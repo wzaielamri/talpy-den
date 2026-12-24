@@ -11,6 +11,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { after, before, describe, type TestContext, test } from "node:test";
 import type { ElectronApplication, Locator, Page } from "playwright-core";
+import { colorHex } from "../../core/src/shared/chatColors";
+import { CHAT_COLORS, type ShownColor } from "../../core/src/shared/types";
 import { LISTINGS } from "../../core/test/support/engines";
 import { clip } from "./support/clip";
 import { display, endWithParent, makeWorld, processesOf, running, startOf, until, type World } from "./support/world";
@@ -1206,9 +1208,8 @@ test("the row keeps only Stop while the chat works", skip, async () => {
   }
 });
 
-// A chat's colour on the dashboard: a 3 px stripe on its row's very left edge, left of its pet's bar, and VS
-// Code's circle-filled after its name, 8 px, in its colour (the theme's terminal colour: colorVar), titled with its
-// name; an SSH host's chat's too. Filter (VS Code's filter codicon in the header, beside Focus), its Color part:
+// A chat's colour on the dashboard: one bar at its row's start, its Talpy's colour, titled with its name when you picked
+// it, and the row tinted in it; an SSH host's chat's too. Filter (VS Code's filter codicon in the header, beside Focus), its Color part:
 // only the chats of the colours picked, in the Focus view too (its heading naming the filter, and the other chats that
 // need you); an account with none left says what it looked at in one line, its usage bars kept, an SSH host's too.
 // Focus's own icon is VS Code's target, not a second funnel. The demo's marks: Fix the date parser blue, the build
@@ -1233,51 +1234,49 @@ const themeColor = (p: Page, name: string) => p.evaluate((v) => {
   probe.remove();
   return c;
 }, name);
-// (a chat colour's tint over a row, as the page resolves it: pc of the colour, over the row's ground)
-const tintOf = (p: Page, name: string, pc: string) => p.evaluate(([v, at]) => {
+// (a chat colour as a page's styles give it: rgb(…))
+const chatRgb = (c: ShownColor) => `rgb(${[1, 3, 5].map((i) => parseInt(colorHex(c).slice(i, i + 2), 16)).join(", ")})`;
+// (its tint over a row, as the page resolves it: as much of it as keeps the row's dim text readable on it, on a dark theme
+// 10 %, Red, Purple and Pink 14 %; on a light one 6 %)
+const tintOf = (p: Page, colour: ShownColor) => p.evaluate(([v, at]) => {
   const probe = document.createElement("span");
-  probe.style.backgroundImage = `linear-gradient(color-mix(in srgb, var(${v}) ${at}, transparent), color-mix(in srgb, var(${v}) ${at}, transparent))`;
+  const mix = `color-mix(in srgb, ${v} ${document.body.classList.contains("vscode-light") ? "6%" : at}, transparent)`;
+  probe.style.backgroundImage = `linear-gradient(${mix}, ${mix})`;
   document.body.append(probe);
   const c = getComputedStyle(probe).backgroundImage;
   probe.remove();
   return c;
-}, [name, pc]);
-// (how much of it, as keeps the row's dim text readable on it: on a dark theme 14 %, Green and Cyan 10 %, Yellow and
-// White 7 %, Black 45 %; on a light one 6 %, Black 4 %)
-const rowTint = (p: Page, colour: string) => p.evaluate((c) => (document.body.classList.contains("vscode-light") ? (c === "black" ? "4%" : "6%")
-  : ({ black: "45%", green: "10%", cyan: "10%", yellow: "7%", white: "7%" } as Record<string, string>)[c] ?? "14%"), colour);
-test("the demo's coloured chats: their stripe, tint and dot, a host's too; filtered, a machine with none says so and the plan usage stays", skip, async () => {
+}, [colorHex(colour), ["red", "purple", "magenta"].includes(colour) ? "14%" : "10%"]);
+test("the demo's chats: each a bar in its color, a machine's all different, the rows of the ones given one tinted; filtered, a machine with none says so and the plan usage stays", skip, async () => {
   await page.locator(".empty-title").waitFor({ timeout: 30000 });
   await demo(true);
   try {
     const rows = () => page.locator(".session").evaluateAll((all) => all.map((r) => {
-      const dot = r.querySelector<HTMLElement>(".session-line > .chat-dot");
-      const bar = r.querySelector(".pet-bar")!.getBoundingClientRect();
+      const bar = r.querySelector<HTMLElement>(".pet-bar")!;
       return {
         name: r.querySelector(".session-name")?.textContent ?? "",
         host: r.closest(".host")?.getAttribute("aria-label") ?? "",
-        stripe: getComputedStyle(r).boxShadow,
+        edge: getComputedStyle(r).boxShadow,
         tint: getComputedStyle(r).backgroundImage,
-        barFrom: Math.round(bar.left - r.getBoundingClientRect().left),
-        dot: dot ? { color: dot.dataset.chatColor, title: dot.title, rgb: getComputedStyle(dot).color, after: dot.previousElementSibling?.className ?? "",
-                     size: [dot.getBoundingClientRect().width, dot.getBoundingClientRect().height].map(Math.round) } : null,
+        bar: getComputedStyle(bar).backgroundColor, wide: Math.round(bar.getBoundingClientRect().width), says: bar.title,
       };
     }));
     await page.locator(".session", { hasText: "Train the ranking model" }).waitFor({ timeout: 30000 });
-    const [blue, green] = [await themeColor(page, "--vscode-terminal-ansiBlue"), await themeColor(page, "--vscode-terminal-ansiGreen")];
     const now = await rows();
     const parser = now.find((r) => r.name === "Fix the date parser")!, ranking = now.find((r) => r.name === "Train the ranking model")!;
-    assert.equal(parser.stripe, `${blue} 3px 0px 0px 0px inset`, "a 3 px stripe on its left edge, in the theme's blue");
-    assert.ok(parser.barFrom >= 3, `its pet's bar stays, right of the stripe (${parser.barFrom} px in)`);
-    assert.deepEqual(parser.dot, { color: "blue", title: "Blue: the color you gave this chat", rgb: blue, after: "link session-name", size: [8, 8] });
-    assert.equal(ranking.host, "SSH host build-server", "an SSH host's chat");
-    assert.equal(ranking.stripe, `${green} 3px 0px 0px 0px inset`);
-    assert.equal(ranking.dot?.title, "Green: the color you gave this chat");
+    assert.deepEqual([parser.bar, parser.wide, parser.says], [chatRgb("blue"), 6, "Blue: the color you gave this chat"]);
+    assert.deepEqual([ranking.host, ranking.bar, ranking.says], ["SSH host build-server", chatRgb("green"), "Green: the color you gave this chat"], "an SSH host's chat");
     // and the row's ground: the colour mixed in, as much as keeps its texts readable
-    const pc = await rowTint(page, "blue");
-    assert.equal(parser.tint, await tintOf(page, "--vscode-terminal-ansiBlue", pc), "its row tinted in its colour");
-    assert.equal(ranking.tint, await tintOf(page, "--vscode-terminal-ansiGreen", await rowTint(page, "green")), "less of a light colour on a dark theme");
-    for (const r of now.filter((r) => r !== parser && r !== ranking)) assert.deepEqual([r.stripe, r.tint, r.dot], ["none", "none", null], `${r.name}: no colour, as before`);
+    assert.deepEqual([parser.tint, ranking.tint], [await tintOf(page, "blue"), await tintOf(page, "green")], "their rows tinted in it");
+    for (const r of now.filter((r) => r !== parser && r !== ranking)) assert.deepEqual([r.tint, r.says], ["none", ""], `${r.name}: its own color, tinting nothing`);
+    for (const host of new Set(now.map((r) => r.host))) {
+      const bars = now.filter((r) => r.host === host).map((r) => r.bar);
+      assert.deepEqual([new Set(bars).size, bars.includes("rgba(0, 0, 0, 0)")], [bars.length, false], `${host}: each its own`);
+    }
+    assert.ok(now.every((r) => r.edge === "none"), "one mark each");
+    // (its Talpy's name tag in it too)
+    const tag = page.locator(".td-pet-tag", { hasText: "Fix the date" }).first();
+    assert.equal(await tag.evaluate((e) => getComputedStyle(e).backgroundColor), chatRgb("blue"));
 
     // the filter: its button beside Focus, VS Code's filter (Focus's icon isn't a funnel: VS Code's target, its Zen
     // Mode's); Green leaves the build server's chat
@@ -1303,7 +1302,7 @@ test("the demo's coloured chats: their stripe, tint and dot, a host's too; filte
     assert.ok(await until(async () => (await rows()).map((r) => r.name).join() === "Fix the date parser", 10000), (await rows()).map((r) => r.name).join());
     const server = page.locator("section.host", { has: page.locator(".host-name", { hasText: "build-server" }) });
     assert.deepEqual(await server.locator(".no-sessions").allInnerTexts(), ["No chats match the filter"]);
-    // the Focus view: only the blue chat's line, with its stripe and dot
+    // the Focus view: only the blue chat's line, its bar in it
     await page.getByRole("button", { name: "Focus", exact: true }).click();
     const line = page.locator(".focus-line", { hasText: "Fix the date parser" });
     await line.waitFor({ timeout: 30000 }); // (at work two of the demo's three moments)
@@ -1311,9 +1310,8 @@ test("the demo's coloured chats: their stripe, tint and dot, a host's too; filte
     // another chat needs you: the line over it says so
     await page.locator(".filter-hidden", { hasText: /^1 other chat needs you · Show$/ }).waitFor({ timeout: 40000 });
     assert.equal(await page.locator(".focus-title").first().innerText(), "No matching chat needs you");
-    assert.equal(await line.evaluate((e) => getComputedStyle(e).boxShadow), `${blue} 3px 0px 0px 0px inset`);
-    assert.equal(await line.evaluate((e) => getComputedStyle(e).backgroundImage), await tintOf(page, "--vscode-terminal-ansiBlue", pc), "tinted too");
-    assert.equal(await line.locator(".chat-dot").getAttribute("title"), "Blue: the color you gave this chat");
+    assert.deepEqual(await line.locator(".pet-bar").evaluate((e) => [getComputedStyle(e).backgroundColor, (e as HTMLElement).title]), [chatRgb("blue"), "Blue: the color you gave this chat"]);
+    assert.equal(await line.evaluate((e) => getComputedStyle(e).backgroundImage), await tintOf(page, "blue"), "tinted too");
     await page.getByRole("button", { name: "Show Everything", exact: true }).first().click();
     await pickColors(page, "Clear Filters");
     assert.equal(await button.getAttribute("aria-pressed"), "false");
@@ -2110,19 +2108,8 @@ describe("Talpy Chat's windows", skip, () => {
     assert.deepEqual(await menuLabels(dash), MENU);
     assert.equal(await open.locator("[role=separator]").count(), 4, "a line between its groups");
     assert.deepEqual(await open.getByRole("menuitemradio").evaluateAll((all) => all.map((s) => [s.getAttribute("aria-label"), s.getAttribute("aria-checked")])),
-      ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"].map((c) => [c, "false"]), "VS Code's colours, none given");
-    // a black dot on a dark theme and a white one on a light theme get an edge in the text's colour, so each reads
-    // (the others none: their edge is their colour)
-    const edged = () => open.locator("[data-chat-color]").evaluateAll((all) => all.filter((d) => {
-      const circle = getComputedStyle(d.querySelector("circle")!);
-      return circle.stroke !== circle.fill;
-    }).map((d) => (d as HTMLElement).dataset.chatColor));
-    for (const [theme, colours] of [["dark", ["black"]], ["light", ["white"]]] as const) {
-      await chatsApp.evaluate(({ nativeTheme }, t) => void (nativeTheme.themeSource = t), theme);
-      await dash.waitForFunction((t) => document.body.classList.contains(`vscode-${t}`), theme, { timeout: 10000 });
-      assert.deepEqual(await edged(), colours, theme);
-    }
-    await chatsApp.evaluate(({ nativeTheme }) => void (nativeTheme.themeSource = "system"));
+      ["Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "Pink"].map((c) => [c, "false"]), "none given");
+    assert.deepEqual(await open.locator("[data-chat-color]").evaluateAll((all) => all.map((d) => getComputedStyle(d.querySelector("circle")!).fill)), CHAT_COLORS.map(chatRgb));
     const [b, m] = [(await more.boundingBox())!, (await open.boundingBox())!];
     assert.equal(Math.round(m.x + m.width), Math.round(b.x + b.width), "its end at the button's");
     assert.ok(m.y >= b.y + b.height - 1, "under it");
@@ -2259,10 +2246,8 @@ describe("Talpy Chat's windows", skip, () => {
     await closed;
   });
 
-  // A chat's colour, given in its menu: a 3 px stripe on its line's very left edge, and VS Code's
-  // circle-filled after its name, 8 px, in its colour (the theme's terminal colour), titled with its name; in its Talpy
-  // Chat window, its bar in the colour (its ground, not a dot). Black on a dark theme (White on a light one)
-  // gets an edge in the text's colour, as the menu's swatches, so every colour reads
+  // A chat's colour, given in its menu: a bar at its line's start, as its row has it, the line tinted in it, its text
+  // where the others' is; in its Talpy Chat window, its bar in the colour, and the frame round it
   const giveColor = async (p: Page, more: Locator, label: string) => {
     await noMenu(p);
     await more.click();
@@ -2275,33 +2260,25 @@ describe("Talpy Chat's windows", skip, () => {
     await line().hover();
     return line().getByRole("button", { name: "More Actions...", exact: true });
   };
-  const edged = (p: Page, dot: string) => p.locator(dot).evaluate((d) => {
-    const circle = getComputedStyle(d.querySelector("circle")!);
-    return circle.stroke !== circle.fill;
-  });
-  const theme = async (t: "dark" | "light" | "system", ...pages: Page[]) => {
-    await chatsApp.evaluate(({ nativeTheme }, to) => void (nativeTheme.themeSource = to), t);
-    if (t !== "system") for (const p of pages) await p.waitForFunction((to) => document.body.classList.contains(`vscode-${to}`), t, { timeout: 10000 });
-  };
-
-  test("a coloured chat shows its stripe and dot on its row, and its colour as its window's bar", async () => {
-    const red = await themeColor(dash, "--vscode-terminal-ansiRed");
+  test("a chat given a color: a bar in it at its line's start, the line tinted, and its window's bar and frame", async () => {
+    const red = chatRgb("red");
     await giveColor(dash, await lineMore(), "Red");
-    const dot = line().locator(".chat-dot");
-    await dot.waitFor({ timeout: 30000 }); // (the line follows once the status says so)
-    assert.equal(await line().evaluate((e) => getComputedStyle(e).boxShadow), `${red} 3px 0px 0px 0px inset`, "a 3 px stripe on its very left edge");
-    assert.equal(await dot.getAttribute("title"), "Red: the color you gave this chat");
-    assert.equal(await dot.evaluate((e) => getComputedStyle(e).color), red);
-    assert.deepEqual(await dot.evaluate((e) => [e.previousElementSibling?.className, Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)]),
-      ["link recent-name", 8, 8], "8 px, right after its name");
-    const [n, d] = [(await line().locator("button.recent-name").boundingBox())!, (await dot.boundingBox())!];
-    assert.ok(d.x - (n.x + n.width) < 8, `by its name, not pushed to the line's end (${Math.round(d.x - n.x - n.width)} px after it)`);
-    const others = dash.locator("li.recent-item").filter({ hasNot: dash.locator(".chat-dot") });
+    const mark = line().locator(".pet-bar");
+    await mark.waitFor({ timeout: 30000 }); // (the line follows once the status says so)
+    assert.equal(await mark.getAttribute("title"), "Red: the color you gave this chat");
+    const others = dash.locator("li.recent-item").filter({ hasNot: dash.locator(".pet-bar") });
     assert.ok(await others.count() >= 2);
-    assert.deepEqual([...new Set(await others.evaluateAll((all) => all.map((e) => getComputedStyle(e).boxShadow + " " + getComputedStyle(e).backgroundImage)))],
-      ["none none"], "the others as before");
+    assert.deepEqual([...new Set(await others.evaluateAll((all) => all.map((e) => getComputedStyle(e).backgroundImage)))], ["none"], "the others as before");
+    const at = (l: Locator) => l.evaluate((e) => {
+      const [name, end] = [e.querySelector("button.recent-name")!, e.querySelector(".recent-ago")!].map((x) => x.getBoundingClientRect());
+      return [Math.round(name.left), Math.round(end.right)];
+    });
+    assert.deepEqual(await at(line()), await at(others.first()), "its name and time where the others' are");
+    const [bar, name, ground] = [(await mark.boundingBox())!, (await line().locator("button.recent-name").boundingBox())!, (await line().boundingBox())!];
+    assert.equal(await mark.evaluate((e) => getComputedStyle(e).backgroundColor), red);
+    assert.ok(bar.width === 6 && bar.x >= ground.x && bar.x + bar.width <= name.x, `6 px, in its ground, before its name: ${JSON.stringify([ground, bar, name])}`);
     // the line tinted in it; the pointer on it: the hover's shade under the tint, and its buttons' ground the same
-    const redTint = await tintOf(dash, "--vscode-terminal-ansiRed", await rowTint(dash, "red"));
+    const redTint = await tintOf(dash, "red");
     assert.equal(await line().evaluate((e) => getComputedStyle(e).backgroundImage), redTint, "its line tinted in its colour");
     await line().hover();
     const hover = await themeColor(dash, "--td-hover");
@@ -2318,44 +2295,30 @@ describe("Talpy Chat's windows", skip, () => {
     await chatMenuOn(dash).getByRole("menuitem", { name: "Its Own Window" }).click();
     chat = await opened;
     const head = chat.locator(".pane-head");
-    const bar = chat.locator(".chat-bar.colored[data-bar-color=red]");
-    await bar.waitFor({ timeout: 60000 });
-    assert.equal(await head.locator(".chat-dot").count(), 0, "no dot: the bar is the colour");
-    const [ground, mixed] = await bar.evaluate((e) => {
+    const winBar = chat.locator(".chat-bar.colored[data-bar-color=red]");
+    await winBar.waitFor({ timeout: 60000 });
+    const [shown, mixed] = await winBar.evaluate((e, hex) => {
       const probe = document.createElement("span");
-      probe.style.background = `color-mix(in srgb, var(--vscode-terminal-ansiRed) ${getComputedStyle(e).getPropertyValue("--bar-tint").trim()}, var(--vscode-editorGroupHeader-tabsBackground))`;
+      probe.style.background = `color-mix(in srgb, ${hex} ${getComputedStyle(e).getPropertyValue("--bar-tint").trim()}, var(--vscode-editorGroupHeader-tabsBackground))`;
       document.body.append(probe);
       const c = getComputedStyle(probe).backgroundColor;
       probe.remove();
       return [getComputedStyle(e).backgroundColor, c];
-    });
-    assert.equal(ground, mixed, "Red mixed into the bar's ground");
+    }, colorHex("red"));
+    assert.equal(shown, mixed, "Red mixed into the bar's ground");
     // and framed in it, 3 px round the whole page, over it (nothing moves), as a tile in the chat area
     const frame = chat.locator(".chat-view > .chat-frame-edge[data-bar-color=red]");
     assert.deepEqual(await frame.evaluate((e) => ["boxShadow", "position", "top", "left", "right", "bottom", "pointerEvents"].map((k) => getComputedStyle(e)[k as "top"])),
-      [`${await themeColor(chat, "--vscode-terminal-ansiRed")} 0px 0px 0px 3px inset`, "absolute", "0px", "0px", "0px", "0px", "none"]);
+      [`${red} 0px 0px 0px 3px inset`, "absolute", "0px", "0px", "0px", "0px", "none"]);
 
-    // Black, given in the window's menu: both follow; on a dark theme the dots, the stripe and the bar get an edge, on a
-    // light one none
-    await giveColor(chat, head.getByRole("button", { name: "More Actions...", exact: true }), "Black");
-    await chat.locator(".chat-bar[data-bar-color=black]").waitFor({ timeout: 30000 });
-    await line().locator(".chat-dot[data-chat-color=black]").waitFor({ timeout: 30000 });
-    await theme("dark", dash, chat);
-    const [fg, black] = [await themeColor(dash, "--vscode-foreground"), await themeColor(dash, "--vscode-terminal-ansiBlack")];
-    const barEdge = () => chat.locator(".chat-bar").evaluate((e) => getComputedStyle(e).borderBottomColor);
-    assert.ok(await edged(dash, "div.session .chat-dot"), "dark: Black's dots edged (its row while its window is open)");
-    assert.equal(await barEdge(), await themeColor(chat, "--vscode-foreground"), "dark: Black's bar edged");
-    assert.equal(await line().evaluate((e) => getComputedStyle(e).boxShadow),
-      `${fg} 1px 0px 0px 0px inset, ${black} 3px 0px 0px 0px inset, ${fg} 4px 0px 0px 0px inset`, "dark: Black's stripe edged");
-    await theme("light", dash, chat);
-    assert.ok(!(await edged(dash, "div.session .chat-dot")), "light: Black reads as it is");
-    assert.notEqual(await barEdge(), await themeColor(chat, "--vscode-foreground"), "light: its bar too");
-    assert.equal(await line().evaluate((e) => getComputedStyle(e).boxShadow), `${await themeColor(dash, "--vscode-terminal-ansiBlack")} 3px 0px 0px 0px inset`);
-    await theme("system");
+    // another, given in the window's menu: both follow (its row, while its window is open)
+    await giveColor(chat, head.getByRole("button", { name: "More Actions...", exact: true }), "Purple");
+    await chat.locator(".chat-bar[data-bar-color=purple]").waitFor({ timeout: 30000 });
+    await line().locator(".pet-bar[data-color=purple]").waitFor({ timeout: 30000 });
 
     // red again (the filter's test), and the window closed, as the tests after it expect
     await giveColor(dash, await lineMore(), "Red");
-    await line().locator(".chat-dot[data-chat-color=red]").waitFor({ timeout: 30000 });
+    await line().locator(".pet-bar[data-color=red]").waitFor({ timeout: 30000 });
     const closed = chat.waitForEvent("close", { timeout: 10000 });
     await chatsApp.evaluate(({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows().find((w) => w.getTitle().endsWith(" — Talpy Chat"))!;
@@ -2365,7 +2328,7 @@ describe("Talpy Chat's windows", skip, () => {
   });
 
   // Filter (the header, beside Focus): VS Code's filter codicon, its filter-filled and pressed while a filter is on; its
-  // menu the states and VS Code's eight colours as check items that stay open (more than one at once), then VS Code's
+  // menu the states and the eight colours as check items that stay open (more than one at once), then VS Code's
   // Clear Filters, greyed with none picked. Only those chats show; a machine with none left says so in one line. Kept in
   // the page's state (ui.colors), as Focus is
   test("the colour filter shows only red chats, and Clear Filters shows them all", async () => {
@@ -2382,10 +2345,10 @@ describe("Talpy Chat's windows", skip, () => {
     assert.equal(await open.getAttribute("aria-label"), "Filter");
     // (one account on one machine: no agents or machines to tell apart)
     assert.deepEqual(await menuLabels(dash), ["Needs Input", "Working", "Idle", "Done", "At a Limit", "Failed", "Not Running",
-      "Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Clear Filters"]);
+      "Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "Pink", "Clear Filters"]);
     assert.deepEqual(await open.getByRole("menuitemcheckbox").evaluateAll((items) => items.map((i) => i.getAttribute("aria-checked"))), Array(15).fill("false"));
-    assert.deepEqual(await open.getByRole("menuitemcheckbox").evaluateAll((items) => items.map((i) => i.querySelector<HTMLElement>(".toolbar-menu-label > .chat-dot")?.dataset.chatColor).filter(Boolean)),
-      ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"], "each colour's dot before its name");
+    assert.deepEqual(await open.getByRole("menuitemcheckbox").evaluateAll((items) => items.map((i) => i.querySelector<HTMLElement>(".toolbar-menu-label > .menu-item-dot")?.dataset.chatColor).filter(Boolean)),
+      CHAT_COLORS, "each colour's dot before its name");
     assert.equal(await open.locator("[role=separator]").count(), 2, "a line between the parts, and before Clear Filters");
     assert.ok(await open.getByRole("menuitem", { name: "Clear Filters" }).isDisabled(), "greyed with none picked");
     const [b, m] = [(await button.boundingBox())!, (await open.boundingBox())!];
@@ -2416,7 +2379,7 @@ describe("Talpy Chat's windows", skip, () => {
     assert.deepEqual([await button.getAttribute("aria-pressed"), await filled()], ["false", false]);
     // (no colour again, as the tests after it expect)
     await giveColor(dash, await lineMore(), "Reset to Default");
-    await line().locator(".chat-dot").waitFor({ state: "detached", timeout: 30000 });
+    await line().locator(".pet-bar").waitFor({ state: "detached", timeout: 30000 });
   });
 
   // Nothing drawn that nobody sees. Offscreen, each frame Chromium draws of a page is a

@@ -4,6 +4,7 @@
 // the tab's filter keeps of a project.
 
 import { isAcp, type AgentId } from "../agents";
+import type { ChatColors } from "./chatColors";
 import { agentChoices, type ChatFilter, type Choice, filterOn, lineShown, type MachineRow, otherShown, sessionShown } from "./machine";
 import { chatIdKey, groupOfProfile, ofAgent } from "./model";
 import type { Group, ProjectRow, RecentChat, Status } from "./types";
@@ -96,7 +97,7 @@ export function projectAgents(groups: Group[], projects: readonly ProjectRow[]):
 
 /** What the tab's filter keeps of a project of host's (none: this computer's) and of its open chats: null when nothing.
  * Its plans and memories have no colour, and Claude's last recap is Claude's: it stays while something of Claude's does */
-export function projectKept(status: Pick<Status, "marks"> | null | undefined, p: ProjectRow, here: readonly MachineRow[], host: string | undefined, f: ChatFilter):
+export function projectKept(status: Pick<Status, "marks"> | null | undefined, p: ProjectRow, here: readonly MachineRow[], host: string | undefined, f: ChatFilter, colors?: ChatColors):
     { p: ProjectRow; here: readonly MachineRow[] } | null {
   if (!filterOn(f)) return { p, here };
   const whose = (x: { profileDir: string; account: string }): Pick<Group, "agent" | "name" | "host"> =>
@@ -104,7 +105,7 @@ export function projectKept(status: Pick<Status, "marks"> | null | undefined, p:
   const chats = p.chats.filter((c) => lineShown(status, c, whose(c), f));
   const plans = p.plans.filter((x) => otherShown(whose(x), f));
   const memories = p.memories.filter((m) => otherShown(whose(m), f));
-  const open = here.filter((r) => sessionShown(status, r.session, r.group, f));
+  const open = here.filter((r) => sessionShown(status, r.session, r.group, f, colors));
   if (!chats.length && !plans.length && !memories.length && !open.length) return null;
   const claudes = plans.length + memories.length > 0 || chats.some((c) => !isAcp(c.profileDir as AgentId));
   return { p: { ...p, chats, plans, memories, recap: claudes && !f.colors.length ? p.recap : null }, here: open };

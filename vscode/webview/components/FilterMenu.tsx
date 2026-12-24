@@ -1,7 +1,7 @@
 import { useRef, useState } from "preact/hooks";
 import { agentChoices, CHAT_STATES, type ChatFilter, type FilterChoices, filterNow, filterOn, filterText, machineChoices, STATE_NAMES } from "../../../core/src/shared/machine";
-import { colorName, colorVar } from "../../../core/src/shared/model";
-import { CHAT_COLORS, type ViewState } from "../../../core/src/shared/types";
+import { colorHex, colorName, SHOWN_COLORS } from "../../../core/src/shared/chatColors";
+import type { ViewState } from "../../../core/src/shared/types";
 import { CODICONS } from "../util/dialogs";
 import { Icon } from "../util/icons";
 import { useStore } from "../util/store";
@@ -34,7 +34,8 @@ const CLEAR_FILTERS = "Clear Filters";
 // VS Code's filter codicon, its filter-filled and pressed while a filter is on (as VS Code shows its toggled filters);
 // its menu VS Code's context menu under the button, its end at the button's: each part under its name, its rows check
 // items that stay open to tick more than one, a line between parts, then VS Code's Clear Filters, greyed with none
-// ticked. A colour's row has its dot before it, as a chat's row shows it
+// ticked. A colour's row has its dot before it; Gray, which no chat can be given any more (Black and White show so), only
+// while a chat has it or it's ticked
 export function FilterButton({ state, tab }: { state: ViewState; tab: Tab }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -44,11 +45,13 @@ export function FilterButton({ state, tab }: { state: ViewState; tab: Tab }) {
     parts.includes(of) && rows.length
       ? [{ heading: name }, ...rows.map((r) => ({ ...r, id: `${of}|${r.id}`, keepOpen: true, checked: (filter[of] as readonly string[]).includes(r.id), run: () => toggleFilter(of, r.id) }))]
       : [];
+  const gray = filter.colors.includes("gray") || !!state.status?.marks?.some((m) => m.color === "black" || m.color === "white");
+  const colors = SHOWN_COLORS.filter((c) => c !== "gray" || gray);
   const groups = [
     part("Agent", "agents", choices.agents),
     part("Machine", "machines", choices.machines),
     part("State", "states", CHAT_STATES.map((id) => ({ id, label: STATE_NAMES[id] }))),
-    part("Color", "colors", CHAT_COLORS.map((c) => ({ id: c, label: colorName(c), dot: { id: c, color: colorVar(c) } }))),
+    part("Color", "colors", colors.map((c) => ({ id: c, label: colorName(c), dot: { id: c, color: colorHex(c) } }))),
   ].filter((g) => g.length);
   if (!groups.length) return null;
   return (

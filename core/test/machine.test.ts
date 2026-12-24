@@ -6,7 +6,8 @@ import { agentChoices, chatStateOf, filterNow, filterOn, filterText, hiddenNeedi
          NO_FILTER, otherShown, resetShort, rowTag, sessionShown, usageFolded, usageLines, type ChatFilter } from "../src/shared/machine";
 import { withInstructions } from "../src/agents/instructions";
 import { findMemory } from "../src/shared/model";
-import type { AgentFile, ChatMark, Group, HostState, LimitWindow, Memory, OpenChat, PlanItem, RecentChat, Session, Status } from "../src/shared/types";
+import type { ChatColors } from "../src/shared/chatColors";
+import { CHAT_COLORS, type AgentFile, type ChatMark, type Group, type HostState, type LimitWindow, type Memory, type OpenChat, type PlanItem, type RecentChat, type Session, type Status } from "../src/shared/types";
 
 const NOW = 1_800_000_000_000, MIN = 60_000, HOUR = 60 * MIN;
 const COPILOT = "acp:github-copilot-cli";
@@ -76,6 +77,25 @@ test("the filter: any of a part's, all parts together; what has no state or colo
   assert.deepEqual([filter({ agents: ["claude|work"] }), filter({ states: ["idle"] }), filter({ colors: ["red"] })].map((f) => otherShown(work, f)), [true, false, false]);
 });
 
+test("the filter's colors: the one you see, a running chat's own too; of one that isn't running, the one you picked; Black and White are Gray", () => {
+  const work = account("work"), box = account("work", { host: "box" });
+  const marks = [{ chat: "picked", color: "red" }, { chat: "old", color: "black" }, { chat: "own", host: "box", color: "green" }, { chat: "quiet", notify: false }] as ChatMark[];
+  const colors: ChatColors = new Map([["|own", { color: "blue", picked: false, pet: false }], ["|picked", { color: "red", picked: true, pet: true }]]);
+  const rows = ["own", "picked", "old", "quiet"];
+  const kept = (ticked: ChatFilter["colors"], g = work) => rows.filter((id) => sessionShown({ marks }, session(id), g, filter({ colors: ticked }), colors));
+  assert.deepEqual(kept([]), rows);
+  assert.deepEqual(kept(["blue"]), ["own"], "the color it was given by itself");
+  assert.deepEqual(kept(["red", "blue"]), ["own", "picked"]);
+  assert.deepEqual(kept(["gray"]), ["old"]);
+  assert.deepEqual([kept(["green"], box), kept(["blue", "red"], box)], [["own"], []], "another machine's chat of that id is another chat");
+  const lines = (ticked: ChatFilter["colors"]) => rows.filter((id) => lineShown({ marks }, recent(id, 1), work, filter({ colors: ticked })));
+  assert.deepEqual([lines(["blue"]), lines(["red", "gray"]), lines(CHAT_COLORS)], [[], ["picked", "old"], ["picked"]]);
+  assert.deepEqual([null, {}].map((status) => lineShown(status, recent("picked", 1), work, filter({ colors: ["red"] }))), [false, false], "no status yet, an older one");
+  // (how many that need you it hides)
+  const asks = [account("work", { sessions: [session("own", { state: "waiting" }), session("picked", { state: "waiting" })] })];
+  assert.deepEqual([["blue"], ["green"]].map((c) => hiddenNeeding({ marks }, asks, filter({ colors: c as ChatFilter["colors"] }), colors)), [1, 2]);
+});
+
 test("the filter's states: a limit and what failed apart from idle and done; put aside, as it shows", () => {
   const of = (over: Partial<Session>) => chatStateOf(session("x", over));
   const stop = (kind: string, over = false) => ({ kind, over, text: "" }) as unknown as Session["stopped"];
@@ -93,6 +113,7 @@ test("the filter as it's kept: an agent or a machine that's gone hides nothing; 
   assert.deepEqual(filterNow(kept, choices), { agents: [COPILOT], machines: [], states: ["working", "waiting"], colors: ["red"] });
   assert.deepEqual(filterNow(kept, choices, ["agents"]), filter({ agents: [COPILOT] }));
   assert.equal(filterText(filterNow(kept, choices), choices), "GitHub Copilot · Needs Input or Working · Red");
+  assert.equal(filterText(filter({ colors: ["gray", "magenta", "cyan", "orange"] }), choices), "Orange, Teal, Pink or Gray");
   assert.equal(filterText(filter({ agents: [COPILOT, "claude|work", "claude|personal"], machines: [""] }), choices), "Claude (work), Claude (personal) or GitHub Copilot · This Computer");
 });
 

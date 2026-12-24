@@ -25,9 +25,10 @@ import { FocusView } from "./FocusView";
 import { ProjectsView } from "./ProjectsView";
 import type { HeroInput } from "../pets/api";
 import { chatRefOf, contextFullText } from "../util/chat";
+import { chatColors } from "../util/chatColors";
 import { onPageScroll, pageScrollTop } from "../util/pageScroll";
 import { useStore } from "../util/store";
-import { petColorsVersion, viewState } from "../util/stores";
+import { petsVersion, viewState } from "../util/stores";
 import { shell } from "../util/shell";
 import { TAB_ORDER, uiState } from "../util/ui";
 import { ViewContext } from "./context";
@@ -99,8 +100,7 @@ class Kept extends Component<{ shown: boolean; state: ViewState; children: Compo
 export function App() {
   const state = useStore(viewState);
   setClock(state?.settings.clock); // (before anything below reads a time)
-  // pets changed color: repaint the bars next to their rows
-  useStore(petColorsVersion);
+  useStore(petsVersion); // (contextFullText: the chats with no pet of their own)
   const scrolled = useScrolled();
   // How lively Talpy is: playful (his tricks, props, jokes, cookies and games), quiet or still
   const level = state?.settings.talpyLevel ?? "playful";
@@ -154,7 +154,7 @@ export function App() {
   // whose chats there are, on every machine (its last answer's too): with more than one, each row says whose it is
   const agents = agentChoices([...local, ...state.hosts.flatMap((h) => h.result?.groups ?? [])]);
   const machineOn = (host: string) => !filter.machines.length || filter.machines.includes(host);
-  const hiddenNeeds = filterOn(filter) ? hiddenNeeding(state.status, groups, filter) : 0;
+  const hiddenNeeds = filterOn(filter) ? hiddenNeeding(state.status, groups, filter, chatColors()) : 0;
   const hostSection = (h: HostState) => (
     <Guarded key={h.name} what={h.name}>
       {/* its last answer, also when the last check failed (dimmed): allGroups leaves that one out */}

@@ -1,10 +1,11 @@
 import { useMemo, useRef } from "preact/hooks";
 import { isAcp } from "../../../core/src/agents";
 import { chatIdKey, hostWhere, machineStatus, markIdOf, onItsRow, queuedFor } from "../../../core/src/shared/model";
-import { type ChatFilter, type Choice, filterOn, groupShown, lineShown, machineKeyOf, machineRows, type MachineRow, NO_FILTER, otherShown, rowTag, rowTagTitle, sessionShown } from "../../../core/src/shared/machine";
+import { type ChatFilter, type Choice, filterOn, groupShown, lineShown, machineRows, type MachineRow, NO_FILTER, otherShown, rowTag, rowTagTitle, sessionShown } from "../../../core/src/shared/machine";
 import type { Group, ViewState } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { groupKeyOf, listKeys, stageChats } from "../util/chat";
+import { chatColors, hexOfChat } from "../util/chatColors";
 import { I, Icon } from "../util/icons";
 import { useFlip } from "../util/motion";
 import { AccountStage } from "./AccountStage";
@@ -38,7 +39,7 @@ export function MachineBody({ groups, host, agents, filter = NO_FILTER, bare = f
     <div class={"machine-body" + (bare ? " bare" : "")}>
       {bare ? null : mine.map((g) => <Trouble key={groupKeyOf(g)} group={g} agents={agents} />)}
       {view.settings.showPet && !bare ? (
-        <AccountStage stageKey={machineKeyOf(host)} input={{ chats: stageChats(rows), maxPets: view.settings.chatPets, fiveHour: 0 }} />
+        <AccountStage input={{ chats: stageChats(rows, (s, on) => hexOfChat(view.status, s, on)), maxPets: view.settings.chatPets, fiveHour: 0 }} />
       ) : null}
       <div class="sessions" ref={rowsRef}>
         {rows.map(({ session: s, group: g }, i) => (
@@ -59,7 +60,7 @@ export function useMachineRows(view: ViewState, groups: readonly Group[], host: 
 
 // The ones the filter keeps
 function shownRows(view: ViewState, groups: readonly Group[], host: string | undefined, filter: ChatFilter): MachineRow[] {
-  return machineRows(groups, view.open, host, filter).filter((r) => sessionShown(view.status, r.session, r.group, filter));
+  return machineRows(groups, view.open, host, filter).filter((r) => sessionShown(view.status, r.session, r.group, filter, chatColors()));
 }
 
 export function tagOf(g: Group, agents: readonly Choice[]): { text: string; title: string } | undefined {

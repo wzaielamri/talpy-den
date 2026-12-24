@@ -33,7 +33,7 @@ import { menuHolds, menuStep, paletteStep } from "../util/menuKeys";
 import { menuRoom, placeAtElement, placeAtPoint, placeUnder } from "../util/menuPlace";
 import { holdKeys } from "../util/popupKeys";
 
-// (dot: a colour's dot before its label, a chat's own (.chat-dot): its id for the edge Black and White get, its colour)
+// (dot: a colour's dot before its label: its id, its value)
 // (submenu: its rows, shown beside it: an entry that has one runs nothing itself)
 // (radio: a check that's one of a few to pick from, Talpy's level: read as a radio)
 // (line: a line above it, in a submenu, as a menu's groups have between them)
@@ -294,7 +294,6 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
               <button key={c.id} type="button" class={`menu-swatch${c.checked ? " checked" : ""}`} role="menuitemradio" aria-checked={c.checked}
                 aria-label={c.label} title={c.label} onClick={() => choose(c.run)}>
                 {c.color ? (
-                  // (data-chat-color: its id, for the edge a black or white dot gets where it would vanish, styles.css)
                   <span class="menu-swatch-dot" data-chat-color={c.id} style={{ color: c.color }}><Icon name={CODICONS["circle-filled"]} /></span>
                 ) : (
                   <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
@@ -335,7 +334,7 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
         <span class={`action-label toolbar-menu-label${row.dot ? " with-dot" : ""}`}>
           {row.dot ? (
             <>
-              <span class="chat-dot menu-item-dot" data-chat-color={row.dot.id} style={{ color: row.dot.color }} aria-hidden="true">
+              <span class="menu-item-dot" data-chat-color={row.dot.id} style={{ color: row.dot.color }} aria-hidden="true">
                 <Icon name={CODICONS["circle-filled"]} />
               </span>
               <span class="menu-item-text">{row.label}</span>

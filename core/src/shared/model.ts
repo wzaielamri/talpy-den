@@ -1724,41 +1724,6 @@ export function chatMark(status: Pick<Status, "marks"> | null | undefined, chatI
   return { color: mark?.color ?? null, notify: mark?.notify !== false };
 }
 
-// Each chat colour as VS Code 1.147's colour picker has it (out/vs/sessions/sessions.desktop.main.js: changeColor):
-// its words (out/nls.messages.json, the keys black … white of
-// vs/workbench/contrib/sessions/browser/views/sessionGroupAppearancePicker), and the theme colour of its dot
-const CHAT_COLOR_OF: Record<ChatColor, { name: string; theme: string }> = {
-  black: { name: "Black", theme: "terminal.ansiBlack" },
-  red: { name: "Red", theme: "terminal.ansiRed" },
-  green: { name: "Green", theme: "terminal.ansiGreen" },
-  yellow: { name: "Yellow", theme: "terminal.ansiYellow" },
-  blue: { name: "Blue", theme: "terminal.ansiBlue" },
-  magenta: { name: "Magenta", theme: "terminal.ansiMagenta" },
-  cyan: { name: "Cyan", theme: "terminal.ansiCyan" },
-  white: { name: "White", theme: "terminal.ansiWhite" },
-};
-
-// A chat colour's name, VS Code's word for it: "Red"
-export function colorName(c: ChatColor): string {
-  return CHAT_COLOR_OF[c].name;
-}
-
-// Its theme colour as a CSS variable, as VS Code's webviews get theme colours (the id's dots as dashes):
-// "var(--vscode-terminal-ansiRed)"
-export function colorVar(c: ChatColor): string {
-  return `var(--vscode-${CHAT_COLOR_OF[c].theme.replace(/\./g, "-")})`;
-}
-
-// The colours of the dashboard's filter (machine.ts ChatFilter):
-// whether a chat (by its id, of host or this computer) shows. An empty filter shows every chat; else only the chats
-// given one of its colours (one with none never shows)
-export function colorShown(status: Pick<Status, "marks"> | null | undefined, chatId: string, host: string | undefined,
-                           filter: readonly ChatColor[]): boolean {
-  if (!filter.length) return true;
-  const { color } = chatMark(status, chatId, host);
-  return color !== null && filter.includes(color);
-}
-
 // The Focus view's heading over what needs you: needs, the chats it lists; filtered: a filter is on, so others may (the
 // bar over it says how many)
 export function focusNeedsText(needs: number, filtered = false): string {

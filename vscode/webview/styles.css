@@ -1646,7 +1646,7 @@ button.wf-phase-line:hover {
   border-radius: 4px;
 }
 
-/* (a colour's tint, given in its menu, over the shade: [data-chat-stripe]) */
+/* (the tint of a colour you gave its chat over the shade: [data-chat-tint]) */
 .session:hover {
   background-color: var(--td-hover);
 }
@@ -1664,6 +1664,7 @@ button.wf-phase-line:hover {
   background: var(--agent-shade);
 }
 
+/* A chat's colour, its Talpy's too (ColorBar.tsx) */
 .pet-bar {
   flex: none;
   width: 6px;
@@ -2354,6 +2355,20 @@ button.wf-phase-line:hover {
 
 .recent-item:hover {
   background-color: var(--td-hover);
+}
+
+/* (in a colour: its bar, as a chat's row has it, in the lists' indent, which its ground takes in then: its text stays
+   where the other lines' is) */
+.recent-item[data-chat-tint] {
+  margin-left: -14px;
+  padding-left: 14px;
+}
+
+.recent-item > .pet-bar {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 4px;
 }
 
 .recent-name {
@@ -5052,7 +5067,7 @@ html.td-ask-resizing * {
 /* Talpy Chat's bar (chat/ChatBar.tsx): one row, 32 px, over a chat's view, the same as a tile's frame (area/Frame.tsx)
    and over the chat page (ChatView.tsx). Its ground the editor group header's (editorGroupHeader.tabsBackground), a
    1 px line under it (editorGroup.border); in the chat's colour, that colour mixed into it: --bar-tint, 30 %, 18 % on a
-   light theme (where the theme's grey text, Light+'s #616161, stays readable on it: 4.1:1 on Black's, the darkest). Its
+   light theme (where the theme's grey text, Light+'s #616161, stays readable on it: 4.4:1 on Purple's, the darkest). Its
    text the editor's (editor.foreground: Light+'s is black where its interface's text is grey), its icons icon.foreground.
    A size container: where it's narrow its tools hide, the text size first (600 px), then the rest (460 px), into its
    ⋯; nothing goes onto a second row, and its name, state and machine are cut with … (the machine first, then the
@@ -5088,20 +5103,6 @@ body.vscode-high-contrast-light .chat-bar {
 .chat-bar.colored {
   padding-right: 7px;
   background: color-mix(in srgb, var(--bar-color) var(--bar-tint), var(--chat-bar-bg));
-}
-
-/* (Black on a dark theme, White on a light one: Black mixed in more, so its bar is clearly darker; both edged in the
-   text's colour under it, as the row's stripe and dot are) */
-body.vscode-dark .chat-bar[data-bar-color="black"],
-body.vscode-high-contrast:not(.vscode-high-contrast-light) .chat-bar[data-bar-color="black"] {
-  --bar-tint: 70%;
-}
-
-body.vscode-dark .chat-bar[data-bar-color="black"],
-body.vscode-high-contrast:not(.vscode-high-contrast-light) .chat-bar[data-bar-color="black"],
-body.vscode-light .chat-bar[data-bar-color="white"],
-body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
-  border-bottom-color: var(--vscode-foreground);
 }
 
 .chat-bar-icon {
@@ -7694,7 +7695,7 @@ body.vscode-high-contrast .pane-list code[data-shows] {
   background: var(--td-idle);
 }
 
-/* its name, then its colour's dot (ChatDot) right after it */
+/* its name, then whose it is */
 .focus-who {
   display: flex;
   align-items: center;
@@ -11055,7 +11056,8 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
   color: var(--vscode-list-hoverForeground);
 }
 
-/* A colour's dot before an entry's label (Filter by Color's: a chat's own dot, .chat-dot below): the label a row of the
+/* A colour's dot before an entry's label (the filter's), 8 px across (the circle, r 4.5 with its 1.3 edge, is 10.3 of the
+   icon's 16: the icon is drawn that much bigger, its room kept to the dot's): the label a row of the
    dot and the name, the dot in the middle of its row in any font (on the text's baseline it sat 1 to 2 px high, as
    much as the font's line is tall), the name cut as a label is */
 .toolbar-menu-label.with-dot {
@@ -11064,7 +11066,17 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
 }
 
 .toolbar-menu .menu-item-dot {
+  --menu-dot-icon: calc(8px * 16 / 10.3);
+  display: inline-flex;
+  flex: none;
+  align-self: center;
   margin-right: 6px;
+}
+
+.toolbar-menu .menu-item-dot > .icon {
+  width: var(--menu-dot-icon);
+  height: var(--menu-dot-icon);
+  margin: calc((8px - var(--menu-dot-icon)) / 2);
 }
 
 .toolbar-menu .menu-item-text {
@@ -11129,105 +11141,28 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
   display: inline-flex;
 }
 
-/* A chat's colour as a dot (the chat menu's swatches, and the dot by a chat's name below; its stripe takes the same
-   rule): VS Code's circle-filled in the colour, its edge the colour too. VS Code draws its group colours as they are
-   (sessionGroupAppearancePicker: circle-filled in the colour), but its Black (terminal.ansiBlack, #000000) all but
-   vanishes on a dark theme's backgrounds, and its White on a light theme's: those get an edge in the text's colour,
-   so every colour reads in both */
-[data-chat-color] .icon circle {
-  stroke: var(--chat-color-edge, currentColor);
-}
-
-body.vscode-dark [data-chat-color="black"],
-body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-color="black"],
-body.vscode-light [data-chat-color="white"],
-body.vscode-high-contrast-light [data-chat-color="white"] {
-  --chat-color-edge: var(--vscode-foreground);
-}
-
-/* (High Contrast Dark's Blue, #0000ee, is 2.2:1 on its black: its bright one, 4.4:1, for a dot and a row's stripe, below;
-   the row's tint is Blue itself) */
-body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-color="blue"] {
-  --vscode-terminal-ansiBlue: var(--vscode-terminal-ansiBrightBlue, #5c5cff);
-}
-
-/* A chat's colour by its name (ChatMenu.tsx ChatDot: its row's, its line's; Talpy Chat's bar has it as its ground): the
-   same dot, 8 px across (the circle, r 4.5 with its 1.3 edge, is 10.3 of the icon's 16: the icon is drawn that much
-   bigger, its room kept to the dot's), after the name */
-.chat-dot {
-  --chat-dot-icon: calc(8px * 16 / 10.3);
-  display: inline-flex;
-  flex: none;
-  align-self: center;
-}
-
-.chat-dot > .icon {
-  width: var(--chat-dot-icon);
-  height: var(--chat-dot-icon);
-  margin: calc((8px - var(--chat-dot-icon)) / 2);
-}
-
-/* (a name that takes the line's room, a recent chat's: as wide as it is, the dot right after it, then the room) */
-.recent-name:has(+ .chat-dot) {
-  max-width: max-content;
-}
-
-.recent-item > .chat-dot {
-  margin-right: auto;
-}
-
-/* and as a 3 px stripe on its row's very left edge (a dashboard row, a recent chat's line, a Focus line: ChatMenu.tsx
-   chatStripe), left of the pet's bar, which stays (the row's padding), and the whole row tinted in it (the colour
-   as its background, not only its edge). The tint is an image over the row's ground, so the
-   hover's shade (a background colour: .session:hover, .recent-item:hover, .focus-line:hover) shows under it, and the
+/* The row of a chat you gave a colour (a dashboard row, a recent chat's line, a Focus line: ColorBar.tsx chatTint) is
+   tinted in it, over its bar; a colour a chat has by itself tints nothing. The tint is an image over the row's ground, so
+   the hover's shade (a background colour: .session:hover, .recent-item:hover, .focus-line:hover) shows under it, and the
    row's buttons' ground takes it too (.row-actions, by --chat-tint). As much of each colour as keeps the row's dim
    text (descriptionForeground: its folder, model, times and figures) readable on it (--row-tint) in all ten of VS
    Code's own themes (theme.css): 4.5:1 or more, or, in a theme whose own hovered row has less (Dark 2026's 4.1:1,
    Light+'s and Light (Visual Studio)'s 4.0:1), as much as that, the floor accepted, as the bar's is; hovered (the tint
-   over the hover's shade), 80 % of the theme's own hovered row's or more. On a dark theme 14 %, the light colours less:
-   Green and Cyan 10 %, Yellow and White 7 % (Dark 2026's and Dark+'s the closest); Black more, 45 %, so its row is
-   clearly darker, as its bar is. On a light theme 6 %, Black 4 % (Light+'s the closest: its dim text, #717171, is
-   4.4:1 on its side bar untinted). Black's stripe on a dark theme and White's on a light one edged in the text's
-   colour as the dot is, so it reads */
-[data-chat-stripe] {
-  --row-tint: 14%;
-  --chat-tint: color-mix(in srgb, var(--chat-stripe) var(--row-tint), transparent);
-  box-shadow: inset 3px 0 0 var(--chat-stripe);
+   over the hover's shade), 80 % of the theme's own hovered row's or more; and its state's words 4.5:1 or more, hovered
+   too. On a dark theme 10 %, 14 % of the darker colours, Red, Purple and Pink; on a light theme 6 % (Light+'s the closest: its dim
+   text, #717171, is 4.4:1 on its side bar untinted) */
+[data-chat-tint] {
+  --row-tint: 10%;
+  --chat-tint: color-mix(in srgb, var(--chat-color) var(--row-tint), transparent);
   background-image: linear-gradient(var(--chat-tint), var(--chat-tint));
 }
 
-:is(body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light)) :is([data-chat-stripe="green"], [data-chat-stripe="cyan"]) {
-  --row-tint: 10%;
+:is([data-chat-tint="red"], [data-chat-tint="purple"], [data-chat-tint="magenta"]) {
+  --row-tint: 14%;
 }
 
-:is(body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light)) :is([data-chat-stripe="yellow"], [data-chat-stripe="white"]) {
-  --row-tint: 7%;
-}
-
-body.vscode-dark [data-chat-stripe="black"],
-body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-stripe="black"] {
-  --row-tint: 45%;
-}
-
-body.vscode-light [data-chat-stripe],
-body.vscode-high-contrast-light [data-chat-stripe] {
+:is(body.vscode-light, body.vscode-high-contrast-light) [data-chat-tint] {
   --row-tint: 6%;
-}
-
-body.vscode-light [data-chat-stripe="black"],
-body.vscode-high-contrast-light [data-chat-stripe="black"] {
-  --row-tint: 4%;
-}
-
-body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-stripe="blue"] {
-  box-shadow: inset 3px 0 0 var(--vscode-terminal-ansiBrightBlue, #5c5cff);
-}
-
-body.vscode-dark [data-chat-stripe="black"],
-body.vscode-high-contrast:not(.vscode-high-contrast-light) [data-chat-stripe="black"],
-body.vscode-light [data-chat-stripe="white"],
-body.vscode-high-contrast-light [data-chat-stripe="white"] {
-  box-shadow: inset 1px 0 0 var(--vscode-foreground), inset 3px 0 0 var(--chat-stripe), inset 4px 0 0 var(--vscode-foreground);
 }
 
 /* The app's log (LogPanel.tsx): VS Code's Output view on the Talpy Den channel, in the editor's font; the date and time
@@ -11465,12 +11400,10 @@ html.area-both .area-body {
 
 /* Its colour round the whole tile, 3 px (--chat-frame: thicker than it was, so a tile in a colour is spotted at once),
    over its edge (the frame's .area-frame-edge), drawn over what's under it, so nothing in
-   the tile moves. It reaches 5 px in at most (3 px; waiting, the waiting outline's 2 px and 3; Black on a dark theme
-   and White on a light one, 1 + 3 + 1; waiting, 2 + 2 + 1), so the bar's buttons, 5 px in from its top and, in a colour,
+   the tile moves. It reaches 5 px in at most (3 px; waiting, the waiting outline's 2 px and 3), so the bar's buttons, 5 px in from its top and, in a colour,
    7 px from its right (.chat-bar.colored), and the view's scroller and reply box, 12 and 16 px in, stay clear of it;
    the chat page the same, round the whole page (ChatView.tsx's .chat-frame-edge, over its side questions' panel, under
-   its menus). Black on a dark theme and White on a light one edged in the text's colour on both sides, as the row's
-   stripe is */
+   its menus) */
 .area-frame-edge,
 .chat-frame-edge {
   --chat-frame: 3px;
@@ -11483,14 +11416,6 @@ html.area-both .area-body {
 
 .chat-frame-edge {
   z-index: 7;
-}
-
-body.vscode-dark :is(.area-frame-edge, .chat-frame-edge)[data-bar-color="black"],
-body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.area-frame-edge, .chat-frame-edge)[data-bar-color="black"],
-body.vscode-light :is(.area-frame-edge, .chat-frame-edge)[data-bar-color="white"],
-body.vscode-high-contrast-light :is(.area-frame-edge, .chat-frame-edge)[data-bar-color="white"] {
-  box-shadow: inset 0 0 0 1px var(--vscode-foreground), inset 0 0 0 calc(var(--chat-frame) + 1px) var(--bar-color),
-    inset 0 0 0 calc(var(--chat-frame) + 2px) var(--vscode-foreground);
 }
 
 /* A tile waiting for you: a 2 px outline round the whole tile in the waiting colour (its row's, --td-waiting), over
@@ -11506,16 +11431,6 @@ body.vscode-high-contrast-light :is(.area-frame-edge, .chat-frame-edge)[data-bar
 
 .area-tile.waiting .area-frame-edge {
   inset: 2px;
-}
-
-/* (Black's and White's edge while it waits: the waiting outline is its outer side, so only its inner line, and the
-   colour 2 px, 2 + 3 px in all, no further in than the others reach, clear of the bar's buttons' top) */
-body.vscode-dark .area-tile.waiting .area-frame-edge[data-bar-color="black"],
-body.vscode-high-contrast:not(.vscode-high-contrast-light) .area-tile.waiting .area-frame-edge[data-bar-color="black"],
-body.vscode-light .area-tile.waiting .area-frame-edge[data-bar-color="white"],
-body.vscode-high-contrast-light .area-tile.waiting .area-frame-edge[data-bar-color="white"] {
-  --chat-frame: 2px;
-  box-shadow: inset 0 0 0 var(--chat-frame) var(--bar-color), inset 0 0 0 calc(var(--chat-frame) + 1px) var(--vscode-foreground);
 }
 
 /* Its chat's view, under its frame (a definite size: the view is a size container) */

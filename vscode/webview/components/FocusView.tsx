@@ -1,13 +1,13 @@
 import { type ChatFilter, type Choice, filterOn, sessionShown, usageLines } from "../../../core/src/shared/machine";
-import { chatMark, chatRefOf, markIdOf, doingText, duration, focusLists, focusNeedsText, hostLabel, liveMatch, petKeyOf, stateText } from "../../../core/src/shared/model";
+import { chatRefOf, doingText, duration, focusLists, focusNeedsText, hostLabel, liveMatch, stateText } from "../../../core/src/shared/model";
 import type { Group } from "../../../core/src/shared/types";
 import { post } from "../env";
-import { pets } from "../pets";
 import { rowKeyOf } from "../util/chat";
+import { chatColors, colorOfChat } from "../util/chatColors";
 import { useLiveView } from "../util/stores";
 import { setFocus } from "../util/ui";
 import { I, Icon } from "../util/icons";
-import { ChatDot, chatStripe } from "./ChatMenu";
+import { chatTint, ColorBar } from "./ColorBar";
 import { useView } from "./context";
 import { tagOf } from "./MachineBody";
 import { dotClass, SessionRow } from "./SessionRow";
@@ -23,7 +23,7 @@ import type { FocusItem } from "../../../core/src/shared/model";
 export function FocusView({ groups, agents, filter }: { groups: Group[]; agents: readonly Choice[]; filter: ChatFilter }) {
   const view = useView();
   const filtered = filterOn(filter);
-  const shown = filtered ? groups.map((g) => ({ ...g, sessions: g.sessions.filter((s) => sessionShown(view.status, s, g, filter)) })) : groups;
+  const shown = filtered ? groups.map((g) => ({ ...g, sessions: g.sessions.filter((s) => sessionShown(view.status, s, g, filter, chatColors())) })) : groups;
   const lists = focusLists(shown, view.finished);
   const usage = usageLines(groups).filter((l) => l.pct !== null);
   const rest = [
@@ -57,8 +57,8 @@ export function FocusView({ groups, agents, filter }: { groups: Group[]; agents:
   );
 }
 
-// One chat: its pet's color, a dot, its name (then its colour's dot, given in its menu: its stripe on the line's very
-// left edge too, and the line tinted in it), what it does now (or that it finished), how long; a click opens it (as a click on its name does)
+// One chat: its color (the line tinted in one you gave it), a dot, its name, what it does now (or that it finished), how
+// long; a click opens it (as a click on its name does)
 // (also an opened project's open chats: ProjectsView, as Plasma's FocusLine; tag: whose it is, where the project has several;
 // inPlace: under its machine's name already, which it doesn't say again)
 export function FocusLine({ item, finished = false, tag, inPlace = false }:
@@ -71,16 +71,14 @@ export function FocusLine({ item, finished = false, tag, inPlace = false }:
   const what = finished
     ? s.reason === "failed" ? "Failed: look at what happened" : "Finished: results to look at"
     : doing || stateText(s, view.now);
-  const color = pets.petColor(petKeyOf(s, host));
-  const given = chatMark(view.status, markIdOf(s), host).color;
+  const { color, picked } = colorOfChat(view.status, s, host);
   return (
-    <button type="button" class={"focus-line" + (finished ? " finished" : "")} data-row={rowKeyOf(s, host)} {...chatStripe(given)}
+    <button type="button" class={"focus-line" + (finished ? " finished" : "")} data-row={rowKeyOf(s, host)} {...chatTint(picked ? color : null)}
       title={`${s.name}\n${what}\nClick to open this chat`} onClick={() => post({ type: "open", chat: chatRefOf(s, host) })}>
-      <span class="pet-bar" style={{ background: color || "transparent" }} aria-hidden="true" />
+      <ColorBar color={color} picked={picked} />
       <span class={"focus-dot" + (finished ? "" : " " + dotClass(s))} aria-hidden="true" />
       <span class="focus-who">
         <span class="focus-name">{(host && !inPlace ? hostLabel(host) + ": " : "") + s.name}</span>
-        <ChatDot color={given} />
         {tag ? <Tag text={tag.text} title={tag.title} /> : null}
       </span>
       <span class="focus-what">{what}</span>

@@ -6,7 +6,8 @@
 
 import { allGroups, type RecentMore } from "../../../core/src/shared/model";
 import { CHAT_STATES, machineKeyOf, NO_FILTER, type ChatFilter, type ChatState } from "../../../core/src/shared/machine";
-import { CHAT_COLORS, type ChatColor, type Group, type RecentChat, type ViewState } from "../../../core/src/shared/types";
+import { SHOWN_COLORS, shownColor } from "../../../core/src/shared/chatColors";
+import type { ChatColor, Group, RecentChat, ShownColor, ViewState } from "../../../core/src/shared/types";
 import { post, savedState, saveState } from "../env";
 import { groupKeyOf, rowKeyOf } from "./chat";
 import { createStore } from "./store";
@@ -24,7 +25,7 @@ interface UiState {
   filterAgents: string[];
   filterMachines: string[];
   filterStates: ChatState[];
-  colors: ChatColor[];
+  colors: ShownColor[];
   recapAgent: string; // the agent picked in the Recap ("" all, "claude", "acp:gemini"): the Recap's own, no filter of the other tabs
   usageFolded: boolean; // the plan usage on top folded to one row (UsagePart.tsx)
   agents: Record<string, true>;
@@ -49,7 +50,7 @@ function load(): UiState {
     filterAgents: texts(saved?.filterAgents),
     filterMachines: texts(saved?.filterMachines),
     filterStates: CHAT_STATES.filter((s) => texts(saved?.filterStates).includes(s)),
-    colors: CHAT_COLORS.filter((c) => texts(saved?.colors).includes(c)),
+    colors: SHOWN_COLORS.filter((c) => texts(saved?.colors).map((x) => shownColor(x as ChatColor)).includes(c)), // (Black and White, saved: gray)
     recapAgent: typeof saved?.recapAgent === "string" && /^(claude|acp:[A-Za-z0-9._-]{1,80})$/.test(saved.recapAgent) ? saved.recapAgent : "",
     usageFolded: saved?.usageFolded === true,
     agents: { ...(saved?.agents ?? {}) },

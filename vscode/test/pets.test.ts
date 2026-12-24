@@ -9,7 +9,8 @@ import { createRequire } from "node:module";
 import * as path from "node:path";
 import { test } from "node:test";
 import * as vm from "node:vm";
-import { PALETTE, textOn } from "../webview/pets/colors";
+import { colorHex, SHOWN_COLORS } from "../../core/src/shared/chatColors";
+import { textOn } from "../webview/pets/colors";
 
 type Any = any; // (the pets' private parts are reached at run time)
 
@@ -213,7 +214,7 @@ function chat(key: string, state = "working", extra: Record<string, unknown> = {
 function account(maxPets = 3) {
   const t = load();
   const counts: number[] = []; // what it told the UI of its pets
-  const stage: Any = new t.Stage(new FakeEl("div"), false, "account:test", { open() {}, petsChanged: (n: number) => counts.push(n) });
+  const stage: Any = new t.Stage(new FakeEl("div"), false, { open() {}, petsChanged: (n: number) => counts.push(n) });
   return {
     stage,
     counts,
@@ -255,52 +256,47 @@ function leaving() {
   return { ...s, pet };
 }
 
-test("a chat keeps its color as long as it's listed, with a pet or without", () => {
+test("a chat's Talpy wears its color, and another one at once, with none coming or going", () => {
   const { t, stage, give, lay, show } = account(2);
-  const colors = (...keys: string[]) => keys.map((k) => t.pets.petColor(k) as string);
-  const all = ["p/1", "p/2", "p/3"];
-  give(all.map((k) => chat(k)));
+  const chats = (color: string) => [{ ...chat("p/1"), color }, { ...chat("p/2"), color: "#42a5f5" }];
+  give(chats("#4caf50"));
   lay();
   show();
-  const first = colors(...all);
-  assert.deepEqual([new Set(first).size, first.includes("")], [3, false]);
-  assert.deepEqual(all.map((k) => t.pets.hasPet(k)), [true, true, false]);
-  // (one that needs you comes: it takes the second one's place on the stage)
-  give([chat("p/4", "waiting"), ...all.map((k) => chat(k))]);
-  const second = stage.petFor("p/2");
-  assert.equal(second.leaving, true);
-  assert.deepEqual(colors(...all), first);
-  assert.ok(!first.includes(colors("p/4")[0]) && colors("p/4")[0], colors("p/4")[0]);
-  stage.removePet(second);
-  assert.deepEqual([...all, "p/4"].map((k) => t.pets.hasPet(k)), [true, false, false, true]);
-  // (it's gone: the second one's pet comes back in its color; the one gone has none)
-  give(all.map((k) => chat(k)));
-  stage.removePet(stage.petFor("p/4"));
-  assert.equal(PALETTE[stage.petFor("p/2").colorIndex], first[1]);
-  assert.deepEqual(colors(...all, "p/4"), [...first, ""]);
-  // (moved to the background under a new id, without a pet: its color stays)
-  give([chat("p/1"), chat("p/2"), chat("p/9", "working", { movedFrom: { id: "3", at: 1 } })]);
-  assert.deepEqual(colors("p/1", "p/2", "p/9", "p/3"), [...first, ""]);
+  const [one, two] = stage.pets;
+  const tag = () => [one.tag.style.background, one.tag.style.color];
+  assert.deepEqual([tag(), two.tag.style.background], [["#4caf50", "black"], "#42a5f5"]);
+  const body = JSON.stringify(one.talpy.colors);
+  let redrawn = 0;
+  for (const p of [one, two]) {
+    const reset = p.film.reset.bind(p.film);
+    p.film.reset = () => (redrawn++, reset());
+  }
+  give(chats("#7e57c2"));
+  assert.deepEqual([stage.pets.length, stage.pets[0] === one, tag(), redrawn], [2, true, ["#7e57c2", "white"], 1]);
+  assert.notEqual(JSON.stringify(one.talpy.colors), body);
+  // (one that leaves keeps it as it waves)
+  give(chats("#7e57c2").slice(1));
+  assert.deepEqual([one.leaving, tag()], [true, ["#7e57c2", "white"]]);
+  assert.deepEqual(["p/1", "p/2", "p/3"].map((k) => t.pets.hasPet(k)), [false, true, false]);
 });
 
-test("more chats than colors: they repeat, never on two pets; with no pets, no colors", () => {
-  const { t, stage, give, lay, show } = account(8);
-  const keys = Array.from({ length: 11 }, (_, i) => `p/${i}`);
-  give(keys.map((k) => chat(k)));
+test("news of a chat goes to its Talpy, and to the big one while it has none", () => {
+  const { t, stage, give, lay, show } = account(1);
+  const hero: Any = new t.Stage(new FakeEl("div"), true, { open() {} });
+  t.resize[1]([{ contentRect: { width: 400, height: 110 } }]);
+  hero.update(heroInput("working"));
+  give([chat("p/1"), chat("p/2")]);
   lay();
   show();
-  assert.ok(keys.every((k) => t.pets.petColor(k)), "each has one");
-  assert.equal(new Set(stage.pets.map((p: Any) => p.colorIndex)).size, 8);
-  // (the last ones need you: on the stage in place of others, still no two alike)
-  give(keys.map((k, i) => chat(k, i > 7 ? "waiting" : "working")).reverse());
-  for (const p of stage.pets.filter((x: Any) => x.leaving)) stage.removePet(p);
-  assert.deepEqual([stage.pets.length, new Set(stage.pets.map((p: Any) => p.colorIndex)).size], [8, 8]);
-  for (const p of stage.pets) assert.equal(t.pets.petColor(p.key), PALETTE[p.colorIndex]);
-  stage.update({ chats: keys.map((k, order) => ({ ...chat(k), order })), maxPets: 0, fiveHour: 0 });
-  assert.deepEqual(keys.map((k) => t.pets.petColor(k)), keys.map(() => ""));
+  const told: string[] = [];
+  hero.pets[0].event = (kind: string) => told.push(`big ${kind}`);
+  stage.pets[0].event = (kind: string) => told.push(`its ${kind}`);
+  t.pets.dispatchPetEvent("done", "", "p/1");
+  t.pets.dispatchPetEvent("failed", "", "p/2");
+  assert.deepEqual(told, ["its done", "big failed"]);
 });
 
-test("the big Talpy says a full context for a chat with no pet of its own, colored or not", () => {
+test("the big Talpy says a full context for a chat with no pet of its own", () => {
   const { t, give, lay, show } = account(1);
   const full = [chat("p/1", "working", { context: 90 }), chat("p/2", "working", { context: 91 })];
   give(full);
@@ -437,7 +433,7 @@ test("on a 75 Hz screen (a beat every 40 ms) the pets' films count 40 ms, not 33
   give([chat("p/1")]);
   lay();
   show();
-  const hero = new t.Stage(new FakeEl("div"), true, "hero", { open() {} });
+  const hero = new t.Stage(new FakeEl("div"), true, { open() {} });
   t.resize[1]([{ contentRect: { width: 400, height: 96 } }]);
   t.intersect[1]([{ isIntersecting: true }]);
   hero.update(heroInput("idle"));
@@ -453,7 +449,7 @@ test("on a 75 Hz screen (a beat every 40 ms) the pets' films count 40 ms, not 33
 
 test("the hero's pictures come once a tick: 30 a second on the beat, every frame while you play with him", () => {
   const t = load();
-  const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {} });
+  const stage: Any = new t.Stage(new FakeEl("div"), true, { open() {} });
   t.resize[0]([{ contentRect: { width: 400, height: 96 } }]);
   t.intersect[0]([{ isIntersecting: true }]);
   stage.update(heroInput("idle"));
@@ -473,7 +469,7 @@ test("the hero's pictures come once a tick: 30 a second on the beat, every frame
 test("the hero's light pulses and the night's stars twinkle on the beat, not on animations of their own", () => {
   // (FakeEl has no animate(): a Web Animation would fail here)
   const t = load();
-  const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {} });
+  const stage: Any = new t.Stage(new FakeEl("div"), true, { open() {} });
   t.resize[0]([{ contentRect: { width: 400, height: 96 } }]);
   t.intersect[0]([{ isIntersecting: true }]);
   stage.update(heroInput("needs"));
@@ -506,7 +502,7 @@ test("the hero's light pulses and the night's stars twinkle on the beat, not on 
 test("the hero says each plan window that's nearly used up once, till it resets", () => {
   const t = load();
   const hero = (highUsage: object[], five = 0) => {
-    const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {} });
+    const stage: Any = new t.Stage(new FakeEl("div"), true, { open() {} });
     t.resize.at(-1)!([{ contentRect: { width: 400, height: 96 } }]);
     t.intersect.at(-1)!([{ isIntersecting: true }]);
     const pet = stage.pets[0], said: string[] = [];
@@ -534,7 +530,7 @@ test("the hero says each plan window that's nearly used up once, till it resets"
 
 test("a stage hidden while Talpy goes after a cookie draws him once and lets the page go on", async () => {
   const t = load();
-  const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {} });
+  const stage: Any = new t.Stage(new FakeEl("div"), true, { open() {} });
   t.resize[0]([{ contentRect: { width: 400, height: 96 } }]);
   t.intersect[0]([{ isIntersecting: true }]);
   stage.update({
@@ -557,7 +553,7 @@ test("a stage hidden while Talpy goes after a cookie draws him once and lets the
 // tug, up from where he was pushed to
 test("a drag that starts downward pushes the hero into his burrow; up or sideways pulls him", () => {
   const t = load();
-  const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {} });
+  const stage: Any = new t.Stage(new FakeEl("div"), true, { open() {} });
   t.resize[0]([{ contentRect: { width: 400, height: 96 } }]);
   t.intersect[0]([{ isIntersecting: true }]);
   stage.update({
@@ -623,7 +619,7 @@ test("a drag that starts downward pushes the hero into his burrow; up or sideway
 // takes nothing); held down a second, as long as a tug takes, he gives in
 test("a drag down, up, then down again before he comes out pushes the hero again", () => {
   const t = load();
-  const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {} });
+  const stage: Any = new t.Stage(new FakeEl("div"), true, { open() {} });
   t.resize[0]([{ contentRect: { width: 400, height: 96 } }]);
   t.intersect[0]([{ isIntersecting: true }]);
   stage.update({
@@ -673,7 +669,7 @@ test("a drag down, up, then down again before he comes out pushes the hero again
 // him only while it's on; over at once when the stage hides or a chat needs you
 test("a game's holes show while it's on; the stage hidden or a chat that needs you ends it", () => {
   const t = load();
-  const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {} });
+  const stage: Any = new t.Stage(new FakeEl("div"), true, { open() {} });
   t.resize[0]([{ contentRect: { width: 400, height: 96 } }]);
   t.intersect[0]([{ isIntersecting: true }]);
   const input = (mood: string) => ({
@@ -711,7 +707,7 @@ test("Talpy's Run grows the stage while on, and a chat that needs you ends it, c
   const t = load();
   const kept: number[] = [];
   const games: string[] = [];
-  const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {}, saveBest: (g: string, m: number) => (games.push(g), kept.push(m)) });
+  const stage: Any = new t.Stage(new FakeEl("div"), true, { open() {}, saveBest: (g: string, m: number) => (games.push(g), kept.push(m)) });
   t.resize[0]([{ contentRect: { width: 400, height: 176 } }]);
   t.intersect[0]([{ isIntersecting: true }]);
   const input = (mood: string) => ({
@@ -744,7 +740,7 @@ test("Talpy's Run grows the stage while on, and a chat that needs you ends it, c
 test("Talpy's Run moves by the time between the screen's frames, however late the page gets to them", () => {
   for (const hz of [60, 120, 144]) {
     const t = load();
-    const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {} });
+    const stage: Any = new t.Stage(new FakeEl("div"), true, { open() {} });
     t.resize[0]([{ contentRect: { width: 400, height: 176 } }]);
     t.intersect[0]([{ isIntersecting: true }]);
     stage.update(heroInput("idle"));
@@ -767,7 +763,7 @@ test("Talpy's Run moves by the time between the screen's frames, however late th
 // head there, not down at the stage's floor where he stands when no game is on
 test("in Deep Dig his words go over his head, high up the stage, not at its floor", () => {
   const t = load();
-  const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {}, saveBest() {} });
+  const stage: Any = new t.Stage(new FakeEl("div"), true, { open() {}, saveBest() {} });
   t.resize[0]([{ contentRect: { width: 400, height: 256 } }]); // (16 grid units: Deep Dig's height)
   t.intersect[0]([{ isIntersecting: true }]);
   stage.update(heroInput("idle"));
@@ -792,7 +788,7 @@ test("in Deep Dig his words go over his head, high up the stage, not at its floo
 // Talpy quiet: no cookie, no joke bubbles; the pets' Talpys pick calm moves
 test("with Talpy quiet the hero takes no cookie and tells no jokes", () => {
   const t = load();
-  const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {} });
+  const stage: Any = new t.Stage(new FakeEl("div"), true, { open() {} });
   t.resize[0]([{ contentRect: { width: 400, height: 96 } }]);
   t.intersect[0]([{ isIntersecting: true }]);
   stage.update({
@@ -1306,7 +1302,7 @@ test("a name tag's words read on every pet's color", () => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
-  for (const color of PALETTE) {
+  for (const color of SHOWN_COLORS.map(colorHex)) {
     const ratio = textOn(color) === "white" ? 1.05 / (lum(color) + 0.05) : (lum(color) + 0.05) / 0.05;
     assert.ok(ratio >= 4.5, `${textOn(color)} on ${color}: ${ratio.toFixed(2)}`);
   }

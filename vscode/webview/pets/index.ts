@@ -6,18 +6,16 @@
 // is hidden, and whenever the UI says so (setLive(false)).
 
 import type { PetsModule } from "./api";
-import { hasPet, onColorsChanged, petColor } from "./colors";
-import { Stage, allStages, playAll, setBestAll, setDarkAll, setLevelAll } from "./stage";
+import { Stage, allStages, hasPet, onPetsChanged, playAll, setBestAll, setDarkAll, setLevelAll } from "./stage";
 
 export const pets: PetsModule = {
-  createHeroStage: (el, cb) => new Stage(el, true, "hero", cb),
-  createAccountStage: (el, stageKey, cb) => new Stage(el, false, `account:${stageKey}`, cb),
+  createHeroStage: (el, cb) => new Stage(el, true, cb),
+  createAccountStage: (el, cb) => new Stage(el, false, cb),
   dispatchPetEvent(kind, text, key) {
     for (const stage of [...allStages]) stage.petEvent(kind, text, key ?? "");
   },
-  petColor,
   hasPet,
-  onColorsChanged,
+  onPetsChanged,
   setDark: setDarkAll,
   setLevel: setLevelAll,
   play: playAll,

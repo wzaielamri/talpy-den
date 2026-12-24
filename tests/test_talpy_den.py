@@ -6,6 +6,7 @@ import io
 import json
 import ast
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -2237,12 +2238,15 @@ class MarkTests(Fixture):
         td.change_mark(self.cache, self.ID, color="blue")
         path = td.state_dir(self.cache) / "marks.json"
         before = path.read_bytes()
-        for bad in ({"chat_id": self.ID, "color": "purple"}, {"chat_id": "../x", "color": "red"},
+        for bad in ({"chat_id": self.ID, "color": "mauve"}, {"chat_id": "../x", "color": "red"},
                     {"chat_id": "--screenshot", "notify": False}, {"chat_id": self.ID, "host": "-oProxyCommand=x", "color": "red"}):
             with self.subTest(**bad), self.assertRaises(ValueError):
                 td.change_mark(self.cache, **bad)
         self.assertEqual(path.read_bytes(), before)
-        self.assertEqual(td.MARK_COLORS, ("black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"))
+        # (the core's CHAT_COLORS, and the two it no longer offers: a chat given one before keeps it)
+        types = (ROOT / "core/src/shared/types.ts").read_text(encoding="utf-8")
+        offered = re.search(r"export const CHAT_COLORS = \[(.*?)\] as const;", types).group(1)
+        self.assertEqual(td.MARK_COLORS, (*re.findall(r'"(\w+)"', offered), "black", "white"))
 
     def test_marks_follow_a_moved_chat(self):
         # (Claude moved it to the background under a new id: its colour and Notify me go with it, as its star does)

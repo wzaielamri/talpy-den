@@ -11,8 +11,8 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
 import { rowOf } from "../../../core/src/shared/area";
+import { shownColor } from "../../../core/src/shared/chatColors";
 import type { ChatChannel } from "../chat/scope";
-import { ChatDot } from "../components/ChatMenu";
 import { ViewContext } from "../components/context";
 import { RecentLine, reopenOf } from "../components/RecentLine";
 import { RowShell, SessionRow, stateClass } from "../components/SessionRow";
@@ -67,11 +67,10 @@ export function CardRow({ tileKey, channel }: { tileKey: string; channel: ChatCh
   const said = chat.stateText + (chat.ago ? ` · ${chat.ago}` : "");
   return (
     <div class="sessions card-row">
-      <RowShell tone={chat.notRunning ? "st-not-running" : stateClass(chat.shown ?? chat.state, chat.reason ?? "")} menu={menu}
+      <RowShell tone={chat.notRunning ? "st-not-running" : stateClass(chat.shown ?? chat.state, chat.reason ?? "")} menu={menu} color={shownColor(chat.menu?.color ?? null)}
         stop={stop && chat.state === "working" ? { label: stop, onClick: () => channel.post({ type: "chatAct", act: { act: "stop" } }) } : null}>
         <div class="session-line">
           <span class="session-name">{chat.name}</span>
-          <ChatDot color={chat.menu?.color ?? null} />
           <span class="state-text" title={said}>{said}</span>
         </div>
       </RowShell>

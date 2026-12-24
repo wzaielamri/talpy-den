@@ -210,12 +210,13 @@ export interface KeptChat {
   error: string; // it gave up: why
 }
 
-// VS Code's own colours for marking one item among many (its Sessions view's group colour picker, "Change Color...":
-// the terminal's eight ANSI colours, theme-aware), in its picker's order (VS Code 1.147's
-// out/vs/sessions/sessions.desktop.main.js: changeColor, the theme colours terminal.ansiBlack … terminal.ansiWhite).
-// talpy_den.py's MARK_COLORS
-export const CHAT_COLORS = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"] as const;
-export type ChatColor = typeof CHAT_COLORS[number];
+// The colours a chat can have (chatColors.ts: their names and values), in their order: one you give it in its menu, else
+// one it gets by itself. A chat may still have black or white, which older versions offered too (talpy_den.py's
+// MARK_COLORS has them all)
+export const CHAT_COLORS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"] as const;
+export type ChatColor = (typeof CHAT_COLORS)[number] | "black" | "white";
+// ...and as they show: black and white as one gray
+export type ShownColor = (typeof CHAT_COLORS)[number] | "gray";
 
 // A chat's colour and Notify me (talpy_den.py: marked_chats; jump.py --mark changes them): marks.json's entries as
 // this computer's status lists them (a host's chat with its host), each under the id it goes on under now;

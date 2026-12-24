@@ -432,7 +432,7 @@ test("chatAct is taken only for a chat the dashboard knows", () => {
   receive({ type: "chatAct", chat: { key: local.key, host: "evil" }, act: { act: "star", on: true } });
   receive({ type: "chatAct", chat: { key: local.key }, act: { act: "tiles" } });
   receive({ type: "chatAct", chat: { key: local.key }, act: { act: "star", on: "yes" } });
-  receive({ type: "chatAct", chat: { key: local.key }, act: { act: "color", color: "purple" } });
+  receive({ type: "chatAct", chat: { key: local.key }, act: { act: "color", color: "mauve" } });
   receive({ type: "chatAct", chat: { key: local.key } });
   assert.equal(calls.length, 0, "nothing for a chat it doesn't know, nor for what isn't an act");
   receive({ type: "chatAct", chat: { key: local.key, chatId: "someone-else", name: "evil" }, act: { act: "star", on: true } });

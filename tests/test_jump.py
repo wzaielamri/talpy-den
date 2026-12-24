@@ -3107,7 +3107,7 @@ class MarkTests(unittest.TestCase):
         self.assertEqual(self.mark(self.ID, "--color", "none", "--notify", "on", "--host", "box"), {"ok": True, "message": ""})
         self.assertEqual(td.load_marks(self.root)["chats"], [])
         # what isn't one is said, and changes nothing
-        self.assertEqual(self.mark(self.ID, "--color", "purple"), {"ok": False, "message": "Not a color: purple"})
+        self.assertEqual(self.mark(self.ID, "--color", "mauve"), {"ok": False, "message": "Not a color: mauve"})
         self.assertEqual(self.mark("-x", "--color", "red"), {"ok": False, "message": "Not a chat: -x"})
         self.assertFalse(self.mark(self.ID, "--color", "red", "--host", "-oProxyCommand=x")["ok"])
         self.assertEqual(td.load_marks(self.root)["chats"], [])

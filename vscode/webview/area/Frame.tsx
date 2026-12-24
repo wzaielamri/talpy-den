@@ -14,8 +14,7 @@
 // - Its colour (the chat menu's): the bar's ground that colour (mixed into it as much as keeps it readable: styles.css
 //   --bar-tint), and the tile framed in it, 3 px round it (the frame's edge, an element of its own over the tile). While
 //   the chat waits for you the tile's outline is the waiting colour (ChatArea.tsx's .waiting), 2 px round the whole
-//   tile, outside the colour's frame (both show), and its state's pill is filled with it. Black on a dark theme and
-//   White on a light one are edged in the text's colour, as the row's stripe and dot.
+//   tile, outside the colour's frame (both show), and its state's pill is filled with it.
 // - A right-click on it (but in a text field), or Shift+F10 or the ContextMenu key in it, opens the chat's menu at the
 //   pointer (or at the bar), with the tile's own items after the chat's: its view's (Readable Column, the tools its
 //   width hides), then Show as a Card, Maximize Tile and Close.

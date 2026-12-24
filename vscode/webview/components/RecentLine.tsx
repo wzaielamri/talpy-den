@@ -1,4 +1,4 @@
-import { ago, bundledClaudeNote, changesTag, changesTitle, chatIdKey, chatMark, claudeCodeHere, claudeCodeReopenHint, claudeCommandHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, onAccount, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
+import { ago, bundledClaudeNote, changesTag, changesTitle, claudeCodeHere, claudeCodeReopenHint, claudeCommandHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, onAccount, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
 import { isAcp, type AgentId } from "../../../core/src/agents";
 import { chatMenuFacts, type ChatAct } from "../../../core/src/shared/chatMenu";
 import { reviewSeen } from "../../../core/src/shared/pane";
@@ -6,8 +6,10 @@ import type { Group, RecentChat, ViewState } from "../../../core/src/shared/type
 import { post } from "../env";
 import { dragSource } from "../area/drag";
 import { apartTitle, recentRef } from "../util/chat";
+import { colorOfChat } from "../util/chatColors";
 import { useWoken } from "../util/lazy";
-import { ChatDot, ChatMenuButton, chatMenuOn, chatStripe } from "./ChatMenu";
+import { ChatMenuButton, chatMenuOn } from "./ChatMenu";
+import { chatTint, ColorBar } from "./ColorBar";
 import { useView } from "./context";
 import { askDelete, DeleteAsk } from "./DeleteAsk";
 import { Elided } from "./Elided";
@@ -87,12 +89,13 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
   // time they're wanted (the pointer on the line, the keyboard on its name: a right-click or Shift+F10 come after)
   const menu = woken ? { facts: chatMenuFacts({ recent: c }, group, group.host, view), where, onDelete: () => askDelete(askKey, { kind: "chat", chat }),
                          post: (act: ChatAct, id: number) => post({ type: "chatAct", chat, act, id }) } : null;
-  // its colour, given in its menu: a stripe on the line's very left edge, the line tinted in it, and a dot after its name
-  const color = chatMark(view.status, chatIdKey(c.profileDir, c.sessionId), group.host).color;
+  // the colour you gave it: a bar at the line's start, in the lists' indent (no line's text moves for it), the line tinted
+  const { color, picked } = colorOfChat(view.status, c, group.host);
   return (
     <>
-    <li class={"recent-item chat-line" + (agent ? " agent-chat" : "") + (accountTag ? " tagged" : "") + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...(menu ? chatMenuOn(menu) : {})} {...chatStripe(color)}
+    <li class={"recent-item chat-line" + (agent ? " agent-chat" : "") + (accountTag ? " tagged" : "") + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...(menu ? chatMenuOn(menu) : {})} {...chatTint(picked ? color : null)}
       ref={where === "row" ? (el) => dragSource(el, chat) : undefined}>
+      {picked ? <ColorBar color={color} picked /> : null}
       <button
         type="button"
         class="link recent-name"
@@ -112,7 +115,6 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
       >
         {c.name}
       </button>
-      <ChatDot color={color} />
       {c.shared ? (
         <span class="shared-mark" title="Shared between accounts">
           <Icon name={I.share} />

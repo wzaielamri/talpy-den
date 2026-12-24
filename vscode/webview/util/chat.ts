@@ -41,8 +41,9 @@ export function listKeys(sessions: readonly Pick<Session, "key" | "profileDir" |
 export { chatRefOf, recentRef } from "../../../core/src/shared/model";
 
 // A machine's chats for its pet stage (its rows: core's machineRows): the ones that need you or work
-// first, one per conversation (a chat can have a running and a finished row); not one that isn't running
-export function stageChats(rows: readonly { session: Session; group: Group }[]): StageChat[] {
+// first, one per conversation (a chat can have a running and a finished row); not one that isn't running. color: each
+// one's (util/chatColors.ts)
+export function stageChats(rows: readonly { session: Session; group: Group }[], color: (s: Session, host?: string) => string = () => ""): StageChat[] {
   const rank: Record<string, number> = { waiting: 0, working: 1, idle: 2, done: 3 };
   const seen = new Set<string>();
   const out: StageChat[] = [];
@@ -50,7 +51,7 @@ export function stageChats(rows: readonly { session: Session; group: Group }[]):
     const key = petKeyOf(s, g.host);
     if (s.notRunning || seen.has(key)) continue;
     seen.add(key);
-    out.push(g.host ? { key, session: s, host: g.host, order: out.length } : { key, session: s, order: out.length });
+    out.push({ key, session: s, ...(g.host ? { host: g.host } : {}), order: out.length, color: color(s, g.host) });
   }
   return out.sort((a, b) => (rank[a.session.state] ?? 4) - (rank[b.session.state] ?? 4) || a.order - b.order);
 }

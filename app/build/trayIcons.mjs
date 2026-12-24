@@ -4,13 +4,9 @@
 // the image as that scale's; not named the "@2x" nativeImage would take by itself, which the public check reads as an
 // email address), in the panel's text colour for a light theme and for a dark one (Breeze's and Breeze Dark's):
 //   build/tray/<overall>-light.png, <overall>-light-2x.png, <overall>-dark.png, <overall>-dark-2x.png
-// And a dot for each chat colour (types.ts CHAT_COLORS), the tray menu's item icons (AppTray's chats, 16 px and 32 px):
-//   build/tray/dot-<color>-<light|dark>.png and dot-<color>-<light|dark>-2x.png
-// a filled circle in the colour VS Code's terminal colour has in Light Modern (-light) or Dark Modern (-dark), as
-// vscode/webview/theme.css has it. They sit in the desktop's panel, so -light and -dark are the desktop's, not VS
-// Code's theme. A colour that wouldn't read on the panel (under 3:1 against Breeze's or Breeze Dark's window
-// background: Black on the dark one, Blue near it) gets a one pixel edge in the panel's text colour, as the pages'
-// Black on a dark theme and White on a light one.
+// And a dot for each chat colour (core's chatColors.ts), the tray menu's item icons (AppTray's chats, 16 px and 32 px):
+//   build/tray/dot-<color>.png and dot-<color>-2x.png
+// a filled circle in it, the same on a light menu and a dark one, as the pages have it.
 // And the icon's badge's labels (AppTray's badge: the chats that need you, else those that finished unseen), 1 to 9 and
 // 9+ (named 9plus), white on nothing, each as big as its badge (as tall as half the icon, as wide as the label needs:
 // a circle for one digit), for the 22 px icon and the 44 px one, in the Plasma widget's badge's font (Noto Sans, bold;
@@ -42,13 +38,11 @@ const APP = path.dirname(HERE);
 const FONT = path.join(APP, "..", "vscode", "media", "talpy-glyphs.woff");
 const MANIFEST = path.join(APP, "..", "vscode", "package.json");
 const TYPES = path.join(APP, "..", "core", "src", "shared", "types.ts");
+const CHAT_COLOURS = path.join(APP, "..", "core", "src", "shared", "chatColors.ts");
 const OUT = path.join(HERE, "tray");
 const SIZES = [{ px: 22, suffix: "" }, { px: 44, suffix: "-2x" }];
 const COLOURS = { light: "#232629", dark: "#fcfcfc" }; // (the panel's text: Breeze's, Breeze Dark's)
-const GROUNDS = { light: "#eff0f1", dark: "#31363b" }; // (the panel's background: Breeze's, Breeze Dark's)
-const THEME = path.join(APP, "..", "vscode", "webview", "theme.css");
 const DOT_SIZES = [{ px: 16, suffix: "" }, { px: 32, suffix: "-2x" }];
-const DOT_COLOURS = { light: "light", dark: "dark" }; // (theme.css's html[data-theme=...] block: Light Modern's, Dark Modern's)
 // The badge at each size: its height, its label's font size and the room either side of the label. Chromium hints the
 // font's digits to whole pixels (an 8 is 6 or 8 px tall at 9 to 10 px, 15 or 17 at 22), so each size is picked for a
 // digit with as much room above as below: 8 px in 12 at 22 px, 15 in 23 at 44
@@ -70,61 +64,25 @@ function overalls() {
   return [...listed.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
 }
 
-// The chat colours, as the core lists them (core/src/shared/types.ts CHAT_COLORS)
-function chatColours() {
-  const listed = /export const CHAT_COLORS = \[([^\]]*)\] as const;/.exec(fs.readFileSync(TYPES, "utf8"))?.[1];
-  if (!listed) throw new Error(`no CHAT_COLORS in ${TYPES}`);
-  return [...listed.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
-}
-
-// A colour's relative luminance, and the contrast of two colours (WCAG)
-function luminance(hex) {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-function contrast(a, b) {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-// Each colour's dot, as theme.css has it for each theme: { name-theme: { fill, edge: the edge's colour or "" } }
+// The chat colours, as the core has them (core/src/shared/chatColors.ts COLOR_OF): { name: its value }
 function dots() {
-  const css = fs.readFileSync(THEME, "utf8");
-  const out = {};
-  for (const theme of Object.keys(DOT_COLOURS)) {
-    const start = css.indexOf(`html[data-theme="${theme}"] {`);
-    const block = css.slice(start, css.indexOf("\n}", start));
-    if (start < 0) throw new Error(`no ${theme} theme in ${THEME}`);
-    for (const colour of chatColours()) {
-      const fill = new RegExp(`--vscode-terminal-ansi${colour[0].toUpperCase()}${colour.slice(1)}: (#[0-9a-fA-F]{6});`).exec(block)?.[1];
-      if (!fill) throw new Error(`no ${colour} in the ${theme} theme of ${THEME}`);
-      out[`${colour}-${theme}`] = { fill, edge: contrast(fill, GROUNDS[theme]) < 3 ? COLOURS[theme] : "" };
-    }
-  }
-  return out;
+  const listed = [...fs.readFileSync(CHAT_COLOURS, "utf8").matchAll(/^  ([a-z]+): \{ name: "[A-Za-z]+", hex: "(#[0-9a-f]{6})" \},$/gm)];
+  if (!listed.length) throw new Error(`no colours in ${CHAT_COLOURS}`);
+  return Object.fromEntries(listed.map((m) => [m[1], m[2]]));
 }
 
 // In the page: each dot drawn, as PNG data URLs by name
 function drawDots({ dots, sizes }) {
   const out = {};
   for (const { px, suffix } of sizes) {
-    for (const [name, { fill, edge }] of Object.entries(dots)) {
+    for (const [name, fill] of Object.entries(dots)) {
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = px;
       const ctx = canvas.getContext("2d");
-      const r = px * 0.3125;
-      const line = px / 16;
       ctx.beginPath();
-      ctx.arc(px / 2, px / 2, r, 0, 2 * Math.PI);
+      ctx.arc(px / 2, px / 2, px * 0.3125, 0, 2 * Math.PI);
       ctx.fillStyle = fill;
       ctx.fill();
-      if (edge) {
-        ctx.beginPath();
-        ctx.arc(px / 2, px / 2, r - line / 2, 0, 2 * Math.PI);
-        ctx.lineWidth = line;
-        ctx.strokeStyle = edge;
-        ctx.stroke();
-      }
       out[`dot-${name}${suffix}.png`] = canvas.toDataURL("image/png");
     }
   }
