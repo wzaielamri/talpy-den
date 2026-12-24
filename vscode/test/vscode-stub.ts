@@ -92,7 +92,10 @@ export const workspace = {
     };
   },
   // files: a test's own (stubFiles, by path)
-  fs: { readFile: async (u: { path: string }) => {
+  fs: { stat: async (u: { path: string }) => {
+    if (!stubFiles.has(u.path)) throw new Error(`no file ${u.path}`);
+    return { type: FileType.File, size: Buffer.byteLength(stubFiles.get(u.path)!) };
+  }, readFile: async (u: { path: string }) => {
     if (!stubFiles.has(u.path)) throw new Error(`no file ${u.path}`);
     return new TextEncoder().encode(stubFiles.get(u.path));
   } },
@@ -109,6 +112,7 @@ export function setWorkspaceFolders(folders: { name: string; uri: Uri }[] | unde
   folderChanges.fire(undefined);
 }
 
+export const FileType = { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 };
 export const stubFiles = new Map<string, string>();
 const fileChanges = listeners<string>();
 export function changeFile(file: string, text: string): void {

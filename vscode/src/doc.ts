@@ -22,11 +22,36 @@ export function initDocs(uri: vscode.Uri): void {
   extensionUri = uri;
 }
 
-// Its title: its first heading, else the file's name
+// The most of a file it reads: an agent wrote it, and may write any size (a host's comes in at most this long)
+const DOC_MAX = 8_000_000;
+
+// Its title: its first heading, else the file's name. Line by line, without a pattern over the whole line: one long
+// line of spaces took a pattern minutes, in the process every extension of the window runs in
 export function docTitle(text: string, file: string): string {
-  const heading = /^#{1,6}\s+(.+?)\s*#*\s*$/m.exec(text.slice(0, 20000));
-  const title = heading ? heading[1].replace(/[*_`]/g, "") : path.basename(file, ".md");
+  let title = "";
+  for (const line of text.slice(0, 20000).split("\n")) {
+    if (!/^#{1,6}\s/.test(line)) continue;
+    title = withoutHashes(line.replace(/^#+/, "").trim()).replace(/[*_`]/g, "");
+    if (title) break;
+  }
+  title ||= path.basename(file, ".md");
   return title.length > 60 ? `${title.slice(0, 59)}…` : title;
+}
+
+// (## Its Title ##: the closing run isn't of it)
+function withoutHashes(s: string): string {
+  let end = s.length;
+  while (end && s[end - 1] === "#") end--;
+  return s.slice(0, end).trim();
+}
+
+// Its text, as it is now. Only of a file, and no more than DOC_MAX: a pipe never ends, and one of many MB held up
+// every extension of the window as it was shown
+async function read(uri: vscode.Uri): Promise<string> {
+  const { type, size } = await vscode.workspace.fs.stat(uri);
+  if (!(type & vscode.FileType.File)) throw new Error("it isn't a file");
+  if (size > DOC_MAX) throw new Error(`it's ${Math.ceil(size / 1_000_000)} MB, more than Talpy Den shows (${DOC_MAX / 1_000_000} MB)`);
+  return new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
 }
 
 // The page: its text (and its file's name) in it, nothing loaded but Talpy Den's own script and style
@@ -72,7 +97,7 @@ class DocView {
   async show(uri: vscode.Uri, settings: Settings): Promise<string> {
     let text: string;
     try {
-      text = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+      text = await read(uri);
     } catch (e) {
       return e instanceof Error ? e.message : String(e);
     }
@@ -115,12 +140,12 @@ class DocView {
   private async reread(uri: vscode.Uri): Promise<void> {
     const n = ++this.reading;
     try {
-      const text = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+      const text = await read(uri);
       if (n !== this.reading || !this.panel || this.uri?.toString() !== uri.toString()) return;
       this.panel.title = docTitle(text, uri.path);
       void this.panel.webview.postMessage({ type: "doc", text });
     } catch {
-      // (gone or being written: the next change shows it)
+      // (gone, being written or too big by now: it stays as it was read, and the next change shows it)
     }
   }
 

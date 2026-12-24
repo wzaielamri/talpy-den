@@ -130,10 +130,34 @@ test("a plan, a run or a memory opens in Talpy Den's tab, which loads nothing fr
     window.showTextDocument = realShow;
   }
   assert.equal(docTitle("x\n## **Ship** it ##\n", "/p/a.md"), "Ship it");
+  assert.equal(docTitle("#no heading\n#  \r\n# ##\n### Next\r\n", "/p/a.md"), "Next");
+  assert.equal(docTitle("####### seven\n", "/p/a.md"), "a");
   assert.match(docHtml({ cspSource: "c:", asWebviewUri: (u) => u }, vscode.Uri.file("/ext"), { text: "</script><script>x()</script>", file: "f" },
     { scale: 1, font: "" }), /TALPY_DOC = \{"text":"\\u003c\/script>\\u003cscript>x\(\)\\u003c\/script>"/);
 });
 
+test("a document with one endless line has its title at once, and one that's too big or no file is said", async () => {
+  // (a pattern over the whole line took seconds for this one, eight times as long for each doubling)
+  const t = performance.now();
+  assert.equal(docTitle(`Plan\n\n# a${" ".repeat(1500)}b\n`, "/p/a.md").slice(0, 3), "a  ");
+  assert.ok(performance.now() - t < 500);
+  const stub = vscode as unknown as typeof import("./vscode-stub");
+  const { stat, readFile } = stub.workspace.fs;
+  const panels = stub.recorded.panels.length;
+  let read = 0;
+  try {
+    initDocs(vscode.Uri.file("/ext"));
+    stub.workspace.fs.readFile = async () => (read++, new Uint8Array());
+    stub.workspace.fs.stat = async () => ({ type: stub.FileType.File, size: 24_000_000 });
+    assert.match(await openRun("/c/agent-runs/big.md"), /24 MB, more than Talpy Den shows/);
+    // (a pipe: reading it never ends)
+    stub.workspace.fs.stat = async () => ({ type: stub.FileType.Unknown, size: 0 });
+    assert.match(await openRun("/c/agent-runs/pipe.md"), /isn't a file/);
+  } finally {
+    Object.assign(stub.workspace.fs, { stat, readFile });
+  }
+  assert.deepEqual([read, stub.recorded.panels.length], [0, panels]);
+});
 
 test("the vendored backend saves a subagent's run where it's opened from", async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-test-"));
