@@ -34,8 +34,8 @@ export const ACP_LIST_MS = 60000; // an agent's own list of its chats, kept this
 // What the rows ask of the dashboard: its settings, backend and status; the agents' host as the session has it (none
 // made here); how an agent starts on a machine (the dashboard's agentLaunch: a test's own); whether a host answers now;
 // whether it's gone; its agents' rows made again (acpUpdate)
-/** An agent's chat as Talpy Den knows it (AgentRows.chatOf) */
-/** started: the folder Talpy Den started it in; not there for one it didn't start, whose folder only its agent says */
+/** An agent's chat as Talpy Den knows it (AgentRows.chatOf); started: the folder Talpy Den started it in, not there for one
+ * it didn't start, whose folder only its agent says */
 export interface KnownChat { sessionId: string; cwd: string; title: string | null; lastAt: number; started?: string }
 
 export interface AgentRowsPorts {

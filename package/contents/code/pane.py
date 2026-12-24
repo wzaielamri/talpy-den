@@ -2725,14 +2725,14 @@ def tool_originals(transcripts, wanted):
     return found
 
 
-def only_its_edits(transcripts, full, was, now):
-    """Are the chat's edits of the file full all that's between was and now (its contents)? False when that can't be told."""
-    edits, waits = [], {}
+def edits_done(transcripts):
+    """{file: [(when, tool, input) of the chat's edits of it that were carried out]}; {} when they can't all be read."""
+    edits, waits = {}, {}
     for t in transcripts:
         try:
             f = open(t, "rb")
         except OSError:
-            return False
+            return {}
         with f:
             for line in f:
                 try:
@@ -2741,14 +2741,21 @@ def only_its_edits(transcripts, full, was, now):
                         for c in td.blocks_of(e)[1] if isinstance(e, dict) and e.get("type") == "assistant" else []:
                             inp = c.get("input") if c.get("name") in EDITS and isinstance(c.get("input"), dict) else {}
                             path = inp.get("file_path") or inp.get("notebook_path")
-                            if isinstance(path, str) and os.path.normpath(path) == full and isinstance(c.get("id"), str):
-                                waits[c["id"]] = (td.to_ms(e.get("timestamp")) or 0, c["name"], inp)
+                            if isinstance(path, str) and isinstance(c.get("id"), str):
+                                waits[c["id"]] = (os.path.normpath(path), (td.to_ms(e.get("timestamp")) or 0, c["name"], inp))
                     elif waits and b'"tool_result"' in line:
                         for tid, done in td.tool_results(td.result_entry(line)):
-                            edit = waits.pop(tid, None)
-                            edits += [edit] if edit and done else []
+                            full, edit = waits.pop(tid, ("", None))
+                            if edit and done:
+                                edits.setdefault(full, []).append(edit)
                 except (ValueError, RecursionError):
-                    return False
+                    return {}
+    return edits
+
+
+def only_its_edits(edits, was, now):
+    """Are a file's edits by the chat (edits_done's) all that's between was and now (its contents)? False when that can't
+    be told."""
     try:
         text, now = was.decode("utf-8"), now.decode("utf-8")
     except UnicodeDecodeError:
@@ -3050,7 +3057,7 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=(), shown=None):
     done, unknown, unshown, left, started = 0, 0, 0, LeftAlone(), td.start_folder(path)
     if not wanted and shown is None:
         shown = [f["path"] for f in chat_review(home, extra_dirs, chat_id, profile_key).get("files") or []]
-    wanted, one, committed = set(wanted or shown), bool(wanted), set()
+    wanted, one, committed, edits = set(wanted or shown), bool(wanted), set(), None
     for full, original, created in originals(profiles, path, cwd, committed=committed):
         if full not in wanted:
             if not one and original is not None:
@@ -3072,9 +3079,10 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=(), shown=None):
                         os.unlink(name, dir_fd=at)
                     done += 1
             elif current != original:
-                if current is not None and full in committed and not only_its_edits(
-                        [path, *td.subagent_transcripts(path)], full, original, current):
-                    raise OSError(errno.ESTALE, "no earlier version kept, and it has other changes since git's last commit")
+                if current is not None and full in committed:
+                    edits = edits_done([path, *td.subagent_transcripts(path)]) if edits is None else edits   # (read once)
+                    if not only_its_edits(edits.get(full, ()), original, current):
+                        raise OSError(errno.ESTALE, "no earlier version kept, and it has other changes since git's last commit")
                 mode = None  # (as the file is now, else as you'd make it)
                 # (with your umask, not this run's private one: a file or
                 # folder it brings back is as you'd have made it)

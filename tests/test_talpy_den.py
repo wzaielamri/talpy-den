@@ -4304,7 +4304,8 @@ class ChangedFilesTests(Fixture):
         self.add(chat_line("user", "go"), edit("refused.py", "e1"), tool_result("e1", True, "User rejected tool use"),
                  edit("later.py", "e2"), tool_result("e2", True, "Error: String to replace not found in file."))
         self.assertIsNone(self.changes())
-        self.add(edit("later.py", "e3"), edit("waits.py", "e4"), tool_result("e3"))   # (its file changed after a try that failed)
+        long = "e3" * 500   # (as a gateway to another model makes them)
+        self.add(edit("later.py", long), edit("waits.py", "e4"), tool_result(long))   # (its file changed after a try that failed)
         self.assertEqual(self.changes()["files"], ["later.py"])
         self.add(tool_result("e4", True))   # (what comes of it, in the next piece read)
         self.assertEqual(self.changes()["files"], ["later.py"])
