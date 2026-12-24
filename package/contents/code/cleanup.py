@@ -737,8 +737,12 @@ def running(profiles):
     seen here or not (Claude may run on another computer or in a container that has this folder too; it drops the notes
     of those that crashed as it starts), and of each job that isn't finished, comes back by itself (td.is_recurring) or
     has a worker or a session: the chat it began, the one it goes on with (resumeSessionId) and the one it was forked
-    from (a session of its own has no messages then). OSError when one of these can't be read."""
+    from (a session of its own has no messages then); and what a Talpy Chat window shows of a version before 2.0 beside this
+    one, which notes it nowhere. OSError when one of these can't be read."""
     chats, live = set(td.starting_chats(profiles)), set()  # (one just starting has no session yet)
+    for words in (p.words for p in stores.processes() or ()):
+        if any(w.endswith("/pane.py") for w in words):
+            chats.update(chat for word, chat in zip(words, words[1:]) if word == "--conversation")
     for p in profiles:
         for name in names_in(p.path / "sessions"):
             gone = not (name[:-5].isdigit() and td.pid_alive(int(name[:-5])))
@@ -757,6 +761,12 @@ def running(profiles):
                 jobs.add(name)
                 chats.update(chats_of_job(job, "forkParentSessionId"))
     return chats, jobs
+
+
+def shown_profiles(profiles, cache_root):
+    """The accounts whose chats go: not those you hid, in a version from before 2.0 beside this one either."""
+    older = td.load_hidden(cache_root, older=True)["accounts"]
+    return [p for p in td.shown_profiles(profiles, cache_root) if p.key not in older]
 
 
 def chats_of_job(job, *more):
@@ -1028,7 +1038,7 @@ def sweep(guard):
     if guard.asked >= FOREVER or guard.over() or guard.days >= FOREVER:
         t.more, t.errors = guard.more, [guard.stopped] if guard.stopped else []
         return t
-    everyone, profiles = guard.profiles, td.shown_profiles(guard.profiles, guard.cache_root)
+    everyone, profiles = guard.profiles, shown_profiles(guard.profiles, guard.cache_root)
     roots = []
     for p in profiles:
         real = str(p.real)
@@ -1607,7 +1617,7 @@ def stored(home, cache_root, profiles, days=(), keep_chats=(), keep_plans=(), no
     each other agent's, "others"; daily: the daily one). opened: the asking
     computer's (td.opened_on). off: clock_off's. Nothing is deleted."""
     now = now if now is not None else time.time()
-    shown = {str(p.real) for p in td.shown_profiles(profiles, cache_root)}
+    shown = {str(p.real) for p in shown_profiles(profiles, cache_root)}
     rows, seen, t = [], set(), Tally()
     for p in profiles:
         root = str(p.real)

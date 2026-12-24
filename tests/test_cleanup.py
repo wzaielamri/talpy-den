@@ -130,6 +130,12 @@ class ChatTests(Home):
         self.run_here()
         self.assertFalse(os.path.lexists(str(mine)))
         self.assertTrue(os.path.lexists(str(theirs)))
+        # (hidden in a version from before 2.0 beside this one, whose list is in the cache: there alone)
+        td.change_hidden(self.cache, "accounts", clear=True)
+        td.keep_list(self.cache, "hidden.json", {"accounts": {".claude-personal": 1}}, older=True)
+        self.assertEqual((self.run_here()["chats"], theirs.exists()), (0, True))
+        td.change_hidden(self.cache, "accounts", clear=True)
+        self.assertEqual((self.run_here()["chats"], theirs.exists()), (1, False))
 
     def test_an_old_chat_goes_with_its_files_what_stays_stays(self):
         old = self.chat(A, 40)
@@ -461,6 +467,14 @@ class InUseTests(Home):
             self.assertEqual((r["ok"], r["chats"], old.exists()), (False, 0, True), rel)
             self.assertIn(str(path), r["errors"][0])
         self.assertEqual(self.run_here()["chats"], 1)
+
+    def test_what_an_older_versions_window_shows_stays(self):
+        self.chat(A, 40), self.chat(B, 40)
+        process = lambda *words: cleanup.stores.Process(9, 1, 9, list(words), "", "")  # noqa: E731
+        found = [process("python3", "/x/code/pane.py", "--conversation", A, "--wait", "20"), process("vim", "--conversation", B)]
+        with mock.patch.object(cleanup.stores, "processes", return_value=found):
+            r = self.run_here()
+        self.assertEqual((r["chats"], r["keptChats"]), (1, 1))
 
     def test_one_left_empty_by_a_process_thats_gone_counts_for_a_month(self):
         for rel, pid in (("sessions/%d.json", ENDED), ("sessions/%d.json", os.getpid()), ("jobs/j2/state.json", 0), ("daemon/roster.json", 0)):
