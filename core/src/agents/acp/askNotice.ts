@@ -5,7 +5,7 @@ import type { Shower } from "../../notify";
 import { shortLine } from "../../shared/model";
 import { noteLabel, questionsOf } from "../../shared/pane";
 import type { Answers, ChatRef, PermissionAsk, Question, Session } from "../../shared/types";
-import { askHead } from "../../transitions";
+import { offersYes } from "../../transitions";
 import type { AcpHost } from "./host";
 
 // What an agent's ask asks of the window's notifier: the agents' host once a window used an agent; its chat opened;
@@ -41,11 +41,11 @@ export function agentAsk(o: AgentAskPorts, text: string, show: Shower, chat: Cha
   });
 }
 
-/** An agent's choices as a notification has them: no always-allow one it can't show whole, the command it's for
- * (askHead) or its own words, which end with what it lets through; no yes at all to a plan it can't show whole */
+/** An agent's choices as a notification has them: no yes to what it can't show whole (offersYes), nor one whose own
+ * words a button can't */
 export function noticeChoices(p: PermissionAsk): NonNullable<PermissionAsk["options"]> {
-  const cut = askHead(p).cut;
-  return (p.options ?? []).filter((o) => o.kind.startsWith("reject") || !(cut && p.plan || o.kind === "allow_always" && (cut || o.whole)));
+  const yes = offersYes(p);
+  return (p.options ?? []).filter((o) => o.kind.startsWith("reject") || (yes && !o.whole));
 }
 
 /** An agent's choice to always allow, as a notification's button says it (no icon or tone does there): its label, with

@@ -206,11 +206,10 @@ export class AgentNotices implements Disposable {
     const level = n.kind === "done" || n.kind === "reset" ? "info" : "warning";
     const p = n.kind === "waiting" ? n.session.permission : null;
     // (a form, a link: only a window can show them; sessionOf's "question". Its choices in its order, as its row and a
-    // window's notice have them, but a No takes no note here, with no window to type it in, and what it can't show whole
-    // has no yes: there's no Open to read the rest)
+    // window's notice have them, but a No takes no note here, with no window to type it in)
     const cut = !!p && askHead(p).cut;
     const choices = p?.answer === "acp" && p.request && !questionsOf(p).length && n.session.reason !== "question"
-      ? noticeChoices(p).filter((o) => !cut || o.kind.startsWith("reject"))
+      ? noticeChoices(p)
       : [];
     const key = n.key;
     if (n.kind !== "waiting") {

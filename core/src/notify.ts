@@ -30,7 +30,7 @@ import { asWords } from "./shared/dialogs";
 import { agentNameOf, showUnseen } from "./shared/model";
 import { ASK_SETTLE_MS, oneChoice, questionsOf, sameAsk, shownAsk } from "./shared/pane";
 import { ACP_OPTION, answersFrom, ownAnswer, type Answers, type AskShown, type ChatRef, type PermissionAsk, type Question, type Session } from "./shared/types";
-import { askHead, type Changes, type Notice, type SoundKind } from "./transitions";
+import { type Changes, type Notice, offersYes, type SoundKind } from "./transitions";
 
 export function chatRef(s: Session, host?: string): ChatRef {
   return {
@@ -485,10 +485,11 @@ export class Notifier implements Disposable {
         this.askQuestions(text, show, chat, n.session, shown);
         continue;
       }
-      // a plan: approve it (accepting edits or not), or plan on with a note
+      // a plan: approve it (accepting edits or not; only one the notification shows whole), or plan on with a note
       if (asks && p!.plan) {
-        const planText = `${n.session.name} has a plan ready${p!.plan.title ? `: ${showUnseen(p!.plan.title)}` : ""}`;
-        void this.noticeShower(n, chat, level)(noLinks(planText), "Approve, Accept Edits", "Approve", "Keep Planning…", "Open").then(async (choice) => {
+        const cut = !offersYes(p!);
+        const buttons = cut ? ["Open", "Keep Planning…"] : ["Approve, Accept Edits", "Approve", "Keep Planning…", "Open"];
+        void show(text, ...buttons).then(async (choice) => {
           const panes = this.panes;
           if (!panes) return;
           if (choice === "Approve, Accept Edits") this.told(chat, await panes.answer(chat, "approve-edits", shown));
@@ -496,25 +497,26 @@ export class Notifier implements Disposable {
           else if (choice === "Keep Planning…") {
             const note = await this.host.input({ title: `Keep Planning: ${n.session.name}`, prompt: "What should change in the plan? (optional)", ignoreFocusOut: true });
             if (note !== undefined) this.told(chat, await panes.answer(chat, "keep", shown, note.trim()));
-          } else if (choice === "Open") this.openChat(chat);
+          } else if (choice === "Open") cut ? panes.open(chat, "chat") : this.openChat(chat);
         });
         continue;
       }
       // a permission prompt: answer it here, in Claude's own order (Yes, Yes
       // and don't ask again, No); a chat that waits or finished: reply here
       // (two chats on the same files, a limit that reset: Open only)
-      // (a command it can't show whole: Open, its tab with all of it, Allow Once and Deny; askHead)
-      const cut = asks && askHead(p!).cut;
+      // (what it can't show whole: Open, its tab with all of it, and Deny; Always Allow only with all it lets through)
+      const cut = asks && !offersYes(p!);
+      const lasting = asks && !!p!.always && offersYes(p!, p!.always);
       // (Always Allow says what it does when that changes the chat's mode: Allow All Edits)
       const alwaysButton = (asks && p!.alwaysLabel) || "Always Allow";
-      const buttons = cut ? ["Open", "Allow Once", "Deny"]
-        : asks ? ["Allow Once", ...(p!.always ? [alwaysButton] : []), "Deny", "Deny with a Note…", "Open"]
+      const buttons = cut ? ["Open", "Deny"]
+        : asks ? ["Allow Once", ...(lasting ? [alwaysButton] : []), "Deny", "Deny with a Note…", "Open"]
         // (another agent's chat too: Talpy Chat sends it through the agents' host)
         : this.panes && (n.kind === "done" || (n.kind === "waiting" && !p)) ? [REPLY_ACTION, "Open"] : ["Open"];
       const items = buttons.map((title) => ({ title, ...(title === "Open" ? { open: true as const } : {}), ...(title === REPLY_ACTION ? { reply: true as const } : {}) }));
       // (what Always Allow lets through from now on, next to the button)
       // (with keys, an edit's alone: all edits, in this chat, talpy_den.KEYS_ALWAYS)
-      const always = asks && !cut && p!.always ? ` · ${alwaysButton}: ${showUnseen(p!.always)}` : "";
+      const always = lasting ? ` · ${alwaysButton}: ${showUnseen(p!.always)}` : "";
       void show(noLinks(text + always), ...items).then(async (item) => {
         const panes = this.panes;
         const choice = item?.title;

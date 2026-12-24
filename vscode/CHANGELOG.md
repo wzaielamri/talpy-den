@@ -158,6 +158,8 @@
 - Permission prompts say exactly what you allow: only an edit says it changes a file, any other tool shows its name, its
   file and what it's asked with, and hidden characters are written out in notifications. *Allow* and *Deny the Oldest
   Prompt* take the chat that has waited longest, whatever its agent, never one you put aside.
+- A notification offers a yes only to what it shows whole: for a longer command it had *Allow Once*. Now it has
+  **Open** and **Deny**, and Claude's plan shows its words there, with **Approve** when all of them fit.
 - Hide and Find a Chat fit every agent: a chat that works or asks can't be hidden, a host's hidden chats come back with
   that host, and *Find a Chat* finds agents' chats on a host that isn't answering. *Agents…* offers Sign In… or Sign
   Out… as it fits.

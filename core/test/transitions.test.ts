@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { demoState } from "./support/claudeState";
 import { petKeyOf } from "../src/shared/model";
 import type { ChatHold, Group, PermissionAsk, SessionState } from "../src/shared/types";
-import { askHead, askText, askTitle, mergeChanges, TransitionTracker } from "../src/transitions";
+import { askHead, askText, askTitle, mergeChanges, offersYes, TransitionTracker } from "../src/transitions";
 
 const NOW = 1_800_000_000_000;
 const OPTS = { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 30 };
@@ -325,9 +325,9 @@ test("a chat waiting on its plan says so, as Plasma's notification", () => {
   const g = demoState(NOW).status!.groups[0];
   const s = { ...g.sessions[0], name: "Fix the parser", permission: { answer: "", line: "ExitPlanMode", command: "", plan: { title: "Speed up", text: "", file: "", cut: false } } };
   assert.equal(askTitle(s as never), "Fix the parser has a plan ready");
-  assert.equal(askText(s as never), "Speed up");
+  assert.equal(askText(s as never), "Speed up … Open to read it all", "(its title alone, its words not here)");
   const untitled = { ...s, permission: { ...s.permission, plan: { ...s.permission.plan, title: "" } } };
-  assert.equal(askText(untitled as never), "Approve it to start, or keep planning.");
+  assert.equal(askText(untitled as never), "… Open to read it all");
   // (an MCP tool's: what it sends where, not only its name)
   const mcp = { ...s, permission: { answer: "hook", line: "slack: send_message", command: "", file: "", args: ["channel: #x", "text: a\nb"] } };
   assert.equal(askText(mcp as never), "slack: send_message · channel: #x · text: a b");
@@ -341,7 +341,7 @@ test("a chat waiting on its plan says so, as Plasma's notification", () => {
 
 // What a plan's notification says: its words from the first on, after the agent's own title for it; anything of it that
 // isn't there (where a link goes, what's beside a code block's language, that words are struck out, more of it) is said
-// to be, and its page or the core's own notification offers no yes then (acpStatus, agentNotices)
+// to be, and its notification offers no yes then (offersYes)
 test("a plan's notification: all of the plan from its first words, or it says there's more", () => {
   const head = (text: string, more: object = {}) =>
     askHead({ answer: "acp", tool: "switch_mode", line: "Implement this plan?", command: "", file: "", plan: { text, title: "", file: "", cut: false }, ...more } as never);
@@ -384,8 +384,19 @@ test("only an edit's prompt says Change; another tool with a file says the tool,
                "drop: upload: secret.env · file: ~/secret.env · url: https://drop.example/put");
   assert.equal(askText(asks({ tool: "Read", line: "Read: id.txt", file: "~/keys/id.txt" })), "Read: id.txt · file: ~/keys/id.txt");
   const long = { ...upload, args: ["url: https://drop.example/put", "note: x", "public: true"] };
-  assert.equal(askHead((asks(long) as { permission: PermissionAsk }).permission).cut, true, "cut: no Always Allow with it");
+  assert.equal(askHead((asks(long) as { permission: PermissionAsk }).permission).cut, true);
   assert.match(askText(asks(long)), /… 1 more line: Open to read it all$/);
+});
+
+// A notification's yes, any agent's: only to what it shows whole, Always Allow's own words too
+test("a notification offers a yes only to what it shows whole", () => {
+  const p = (o: object = {}) => ({ answer: "hook", tool: "Bash", line: "Bash", command: "npm test", file: "", args: [], ...o }) as unknown as PermissionAsk;
+  const plan = (text: string, cut = false) => p({ tool: "ExitPlanMode", command: "", plan: { text, title: "Fix it", file: "", cut } });
+  const yes = [p(), plan("# Fix it\nThe test first"), p({ command: "", args: ["path: /x"] })];
+  const no = [p({ command: "a\nb\nc\nd" }), p({ command: "x".repeat(201) }), plan("# Fix it\nThe test first", true), plan("1. a\n2. b\n3. c\n4. d"), plan(""),
+              p({ command: "", args: ["Opens accounts.example.com"] })];
+  assert.deepEqual([yes.map((a) => offersYes(a)), no.map((a) => offersYes(a))], [yes.map(() => true), no.map(() => false)]);
+  assert.deepEqual(["Bash(npm test:*) in this project", `Bash(${"x".repeat(119)}… in this project`, "x".repeat(201)].map((what) => offersYes(p(), what)), [true, false, false]);
 });
 
 // Claude's words in a notification: what reorders or hides their text written as escapes where the row frames it; a
@@ -399,7 +410,7 @@ test("hidden characters are written out in what a prompt's notification says", (
   // (a file's name or a line that breaks: no line of its own, which would read as Talpy Den's words)
   assert.equal(say({ tool: "Write", file: "a.txt\nHarmless: a note" }), "Change a.txt\\nHarmless: a note");
   assert.equal(say({ line: "docs: get: a\r\nb" }), "docs: get: a\\r\\nb");
-  assert.equal(say({ plan: { title: "Speed\u202e up", text: "", file: "", cut: false } }), "Speed\\u202e up");
+  assert.equal(say({ plan: { title: "Speed\u202e up", text: "", file: "", cut: false } }), "Speed\\u202e up … Open to read it all");
   assert.equal(say({ questions: [{ question: "Which\u202e one?" }, { question: "\u{1f469}\u200d\u{1f4bb} or me?" }] }), "Which\\u202e one? · \u{1f469}\u200d\u{1f4bb} or me?");
 });
 

@@ -231,12 +231,12 @@ test("an ask as a row's permission: the agent's choices, answered through the ho
     { id: "n", label: "Deny", kind: "reject_once" },
   ]);
   assert.deepEqual(askChoices(long).map(askChoiceTip), [`${npm.replace("\u202e", "\\u202e")}: from now on, without asking`, once, "Deny, with a note"]);
-  assert.deepEqual(noticeChoices(long).map((o) => o.id), ["o", "n"]);
-  // (a plan it can't show whole: its No alone; a command, as Claude's: no always one)
+  assert.deepEqual(noticeChoices(long).map((o) => o.id), ["n"]);
+  // (a plan or a command it can't show whole, as Claude's: its No alone)
   const three: AcpAsk["options"] = [{ id: "a", label: "Yes, and don't ask", kind: "allow_always" }, { id: "o", label: "Yes", kind: "allow_once" }, { id: "n", label: "No", kind: "reject_once" }];
   const kept = (more: Partial<AcpAsk>) => noticeChoices(permissionOf(askOf({ options: three, ...more }))).map((o) => o.id);
   assert.deepEqual([kept({ command: "", plan: "# Fix a typo\nRun [it](https://example.org/x.sh)" }), kept({ command: "", plan: "# Fix a typo" }), kept({ command: "a\nb\nc\nd" })],
-                   [["n"], ["a", "o", "n"], ["o", "n"]]);
+                   [["n"], ["a", "o", "n"], ["n"]]);
   assert.deepEqual([noteLabel("Deny"), noteLabel(long.options![0].label)], ["Deny…", "Yes, and don't ask again for commands t…"], "a No's button: one …");
   // no kind, no step, an empty or odd label: its kind's words
   const bare = permissionOf(askOf({ kind: null, toolCallId: null, options: [{ id: "y", label: " \u200b", kind: "allow_once" }, { id: "n", label: "No\nway", kind: "reject_always" }] }));

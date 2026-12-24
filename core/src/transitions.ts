@@ -4,7 +4,7 @@
 // its own memory, so one poll never decides for another.
 
 import { chatOf, chatRows, duration, hostLabel, markIdOf, petKeyOf, plural, reasonText, shortLine, showControls, showUnseen, stopOf, stopText, stopWords } from "./shared/model";
-import { askArgs, asksChange, planLeavesOut, planLines, planTitleOf, sameAsk, shownAsk } from "./shared/pane";
+import { askArgs, asksChange, LINK_ARG, planLeavesOut, planLines, planTitleOf, sameAsk, shownAsk } from "./shared/pane";
 import type { AskShown, Group, PermissionAsk, PetEventKind, PlanAsk, Session, SessionState, Stop } from "./shared/types";
 
 export interface Notice {
@@ -70,7 +70,7 @@ const oneLine = (text: string): string => showUnseen(text).replace(/[\t\n\r]/g, 
 export function askText(s: Session): string {
   const p = s.permission;
   if (!p) return "";
-  if (p.plan) return askHead(p).text || "Approve it to start, or keep planning.";
+  if (p.plan) return askHead(p).text;
   const questions = p.questions ?? [];
   if (questions.length) return questions.map((q) => showUnseen(q.question)).join(" · ");
   const head = askHead(p);
@@ -80,8 +80,7 @@ export function askText(s: Session): string {
 // What a notification shows of a permission's command (or of an MCP tool's,
 // a page's arguments, a line each; another agent's tool may have both): all of it when that's at most 3 lines and
 // 200 characters, else its start and "… N more lines: Open to read it all"
-// (cut: its buttons are then Open, Allow Once and Deny, no Always Allow: what
-// it would allow isn't all there; as Plasma's askHead). A plan's: planHead
+// (cut: its buttons have no yes then, offersYes). A plan's: planHead
 export const READ_ALL = "Open to read it all"; // (its Open button; the core's own notification has none: agentNotices.ts)
 export function askHead(p: PermissionAsk): { text: string; cut: boolean } {
   if (p.plan) return planHead(p, p.plan);
@@ -95,15 +94,22 @@ export function askHead(p: PermissionAsk): { text: string; cut: boolean } {
   return { text: `${p.command ? shown : shown.split("\n").join(" · ")} ${rest}`, cut: true };
 }
 
+// Whether a notification of p may offer a yes (every agent's, in a window and on the desktop): only to what it shows
+// whole, so to nothing askHead cuts, nor to a link, of which it has the host alone. what: that yes's own words where
+// it lets more through than what's asked (Always Allow's), whole too
+export function offersYes(p: PermissionAsk, what = ""): boolean {
+  return !askHead(p).cut && !p.args?.[0]?.startsWith(LINK_ARG) && what.length <= 200 && !what.includes("…");
+}
+
 // A plan to approve, in a line: from its first words on (its Markdown's marks out), its lines with a · between them, an
-// agent's own title for it first; cut as a command's is, and where those words leave out any of it (planLeavesOut):
-// then another agent's has no choice that allows it (askNotice.ts noticeChoices)
+// agent's own title for it first; cut as a command's is, and where those words leave out any of it (planLeavesOut) or
+// there are none here
 const PLAN_READ = 2000; // (of its text: enough for a notification's words)
 function planHead(p: PermissionAsk, plan: PlanAsk): { text: string; cut: boolean } {
   const start = plan.text.slice(0, PLAN_READ), title = planTitleOf(p);
   const lines = planLines(start);
   const whole = [...(title ? [title] : []), ...lines].join(" · ") || plan.title;
-  if (!plan.cut && plan.text.length <= PLAN_READ && !p.args?.length && lines.length <= 3 && whole.length <= 200 && !planLeavesOut(start))
+  if (lines.length && !plan.cut && plan.text.length <= PLAN_READ && !p.args?.length && lines.length <= 3 && whole.length <= 200 && !planLeavesOut(start))
     return { text: showUnseen(whole), cut: false };
   return { text: `${shortLine(showUnseen(whole), 200).replace(/…$/, "").trimEnd()} … ${READ_ALL}`.trimStart(), cut: true };
 }
