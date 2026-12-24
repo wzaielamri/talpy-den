@@ -373,7 +373,7 @@ export class OldChats {
     const got = storedOf(r, this.added());
     if (got) this.last.set(host ?? "", got);
     if (got?.setting) this.claudeOnly = got.setting.mode === "talpy" && !got.setting.every;
-    return got ? undefined : ended(saidBy(r, "The stored chats couldn't be read"));
+    return got ? text(r?.off) && ended(r!.off) : ended(saidBy(r, "The stored chats couldn't be read"));
   }
 
   private async sure(ask: Extract<StoredAsk, { act: "delete" }>): Promise<boolean> {

@@ -282,6 +282,9 @@ test("the page's asks are checked, and only a machine shown is read or cleaned",
   const no = world({ "--stored": () => ({ ok: false, message: "OSError: stars.json can't be read" }) });
   await no.chats.hear({ type: "storedChats", act: "load", host: null }, (m) => told.push(m));
   assert.equal(told.at(-1)!.problem, "stars.json can't be read.");
+  const off = world({ "--stored": () => ({ ...STORED, off: "The clock there is 2 hours ahead" }) });
+  await off.chats.hear({ type: "storedChats", act: "load", host: "lab" }, (m) => told.push(m));
+  assert.deepEqual([told.at(-1)!.problem, told.at(-1)!.rows!.length], ["The clock there is 2 hours ahead.", 4]);
 });
 
 test("the settings and the command are declared", () => {

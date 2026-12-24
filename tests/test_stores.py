@@ -737,4 +737,6 @@ class OnAHostTests(FakeSSH):
         self.assertEqual((r["ok"], r["message"].startswith("The Old chats setting was changed")), (False, True), r)
         with mock.patch.object(cleanup.time, "time", return_value=now - 60 * DAY):
             r = answer("--delete-chats", "gemini", "--days", "30", "--host", "lab")
-        self.assertEqual((r["ok"], r["message"]), (False, "The clock there is 60 days ahead of this computer's, so no chats are deleted there"))
+            told = answer("--stored", "--days", "30", "--host", "lab")
+        off = "The clock there is 60 days ahead of this computer's, so no chats are deleted there"
+        self.assertEqual((r["ok"], r["message"], told["off"], told["unused"][0]["others"][0]["chats"]), (False, off, off, 0))

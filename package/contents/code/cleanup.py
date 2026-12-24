@@ -145,7 +145,7 @@ HOST_TIMEOUT = 600  # s a host's run may take (a first one with much to delete: 
 LOCK_NAME = "cleanup"
 CHATS_LOCK = "cleanup-chats"  # (the other agents' chats': a run of Claude's, hosts and all, doesn't hold one of theirs up)
 LOCK_WAIT_S = 10  # for another computer's part on a host: what stays was told as this one began
-CLOCK_OFF_S = 86400  # a host whose clock is further from the asking computer's: which chats are old isn't known there
+CLOCK_OFF_S = 3600  # a host whose clock is further from the asking computer's: which chats are old isn't known there
 HOST_FRESH_S = 86400  # a host is cleaned when it answered a check in the last day
 KEPT_NOTE_DAYS = 365  # a computer's note of what it keeps here (td.note_kept) goes when it wasn't written anew for so long
 NOTE_HOLDS_DAYS = 60  # ... and how long it keeps chats counts for so long only (remote.NOTE_AGAIN_S: renewed each month)
@@ -1334,7 +1334,9 @@ def clock_off(asker, now):
     apart = now - theirs / 1000 if theirs else 0
     if abs(apart) <= CLOCK_OFF_S:
         return ""
-    return "The clock there is %d days %s this computer's, so no chats are deleted there" % (abs(apart) // 86400, "ahead of" if apart > 0 else "behind")
+    hours = int(abs(apart) // 3600)
+    return "The clock there is %s %s this computer's, so no chats are deleted there" % (
+        "%d days" % (hours // 24) if hours >= 48 else "%d hour%s" % (hours, "" if hours == 1 else "s"), "ahead of" if apart > 0 else "behind")
 
 
 # ---------------------------------------------------------------- the run: here, then the hosts
@@ -1598,12 +1600,12 @@ def ask(home, cache_root, profiles):
 
 # ---------------------------------------------------------------- what's stored
 
-def stored(home, cache_root, profiles, days=(), keep_chats=(), keep_plans=(), now=None, opened=None, daily=False):
+def stored(home, cache_root, profiles, days=(), keep_chats=(), keep_plans=(), now=None, opened=None, daily=False, off=""):
     """How many chats each agent keeps here and the room they take ("rows":
     Claude's an account each, one two accounts share at the first), and what
     a run would delete at each of the days ("unused": Claude's, and beside it
     each other agent's, "others"; daily: the daily one). opened: the asking
-    computer's (td.opened_on). Nothing is deleted."""
+    computer's (td.opened_on). off: clock_off's. Nothing is deleted."""
     now = now if now is not None else time.time()
     shown = {str(p.real) for p in td.shown_profiles(profiles, cache_root)}
     rows, seen, t = [], set(), Tally()
@@ -1616,7 +1618,7 @@ def stored(home, cache_root, profiles, days=(), keep_chats=(), keep_plans=(), no
         rows.append({"agent": "claude", "account": p.label, "hidden": root not in shown, "chats": chats, "bytes": size})
     unused, found = [], stores.stores(home)
     for d in sorted({d for d in days if d < FOREVER}):
-        claudes, theirs = (Guard(home, cache_root, d, now, ps, keep_chats, keep_plans, opened, dry=True, daily=daily, every=every)
+        claudes, theirs = (Guard(home, cache_root, FOREVER if off else d, now, ps, keep_chats, keep_plans, opened, dry=True, daily=daily, every=every)
                            for ps, every in ((profiles, False), ((), True)))
         u = dict(sweep(claudes).out(), days=d)
         u.pop("goneChats")
@@ -1624,7 +1626,7 @@ def stored(home, cache_root, profiles, days=(), keep_chats=(), keep_plans=(), no
         u["others"] = [others_old(theirs, s)[0] for s in found if not s.unread]
         u.update({"longer": claudes.longer} if claudes.longer else {})
         unused.append(u)
-    return {"ok": True, "rows": rows + [others_row(home, s) for s in found], "unused": unused}
+    return {"ok": True, "rows": rows + [others_row(home, s) for s in found], "unused": unused, **({"off": off} if off else {})}
 
 
 def others_row(home, s):
@@ -2043,7 +2045,7 @@ def main(argv=None):
                 if not remote_run:  # (a host's are kept on the computer that asks, and come with its ask)
                     keep_chats, keep_plans = kept_here(cache_root)
                 result = stored(home, cache_root, td.discover_profiles(home, config_dirs), limits, keep_chats, keep_plans,
-                                opened=asker.get("opened"), daily=daily)
+                                opened=asker.get("opened"), daily=daily, off=off)
             if not remote_run:
                 result["run"], result["others"] = load_runs(cache_root).get(host), load_others(cache_root).get(host)
                 with contextlib.suppress(OSError):

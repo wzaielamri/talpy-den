@@ -1122,8 +1122,8 @@ class DueTests(Home):
         self.assertEqual([due(now + 60), due(now + 120)], [(False, False)] * 2)
 
     def test_a_host_whose_clock_is_off_deletes_nothing(self):
-        self.assertEqual([cleanup.clock_off({"now": (self.now - d * DAY) * 1000}, self.now) != "" for d in (0, 0.5, 2, -2)],
-                         [False, False, True, True])
+        self.assertEqual([cleanup.clock_off({"now": (self.now - h * 3600) * 1000}, self.now)[:32] for h in (0, 0.9, -0.9, 1.1, -23, 49)],
+                         ["", "", "", "The clock there is 1 hour ahead ", "The clock there is 23 hours behi", "The clock there is 2 days ahead "])
         old, note = self.chat(A, 40), td.state_dir(self.cache) / td.KEPT_NOTES_DIR / ("a" * 32 + ".json")
         note.parent.mkdir(parents=True)
         note.write_text("{}")
@@ -1132,6 +1132,8 @@ class DueTests(Home):
                           off=cleanup.clock_off({"now": (self.now - 60 * DAY) * 1000}, self.now))
         self.assertEqual((r["ok"], r["chats"], old.exists(), note.exists()), (False, 0, True, True))
         self.assertIn("60 days ahead", r["errors"][0])
+        told = cleanup.stored(self.home, self.cache, td.discover_profiles(self.home), (30,), now=self.now, off="why")
+        self.assertEqual((told["off"], told["rows"][0]["chats"] + told["rows"][1]["chats"], told["unused"][0]["chats"]), ("why", 1, 0))
 
     def test_due_once_a_day_and_when_the_setting_changes(self):
         stamp = td.state_dir(self.cache) / td.CLEANUP_STAMP
