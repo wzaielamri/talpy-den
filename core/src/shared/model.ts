@@ -703,6 +703,13 @@ export function hostWhere(id: string): string {
   return containerOf(id) ? `in ${hostLabel(id)}` : `on ${id}`;
 }
 
+// What a host's action said, without its name in front ("lab: No space left"), for a sentence that names it already
+export function unnamed(host: string | undefined, message: unknown): string {
+  const text = String(message ?? "");
+  const name = host ? `${hostLabel(host)}: ` : "";
+  return name && text.startsWith(name) ? text.slice(name.length) : text;
+}
+
 // The view's sections in a Remote-SSH window: the host it's connected to
 // first ("this window"), then this computer's accounts, then the other hosts
 export function thisWindowFirst<H extends { current: boolean }>(hosts: H[]): { first: H[]; rest: H[] } {

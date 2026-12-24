@@ -644,12 +644,14 @@ test("the Projects tab's chats, plans and memories are found by key, on the acco
 });
 
 test("containers: ids, labels, the picker's lines and sections", async () => {
-  const { containerOf, containerDescription, containerDetail, containerPlaces, hostLabel, hostWhere } = await import("../src/shared/model");
+  const { containerOf, containerDescription, containerDetail, containerPlaces, hostLabel, hostWhere, unnamed } = await import("../src/shared/model");
   assert.deepEqual(containerOf("podman:web"), { engine: "podman", name: "web", host: "" });
   assert.deepEqual(containerOf("docker:api@user@lab"), { engine: "docker", name: "api", host: "user@lab" });
   assert.deepEqual([containerOf("lab"), containerOf("podman:-x"), containerOf("lxc:x")], [null, null, null]);
   assert.deepEqual([hostLabel("podman:web"), hostLabel("docker:api@lab"), hostLabel("lab")], ["web", "api on lab", "lab"]);
   assert.deepEqual([hostWhere("podman:web"), hostWhere("lab")], ["in web", "on lab"]);
+  assert.deepEqual([unnamed("docker:api@lab", "api on lab: No space left"), unnamed("lab", "Can't reach lab: no route"), unnamed(undefined, "lab: x")],
+                   ["No space left", "Can't reach lab: no route", "lab: x"]);
   const now = 10 * 86400000;
   const base = { state: "", folder: "", folderShort: "", devcontainer: false, sharesHome: false };
   const web = { ...base, id: "podman:web", engine: "podman", name: "web", image: "ubuntu:22.04", running: true, activeAt: now - 5000 };

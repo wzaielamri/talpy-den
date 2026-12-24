@@ -975,7 +975,7 @@ test("a picture pasted in a chat's tab is saved, an SSH host's chat gets a copy 
   const backend = {
     pane: async () => ({ ok: true, unchanged: true }),
     saveImage: async (mime: string, data: string) => (saved.push(["save", mime, data]), { path: "/cache-here/talpy-den/images/20261026-101500.png", message: "" }),
-    putImage: async (host: string, path: string) => (saved.push(["put", host, path]), host === "down" ? { message: "no route" } : { path: "/cache-there/talpy-den/images/20261026-101500.png", message: "" }),
+    putImage: async (host: string, path: string) => (saved.push(["put", host, path]), host === "down" ? { message: "down: no route" } : { path: "/cache-there/talpy-den/images/20261026-101500.png", message: "" }),
   };
   const dash = { opened() {}, state: () => demoState(NOW), refresh: async () => undefined, pollHost: async () => undefined, onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), liveHook: false };
   const p = chatPanes(backend, dash);

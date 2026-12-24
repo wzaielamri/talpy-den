@@ -43,7 +43,7 @@ import { asksNothing } from "./shared/agentOptions";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { agentChoices, rowTag } from "./shared/machine";
-import { agentUsageOf, chatRefOf, doingText, duration, findPaneRow, hostLabel, hostWhere, liveOf, machineStatus, modeSwitch, NOT_RUNNING, openRowOf, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
+import { agentUsageOf, chatRefOf, doingText, duration, findPaneRow, hostLabel, hostWhere, liveOf, machineStatus, modeSwitch, NOT_RUNNING, openRowOf, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText, unnamed } from "./shared/model";
 import { AGENT_NOT_RUNNING, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
 import { answersOf, askHeightOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReplies, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PageAgent, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
@@ -2476,7 +2476,7 @@ class Pane implements Disposable, ReadPlace {
         // (another agent's chat gets it in your message, from here: never copied to its host)
         const there = saved.path && this.host && !this.agentChat ? await backend.putImage(this.host, saved.path) : saved;
         this.post({ type: "picture", id: m.id, path: there.path ?? "",
-                    error: there.path ? "" : this.host && saved.path ? `Couldn't copy the picture to ${hostLabel(this.host)}: ${there.message}` : there.message });
+                    error: there.path ? "" : this.host && saved.path ? `Couldn't copy the picture to ${hostLabel(this.host)}: ${unnamed(this.host, there.message)}` : there.message });
         break;
       }
       case "screenshot":
@@ -2499,7 +2499,7 @@ class Pane implements Disposable, ReadPlace {
         }
         const there = this.host && !this.agentChat ? await backend.putImage(this.host, got.path) : got;
         this.post({ type: "picture", id: m.id, path: there.path ?? "",
-                    error: there.path ? "" : `Couldn't copy the picture to ${hostLabel(this.host)}: ${there.message}` });
+                    error: there.path ? "" : `Couldn't copy the picture to ${hostLabel(this.host)}: ${unnamed(this.host, there.message)}` });
         break;
       }
       case "dictate":

@@ -23,7 +23,7 @@ import type { Place, TerminalPort } from "./ports";
 import { type Settings, settingsOf } from "./settings";
 import { ADD_AGENT_ON } from "./shared/agentsAt";
 import { asWords } from "./shared/dialogs";
-import { accountCan, accountDetail, accountNameProblem, containerOf, hostLabel, hostWhere, machineStatus } from "./shared/model";
+import { accountCan, accountDetail, accountNameProblem, containerOf, hostLabel, hostWhere, machineStatus, unnamed } from "./shared/model";
 import type { AccountAct, AccountAdd, AccountInfo, AccountsOn, Group, HostMessage, WebviewMessage } from "./shared/types";
 
 // (an account and its line moved where the Agents page reads them too: shared/types.ts, shared/model.ts)
@@ -117,7 +117,7 @@ export class Accounts {
   async listOn(host?: string): Promise<AccountsListed | { problem: string }> {
     const r = await this.call(["--list", "--check"], host);
     if (!r.ok || !Array.isArray(r.accounts))
-      return { problem: `Couldn't list the Claude accounts${this.where(host)}: ${String(r.message ?? "no answer")}` };
+      return { problem: `Couldn't list the Claude accounts${this.where(host)}: ${unnamed(host, r.message ?? "no answer")}` };
     const accounts = (r.accounts as unknown[]).filter((a): a is AccountInfo => !!a && typeof a === "object"
       && typeof (a as AccountInfo).key === "string" && typeof (a as AccountInfo).label === "string" && typeof (a as AccountInfo).folder === "string");
     const listed = { accounts, linked: r.linked === true, canDefault: r.canDefault !== false, canCheck: r.canCheck !== false, version: typeof r.version === "string" ? r.version : "" };

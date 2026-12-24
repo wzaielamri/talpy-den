@@ -35,7 +35,7 @@ import { Phone, phoneTexts } from "./phone";
 import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort } from "./agents/claudeCode/remoteHost";
 import { withInstructions } from "./agents/instructions";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "./shared/demo";
-import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, NOT_ON_WINDOWS, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, wordList, type ChatSpot, type RecentMore } from "./shared/model";
+import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, NOT_ON_WINDOWS, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unnamed, unseenHostItems, unseenQuiet, usageCameIn, withLive, wordList, type ChatSpot, type RecentMore } from "./shared/model";
 import { foldersOf, withAgentChats, type ProjectChat } from "./shared/projects";
 import { chatRef, noLinks } from "./notify";
 import { oldestAsk, type OldestAsk } from "./oldest";
@@ -1138,7 +1138,7 @@ export class Dashboard implements Disposable {
           this.setActionInfo(answer.message);
           if (this.notifier.isLeader() && !this.visible && !quiet) void this.host.message("info", noLinks(answer.message));
         } else if (this.settings.notifyDone() && this.notifier.isLeader() && !this.holdingBack() && !quiet)
-          void this.host.message("info", noLinks(`Started on ${t.account}: ${what} — ${answer.message}${t.host ? ` · ${hostLabel(t.host)}` : ""}`));
+          void this.host.message("info", noLinks(`Started on ${t.account}: ${what} — ${unnamed(t.host, answer.message)}${t.host ? ` · ${hostLabel(t.host)}` : ""}`));
       } else if (!answer.ok) {
         this.setActionError(`Couldn't start the queued task: ${answer.message}`);
         if (!this.visible) void this.host.message("error", noLinks(`Talpy Den: couldn't start the queued task “${what}”: ${answer.message}`));

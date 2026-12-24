@@ -153,7 +153,7 @@ function switcher() {
 // logged in; nothing shown meanwhile (the page says it's looking), and a failure is the answer, not a message
 test("listOn gives the accounts of this computer or a host", async () => {
   const fake = new FakeHost({ client: "app" });
-  const { backend, calls } = helper({ "": three(), lab: [main], down: "ssh: Could not resolve hostname down" });
+  const { backend, calls } = helper({ "": three(), lab: [main], down: "down: ssh: Could not resolve hostname down" }); // (as remote.py says it)
   const accounts = new Accounts(fake, backend, viewOf().dash, new FakeTerminals(), switcher().sw);
   assert.deepEqual(await accounts.listOn(), { accounts: three(), linked: true, canDefault: true, canCheck: true, version: "2.1.347" });
   assert.deepEqual(await accounts.listOn("lab"), { accounts: [main], linked: true, canDefault: true, canCheck: true, version: "2.1.347" });
