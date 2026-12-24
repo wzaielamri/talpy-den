@@ -152,7 +152,8 @@ test("a line with quotes reaches the desktop's terminal as it is", async () => {
   const terminals = new DesktopTerminals(host, new Backend(codeDir, () => python, host.environment.variables), codeDir);
   const command = `cd '/home/me/my app' 2>/dev/null; claude --resume abc -p "it's \"done\"?"`;
   await terminals.run("lab|a", "Fix the parser", command, { kind: "ssh", host: "lab" });
-  assert.ok(await until(() => fs.existsSync(log), 10000), "konsole ran");
+  // (its whole line, not only its file: that is there a moment before)
+  assert.ok(await until(() => fs.existsSync(log) && fs.readFileSync(log, "utf8").endsWith("\n"), 10000), "konsole ran");
   const line = sshCommand("lab", command, host.environment.variables);
   assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)),
     [["--workdir", env.home, "-e", "/bin/sh", "-c", `trap : INT; ${line}; exec /bin/bash`]]);
