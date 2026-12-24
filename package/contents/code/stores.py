@@ -73,12 +73,13 @@ class Unread(Exception):
 class Store:
     """An agent's chats on this computer: root (its folder or file), chats, size (all of it). unread: why it can't be
     told. loose: files of chats that never began (Gemini CLI starts one with every start), no chats to count: they go
-    once they're old. old: OpenCode 1.x's, which can't delete a chat for another program. near, worktrees: closer's."""
+    once they're old. old: OpenCode 1.x's, which can't delete a chat for another program. times: a database's files'
+    (mtime_ns), as they were before it was read. near, worktrees: closer's."""
 
     def __init__(self, agent, root):
         self.agent, self.name, self.root = agent, NAMES[agent], root
         self.chats, self.loose, self.size, self.unread, self.old = [], [], 0, "", False
-        self.near, self.worktrees = {}, set()
+        self.times, self.near, self.worktrees = {}, {}, set()
 
 
 def chat_id_of(session):
@@ -117,6 +118,13 @@ def stat_of(path):
         return os.lstat(path)
     except OSError:
         return None
+
+
+def mtime_ns(path):
+    try:
+        return str(os.stat(str(path)).st_mtime_ns)  # (a string: more digits than a number of the core's holds)
+    except OSError:
+        return ""
 
 
 def mtime(path):
@@ -444,10 +452,16 @@ def copilot(store, home, env):
 
 def goose(store, home, env):
     path = os.path.join(store.root, "sessions.db")
-    store.size = size_of(path) + size_of(path + "-wal")
+    measured(store, path)
     rows = database(path, "select s.id, max(m.created_timestamp) from sessions s join messages m on m.session_id = s.id "
                           "where s.session_type in ('user', 'scheduled', 'acp') group by s.id")[1]
     store.chats = [in_database(r[0], r[1]) for r in rows]
+
+
+def measured(store, path):
+    """A database's size, and when it was last written: before it's read."""
+    both = (path, path + "-wal")
+    store.size, store.times = sum(size_of(p) for p in both), {p: mtime_ns(p) for p in both}
 
 
 def in_database(chat, value, stays=""):
@@ -480,7 +494,7 @@ def vibe(store, home, env):
 
 
 def opencode(store, home, env):
-    store.size = size_of(store.root) + size_of(store.root + "-wal")
+    measured(store, store.root)
     if not os.path.isfile(store.root):
         return
     columns = "select id, max(time_updated, coalesce(time_viewed, 0), coalesce(time_busy, 0), coalesce(time_idle, 0)), " \

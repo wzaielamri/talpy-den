@@ -153,6 +153,48 @@ test("a run that's stopped says what its agent deleted till then, and that's for
   assert.deepEqual([late.asked().length, late.forgotten.length], [2, 2]);
 });
 
+test("a look counts from when it was asked for, for longer on a host; one a clock set back makes is no look", async () => {
+  const real = Date.now;
+  // (its answer comes so late, the agent is asked so long after that)
+  for (const [machine, late, then, goes] of [["", 1500, 0, true], ["", 2300, 0, false], ["", 1200, 1200, false], ["lab", 2300, 1200, true], ["lab", 10300, 0, false],
+    ["lab", 500, 2300, false], ["", -5000, 0, false], ["lab", 500, -300, false]] as const) {
+    const w = world([{ agent: "qwen-code", ids: ["a"] }]), cleanup = w.deleter["p"].cleanup, deleted: string[] = [];
+    let later = 0;
+    w.host.deleteSession = async (_m, _a, _l, id, _cwd, may) => ((later += then), may!() ? (deleted.push(id), { ok: true }) : { ok: false, why: "open" });
+    w.deleter["p"].cleanup = async (args: string[], ms: number) => {
+      const r = await cleanup(args, ms);
+      if (args[0] === "--free" && args.includes("--days")) later += late; // (the machine has looked, and its answer is on its way)
+      return r;
+    };
+    Date.now = () => real() + later;
+    try {
+      const run = (await w.deleter.old(machine, 90, 7)).agents[0];
+      assert.deepEqual([deleted, run.problem], goes ? [["a"], undefined] : [[], "Qwen Code was in use, or didn't answer in time"], `${machine} ${late} ${then}`);
+    } finally {
+      Date.now = real;
+    }
+  }
+});
+
+test("a chat's own files are as they were when it was looked at, or it's looked at again", async () => {
+  const w = world([{ agent: "qwen-code", ids: ["a", "b"] }]), cleanup = w.deleter["p"].cleanup;
+  const file = (id: string) => join(w.deleter["p"].state, `${id}.jsonl`);
+  for (const id of ["a", "b"]) writeFileSync(file(id), "{}");
+  w.deleter["p"].cleanup = async (args: string[], ms: number) => {
+    const r = await cleanup(args, ms);
+    if (args[0] !== "--free") return r;
+    const files = Object.fromEntries(["a", "b"].map((id) => [chatIdOf(id), { [file(id)]: String(statSync(file(id), { bigint: true }).mtimeNs) }]));
+    if (!w.why[chatIdOf("b")]) { // (used once it was looked at)
+      await new Promise((done) => setTimeout(done, 10));
+      writeFileSync(file("b"), "{}\n{}");
+      w.why[chatIdOf("b")] = "used";
+    }
+    return { ...r, files };
+  };
+  const run = await w.deleter.old("", 90, 7);
+  assert.deepEqual([w.asked().map((a) => a.id), run.agents[0]], [["a"], { agent: "qwen-code", name: "Qwen Code", chats: 1, bytes: 10, stay: { used: 1 } }]);
+});
+
 // What says a chat may go is cleanup.py's Guard: it deletes the files' itself, and is asked right before an agent is
 // (askedOf). Another way to delete a chat goes through these, not into this list
 test("an agent is asked to delete a chat in one place", () => {

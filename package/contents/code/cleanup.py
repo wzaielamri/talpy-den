@@ -91,7 +91,8 @@ folder aren't touched.
                                                 which of IDS may go now, which stay and why, and which are gone
                                                 (--open: more that stay; --own: the agent's processes Talpy Den started;
                                                 --look: for a question, so the stars and colors of those gone stay;
-                                                "stamp": the times of what it went by, which holds only while they do)
+                                                "stamp", and with --days "files" of each that may go: the times of what
+                                                it went by, which holds only while they do)
     cleanup.py --others-ran RESULT [--host HOST]
                                                 note what a run of the other agents' did
     cleanup.py --ask | --asked                  whether to ask, once, if every chat is to be kept; it was asked
@@ -657,15 +658,8 @@ def longest(cache_root, notes, days, every, own):
 def kept_stamp(cache_root):
     """{name: its time} of what Guard.look reads in the state folder: another one with every write to any of it."""
     state = td.state_dir(cache_root)
-    return {name: mtime_ns(state / name) for name in td.KEPT_FILES + (
+    return {name: stores.mtime_ns(state / name) for name in td.KEPT_FILES + (
         td.OPENED, td.OPEN_CHATS, td.KEPT_NOTES_DIR, td.CLEANUP_SETTING_FILE, td.MOVED_ACCOUNTS_FILE)}
-
-
-def mtime_ns(path):
-    try:
-        return str(os.stat(str(path)).st_mtime_ns)  # (a string: more digits than a number of the core's holds)
-    except OSError:
-        return ""
 
 
 def opened_since(opened, cutoff):
@@ -1811,15 +1805,23 @@ def chosen(guard, agent, chats):
     return s, [stores.closer(s, c) for c in s.chats if talpys_id(s, c) in chats] if s else []
 
 
+def times_of(store, chat):
+    """{path: its time} of what's written as a chat is used: its files and what's in its folders, or its database's."""
+    paths = [str(p) for p in chat.files + chat.rest]
+    return store.times or {p: stores.mtime_ns(p) for path in paths for p in [path] + [e.path for e in entries(path)]}
+
+
 def free(guard, agent, chats):
-    """Of chats (ids as Talpy Den has them): "free", the ones that may go now; "gone", the ones that aren't there; "why",
-    what the others stay for."""
+    """Of chats (ids as Talpy Den has them): "free", the ones that may go now, with "files", their times from before they
+    were looked at, where it's about how old they are; "gone", the ones that aren't there; "why", what the others stay for."""
     s, found = chosen(guard, agent, chats)
     there = {talpys_id(s, c): c for c in found}
+    files = {i: times_of(s, c) for i, c in there.items()} if guard.asked is not None else {}
     why = {i: guard.why("other", [i], c.files, chat=c, store=s) for i, c in there.items()}
     if guard.stopped:
         raise OSError(guard.stopped)
     return {"ok": True, "message": "", "free": [i for i in there if not why[i]], "gone": sorted(chats - set(there)),
+            "files": {i: times for i, times in files.items() if not why[i]},
             "why": {i: w for i, w in why.items() if w}, "bytes": {i: there[i].size for i in there}}
 
 
@@ -1901,8 +1903,10 @@ def others_action(home, cache_root, action, agent, days, chats, keep, names, hos
                   opened=None, daily=False, by=None):
     """--others, --free and --delete-chats, here or on host, with what this computer keeps of that machine's chats. at:
     the choice they go by (still_chosen), which a host's own run (remote_run) knows nothing of. forget: what's gone is
-    forgotten here too. opened, daily: Guard's. by: what a host's daily run takes for now, ms (this one's: others_due's). "stamp": kept_stamp here as it was before the look: once it's another one,
-    what it says of a chat isn't known to hold (the core asks an agent to delete one only while it does)."""
+    forgotten here too. opened, daily: Guard's. by: what a host's daily run takes for now, ms (this one's: others_due's).
+    "stamp": kept_stamp here as it was before the look: once it's another one, or one of a chat's "files" (free's; a host's
+    can't be asked from here), what it says of a chat isn't known to hold (the core asks an agent to delete one only while
+    it does)."""
     stamp = kept_stamp(cache_root)
     by = (td.number(by if remote_run else (load_others(cache_root).get(host) or {}).get("by")) or 0) / 1000 if daily else 0
     goes_on = (lambda: still_chosen(cache_root, days, at, True)) if days and at is not None and not remote_run else None
@@ -1917,6 +1921,8 @@ def others_action(home, cache_root, action, agent, days, chats, keep, names, hos
             else delete_chats(guard, agent, chats, wait=not remote_run)
     if action == "--free":
         r["stamp"] = stamp
+        if host or remote_run:
+            r.pop("files", None)
     if forget and agent and isinstance(r.get("gone"), list):
         forget_others(cache_root, agent, [i for i in r["gone"] if isinstance(i, str)], host)
         if r["gone"] and not host and agent in stores.DATABASES:

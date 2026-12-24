@@ -563,6 +563,28 @@ class DeleteTests(Agents):
         self.assertFalse(self.command("--delete-chats", "qwen-code", "--days", "30")["ok"])  # (asked itself, never by its files)
         self.assertTrue(self.qwen(1).exists())
 
+    def test_a_look_says_when_a_chats_files_were_written(self):
+        log, state = self.qwen(1), self.kimi(1)
+        wire = self.put(".kimi-code/sessions/wd_shop/session_%s/wire.jsonl" % uid(1), "x")
+        path = self.opencode([(uid(1), None, "/w", self.ago(OLD), None, None, None)])
+        self.qwen(2, days=NEW)
+        chat = "session_" + uid(1)
+        for agent, ident, paths in (("qwen-code", uid(1), [log]), ("kimi-code", chat, [state, state.parent, wire]),
+                                    ("opencode", uid(1), [path, str(path) + "-wal"])):
+            ask = ("--free", agent, "--chats", ident + "," + uid(2))
+            r = self.command(*ask, "--days", "30")
+            self.assertEqual(r["files"], {ident: {str(p): stores.mtime_ns(p) for p in paths}}, agent)
+            self.assertEqual(self.command(*ask)["files"], {})  # (one you pick goes, used since or not)
+        # (a database's are from before it's read: one written meanwhile isn't what was looked at)
+        read, was = stores.database, stores.mtime_ns(path)
+
+        def written(*args):
+            rows = read(*args)
+            os.utime(str(path))
+            return rows
+        with mock.patch.object(stores, "database", written):
+            self.assertEqual(self.command("--free", "opencode", "--days", "30", "--chats", uid(1))["files"][uid(1)][str(path)], was)
+
     def test_what_is_put_back_isnt_old(self):
         self.pi(1), self.pi(2)
         path = self.opencode([(uid(n), None, "/w", self.ago(40), None, None, None) for n in (1, 2)])
@@ -740,7 +762,7 @@ class OnAHostTests(FakeSSH):
         self.assertEqual(answer("--delete-chats", "gemini", "--days", "30", "--daily", "--host", "lab")["gone"], [])
         self.assertEqual([a["chats"] for a in answer("--others", "30", "--host", "lab")["agents"]], [1])
         r = answer("--free", "gemini", "--days", "30", "--chats", uid(2), "--host", "lab")
-        self.assertEqual((r["free"], r["stamp"]), ([uid(2)], cleanup.kept_stamp(td.cache_dir(Path.home()))))
+        self.assertEqual((r["free"], r["stamp"], "files" in r), ([uid(2)], cleanup.kept_stamp(td.cache_dir(Path.home())), False))
         r = answer("--delete-chats", "gemini", "--days", "30", "--host", "lab", "--choice", "1")
         self.assertEqual((r["ok"], r["message"].startswith("The Old chats setting was changed")), (False, True), r)
         with mock.patch.object(cleanup.time, "time", return_value=now - 60 * DAY):

@@ -2,8 +2,10 @@
 // once a day where Old chats has a limit: core/src/oldChats.ts), or one you picked (Delete This Chat… in its menu).
 // - What's there, and what may go, cleanup.py says on that machine (--others, --free): never one you starred, one that's
 //   open (in any window: openedChats.ts), at work, used or opened since, nor one whose store or whose list of what's kept
-//   can't be read. It looks again right before each: at most LOOK_MS before the agent is asked, and what it went by is as
-//   it was (its stamp). A run goes by the choice it began with (--choice): it ends once a later one keeps chats longer.
+//   can't be read. It looks again right before each: at most LOOK_MS before the agent is asked (a host's look: its answer,
+//   and HOST_LOOK_MS since it was asked for), and what it went by is as it was: its stamp, and in a run here the chat's own
+//   files, or its agent's database (which each delete changes: a look for each chat then). A run goes by the choice it
+//   began with (--choice): it ends once a later one keeps chats longer.
 //   askedOf is the only place an agent is asked to delete one, and each ask is on such a word of cleanup.py's (Guard).
 // - Gemini CLI's, pi's and Codex's go there too (--delete-chats). The others' only their agent deletes (ACP's
 //   session/delete, on a process of Talpy Den's as its chats have one): one you added, started as you allowed it.
@@ -22,6 +24,7 @@ import type { Launch } from "./registry";
 import type { KnownChat } from "./rows";
 
 const LOOK_MS = 2000; // (an agent answers a delete in some ms)
+const HOST_LOOK_MS = 10000; // (ssh connects first, and a use there isn't seen from here: one that takes longer is made again)
 const LOOKS_MAX = 5; // (one the agent takes longer to be ready for, each time: given up)
 const BATCH = 25; // chats a look is for
 const LEFT_MAX = 2000; // (the chats that stay, told a next call: more don't fit one command line)
@@ -48,7 +51,8 @@ const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is s
 const objectOf = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-const lookOf = (r: Record<string, any>): Look => ({ at: Date.now(), stamp: objectOf(r.stamp) });
+const lookOf = (r: Record<string, any>, asked: number): Look => ({ asked, at: Date.now(), stamp: objectOf(r.stamp), files: objectOf(r.files) });
+const within = (since: number, ms: number): boolean => Date.now() >= since && Date.now() - since <= ms; // (a clock set back: no)
 const timeOf = (file: string): string => {
   try {
     return String(fs.statSync(file, { bigint: true }).mtimeNs);
@@ -62,8 +66,9 @@ const cantStart = (name: string, machine: string) => `Talpy Den can't start ${na
 // A run stopped as a whole: what's kept there can't be told any more, or a later choice keeps chats longer
 class Stopped extends Error {}
 
-// A look at some chats (--free): when, and the times of what it went by ("stamp", cleanup.py's kept_stamp)
-interface Look { at: number; stamp: Record<string, unknown> }
+// A look at some chats (--free): when it was asked for and answered, and the times of what it went by (cleanup.py's
+// kept_stamp, and times_of for each chat)
+interface Look { asked: number; at: number; stamp: Record<string, unknown>; files: Record<string, unknown> }
 
 // (one run, or one chat's delete, on a machine at a time, whichever window asked)
 const running = new Map<string, Promise<unknown>>();
@@ -164,12 +169,13 @@ export class ChatDeleter {
       const batch = run.problem ? [] : queue.splice(0, BATCH).map((c) => ({ ...c, id: chatIdOf(c.sessionId) }));
       if (!batch.length && !sent.size) return;
       const free = (ids: string[], more: string[] = []) => this.ask(["--free", run.agent, ...more, "--chats", ids.join(",")], machine, { agent, ...(more.length ? {} : { one: true }) });
+      const asked = Date.now();
       const look = await free([...sent.keys(), ...batch.map((c) => c.id)], by).catch(async (e: unknown) => {
         // (stopped: which of those asked for went is still said)
         if (sent.size) await free([...sent.keys()]).then(went, () => undefined);
         throw e;
       });
-      const when = lookOf(look), gone = went(look), may = new Set(texts(look.free)), why = objectOf(look.why), bytes = objectOf(look.bytes);
+      const when = lookOf(look, asked), gone = went(look), may = new Set(texts(look.free)), why = objectOf(look.why), bytes = objectOf(look.bytes);
       while (batch.length) {
         const c = batch[0];
         if (!may.has(c.id)) {
@@ -181,7 +187,7 @@ export class ChatDeleter {
         try {
           const r = await this.askedOf(machine, agent, run.name, c.sessionId, c.cwd, when, () => (began = !this.p.open(machine).includes(c.id)));
           if (r === "stale") {
-            if (++stale > LOOKS_MAX) throw new Error(`${run.name} didn't answer in time`);
+            if (++stale > LOOKS_MAX) throw new Error(`${run.name} was in use, or didn't answer in time`);
             break; // (looked at again first)
           }
           stale = 0;
@@ -204,14 +210,15 @@ export class ChatDeleter {
     const host = this.p.agents(), launch = await this.p.launch(machine, agent, sessionId);
     if (!host || !launch) throw new Error(cantStart(name, machine));
     let stale = false;
-    const r = await host.deleteSession(machineOf(machine), agent, launch, sessionId, cwd, () => !(stale = !this.holds(look)) && may());
+    const r = await host.deleteSession(machineOf(machine), agent, launch, sessionId, cwd, () => !(stale = !this.holds(look, chatIdOf(sessionId), machine)) && may());
     if (!r.ok && r.why === "unoffered") throw new Error(unofferedText(name));
     return stale ? "stale" : !r.ok && r.why === "open" ? "open" : "asked";
   }
 
-  private holds(look: Look): boolean {
-    const kept = Object.entries(look.stamp);
-    return Date.now() - look.at <= LOOK_MS && kept.length > 0 && kept.every(([name, time]) => time === timeOf(path.join(this.p.state, name)));
+  private holds(look: Look, id: string, machine: string): boolean {
+    const times = Object.entries({ ...look.stamp, ...objectOf(look.files[id]) }); // (whole paths, those)
+    return within(look.at, LOOK_MS) && within(look.asked, machine ? HOST_LOOK_MS : LOOK_MS) && Object.keys(look.stamp).length > 0 &&
+      times.every(([name, time]) => time === timeOf(path.resolve(this.p.state, name)));
   }
 
   // ---------------------------------------------------------------- one chat
@@ -265,8 +272,8 @@ export class ChatDeleter {
   }
 
   private async look(chat: OneChat, store: string, more: string[] = []): Promise<Look & { gone: boolean; why: string }> {
-    const r = await this.ask(["--free", store, "--chats", chat.chatId, ...more], chat.machine, { agent: chat.agent, one: true });
-    return { ...lookOf(r), gone: texts(r.gone).includes(chat.chatId), why: String(objectOf(r.why)[chat.chatId] ?? "") };
+    const asked = Date.now(), r = await this.ask(["--free", store, "--chats", chat.chatId, ...more], chat.machine, { agent: chat.agent, one: true });
+    return { ...lookOf(r, asked), gone: texts(r.gone).includes(chat.chatId), why: String(objectOf(r.why)[chat.chatId] ?? "") };
   }
 
   // (the agent whose store has its chats: a model server's agent's are OpenCode's)
