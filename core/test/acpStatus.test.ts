@@ -320,6 +320,29 @@ test("a model server at a new address: one group, its earlier chats in it with t
   assert.ok(!("earlierAgents" in acpGroups([], [record("r2", now, NOW)], new Map(), "", NOW, { of })[0]), "none: not said");
 });
 
+// OpenCode has one store: it lists the chats with your model servers beside its own, which it can't go on with (it
+// doesn't have the server's models), and to a server's agent its own chats
+test("OpenCode's chats and your model servers': each listed by the agent it was started with, one open with neither again", () => {
+  const [one, two] = ["a", "b"].map((c) => `acp:server-${c.repeat(64)}` as AcpAgentId);
+  const OPENCODE = "acp:opencode" as AcpAgentId;
+  const record = (sessionId: string, agent: AcpAgentId, startedAt = NOW - 9000): ChatRecord =>
+    ({ machine: "", agent, sessionId, chatId: chatIdOf(sessionId), cwd: "/work/api", title: sessionId, startedAt, lastAt: NOW - 5000 });
+  const all = ["terminal", "plain", "first", "second", "open"].map((sessionId, i) => ({ sessionId, cwd: "/work/api", title: sessionId, updatedAt: NOW - 1000 * i }));
+  const recents = new Map([OPENCODE, one, two].map((a) => [a, listedChats("", a, all)]));
+  // (opened with OpenCode once, a server's chat has a record of it too: not one it started)
+  const records = [record("plain", OPENCODE), record("first", one), record("first", OPENCODE, 0), record("second", two), record("open", one)];
+  const lists = (chats: AcpChatView[]) => Object.fromEntries(acpGroups(chats, records, recents, "", NOW).map((g) => [g.agent, g.recent.map((r) => r.name)]));
+  assert.deepEqual(lists([chatOf({ agent: one, sessionId: "open", state: "idle" })]), { [OPENCODE]: ["terminal", "plain"], [one]: ["first"], [two]: ["second"] });
+  assert.deepEqual(lists([chatOf({ agent: OPENCODE, sessionId: "open", state: "idle" })])[one], ["first"], "open with OpenCode: not its server's recent one too");
+});
+
+test("a row's model the agent doesn't list: a model server's without Talpy Den's name for the server", () => {
+  const value = `talpy-${"a".repeat(64)}/vendor/qwen3-coder`;
+  const chat = chatOf({ agent: "acp:opencode" as AcpAgentId, state: "idle",
+    build: (s) => (s.config = [{ id: "model", name: "Model", category: "model", type: "select", value, options: [{ value: "opencode/x", name: "X" }] }]) });
+  assert.equal(acpGroups([chat], [], new Map(), "", NOW)[0].sessions[0].model, "vendor/qwen3-coder");
+});
+
 // The fake agent's own list of its chats (session/list): one started in its own terminal, one Talpy Den started (its
 // record too): its group's recent chats hold both, each once, newest first, each by its own session (the one
 // elsewhere's id isn't route-safe: its line's id is Talpy Den's, its key the agent's)

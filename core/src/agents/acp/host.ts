@@ -56,6 +56,7 @@ import { Emitter, type Disposable, type Event } from "../../events";
 import { hostLabel, hostWhere, shortLine, UNSEEN_CHARS, wordList } from "../../shared/model";
 import type { FileLink, Picture } from "../../chatDriver";
 import { OPTION_KINDS, type OptionKind, type StartsWith } from "../../shared/agentOptions";
+import { optionValueText } from "../../shared/pane";
 import type { Answers, ChatRef } from "../../shared/types";
 import type { ClientKind } from "../../protocol/hello";
 import { agentInfo, nameServerAgents } from "../info";
@@ -71,7 +72,7 @@ import { askLines } from "./items";
 import { LEFT_DIR, LeftThere } from "./left";
 import { machineKey, machineOf, type Machine, type MachineDeps } from "./machine";
 import { consentIdOf, forClient, removeRunConfig, serverAgentId, serverIdOf, serverRun, ServerRunError, type ServerRun, type ServerRunDeps } from "./opencode";
-import { CATEGORY, KeptOptions, modelValue, optionOfKind } from "./options";
+import { CATEGORY, KeptOptions, modelsLate, modelValue, optionOfKind, ownModels } from "./options";
 import { openCodeFor } from "./ownOpenCode";
 import { AcpProcess, AcpStartError, FIRST_RUN_TIMEOUT_MS, takenBack, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, cutTitle, RECORDS_FILE } from "./records";
@@ -498,10 +499,11 @@ export class AcpHost implements Disposable {
       const chat = (made = this.newChat(o.machine, o.agent, sessionId, o.cwd, o.launch, env, now));
       chat.proc = proc;
       chat.offers = proc.offers ?? null;
-      setUp(chat.state, r, undefined, MODELS_BESIDE.has(chat.agent));
+      setUp(chat, r);
       this.options().note(machineKey(o.machine), o.agent, shownOptions(chat.state), true);
       chat.state.state = "idle";
       for (const u of earlyOf(proc, sessionId)) applyUpdate(chat.state, u, now);
+      chat.state.config = ownModels(chat.agent, chat.state.config);
       this.chatList.set(chat.key, chat);
       this.record(chat, true);
       this.changed(chat);
@@ -812,7 +814,7 @@ export class AcpHost implements Disposable {
       const params: acp.SetSessionConfigOptionRequest =
         typeof value === "boolean" ? { sessionId, configId: id, type: "boolean", value } : { sessionId, configId: id, value };
       const r = await p.agent.request(acp.methods.agent.session.setConfigOption, params);
-      setUp(chat.state, r);
+      setUp(chat, r);
       // (an answer that leaves its options out, and no update of them: this one is as set)
       if (chat.state.config === was) chat.state.config = was.map((o) => (o.id === id ? ({ ...o, value } as typeof o) : o));
       chat.yours.set(id, value);
@@ -1331,7 +1333,7 @@ export class AcpHost implements Disposable {
     const model = proc.model;
     const option = chat.state.config?.find((c) => c.id === "model" || c.category === "model");
     if (!model || !option || option.type !== "select" || option.value === model || config?.[option.id] !== undefined) return;
-    if (option.options?.some((c) => c.value === model)) await this.setConfig(chat.key, option.id, model);
+    if (modelsLate(chat.agent, option) || option.options?.some((c) => c.value === model)) await this.setConfig(chat.key, option.id, model);
     chat.yours.delete(option.id); // (not yours)
   }
 
@@ -1345,7 +1347,7 @@ export class AcpHost implements Disposable {
       if (!value) continue;
       const o = optionOfKind(shownOptions(chat.state), kind);
       if (o?.value === value) continue;
-      if (!o?.options?.some((c) => c.value === value)) {
+      if (!o || !(o.options?.some((c) => c.value === value) || (kind === "model" && modelsLate(chat.agent, o)))) {
         missed.push(kind);
         continue;
       }
@@ -1374,12 +1376,12 @@ export class AcpHost implements Disposable {
       const mode = was.id === MODE_OPTION && !chat.state.config.some((o) => o.id === MODE_OPTION);
       const o = now();
       if (o?.value === was.value && (mode ? objectOf(said?.modes) : o === chat.state.models ? objectOf(said?.models) : Array.isArray(said?.configOptions))) continue;
-      const offered = o?.type === "boolean" ? typeof was.value === "boolean" : o?.options?.some((c) => c.value === was.value);
+      const offered = o?.type === "boolean" ? typeof was.value === "boolean" : o?.options?.some((c) => c.value === was.value) || (was.category === CATEGORY.model && modelsLate(chat.agent, o));
       const set = !offered ? null : mode ? await this.setMode(chat.key, was.value as string) : await this.setConfig(chat.key, was.id, was.value);
       if (set?.ok && now()?.value === was.value) continue;
       if (!this.running(chat)) break; // (its process ended: what you set stays for the next open)
       chat.yours.delete(was.id);
-      without.push(`${was.name}: ${typeof was.value === "boolean" ? (was.value ? "On" : "Off") : was.options?.find((c) => c.value === was.value)?.name ?? was.value}`);
+      without.push(`${was.name}: ${typeof was.value === "boolean" ? (was.value ? "On" : "Off") : was.options?.find((c) => c.value === was.value)?.name ?? optionValueText(was.value)}`);
       held ||= was.category !== CATEGORY.effort;
     }
     return { without, held };
@@ -1970,7 +1972,7 @@ export class AcpHost implements Disposable {
         try {
           answer = await this.within(p.agent.request(acp.methods.agent.session.load, params), chat.launch);
           if (answer === LATE) throw new Late();
-          setUp(chat.state, answer, kept, MODELS_BESIDE.has(chat.agent));
+          setUp(chat, answer, kept);
           this.options().note(machineKey(chat.machine), chat.agent, shownOptions(chat.state), false);
           replayed = true;
         } catch (error) {
@@ -1986,7 +1988,7 @@ export class AcpHost implements Disposable {
         }
         answer = await this.within(p.agent.request(acp.methods.agent.session.resume, params), chat.launch);
         if (answer === LATE) throw new Late();
-        setUp(chat.state, answer, undefined, MODELS_BESIDE.has(chat.agent));
+        setUp(chat, answer);
         if (!chat.state.entries.length) addNote(chat.state, `Earlier messages are in ${name}'s own history.`, false, this.now());
       }
       if (chat.yours.size && !chat.closed) {
@@ -2106,6 +2108,7 @@ export class AcpHost implements Disposable {
     const own = chat.state.title;
     const update = MODE_IN_WORDS.has(chat.agent) ? modeSaid(chat.state, n.update) : n.update;
     applyUpdate(chat.state, update, now);
+    if (update.sessionUpdate === "config_option_update") chat.state.config = ownModels(chat.agent, chat.state.config);
     // (the name you gave the chat, said back: its own title stays, for when you take yours away)
     if (chat.state.yourName && chat.state.title === chat.state.yourName) chat.state.title = own;
     // (its agent works on after its turn: only the time is kept, the idle end looks at it as it comes)
@@ -2491,8 +2494,8 @@ function stopOf(r: unknown): acp.StopReason {
 // A session/new, load, resume or set_config_option answer's modes and config options into the chat (the SDK doesn't
 // check them: read defensively, a mode whose id is longer than an id left out); was: the chat as it was before its load,
 // for what the answer leaves out (ACP lets it) and no update of the agent's said
-// (models: whether its agent's list of models beside them is read, MODELS_BESIDE)
-function setUp(s: AcpChatState, r: unknown, was?: AcpChatState, models = false): void {
+// (of an agent of MODELS_BESIDE, its list of models beside them too)
+function setUp({ state: s, agent }: Pick<Chat, "state" | "agent">, r: unknown, was?: AcpChatState): void {
   const answer = objectOf(r);
   const modes = objectOf(answer?.modes);
   if (modes) {
@@ -2507,9 +2510,9 @@ function setUp(s: AcpChatState, r: unknown, was?: AcpChatState, models = false):
     s.modes = was.modes;
     s.mode ??= was.mode;
   }
-  if (Array.isArray(answer?.configOptions)) s.config = configOptionsOf(answer.configOptions);
+  if (Array.isArray(answer?.configOptions)) s.config = ownModels(agent, configOptionsOf(answer.configOptions));
   else if (was && !s.config.length) s.config = was.config;
-  if (models) s.models = sessionModels(answer?.models) ?? was?.models ?? s.models;
+  if (MODELS_BESIDE.has(agent)) s.models = sessionModels(answer?.models) ?? was?.models ?? s.models;
 }
 
 // The step an ask is about, from the ask alone: one the chat doesn't keep (an id longer than one, its entry dropped)

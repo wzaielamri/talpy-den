@@ -267,6 +267,7 @@ test("the models used last: three of them under the starred ones, a starred one 
   assert.deepEqual(settingRows(model, "m3", undefined).filter((r) => r.checked).map((r) => r.label), ["Model 3"]);
   assert.deepEqual(settingRows({ ...model, category: "mode", options: model.options.slice(0, 2) }, "other", { starred: ["m1"], recent: [] }).map((r) => [r.label, r.section, r.starred, r.checked]),
     [["other", undefined, undefined, true], ["Model 0", undefined, undefined, false], ["Model 1", undefined, undefined, false]], "what it's set to is among them");
+  assert.deepEqual(settingRows(model, "gone", undefined).filter((r) => r.detail).map((r) => [r.label, r.detail]), [["gone", "Not offered anymore"]]);
 });
 
 // (an agent's own default: "Default" as its mode is called there says nothing under "Default mode")

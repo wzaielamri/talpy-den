@@ -15,7 +15,7 @@ import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, type AcpAgentId } from "../../agents";
 import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showControls, showLines, showUnseen } from "../../shared/model";
 import { cantDeleteText, STORES, storeOf, unofferedText } from "../../shared/oldChats";
-import { linkLine, plainOf, planLines } from "../../shared/pane";
+import { linkLine, optionValueText, plainOf, planLines } from "../../shared/pane";
 import type { ChangeSummary, ChatCost, Group, Peek, PermissionAsk, PlanAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
 import { agentInfo, serverAgentNameIn } from "../info";
 import { cut, modelOption } from "./chat";
@@ -292,7 +292,7 @@ function sinceOf(c: AcpChatView, state: Session["state"], now: number): number {
 function modelOf(st: State): string | null {
   const o = modelOption(st);
   if (!o) return null;
-  const name = o.options?.find((x) => x.value === o.value)?.name ?? (typeof o.value === "string" ? o.value : "");
+  const name = o.options?.find((x) => x.value === o.value)?.name ?? (typeof o.value === "string" ? optionValueText(o.value) : "");
   return rowText(name, MODEL_CHARS) || null;
 }
 
@@ -478,6 +478,12 @@ export function acpGroups(
   const kept = records.filter((r) => r.machine === machine && isAcp(r.agent));
   const agents = new Set<AcpAgentId>([...open.map((c) => of(c.agent)), ...kept.map((r) => of(r.agent)), ...o.enabled ?? []]);
   for (const [agent, list] of recents) if (list.length) agents.add(of(agent));
+  // (OpenCode's one store has the chats with your model servers too, and each lists them all: a chat is the agent's that
+  // started it, as another doesn't have its model; a server's agent lists only those Talpy Den had with it)
+  const shares = (agent: AcpAgentId) => storeOf(registryIdOf(agent)) === "opencode";
+  const isServer = (agent: AcpAgentId) => registryIdOf(agent).startsWith("server-");
+  const sharing = [...agents].some(isServer);
+  const starter = new Map<string, AcpAgentId>(sharing ? kept.filter((r) => r.startedAt && shares(r.agent)).map((r) => [r.chatId, of(r.agent)]) : []);
   const max = Math.max(0, o.recentMax ?? RECENT_MAX);
   return [...agents].sort(agentOrder).map((agent): Group => {
     const info = agentInfo(agent);
@@ -486,12 +492,16 @@ export function acpGroups(
     const earlier = [...ofs].filter(([was, now]) => now === agent && was !== agent).map(([was]) => was);
     const rows = mine.map((c) => sessionOf(c, now)).sort(rowOrder);
     const live = new Set(rows.map((s) => s.chatId));
+    if (sharing && shares(agent)) for (const c of open) if (shares(c.agent)) live.add(c.chatId);
+    const hadHere = isServer(agent) ? new Set(known.map((r) => r.chatId)) : null;
+    const elsewhere = (chatId: string) => sharing && shares(agent) && ((starter.get(chatId) ?? agent) !== agent || hadHere?.has(chatId) === false);
     const recent = new Map<string, RecentChat>();
     // (copies: what the agent listed is kept for a while, its lines' marks are this group's)
     for (const a of [agent, ...earlier])
-      for (const r of recents.get(a) ?? []) if (!live.has(r.sessionId) && !recent.has(r.sessionId)) recent.set(r.sessionId, { ...r });
+      for (const r of recents.get(a) ?? []) if (!live.has(r.sessionId) && !recent.has(r.sessionId) && !elsewhere(r.sessionId)) recent.set(r.sessionId, { ...r });
     const theirs = new Set(recent.keys());
     for (const r of known) {
+      if (elsewhere(r.chatId)) continue;
       const line = recent.get(r.chatId);
       if (!line && !live.has(r.chatId)) recent.set(r.chatId, recentOf(machine, r.agent, info.name, r.sessionId, r.cwd, r.title, r.lastAt));
       // (listed by the server's agent now, started under the one before: that one's)

@@ -24,6 +24,7 @@ import {
 import { COPY_ID, copyPath, findAgents, forgetFound, forgetOwn, keepOwn, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, type Found } from "../src/agents/acp/find";
 import { earlierIds, noteMoved, serverOf } from "../src/agents/acp/movedServers";
 import { AgentSearch } from "../src/agents/acp/offers";
+import { KeptOptions } from "../src/agents/acp/options";
 import { commandLine, launch, registryAgent, type Launch } from "../src/agents/acp/registry";
 import { addressIsLocal, HttpStatus, listModels, serverId, type FetchJson, type ModelServer } from "../src/agents/acp/servers";
 import type { FakeScenario } from "./support/fakeAcpAgent";
@@ -328,6 +329,32 @@ test("a server's chat here: its config written in the state folder (0600, its fo
   assert.deepEqual(readdirSync(join(state, "agents")), [configName("b".repeat(64), TAG)]);
   again.dispose();
   await until(() => !holding(KEY).environ.length);
+});
+
+// OpenCode 2.6 answers session/new before it has read its config: with its own models, the server's only some seconds
+// later, or as one of them is set
+test("a server's chat whose agent lists other models first: none of those shown or kept, the model picked is set and your message goes to it", async () => {
+  const state = join(root, "state-late");
+  const h = new AcpHost({ env: { ...process.env, HOME: root }, backendJson: async () => null, stateDir: state, log: () => undefined, servers: serversDeps() });
+  hosts.push(h);
+  const agent = serverAgentId(SERVER.id), of = (m: string) => `talpy-${SERVER.id}/${m}`;
+  const list = (value: string, ...values: string[]) => [{ id: "model", name: "Model", category: "model", type: "select", currentValue: value, options: values.map((v) => ({ value: v, name: v })) }];
+  const theirs = ["opencode/big-pickle", "opencode/flint-free"];
+  const late = () => ({ configOptions: list(theirs[0], ...theirs), configThen: list(of("qwen3-coder"), of("qwen3-coder"), of("llama-3.3")), turns: [[{ say: "Hi." }]] });
+  const model = (key: string) => h.chat(key)!.state.config.find((c) => c.id === "model");
+  const start = async (w: { file: string; record: string }, more: object) => {
+    const r = await h.start({ machine: HERE, agent, cwd: root, launch: serverLaunch(fakeLaunch(w)), text: "Go", ...more });
+    assert.ok(r.ok, r.ok ? "" : r.message);
+    assert.deepEqual([r.missed, r.held, r.unsent], [undefined, undefined, undefined]);
+    await until(() => recordOf(w.record).got.some((m) => m.method === "session/prompt"));
+    const asked = recordOf(w.record).got.filter((m) => /set_config_option|prompt/.test(m.method)).map((m) => m.params.value ?? "(your message)");
+    assert.deepEqual(model(r.key)?.options?.map((c) => c.value), [of("qwen3-coder"), of("llama-3.3")]);
+    return asked;
+  };
+  assert.deepEqual(await start(scenario(late()), { with: { model: "llama-3.3" } }), [of("llama-3.3"), "(your message)"]);
+  assert.deepEqual(await start(scenario(late()), {}), [of("qwen3-coder"), "(your message)"], "none picked: the server's first");
+  assert.deepEqual(new KeptOptions(state).of("", agent).models, [], "OpenCode's own aren't kept for New Chat as the server's");
+  h.dispose();
 });
 
 test("a server's key stored, cleared or removed: its agent's process retired, a new chat with it gets a process of its own", async () => {

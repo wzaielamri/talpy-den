@@ -2121,9 +2121,10 @@ export function stopAndSendTitle(name: string, more: boolean): string {
 export const OPTION_NAME_CHARS = 60;
 
 // A setting's value its choices don't name, shown as a choice's name is: its hidden characters as escapes, one line of
-// OPTION_NAME_CHARS at most (the value itself goes back to the agent as it came)
+// OPTION_NAME_CHARS at most (the value itself goes back to the agent as it came); a model server's model without the name
+// Talpy Den gives the server in OpenCode (acp/opencode.ts providerOf)
 export function optionValueText(value: string): string {
-  return shortLine(showControls(value), OPTION_NAME_CHARS);
+  return shortLine(showControls(value.replace(/^talpy-[0-9a-f]{64}\//, "")), OPTION_NAME_CHARS);
 }
 
 // Another agent's chat settings as its pickers: a list for each "select" with choices, model first, then mode, then

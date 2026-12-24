@@ -79,6 +79,7 @@ test("an agent's pickers: its selects in model, mode, thought_level order, then 
   // (a value its choices don't name: shown as a choice's name is, its hidden characters as escapes, 60 characters at most)
   assert.equal(optionValueText("fast\u202e"), "fast\\u202e");
   assert.equal(optionValueText("v".repeat(100)), `${"v".repeat(59)}…`);
+  assert.equal(optionValueText(`talpy-${"a".repeat(64)}/vendor/qwen3-coder`), "vendor/qwen3-coder", "a model server's: without Talpy Den's name for the server");
 });
 
 const agentAsk = (o: Partial<PermissionAsk> = {}): PermissionAsk => ({

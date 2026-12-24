@@ -3,7 +3,7 @@
 // (core/src/shared/newChat.ts). The core sent every choice and its words; this only keeps track of what's picked.
 
 import { isAcp, type AgentId } from "../../../core/src/agents";
-import { type Choice, choiceText, listOf, menuChoices, type ModelRow, modelRows, OPTION_KINDS, SEARCH_FROM, type OptionKind } from "../../../core/src/shared/agentOptions";
+import { type Choice, choiceText, listOf, menuChoices, type ModelRow, modelRows, NOT_OFFERED, OPTION_KINDS, SEARCH_FROM, type OptionKind } from "../../../core/src/shared/agentOptions";
 import { type ChatConfigOption, optionValueText, type PaneChat } from "../../../core/src/shared/pane";
 import { hostWhere } from "../../../core/src/shared/model";
 import {
@@ -338,7 +338,7 @@ export type OptionsEntry = Pick<NewChatEntry, "options" | "starts" | "starred" |
 export function settingRows(o: ChatConfigOption, value: string, models: PaneChat["models"], query = ""): OptionRow[] {
   const model = o.category === "model";
   const list: Choice[] = (o.options ?? []).map((c) => ({ value: c.value, label: c.name, ...(c.description ? { detail: c.description } : {}) }));
-  if (!list.some((c) => c.value === value)) list.unshift({ value, label: optionValueText(value) });
+  if (!list.some((c) => c.value === value)) list.unshift({ value, label: optionValueText(value), detail: NOT_OFFERED });
   return sections(model, modelRows(list, model ? models?.starred ?? [] : [], "", query, model ? models?.recent : []), value);
 }
 

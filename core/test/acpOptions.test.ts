@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { after, test } from "node:test";
 import type { AcpAgentId } from "../src/agents";
 import { configOptionsOf, MODELS_MAX } from "../src/agents/acp/chat";
-import { KeptOptions, modelValue, OPTIONS_FILE } from "../src/agents/acp/options";
+import { KeptOptions, modelValue, OPTIONS_FILE, ownModels } from "../src/agents/acp/options";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-acp-options-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -76,4 +76,16 @@ test("an agent removed, or a host taken off the list: its entries go; said again
   const none = new KeptOptions(path.join(root, "nothing"));
   none.forget([GOOSE]);
   assert.equal(fs.existsSync(path.join(root, "nothing")), false, "nothing kept: nothing written");
+});
+
+test("a server's agent's models: the server's alone; one it's set to stays while none of them is listed yet; other agents' as they are", () => {
+  const list = (value: string, ...values: string[]) => configOptionsOf([
+    { id: "model", name: "Model", category: "model", type: "select", currentValue: value, options: values.map((v) => ({ value: v, name: v })) }, EFFORT]);
+  const [one, two] = ["a", "b"].map((m) => modelValue(SERVER, m));
+  const shown = (agent: AcpAgentId, config: ReturnType<typeof list>) => ownModels(agent, config).map((o) => [o.id, o.value, o.options?.map((c) => c.value)]);
+  const effort = ["effort", "high", ["high"]];
+  assert.deepEqual(shown(SERVER, list(one, "opencode/x", one, two)), [["model", one, [one, two]], effort]);
+  assert.deepEqual(shown(SERVER, list(two, "opencode/x", "opencode/y")), [["model", two, []], effort], "not listed yet");
+  assert.deepEqual(shown(SERVER, list("opencode/x", "opencode/x")), [["model", "", []], effort]);
+  assert.deepEqual(shown("acp:opencode" as AcpAgentId, list("opencode/x", "opencode/x")), [["model", "opencode/x", ["opencode/x"]], effort]);
 });

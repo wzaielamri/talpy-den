@@ -43,6 +43,24 @@ export function plainModel(agent: AcpAgentId, value: string): string {
   return prefix && value.startsWith(prefix) ? value.slice(prefix.length) : value;
 }
 
+/** A chat's settings with, of a model server's agent's models, the server's alone. OpenCode 2.6 answers a chat's start
+ * and open before it has read its config: with its own models (opencode.ai's), which this chat can't have, the
+ * server's told seconds later, or as one of them is set. Till then the list is empty (modelsLate), what it's set to kept
+ * when that's the server's. Any other agent's: as they are */
+export function ownModels(agent: AcpAgentId, config: ChatConfigOption[]): ChatConfigOption[] {
+  const id = serverIdOf(agent);
+  const o = id ? optionOfKind(config, "model") : undefined;
+  if (!id || !o) return config;
+  const its = (v: unknown) => typeof v === "string" && v.startsWith(`${providerOf({ id })}/`);
+  const options = o.options?.filter((c) => its(c.value));
+  if (its(o.value) && options?.length === o.options?.length) return config;
+  return config.map((x) => (x === o ? { ...o, value: its(o.value) ? o.value : "", options } as ChatConfigOption : x));
+}
+/** Whether a model server's agent hasn't listed the server's models yet: it takes one of them all the same */
+export function modelsLate(agent: AcpAgentId, o: ChatConfigOption | undefined): boolean {
+  return !!o && o.type === "select" && !o.options?.length && !!serverIdOf(agent);
+}
+
 /** Goose's list on this computer with its local Ollama's models, as New Chat offers them (newChat.ts optionsOf); models
  * null: Ollama isn't heard from, so those of yours (picked) that run there stay as they are */
 export function withOllama(o: AgentOptions, models: readonly string[] | null, picked: readonly string[]): AgentOptions {

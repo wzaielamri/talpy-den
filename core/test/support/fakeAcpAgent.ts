@@ -52,6 +52,7 @@ export interface FakeScenario {
   listFails?: string; // session/list answers with this error (offered when list is)
   listDelayMs?: number; // how long session/list takes
   configOptions?: unknown[]; // returned by session/new; session/set_config_option sets one's currentValue
+  configThen?: unknown[]; // session/set_config_option answers with these instead (the one set in them), as an agent that has read its settings by then
   setFails?: string; // session/set_mode, session/set_model and session/set_config_option answer with this error
   setSilent?: boolean; // session/set_config_option answers with nothing in it
   modes?: { currentModeId: string; availableModes: { id: string; name: string; description?: string }[] }; // returned by session/new
@@ -181,7 +182,7 @@ function main(): void {
     })
     .onRequest(acp.methods.agent.session.setConfigOption, ({ params }) => {
       if (scenario.setFails) throw new acp.RequestError(-32603, scenario.setFails);
-      const options = (scenario.configOptions ?? []) as { id: string; currentValue: unknown }[];
+      const options = (scenario.configThen ?? scenario.configOptions ?? []) as { id: string; currentValue: unknown }[];
       for (const o of options) if (o.id === params.configId) o.currentValue = params.value;
       if (scenario.setSilent) return {} as acp.SetSessionConfigOptionResponse;
       return { configOptions: options as acp.SessionConfigOption[] };
