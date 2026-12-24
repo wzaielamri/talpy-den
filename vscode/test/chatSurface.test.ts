@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as vscode from "vscode";
 import { host } from "./useHost";
-import { ChatPanes, videosDir } from "../../core/src/chatPanes";
+import { ChatPanes, picturesDir, videosDir } from "../../core/src/chatPanes";
 import type { HostServices } from "../../core/src/host";
 import type { ChatPage } from "../../core/src/ports";
 import { settingsOf } from "../../core/src/settings";
@@ -34,7 +34,7 @@ function fakeView() {
     visible: true,
     shown: 0,
     webview: {
-      options: {} as { enableScripts?: boolean },
+      options: {} as { enableScripts?: boolean; localResourceRoots?: { path: string }[] },
       html: "",
       cspSource: "vscode-webview:",
       asWebviewUri: (u: unknown) => u,
@@ -201,8 +201,9 @@ test("a chat opens in Talpy Chat's view in the side bar, one at a time; with Cha
 });
 
 // What VS Code's own word for its addresses (cspSource) allows is the whole of vscode-cdn.net, the web's names there too:
-// a page's videos play from Talpy Den's folder of them alone
-test("a chat's page plays videos from Talpy Den's folder of them, no other address", () => {
+// a page's videos play from Talpy Den's folder of them alone. And of this computer's files it can load the page's own, the
+// pictures of your messages and those videos
+test("a chat's page plays videos from Talpy Den's folder of them, loads nothing from the web and no other file", () => {
   const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) });
   setVersion("1.110.0");
   changeSettings("talpyDen.chatPlace");
@@ -213,9 +214,12 @@ test("a chat's page plays videos from Talpy Den's folder of them, no other addre
     view.webview.asWebviewUri = (u) => ({ toString: () => `https://file%2B.vscode-resource.vscode-cdn.net${encodeURI((u as vscode.Uri).path)}` });
     (recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void }).resolveWebviewView(view);
     surfaces.open("lab|a", "Report", {} as ChatPage);
-    const policy = /Content-Security-Policy" content="([^"]*)"/.exec(view.webview.html)![1].split("; ");
-    assert.deepEqual(policy.filter((p) => p.startsWith("media-src")),
-                     [`media-src https://*.vscode-resource.vscode-cdn.net${encodeURI(videosDir(host.environment.variables))}/`]);
+    const env = host.environment.variables, own = "https://*.vscode-cdn.net";
+    assert.deepEqual(/Content-Security-Policy" content="([^"]*)"/.exec(view.webview.html)![1].replace(/'nonce-[^']+'/, "'nonce-'").split("; "), [
+      "default-src 'none'", "base-uri 'none'", "form-action 'none'", `img-src ${own} data:`,
+      `media-src https://*.vscode-resource.vscode-cdn.net${encodeURI(videosDir(env))}/`,
+      `style-src ${own} 'unsafe-inline'`, `font-src ${own}`, "script-src 'nonce-'"]);
+    assert.deepEqual(view.webview.options.localResourceRoots?.map((u) => u.path), ["/ext/dist", picturesDir(env), videosDir(env)]);
   } finally {
     side.dispose();
     setVersion("1.90.0");

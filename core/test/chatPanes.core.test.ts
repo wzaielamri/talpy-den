@@ -616,6 +616,11 @@ test("Open on a picture of your message: only a picture, by its name and by the 
     assert.deepEqual([fake.recorded.files, fake.recorded.inApp], [[shot], []]);
     assert.deepEqual(surface.of("result").map((r) => (r as { message?: string }).message).sort(),
       ["Couldn't open it: it isn't there anymore", "Couldn't open it: it leads to a file of another kind"]);
+    // (a chat on a host has none of its own here)
+    panes.open({ key: "m-2", chatId: "m-2", sessionId: "m-2", profileDir: ".claude", name: "x", host: "lab" } as ChatRef);
+    surfaces.opened[1].say({ type: "openPicture", path: shot });
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(fake.recorded.files, [shot]);
   } finally {
     panes.dispose();
     fs.rmSync(home, { recursive: true, force: true });

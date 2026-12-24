@@ -600,6 +600,12 @@ class ShowMadeTests(MadeFixture):
         self.assertEqual(Path(kept["file"]).parent, td.images_dir(self.home))
         for step in ("w0", "nope", "../x", "r1\"x"):   # (not a Read that got a picture)
             self.assertEqual(self.show(self.png, "--step", step)["ok"], False, step)
+        with mock.patch.object(made, "PICTURE_SHOW_MAX", 10):
+            self.assertEqual(self.show(self.png, "--step", "r1").get("big"), True)
+
+    def test_a_transcript_too_long_to_go_through_names_nothing(self):
+        with mock.patch.object(made, "TRANSCRIPT_LOOK_MAX", self.transcript.stat().st_size - 1):
+            self.assertEqual(self.show(self.svg), {"ok": False, "message": "Not a file this chat made"})
 
     def test_an_ssh_hosts_picture_kept_here_as_a_file(self):
         answer = {"ok": True, "type": "picture", "mime": "image/png", "data": base64.b64encode(PNG).decode(), "size": len(PNG)}
@@ -619,7 +625,7 @@ class ShowMadeTests(MadeFixture):
         key = self.folder / "secret.key"
         write(key, "SECRET")
         for said in ({}, {"mime": "image/png"}, {"mime": "image/x", "data": ""}, {"mime": ["image/png"], "data": ""},
-                     {"mime": "image/png", "data": 5}, {"type": "plan", "text": "x"}):
+                     {"mime": "image/png", "data": 5}, {"mime": "image/png", "data": "AAAA!"}, {"type": "plan", "text": "x"}):
             for more in ((), ("--step", "r1")):
                 with mock.patch("remote.host_answer", return_value={"ok": True, "message": "", "file": str(key), **said}):
                     got = self.cli("--made", SID, "--path", "/srv/app/shot.png", "--host", "devbox", "--as-file", *more)
@@ -744,7 +750,8 @@ class AgentLinesTests(MadeFixture):
         good = {"kind": "claude", "key": "r", "at": None, "text": "a.png"}
         for bad in (None, 7, [], {}, {"kind": "claude"}, {"kind": "claude", "key": 3, "text": "a.png"}, {"kind": "claude", "key": "x", "text": ["a.png"]},
                     {"kind": "tool", "key": "x", "edited": "a.png"}, {"kind": "tool", "key": "x", "edited": [None, {"path": 3}, {"path": "a.png"}]},
-                    {"kind": "tool", "key": "x", "output": 3}, {"kind": "claude", "key": "x", "files": "a.png"}, {"kind": "made", "key": "x"}):
+                    {"kind": "tool", "key": "x", "output": 3}, {"kind": "claude", "key": "x", "files": "a.png"}, {"kind": "made", "key": "x"},
+                    {"kind": "claude", "key": "x", "text": "", "files": ["/x\0.png"]}, {"kind": "tool", "key": "x", "files": ["/x\0.png"]}):
             self.assertEqual([i["key"] for i in self.named(bad, good)], ["r/made/0"], bad)
         for said in ("", "x", "[]", "{}", '{"items": 3}', '{"items": [], "cwd": 3, "began": "x"}'):
             got = self.cli("--named", "-", "--text", said)
@@ -814,6 +821,22 @@ class ShowVideoTests(MadeFixture):
                 big = self.show(self.video, "--as-file")
             self.assertEqual((big["ok"], big.get("big")), (False, True))
             self.assertEqual(list(self.kept.iterdir()), [])
+
+    def test_a_copy_is_a_new_file_of_yours_alone(self):
+        part, mask = str(self.folder / "x.part"), os.umask(0)
+        self.addCleanup(os.umask, mask)
+        made.to_write(part).close()
+        self.assertEqual(os.stat(part).st_mode & 0o777, 0o600)
+        with self.assertRaises(FileExistsError):
+            made.to_write(part)
+
+    def test_its_name_there_is_of_the_file_that_was_looked_at(self):
+        # (another file given its name before it got one there)
+        key, link = self.folder / "secret.key", os.link
+        write(key, "SECRET")
+        with mock.patch("os.link", side_effect=lambda path, to: link(key, to)):
+            at = Path(self.show(self.video, "--as-file")["file"])
+        self.assertEqual((at.read_bytes(), key.stat().st_nlink), (self.BYTES, 1))
 
     def test_whats_left_of_one_stopped_midway_is_never_written_over(self):
         """It can be a second name of your own file: writing the copy there would empty yours."""
@@ -950,13 +973,18 @@ class ShowVideoTests(MadeFixture):
         part = {"ok": True, "type": "video", "mime": "video/mp4", "size": 16, "stamp": "1", "data": base64.b64encode(self.BYTES[:8]).decode()}
         for answers in (lambda a: {**part, "stamp": a[a.index("--offset") + 1]},   # (written anew between its parts)
                         lambda a: {**part, "data": ""}, lambda a: {**part, "data": "?"}, lambda a: {**part, "size": "16"},
-                        lambda a: {**part, "size": 4}, lambda a: {**part, "size": -1},
+                        lambda a: {**part, "size": 4}, lambda a: {**part, "size": -1}, lambda a: {**part, "stamp": 1},
                         lambda a: part if a[-1] == "0" else {"ok": False, "message": "devbox didn't answer"}):
             with self.host(said=answers):
                 got = self.show(self.video, "--host", "devbox", "--as-file")
             self.assertEqual((got["ok"], "file" in got, bool(got["message"])), (False, False, True))
             self.assertLessEqual(len(self.asked), 2)
             self.assertFalse(self.kept.exists() and list(self.kept.iterdir()))
+        # (each side has the limit: a machine that has none isn't asked for the rest, and none sends more by itself)
+        with self.host(said=lambda a: {**part, "size": made.VIDEO_BRING_MAX + 1} if a[-1] == "0" else {"ok": False, "message": "asked on"}):
+            self.assertEqual((self.show(self.video, "--host", "devbox", "--as-file").get("big"), self.asked), (True, ["0"]))
+        with mock.patch.object(made, "VIDEO_BRING_MAX", 5000):
+            self.assertEqual(made.part_of(str(self.video), 0).get("big"), True)
 
 
 class PathsTests(unittest.TestCase):
