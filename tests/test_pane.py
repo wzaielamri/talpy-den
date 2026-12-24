@@ -3969,84 +3969,110 @@ class ReviewTests(PaneFixture):
         with open(self.transcript, "a") as f:
             f.write(lines(tool_use(n, "Edit", {"file_path": str(path), "old_string": was, "new_string": now}, at, n), done))
 
-    def test_undo_through_a_link_puts_back_the_file_it_points_to(self):
-        # (a dotfile kept elsewhere, by a link to it or to its folder: the chat's Edit wrote through the link)
-        real, link = self.home / "dotfiles/bashrc", self.folder / ".bashrc"
-        there, conf = self.home / "dotfiles/conf/app.ini", self.home / ".config"
-        for f in (real, there):
-            write(f, "yours, then the chat's\n")
-        link.symlink_to(real)
-        conf.symlink_to(self.home / "dotfiles/conf")
-        for f in (link, conf / "app.ini"):
-            self.edited(f, "yours\n", "yours, then the chat's\n", time.time() + 5)
-            self.assertEqual(pane.undo(self.home, [], SID, None, {str(f)}), (True, "Put back 1 file as before the chat"))
-        self.assertEqual((link.is_symlink(), conf.is_symlink(), real.read_text(), there.read_text()), (True, True, "yours\n", "yours\n"))
+    def filed(self, folder):
+        """The chat, filed as Claude files it: under the folder it started in (its first "cwd")."""
+        text = self.transcript.read_text().replace(json.dumps(td.first_cwd(self.transcript)), json.dumps(str(folder)))
+        self.transcript.unlink()
+        self.transcript = self.home / ".claude-work/projects" / td.mangle(str(folder)) / self.transcript.name
+        write(self.transcript, text)
 
-    def test_undo_follows_no_link_put_there_since(self):
-        # (in the place of a file the chat made or changed, or of the folder it's in: what it leads to stays)
-        victim, docs = self.home / "docs/thesis.txt", self.home / "docs"
-        write(victim, "three years of work\n")
-        a, new = self.folder / "a.py", self.folder / "new.py"
-        for f in (a, new):
-            f.unlink()
-            f.symlink_to(victim)
-        self.edited(self.folder / "sub/thesis.txt", "", "x", self.now - 50)
+    def test_undo_through_a_link_above_the_chats_folder(self):
+        # (a dotfile kept elsewhere, by a link to it or to its folder, and a folder of projects on another disk: the
+        # chat's Edit wrote through the link)
+        dots, app = self.home / "dotfiles", self.home / "disk/work/web"
+        (self.home / ".bashrc").symlink_to(dots / "bashrc")
+        (self.home / ".config").symlink_to(dots / "conf")
+        (self.home / "work").symlink_to(app.parent)
+        for start, f, real in ((self.folder, ".bashrc", dots / "bashrc"), (self.folder, ".config/app.ini", dots / "conf/app.ini"),
+                               (self.home / "work/web", "work/web/a.py", app / "a.py"), (app, "disk/work/web/b.py", app / "b.py")):
+            write(real, "yours, then the chat's\n")
+            self.filed(start)
+            self.edited(self.home / f, "yours\n", "yours, then the chat's\n", time.time() + 5)
+            self.assertEqual(pane.undo(self.home, [], SID, None, {str(self.home / f)}), (True, "Put back 1 file as before the chat"))
+            self.assertEqual(real.read_text(), "yours\n")
+        self.assertTrue((self.home / ".bashrc").is_symlink() and (self.home / ".config").is_symlink())
+
+    def test_undo_follows_no_link_an_agent_could_have_put_there(self):
+        # (in the chat's folder or below it, whatever it's like: from before the chat, in a folder you can't write to
+        # now, its target as the chat left it; one that's elsewhere; one that leads to an account's settings)
+        self.filed(self.folder)
+        docs, conf = self.home / "docs", self.home / ".claude-work/hooks.sh"
+        write(docs / "thesis.txt", "three years of work\n")
+        write(conf, "yours\n")
+        (self.folder / "new.py").unlink()
+        (self.folder / "new.py").symlink_to(docs / "thesis.txt")
         (self.folder / "sub").symlink_to(docs)
-        for f, link in ((a, a), (new, new), (self.folder / "sub/thesis.txt", self.folder / "sub")):
-            ok, said = pane.undo(self.home, [], SID, None, {str(f)})
-            self.assertFalse(ok)
-            self.assertRegex(said, r"^Couldn't put back \S+: \S+/%s is a link that's newer than the chat's change of the file$" % link.name)
-            self.assertEqual((victim.read_text(), link.is_symlink()), ("three years of work\n", True))
+        (self.folder / "shut").mkdir()
+        (self.folder / "shut/thesis.txt").symlink_to(docs / "thesis.txt")
+        (self.home / "etc").mkdir()
+        (self.home / "etc/thesis.txt").symlink_to(docs / "thesis.txt")
+        (self.home / "tools").symlink_to(conf.parent)
+        for f in (self.folder / "sub/thesis.txt", self.folder / "sub/two.txt", self.folder / "sub/three.txt", self.folder / "shut/thesis.txt",
+                  self.home / "etc/thesis.txt", self.home / "tools/hooks.sh"):
+            self.edited(f, "planted\n", "three years of work\n", time.time() + 5)
+        (self.folder / "shut").chmod(0o555)
+        ok, said = pane.undo(self.home, [], SID)
+        (self.folder / "shut").chmod(0o755)
+        self.assertEqual((ok, said), (False, "Put back 1 file as before the chat. Left 7 files alone: "
+                                             "~/etc/thesis.txt (~/etc/thesis.txt is a link to ~/docs/thesis.txt); "
+                                             "new.py (~/repos/app/new.py is a link to ~/docs/thesis.txt); "
+                                             "shut/thesis.txt (~/repos/app/shut/thesis.txt is a link to ~/docs/thesis.txt); "
+                                             "sub/thesis.txt, sub/three.txt and 1 more (~/repos/app/sub is a link to ~/docs); "
+                                             "~/tools/hooks.sh (~/tools is a link to ~/.claude-work). Talpy Den doesn't follow a link an agent "
+                                             "could have put there: open the file it leads to and change it back there."))
+        with open(self.transcript, "a") as f:   # (what's above the folder the agent went to since, by a cd, isn't)
+            f.write(lines(prompt("go on", self.now, cwd=str(self.folder / "shut/deep"))))
+        self.assertFalse(pane.undo(self.home, [], SID, None, {str(self.folder / "shut/thesis.txt")})[0])
+        self.assertEqual(((docs / "thesis.txt").read_text(), sorted(os.listdir(docs)), conf.read_text()),
+                         ("three years of work\n", ["thesis.txt"], "yours\n"))
 
-    def test_undo_follows_an_old_link_moved_there_only_to_the_file_as_the_chat_left_it(self):
-        # (a link from before the chat's change in a folder that was moved to where the chat's file was; one in a folder
-        # with other changes since still leads to the file the chat changed)
-        victim, mine = self.home / "docs/thesis.txt", self.home / "docs/notes.txt"
-        write(victim, "three years of work\n")
-        old, sub = self.folder / "old", self.folder / "sub"
-        old.mkdir()
-        (old / "thesis.txt").symlink_to(victim)
-        (old / "notes.txt").symlink_to(mine)
-        at = time.time() + 0.05
-        time.sleep(0.1)
-        self.edited(sub / "thesis.txt", "x", "three years of work\n", at)
-        self.edited(sub / "notes.txt", "mine\n", "mine, and the chat's\n", at + 0.01)
-        write(mine, "mine, and the chat's\n")
-        old.rename(sub)
-        ok, said = pane.undo(self.home, [], SID, None, {str(sub / "thesis.txt")})
-        self.assertEqual((ok, victim.read_text()), (False, "three years of work\n"))
-        self.assertIn("sub/thesis.txt is a link in a folder that changed since", said)
-        write(victim, "four years of work\n")   # (yours, changed since)
-        ok, _ = pane.undo(self.home, [], SID, None, {str(sub / "thesis.txt")})
-        self.assertEqual((ok, victim.read_text()), (False, "four years of work\n"))
-        self.assertEqual(pane.undo(self.home, [], SID, None, {str(sub / "notes.txt")}), (True, "Put back 1 file as before the chat"))
-        self.assertEqual(mine.read_text(), "mine\n")
+    def test_the_folder_a_chat_started_in(self):
+        # (Save As…: which links count; not the one Claude went to since)
+        self.assertEqual(self.cli("--started", SID), {"ok": True, "folder": ""})   # (filed under another name)
+        self.filed(self.folder)
+        with open(self.transcript, "a") as f:
+            f.write(lines(prompt("go on", self.now, cwd=str(self.folder / "deep/er"))))
+        self.assertEqual(self.cli("--started", SID, "--profile", ".claude-work"), {"ok": True, "folder": str(self.folder)})
+
+    def test_undo_follows_no_link_of_a_chat_whose_folder_isnt_known(self):
+        (self.home / ".bashrc").symlink_to(self.home / "bashrc")
+        write(self.home / "bashrc", "yours, then the chat's\n")
+        self.edited(self.home / ".bashrc", "yours\n", "yours, then the chat's\n", time.time() + 5)
+        ok, said = pane.undo(self.home, [], SID, None, {str(self.home / ".bashrc")})
+        self.assertEqual((ok, (self.home / "bashrc").read_text()), (False, "yours, then the chat's\n"), said)
 
     def test_undo_writes_nothing_through_a_link_put_there_as_it_does(self):
         # (after its look, before its write: the folder it's in, swapped for a link)
         docs = self.home / "docs"
         write(docs / "a.py", "yours\n")
-        real = pane.ChangedPlaces.real
+        real = td.real_way
 
-        def swapped(places, full, **k):
-            found = real(places, full, **k)
+        def swapped(*args, **k):
+            found = real(*args, **k)
             self.folder.rename(self.home / "gone")
             self.folder.symlink_to(docs)
             return found
-        with mock.patch.object(pane.ChangedPlaces, "real", swapped):
+        with mock.patch.object(td, "real_way", swapped):
             ok, _ = pane.undo(self.home, [], SID, None, {str(self.folder / "a.py")})
         self.assertEqual((ok, (docs / "a.py").read_text(), sorted(os.listdir(docs))), (False, "yours\n", ["a.py"]))
 
     @unittest.skipUnless(HAVE_GIT, "needs git")
     def test_commit_makes_none_in_a_repository_a_link_put_there_leads_to(self):
+        self.filed(self.folder)
         other = self.home / "other"
-        write(other / "a.py", "yours, not done yet\n")
+        write(other / "b.py", "yours, not done yet\n")
         subprocess.run(["git", "init", "-q", str(other)], check=True, capture_output=True)
-        self.folder.rename(self.home / "gone")
-        self.folder.symlink_to(other)
-        answer = self.cli("--commit", SID, "--message", "x", "--file", str(self.folder / "a.py"))
-        self.assertFalse(answer["ok"])
-        self.assertRegex(answer["message"], r"^Nothing committed: a.py: \S+ is a link that's newer than the chat's change of the file$")
+        (self.folder / "sub").symlink_to(other)
+        self.edited(self.folder / "sub/b.py", "", "x", time.time() + 5)
+        left = ("Left 1 file alone: sub/b.py (~/repos/app/sub is a link to ~/other). Talpy Den doesn't follow a link an agent could "
+                "have put there: commit that file in the folder it's really in.")
+        answer = self.cli("--commit", SID, "--message", "x", "--file", str(self.folder / "sub/b.py"))
+        self.assertEqual((answer["ok"], answer["message"]), (False, "Nothing committed. " + left))
+        answer = self.cli("--commit", SID, "--message", "x")   # (the others: committed)
+        self.assertTrue(answer["ok"], answer)
+        self.assertRegex(answer["message"], r"^Committed 2 files in \S+ \([0-9a-f]{7,}\)\. " + re.escape(left) + "$")
+        self.assertEqual(self.git("show", "--name-only", "--format=", "HEAD").split(), ["a.py", "new.py"])
+        self.assertEqual(subprocess.run(["git", "-C", str(other), "status", "--porcelain"], capture_output=True, text=True).stdout, "?? b.py\n")
 
     def test_a_long_file_is_compared_only_where_it_changed_and_a_big_one_not_read(self):
         # (difflib over all of a long file took minutes; a file of GBs was read whole)
@@ -4117,6 +4143,7 @@ class ReviewTests(PaneFixture):
     @unittest.skipUnless(HAVE_GIT, "needs git")
     def test_commit_through_a_linked_folder(self):
         # (~/work a link to another disk: git names its repository by the real folder)
+        self.filed(self.folder)
         link = self.home / "linked"
         link.symlink_to(self.folder)
         files = [{"path": str(link / name), "label": name} for name in ("a.py", "new.py")]

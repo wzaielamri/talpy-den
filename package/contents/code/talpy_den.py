@@ -387,6 +387,90 @@ def real_folder(path, make=False):
         os.close(folder)
 
 
+# Folders of git, agents and editors, which hold what they run (hooks, commands), and of your keys
+RUN_FOLDERS = frozenset((".git", ".hg", ".svn", ".jj", ".codex", ".gemini", ".copilot", ".qwen", ".opencode", ".agents", ".cursor",
+                         ".windsurf", ".vscode", ".zed", ".idea", ".husky", ".github", ".ssh", ".gnupg"))
+
+
+def run_folder(name):
+    """name as one of RUN_FOLDERS (a disk may take .GIT for it; .claude and an account's .claude-work are one), else ""."""
+    name = name.lower()
+    return ".claude" if name.startswith(".claude") else name if name in RUN_FOLDERS else ""
+
+
+class NotFollowed(OSError):
+    """A link that isn't followed (real_way): strerror names it and where it leads; there: ": ", and the place path leads
+    to by it, where that's another ("")."""
+
+    def __init__(self, link, path, home):
+        def shown(p):
+            p = show_controls(short_folder(p, home))
+            return p if len(p) <= 200 else p[:120] + "…" + p[-79:]
+        to, there = shown(os.path.realpath(link)), shown(os.path.realpath(path))
+        self.there = ": " + there if there != to else ""
+        super().__init__(errno.ELOOP, "%s is a link to %s" % (shown(link), to))
+
+
+def way(path, link, last=True, met=None):
+    """path's real path, link(its folder, the link) called for each link on the way (which may raise); last False: path
+    itself isn't looked at. What isn't there has no links in it. met: each folder on the way, added."""
+    rest, at, links = path.split("/"), "/", 0
+    while rest:
+        name = rest.pop(0)
+        if name in ("", "."):
+            continue
+        if name == "..":
+            at = os.path.dirname(at)
+            continue
+        here = os.path.join(at, name)
+        if met is not None:
+            met.add(at)
+        if not rest and not last:
+            return here
+        try:
+            is_link = stat.S_ISLNK(os.lstat(here).st_mode)
+        except FileNotFoundError:
+            return os.path.normpath(os.path.join(here, *rest))
+        if not is_link:
+            at = here
+            continue
+        link(at, here)
+        to, links = os.readlink(here), links + 1
+        if links > 40:   # (the system's own limit)
+            raise OSError(errno.ELOOP, os.strerror(errno.ELOOP))
+        rest = to.split("/") + rest
+        at = "/" if to.startswith("/") else at
+    return at
+
+
+def real_way(path, own, home, last=True):
+    """path's real path, for what writes or removes it. A link on the way counts only in a folder above own, the folder a
+    chat started in or a project's (as it's written, or as it really is): in own and below it agents work, and can put one
+    in the place of any file of theirs, dated and owned as they like. Any other: NotFollowed, as for one that leads into
+    git's, an agent's or an editor's folder that path doesn't name. own None: no link counts. last: as way's."""
+    above, inner, passed = set(), "", []
+    if own:
+        try:
+            inner = way(own, lambda at, here: None, met=above)
+        except OSError:
+            above, inner = set(), os.path.normpath(own)
+        up = inner
+        while up != "/":
+            up = os.path.dirname(up)
+            above.add(up)
+        above = {f for f in above if not inside(f, inner)}
+
+    def link(at, here):
+        passed.append(here)
+        if at not in above:
+            raise NotFollowed(here, path, home)
+    real = way(path, link, last)
+    named = {run_folder(n) for n in path.split("/")}
+    if passed and any(run_folder(n) not in named for n in real.split("/") if run_folder(n)):
+        raise NotFollowed(passed[-1], path, home)
+    return real
+
+
 def claude_settings_files(home, profiles):
     """Each Claude profile's settings.json, once per real file (also of a
     ~/.claude that Claude has had no chat in yet): the files Talpy Den
@@ -8974,14 +9058,20 @@ def project_settings(ctx, folder, profile):
     return ("user", value) if there else ("", None)
 
 
-def linked_settings(path, project, home, doing="change a rule"):
-    """Why Talpy Den won't change project's settings.local.json (path): it,
-    or its .claude folder, is a link to somewhere else (a repo can ship one:
-    the change would land in what it points to, an account's settings.json,
-    say); None when it's the folder's own file."""
-    if os.path.realpath(str(path)) == os.path.join(os.path.realpath(str(project)), ".claude", "settings.local.json"):
-        return None
-    return "%s is a link to another file: Talpy Den doesn't %s through a link" % (short_folder(str(path), home), doing)
+def own_settings(project, home, doing="change a rule"):
+    """project's settings.local.json by its real path, for what writes it; ValueError saying why not: a link leads to it
+    from the project's folder (a repository can ship one, to an account's settings.json, say), or that folder is one by
+    now itself: a chat's folder is noted by its real path, so what's there came later (real_way)."""
+    project = os.path.normpath(str(project))
+    path = os.path.join(project, LOCAL_SETTINGS)
+    try:
+        if os.path.islink(project):
+            raise NotFollowed(project, path, home)
+        return real_way(path, project, home)
+    except NotFollowed as exc:
+        raise ValueError("%s: Talpy Den doesn't %s through a link. Open the file it leads to and change it there%s" % (exc.strerror, doing, exc.there))
+    except OSError as exc:
+        raise ValueError("%s: %s" % (short_folder(path, home), exc.strerror or exc))
 
 
 def local_settings_file(ctx, folder):

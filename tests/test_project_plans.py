@@ -453,13 +453,13 @@ class MoveTests(ProjectPlanFixture):
         for args in (("--describe",), ()):
             moved = self.move(*args)
             self.assertEqual((moved["ok"], moved["message"]),
-                             (False, "~/repos/app/.claude/plans is a link to another folder: "
-                                     "Talpy Den doesn't move a plan through a link"))
+                             (False, "~/repos/app/.claude/plans is a link to ~/.claude-work/rules: Talpy Den doesn't move a plan "
+                                     "through a link. Open the folder it leads to and move it there"))
         os.unlink(self.app / ".claude/plans")
         moved = self.move()
         self.assertEqual((moved["ok"], moved["message"]),
-                         (False, "~/repos/app/.claude/settings.local.json is a link to another file: "
-                                 "Talpy Den doesn't change a setting through a link"))
+                         (False, "~/repos/app/.claude/settings.local.json is a link to ~/.claude-work/settings.json: Talpy Den doesn't "
+                                 "change a setting through a link. Open the file it leads to and change it there"))
         self.assertEqual((json.loads(user.read_text()), os.listdir(self.home / ".claude-work/rules")), ({"model": "opus"}, []))
         self.assertTrue(self.src.is_file())
         # (without the setting, into the project's own folder)
@@ -467,19 +467,32 @@ class MoveTests(ProjectPlanFixture):
         self.assertTrue((self.app / ".claude/plans/calm-red-owl.md").is_file())
         self.assertEqual(json.loads(user.read_text()), {"model": "opus"})
 
+    def test_neither_through_a_link_in_the_project_nor_to_a_project_thats_one_by_now(self):
+        # (an agent works in the project's folder: its docs can be a link to another part of it, too)
+        (self.app / "notes").mkdir()
+        (self.app / ".claude").mkdir()
+        os.symlink("../notes", self.app / ".claude/plans")
+        self.assertIn("~/repos/app/.claude/plans is a link to ~/repos/app/notes:", self.move()["message"])
+        web = self.home / "repos/web"
+        web.symlink_to(self.app)
+        for args in (("--describe",), ()):
+            moved = self.move("--into", str(web), *args)
+            self.assertEqual((moved["ok"], moved["message"][:39]), (False, "~/repos/web is a link to ~/repos/app: T"))
+        self.assertEqual((self.src.is_file(), os.listdir(self.app / "notes")), (True, []))
+
     def test_nothing_goes_through_a_link_put_there_as_it_moves(self):
         # (after its look, before it writes: the project's .claude, swapped for a link to an account's folder)
         user = self.home / ".claude-work/settings.json"
         write(user, {"model": "opus"})
         (self.app / ".claude").mkdir()
-        look = td.linked_settings
+        look = td.own_settings
 
         def swapped(*args):
             found = look(*args)
             (self.app / ".claude").rmdir()
             (self.app / ".claude").symlink_to(self.home / ".claude-work")
             return found
-        with mock.patch.object(td, "linked_settings", swapped):
+        with mock.patch.object(td, "own_settings", swapped):
             self.assertFalse(self.move()["ok"])
         with self.assertRaises(OSError):
             sharing.add_plans_setting(str(self.app / ".claude/settings.local.json"))

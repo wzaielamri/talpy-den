@@ -2596,9 +2596,8 @@ export class Actions {
       const folder = await fs.stat(pictures).then((st) => (st.isDirectory() ? pictures : os.homedir()), () => os.homedir());
       const file = path.join(folder, name);
       try {
-        // (never through a link there: the folder can be one a chat works in)
-        const { O_WRONLY, O_CREAT, O_TRUNC, O_NOFOLLOW = 0 } = fs.constants;
-        await fs.writeFile(file, data, { flag: O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW });
+        const { saveFile } = await import("./savedFile");
+        await saveFile(file, 0o666, (out) => out.writeFile(data), { home: os.homedir(), started: async () => null });
         const choice = await this.host.message("info", noLinks(`Saved: ${file}`), undefined, "Show It");
         if (choice === "Show It") await this.host.revealFile(file);
       } catch (e) {

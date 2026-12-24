@@ -1204,14 +1204,12 @@ def local_settings(path):
 def add_plans_setting(path):
     """Put "plansDirectory": ".claude/plans" into a project's
     settings.local.json (made if it isn't there), its other keys as they
-    were (local_settings). The file itself: never what a link there points
-    to (move_plan refuses one, and one put there since isn't followed)."""
+    were (local_settings). path: the real one (td.own_settings)."""
     data = local_settings(path)
     data[td.PLANS_SETTING] = td.PROJECT_PLANS_DIR
     folder, name = os.path.split(path)
-    project, claude = os.path.split(folder)
     # (in your project: as your other programs make files there)
-    with td.your_umask(), td.real_folder(os.path.join(os.path.realpath(project), claude), make=True) as at:
+    with td.your_umask(), td.real_folder(folder, make=True) as at:
         td.write_atomic(name, td.settings_json(data), folder=at)
 
 
@@ -1386,14 +1384,22 @@ def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True,
         pass
     adds = False
     real_dir = os.path.realpath(dest_dir)
-    if not back:  # (a repo can ship them as links: to ~/.claude/rules, to an account's settings.json)
-        if td.stat_inside(os.path.normpath(dest_dir), folder) is False or not td.inside(real_dir, os.path.realpath(folder)):
-            return dict(out, message=f"{short(dest_dir)} is a link to another folder: Talpy Den doesn't move a plan through a link")
-        adds, settings = not out["setting"] and setting, td.local_settings_file(ctx, folder)
-        linked = td.linked_settings(settings, os.path.dirname(os.path.dirname(settings)), home, "change a setting") \
-            if adds else None
-        if linked:
-            return dict(out, message=linked)
+    try:  # (a repo can ship them as links: to ~/.claude/rules, to an account's settings.json)
+        of = project if back else in_project
+        if of:
+            src = Path(td.real_way(str(src), of, home))
+        if not back:
+            if os.path.islink(folder):  # (a project's folder is noted by its real path: what's there came later)
+                raise td.NotFollowed(folder, dest_dir, home)
+            real_dir = td.real_way(dest_dir, folder, home)
+            adds = not out["setting"] and setting
+            if adds:
+                project_of = os.path.dirname(os.path.dirname(td.local_settings_file(ctx, folder)))
+                settings = td.own_settings(project_of, home, "change a setting")
+    except td.NotFollowed as exc:
+        return dict(out, message=f"{exc.strerror}: Talpy Den doesn't move a plan through a link. Open the folder it leads to and move it there{exc.there}")
+    except (OSError, ValueError) as exc:
+        return dict(out, message=f"Couldn't move it: {why_failed(exc)}" if isinstance(exc, OSError) else str(exc))
     if os.path.lexists(dest_dir) and not os.path.isdir(dest_dir):
         return dict(out, message=f"{short(dest_dir)} is a file, not a folder: a plan can't go there")
     out.update(title=td.plan_title(src) or slug, account=owner.label, project=folder, projectShort=short(folder),

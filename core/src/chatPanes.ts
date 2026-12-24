@@ -1889,6 +1889,15 @@ class Pane implements Disposable, ReadPlace {
     return { message: why.charAt(0).toLowerCase() + why.slice(1) };
   }
 
+  // The folder its chat started in (its transcript's first: the one its row has follows Claude's own cd). "": not known;
+  // null: an SSH host's or a container's chat, whose folder isn't here
+  private async startedIn(): Promise<string | null> {
+    if (this.host) return null;
+    if (this.agentChat || this.fresh) return this.fresh?.cwd ?? this.chat.cwd ?? "";
+    const r = await this.owner.ext.backend.pane(["--started", this.chatId, ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : [])]);
+    return r.ok && typeof r.folder === "string" ? r.folder : "";
+  }
+
   // Its review (pane.py --review: what it changed, against the files before it), to the page. The last one is kept with
   // what it compared as it was then (reviewStats: each file's size and time, a repository's last commit): while its chat
   // made no edit since and none of those changed, it's what the page gets, at once; else it's compared again. An SSH
@@ -2468,12 +2477,12 @@ class Pane implements Disposable, ReadPlace {
           const to = await services.saveTo({ defaultPath: path.join(await downloadsDir(this.env), name), title: video ? "Save Video As" : "Save Picture As",
                                              filters: { [`${ext.toUpperCase()} ${video ? "video" : "picture"}`]: ext === "jpg" || ext === "jpeg" ? ["jpg", "jpeg"] : [ext] } });
           if (!to) break;
-          await from.copyTo(to);
+          await from.copyTo(to, { home: homeOf(this.env), started: () => this.startedIn() });
           this.result("saveMade", { ok: true, message: `Saved as ${tildePath(to, this.env)}` });
         } catch (e) {
           const code = (e as NodeJS.ErrnoException).code;
           this.result("saveMade", { ok: false, message: `Couldn't save it: ${code === "EACCES" || code === "EPERM" ? "that folder can't be written to"
-            : code === "ELOOP" ? "there's a link to another file with that name. Choose another name." : (e as Error).message}` });
+            : (e as Error).message}` });
         } finally {
           await from.close();
         }

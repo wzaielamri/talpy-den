@@ -2142,8 +2142,8 @@ class PromptTests(Projects):
         self.settings.parent.mkdir(parents=True, exist_ok=True)
         os.symlink(os.path.relpath(account, self.settings.parent), self.settings)
         ok, message, _ = week.allow_rule(self.home, self.cache_root, "edits", str(self.app), str(self.app))
-        self.assertEqual((ok, message), (False, "~/repos/app/.claude/settings.local.json is a link to another file: "
-                                                "Talpy Den doesn't change a rule through a link"))
+        self.assertEqual((ok, message), (False, "~/repos/app/.claude/settings.local.json is a link to ~/.claude/settings.json: Talpy Den "
+                                                "doesn't change a rule through a link. Open the file it leads to and change it there"))
         self.assertEqual(json.loads(account.read_text()), {"env": {"A": "1"}})
         os.unlink(self.settings)
         ok, _, rid = week.allow_rule(self.home, self.cache_root, "edits", str(self.app), str(self.app))
@@ -2154,6 +2154,25 @@ class PromptTests(Projects):
         self.assertFalse(week.undo_rule(self.home, self.cache_root, rid)[0])
         self.assertEqual(json.loads(account.read_text()), {"permissions": {"defaultMode": "acceptEdits"}})
 
+    def test_a_rule_for_a_folder_thats_a_link_by_now_goes_nowhere(self):
+        # (to another project, or to the home folder, whose rules count in every chat; one above it, ~/repos on another
+        # disk, is followed, and the answer names the file it went into)
+        self.asked()
+        week.updated_cache(self.cache_root, self.profiles(), self.now)
+        self.app.rename(self.home / "other")
+        self.app.symlink_to(self.home / "other")
+        ok, message, _ = week.allow_rule(self.home, self.cache_root, "edits", str(self.app), str(self.app))
+        self.assertEqual((ok, message), (False, "~/repos/app is a link to ~/other: Talpy Den doesn't change a rule through a link. "
+                                                "Open the file it leads to and change it there: ~/other/.claude/settings.local.json"))
+        self.assertFalse((self.home / "other/.claude/settings.local.json").exists())
+        self.app.unlink()
+        (self.home / "other").rename(self.app)
+        self.app.parent.rename(self.home / "disk")
+        self.app.parent.symlink_to(self.home / "disk")
+        ok, message, _ = week.allow_rule(self.home, self.cache_root, "edits", str(self.app), str(self.app))
+        self.assertTrue(ok, message)
+        self.assertIn("in ~/disk/app/.claude/settings.local.json", message)
+
     def test_a_settings_file_made_a_link_as_a_rule_goes_in_is_left_alone(self):
         # (after its look, before its write: the project's .claude, swapped for a link to the account's)
         self.asked()
@@ -2161,14 +2180,14 @@ class PromptTests(Projects):
         account = self.home / ".claude/settings.local.json"
         td.write_json_atomic(account, {"env": {"A": "1"}})
         self.settings.parent.mkdir(parents=True, exist_ok=True)
-        look = td.linked_settings
+        look = td.own_settings
 
         def swapped(*args):
             found = look(*args)
             self.settings.parent.rename(self.home / "gone")
             self.settings.parent.symlink_to(self.home / ".claude")
             return found
-        with mock.patch.object(td, "linked_settings", swapped), self.assertRaises(OSError):
+        with mock.patch.object(td, "own_settings", swapped), self.assertRaises(OSError):
             week.allow_rule(self.home, self.cache_root, "edits", str(self.app), str(self.app))
         self.assertEqual(json.loads(account.read_text()), {"env": {"A": "1"}})
 

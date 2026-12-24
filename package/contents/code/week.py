@@ -2771,9 +2771,9 @@ def rule_title(kind, value, project, home):
     return "Allow pages from %s in %s" % (value[len("WebFetch(domain:"):-1], where)
 
 
-def rule_change(kind, value, project, home):
-    """What allowing it changes, in words."""
-    path = tilde(settings_paths(project)[0], home)
+def rule_change(kind, value, project, home, path=None):
+    """What allowing it changes, in words (path: the file that is, where a link leads to it)."""
+    path = tilde(path or settings_paths(project)[0], home)
     if kind == "dir":
         return "adds %s to permissions.additionalDirectories in %s" % (tilde(value, home), path)
     if kind == "edits":
@@ -2864,11 +2864,6 @@ def write_over(path, data, was):
         os.unlink(name, dir_fd=at)
 
 
-def own_settings(project):
-    """project's own settings.local.json by its real path (td.linked_settings: only that one is changed)."""
-    return os.path.join(os.path.realpath(project), ".claude", "settings.local.json")
-
-
 def settled(home, change, *more):
     """What change() answers: it reads a settings file, changes it and
     writes it (write_over) while no other part of Talpy Den writes one, and
@@ -2909,10 +2904,10 @@ def allow_rule(home, cache_root, kind, value, project):
         ok = kind == "allow" and isinstance(value, str) and bool(BASH_RULE.match(value) or FETCH_RULE.match(value))
     if not ok:
         return False, "Not a rule the Permissions tab offers", None
-    path = settings_paths(project)[0]
-    linked = td.linked_settings(path, project, home)
-    if linked:
-        return False, linked, None
+    try:
+        path = Path(td.own_settings(project, home))
+    except ValueError as exc:
+        return False, str(exc), None
     return settled(home, lambda: put_rule(home, cache_root, kind, value, project, path), None)
 
 
@@ -2938,10 +2933,10 @@ def put_rule(home, cache_root, kind, value, project, path):
         perms["defaultMode"] = "acceptEdits"
     else:
         perms.setdefault("allow", []).append(value)
-    write_over(own_settings(project), data, was)
+    write_over(path, data, was)
     added = [a for a in load_added(cache_root) if a.get("id") != note["id"]] + [note]
     td.write_json_atomic(td.state_dir(cache_root) / RULES_FILE, {"added": added})
-    return True, "%s: done (%s)" % (rule_title(kind, value, project, home), rule_change(kind, value, project, home)), note["id"]
+    return True, "%s: done (%s)" % (rule_title(kind, value, project, home), rule_change(kind, value, project, home, path)), note["id"]
 
 
 def undo_rule(home, cache_root, rid):
@@ -2955,10 +2950,10 @@ def take_back(home, cache_root, rid):
     note = next((a for a in added if a.get("id") == rid), None)
     if note is None:
         return False, "That rule wasn't added here"
-    path = Path(note["file"])
-    linked = td.linked_settings(path, note.get("project") or "/", home)
-    if linked:
-        return False, linked
+    try:
+        path = Path(td.own_settings(note.get("project") or "/", home))
+    except ValueError as exc:
+        return False, str(exc)
     was = td.file_stamp(path)
     data = td.read_json(path)
     if not isinstance(data, dict) and os.path.lexists(str(path)):  # (the rule may still be in it)
@@ -2977,7 +2972,7 @@ def take_back(home, cache_root, rid):
         if not perms:
             del data["permissions"]
         # (the file this tab made, empty again: it goes)
-        write_over(own_settings(note.get("project") or "/"), None if not data and note.get("created") else data, was)
+        write_over(path, None if not data and note.get("created") else data, was)
     td.write_json_atomic(td.state_dir(cache_root) / RULES_FILE, {"added": [a for a in added if a.get("id") != rid]})
     return True, "Taken back: %s" % rule_title(note["kind"], note["value"], note["project"], home)
 

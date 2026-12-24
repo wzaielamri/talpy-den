@@ -707,7 +707,7 @@ test("Open and Save as on a picture: this computer's file, else its copy here; s
        made: { type: "picture", name: path.basename(file), size: 4, path: file, ...(step ? { step } : {}) } }) as PaneItem;
   const asked: string[][] = [];
   const shot = path.join(home, "plot.png"), kept = path.join(home, ".cache", "talpy-den", "images", "made-1.png"), gone = path.join(home, "gone.png");
-  const copyHere = (args: string[]) => (asked.push(args), { ok: true, type: "picture", mime: "image/png", file: kept, size: 13 });
+  const copyHere = (args: string[]) => args[0] === "--started" ? { ok: true, folder: path.join(home, "repos") } : (asked.push(args), { ok: true, type: "picture", mime: "image/png", file: kept, size: 13 });
   const opened = (world: ReturnType<typeof setup>, ref: Partial<ChatRef>) => {
     world.fake.environment.variables.HOME = home;
     delete world.fake.environment.variables.XDG_CONFIG_HOME;
@@ -733,7 +733,7 @@ test("Open and Save as on a picture: this computer's file, else its copy here; s
       surface.say({ type: "openMade", path: shot });
       surface.say({ type: "openMade", path: gone, step: "r1" });
       await until(() => here.fake.recorded.files.length === 2, 3000);
-      assert.deepEqual(here.fake.recorded.files, [shot, kept]);
+      assert.deepEqual([...here.fake.recorded.files].sort(), [shot, kept].sort());
       assert.deepEqual(asked.map((a) => a.slice(0, 7)), [["--made", "s-1", "--path", gone, "--step", "r1", "--as-file"]]);
       // Save as: the dialog in Fetched (user-dirs.dirs), with its name; copied where it says
       here.fake.answer.saveTo = (o) => path.join(path.dirname(o.defaultPath), "mine.png");
@@ -742,6 +742,14 @@ test("Open and Save as on a picture: this computer's file, else its copy here; s
       assert.deepEqual(here.fake.recorded.saves, [{ defaultPath: path.join(home, "Fetched", "plot.png"), title: "Save Picture As", filters: { "PNG picture": ["png"] } }]);
       assert.equal(fs.readFileSync(path.join(home, "Fetched", "mine.png"), "utf8"), "here");
       assert.deepEqual(surface.of("result").at(-1), { type: "result", kind: "saveMade", ok: true, message: "Saved as ~/Fetched/mine.png" });
+      // (a folder of the chat's own that's a link by now: the one it started in, which pane.py knows)
+      fs.mkdirSync(path.join(home, "repos"));
+      fs.symlinkSync(path.join(home, "Fetched"), path.join(home, "repos", "out"));
+      here.fake.answer.saveTo = () => path.join(home, "repos", "out", "mine.png");
+      surface.say({ type: "saveMade", path: shot });
+      await until(() => surface.of("result").length === 2, 3000);
+      assert.equal(surface.of("result").at(-1)!.message, "Couldn't save it: ~/repos/out is a link to ~/Fetched. Choose the folder it leads to instead.");
+      here.fake.recorded.saves.pop();
       // Escape: nothing; a file the conversation doesn't show: not even a dialog
       here.fake.answer.saveTo = () => undefined;
       surface.say({ type: "saveMade", path: shot });
@@ -749,7 +757,7 @@ test("Open and Save as on a picture: this computer's file, else its copy here; s
       await until(() => here.fake.recorded.saves.length === 2, 3000);
       await tick();
       assert.equal(here.fake.recorded.saves.length, 2);
-      assert.deepEqual(surface.of("result").slice(1).map((r) => [r.kind, r.ok, r.message]), [["saveMade", false, "Couldn't save it: it isn't a file this chat made"]]);
+      assert.deepEqual(surface.of("result").slice(2).map((r) => [r.kind, r.ok, r.message]), [["saveMade", false, "Couldn't save it: it isn't a file this chat made"]]);
     } finally {
       here.panes.dispose();
     }

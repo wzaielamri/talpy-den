@@ -641,7 +641,7 @@ test("the Recap's card is saved as a file of its own, never through a link of it
     fs.symlinkSync(mine, card);
     await actions.shareCard("save", "week.png", Buffer.from("PNG!").toString("base64"));
     assert.equal(fs.readFileSync(mine, "utf8"), "mine");
-    assert.match(recorded.messages.at(-1)!, /^Talpy Den: couldn't save the card: ELOOP/);
+    assert.equal(recorded.messages.at(-1), "Talpy Den: couldn't save the card: ~/Pictures/week.png is a link to ~/notes.txt. Choose another name.");
   } finally {
     if (saved === undefined) delete process.env.HOME;
     else process.env.HOME = saved;
