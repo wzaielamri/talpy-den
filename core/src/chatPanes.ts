@@ -2420,7 +2420,8 @@ class Pane implements Disposable, ReadPlace {
           this.result("saveMade", { ok: true, message: `Saved as ${tildePath(to, this.env)}` });
         } catch (e) {
           const code = (e as NodeJS.ErrnoException).code;
-          this.result("saveMade", { ok: false, message: `Couldn't save it: ${code === "EACCES" || code === "EPERM" ? "that folder can't be written to" : (e as Error).message}` });
+          this.result("saveMade", { ok: false, message: `Couldn't save it: ${code === "EACCES" || code === "EPERM" ? "that folder can't be written to"
+            : code === "ELOOP" ? "there's a link to another file with that name. Choose another name." : (e as Error).message}` });
         } finally {
           await from.close();
         }

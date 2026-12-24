@@ -364,6 +364,29 @@ def take_out(folder, name):
         os.rmdir(name, dir_fd=folder)
 
 
+@contextlib.contextmanager
+def real_folder(path, make=False):
+    """The folder at path, a path without a link in it (os.path.realpath's): its descriptor (with). One that's a link by
+    now, on the way too, isn't followed: OSError. What's written, renamed and removed by this descriptor goes nowhere
+    else, whatever is put at path meanwhile: for a folder an agent can write to. make: what isn't there is made."""
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    way = getattr(os, "O_PATH", os.O_RDONLY)   # (a folder on the way may be one you can't list)
+    folder = os.open("/", way | flags)
+    try:
+        for name in [n for n in str(path).split("/") if n]:
+            if make:
+                try:
+                    os.mkdir(name, dir_fd=folder)
+                except OSError:   # (it's there, or the open says what's wrong)
+                    pass
+            inner = os.open(name, way | flags, dir_fd=folder)
+            os.close(folder)
+            folder = inner
+        yield folder
+    finally:
+        os.close(folder)
+
+
 def claude_settings_files(home, profiles):
     """Each Claude profile's settings.json, once per real file (also of a
     ~/.claude that Claude has had no chat in yet): the files Talpy Den
@@ -387,10 +410,10 @@ def claude_settings_lock(home):
     return own_lock(cache_dir(Path(home)), "claude-settings")
 
 
-def file_stamp(path):
-    """What tells that a file changed since, taken before it's read; None: it isn't there."""
+def file_stamp(path, folder=None):
+    """What tells that a file changed since, taken before it's read; None: it isn't there. (folder: as write_atomic's.)"""
     try:
-        st = os.stat(path)
+        st = os.stat(path, dir_fd=folder, follow_symlinks=folder is None)
         return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
     except OSError:
         return None
@@ -421,27 +444,30 @@ def write_claude_settings(path, data, was=False):
 NO_LINKS = (errno.EPERM, errno.EOPNOTSUPP, errno.ENOTSUP, errno.ENOSYS, errno.EMLINK)
 
 
-def write_atomic(path, data, mode=None, times=None, new=False, was=False):
+def write_atomic(path, data, mode=None, times=None, new=False, was=False, folder=None):
     """Write data (bytes) as path in one go, safely in a folder whose content
     isn't yours alone (a project, a repository: it can ship links): through
-    a new file beside it (tempfile.mkstemp: a random name, made by this call,
-    never one a link was put at), renamed over path (new: linked as path,
-    which mustn't be there: FileExistsError). mode: its permission bits
-    (None: path's own, else 0o666 less the umask), given once it's written:
-    till then only you can read it; times: its (atime_ns, mtime_ns). was:
-    path's file_stamp from before it was read: changed since, it stays as it
-    is (False)."""
-    import tempfile
+    a new file beside it (a random name, made by this call, never one a link
+    was put at), renamed over path (new: linked as path, which mustn't be
+    there: FileExistsError). mode: its permission bits (None: path's own,
+    else 0o666 less the umask), given once it's written: till then only you
+    can read it; times: its (atime_ns, mtime_ns). was: path's file_stamp from
+    before it was read: changed since, it stays as it is (False). folder: an
+    open one (real_folder), path the file's name in it."""
     path = str(path)
-    folder, name = os.path.split(path)
+    at, name = os.path.split(path)
     if mode is None:
         try:
-            mode = os.stat(path).st_mode & 0o7777
+            st = os.stat(path, dir_fd=folder, follow_symlinks=folder is None)
+            mode = None if stat.S_ISLNK(st.st_mode) else st.st_mode & 0o7777
         except OSError:
-            mask = os.umask(0o077)
-            os.umask(mask)
-            mode = 0o666 & ~mask
-    fd, tmp = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=folder or ".")
+            pass
+    if mode is None:
+        mask = os.umask(0o077)
+        os.umask(mask)
+        mode = 0o666 & ~mask
+    tmp = os.path.join(at, ".%s.%s.tmp" % (name, os.urandom(6).hex()))
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=folder)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
@@ -449,23 +475,23 @@ def write_atomic(path, data, mode=None, times=None, new=False, was=False):
             os.fchmod(f.fileno(), mode)
             if times is not None:
                 os.utime(f.fileno(), ns=times)
-        if was is not False and file_stamp(path) != was:
-            os.unlink(tmp)
+        if was is not False and file_stamp(path, folder) != was:
+            os.unlink(tmp, dir_fd=folder)
             return False
         if new:
             try:
-                os.link(tmp, path)
-                os.unlink(tmp)
+                os.link(tmp, path, src_dir_fd=folder, dst_dir_fd=folder)
+                os.unlink(tmp, dir_fd=folder)
             except OSError as exc:
                 if exc.errno not in NO_LINKS:
                     raise
-                os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))  # (its name, taken for it)
-                os.replace(tmp, path)
+                os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=folder))  # (its name, taken for it)
+                os.replace(tmp, path, src_dir_fd=folder, dst_dir_fd=folder)
         else:
-            os.replace(tmp, path)
+            os.replace(tmp, path, src_dir_fd=folder, dst_dir_fd=folder)
     except BaseException:
         try:
-            os.unlink(tmp)
+            os.unlink(tmp, dir_fd=folder)
         except OSError:
             pass
         raise

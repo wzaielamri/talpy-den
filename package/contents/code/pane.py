@@ -247,6 +247,7 @@ Python 3.7+ and the standard library only.
 import base64
 import contextlib
 import difflib
+import errno
 import itertools
 import json
 import os
@@ -2949,12 +2950,136 @@ def chosen(files, wanted):
     return [f for f in files if not wanted or f["path"] in wanted]
 
 
+class ChangedPlaces:
+    """Where the files a chat changed really are now, for what writes or
+    removes them (Undo, Commit). An agent can put a link in the place of a
+    file it made, or of a folder that one is in: a link is followed only when
+    it was there before the chat first changed the file (st_ctime: nobody can
+    set it, and a rename changes it too), or where you can't write, so
+    neither can your agents. An old one in a folder that changed since may
+    have come with that folder, moved there: it's followed where it stays in
+    the chat's folder, and elsewhere only to the file as the chat left it.
+    (No link on the way: a few lstats, and no transcript is read for it.)"""
+
+    MOST = 40  # links on one way, as the system's own limit
+
+    def __init__(self, transcript, cwd, home):
+        self.transcript, self.home = transcript, os.path.realpath(str(home))
+        self.cwd = os.path.realpath(cwd) if cwd else ""
+        self.writes = self.start = None
+
+    def real(self, full, last=True):
+        """full's real path, or OSError saying why a link on its way isn't
+        followed (last=False: the folder it's in; full itself may be one)."""
+        rest, at, links, moved, unsure = full.split("/"), "/", 0, 0, ""
+        while rest:
+            name = rest.pop(0)
+            if name in ("", "."):
+                continue
+            if name == "..":
+                at = os.path.dirname(at)
+                continue
+            here = os.path.join(at, name)
+            if not rest and not last:
+                return here
+            try:
+                st = os.lstat(here)
+            except FileNotFoundError:  # (gone, what it was in too)
+                at = os.path.normpath(os.path.join(here, *rest))
+                break
+            mine = os.access(at, os.W_OK)
+            if stat.S_ISLNK(st.st_mode):
+                to, links = os.readlink(here), links + 1
+                if links > self.MOST:
+                    raise OSError(errno.ELOOP, "it leads through too many links")
+                if mine and (self.newer(st.st_ctime_ns, full) or os.lstat(here).st_ctime_ns != st.st_ctime_ns):
+                    raise OSError(errno.ELOOP, "%s is a link that's newer than the chat's change of the file"
+                                  % td.short_path(here, self.home))
+                if mine and self.newer(moved, full):
+                    unsure = unsure or here
+                rest = to.split("/") + rest
+                if to.startswith("/"):
+                    at, moved = "/", 0
+                continue
+            # (the home folder, and what that's in, are nobody's to move)
+            if mine and not td.inside(self.home, here):
+                moved = max(moved, st.st_ctime_ns)
+            at = here
+        if unsure and last and not (self.cwd and td.inside(at, self.cwd)) and not self.as_left(full, at):
+            raise OSError(errno.ELOOP, "%s is a link in a folder that changed since, and doesn't lead to the file as the chat left it"
+                          % td.short_path(unsure, self.home))
+        return at
+
+    def newer(self, changed_ns, full):
+        """Is that (a st_ctime_ns) after the chat first changed full?"""
+        return changed_ns // 1000000 > self.first(full)
+
+    def first(self, full):
+        """When the chat first changed full (ms); when it began, for a file its calls name otherwise (through a folder's link)."""
+        if self.writes is None:
+            self.read()
+        return (self.writes.get(full) or [self.start or 0])[0]
+
+    def as_left(self, full, real):
+        """Is the file at real as the chat's last change of full left it, and written since the first?"""
+        left = self.writes.get(full, (None, None, None))[2]
+        try:
+            return left is not None and self.newer(os.lstat(real).st_ctime_ns, full) and read_bytes(real) == left.encode("utf-8")
+        except (OSError, ValueError):
+            return False
+
+    def read(self):
+        """{file: [when the chat first changed it, when last, its content after that (None: not known)]}, from its calls."""
+        self.writes = {}
+        for t in [self.transcript, *td.subagent_transcripts(self.transcript)]:
+            try:
+                f = open(t, "rb")
+            except OSError:
+                continue
+            with f:
+                for line in f:
+                    told = b'"toolUseResult"' in line and b'"filePath"' in line
+                    if self.start is None or told or td.EDIT_LINE.search(line):
+                        try:
+                            e = json.loads(line)
+                        except (ValueError, RecursionError):
+                            continue
+                        if isinstance(e, dict):
+                            self.note(e, td.to_ms(e.get("timestamp")), told)
+
+    def note(self, e, at, told):
+        if at is None:
+            return
+        self.start = at if self.start is None else min(self.start, at)
+        if told:
+            r = e["toolUseResult"] if isinstance(e.get("toolUseResult"), dict) else {}
+            changed = [(r.get("filePath"), content_after(r))]
+        else:
+            changed = [(c["input"].get("file_path") or c["input"].get("notebook_path"), None) for c in td.blocks_of(e)[1]
+                       if c.get("type") == "tool_use" and c.get("name") in td.EDIT_TOOLS and isinstance(c.get("input"), dict)]
+        for path, left in changed:
+            if isinstance(path, str) and path.startswith("/"):
+                was = self.writes.setdefault(os.path.normpath(path), [at, 0, None])
+                was[0] = min(was[0], at)
+                if at >= was[1]:
+                    was[1:] = [at, left]
+
+
+def content_after(r):
+    """A file's content once an Edit or Write call was done, from what it gave back (toolUseResult); None: it doesn't say."""
+    if isinstance(r.get("content"), str):
+        return r["content"]
+    was, old, new = r.get("originalFile"), r.get("oldString"), r.get("newString")
+    if not (isinstance(was, str) and isinstance(old, str) and isinstance(new, str) and old and old in was):
+        return None
+    return was.replace(old, new) if r.get("replaceAll") is True else was.replace(old, new, 1)
 
 
 def undo(home, extra_dirs, chat_id, profile_key=None, wanted=()):
     """Put the files a chat changed (all, or those in wanted) back as they
     were before it: (ok, message). A file it made is removed, one it
-    removed comes back; one whose earlier version isn't known stays."""
+    removed comes back; one whose earlier version isn't known stays, as does
+    what a link put there since leads to (ChangedPlaces)."""
     profiles = td.discover_profiles(home, extra_dirs)
     profile, path = find_transcript(home, extra_dirs, chat_id, profile_key)
     if path is None:
@@ -2964,35 +3089,36 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=()):
             return False, "It's at work: undo once its turn has ended"
     _, cwd, _ = td.read_chat_info(path, path.stat().st_size)
     cwd = cwd or td.chat_folder(path) or ""
-    done, unknown, failed = 0, 0, []
+    done, unknown, failed, places = 0, 0, [], ChangedPlaces(path, cwd, home)
     for full, original, created in originals(profiles, path, cwd):
         if wanted and full not in wanted:
             continue
         if original is None:
             unknown += 1
             continue
-        current = read_bytes(full)
-        # (through a link, e.g. a dotfile kept elsewhere: the file it points
-        # to is the one the chat changed, and the link stays)
-        real = os.path.realpath(full)
         try:
+            # (through a link, e.g. a dotfile kept elsewhere: the file it points
+            # to is the one the chat changed, and the link stays)
+            real = places.real(full)
+            folder, name = os.path.split(real)
+            current = read_bytes(real)
             if original == b"" and created:
                 if current is not None:
-                    os.unlink(real)
+                    with td.real_folder(folder) as at:
+                        os.unlink(name, dir_fd=at)
                     done += 1
             elif current != original:
+                mode = None  # (as the file is now, else as you'd make it)
                 # (with your umask, not this run's private one: a file or
                 # folder it brings back is as you'd have made it)
                 with td.your_umask():
-                    os.makedirs(os.path.dirname(real), exist_ok=True)
-                    mode = None  # (as the file is now, else as you'd make it)
-                    if current is None and git_executable(full):  # (a script it removed runs again)
+                    if current is None and git_executable(real):  # (a script it removed runs again)
                         own = os.umask(0o077)
                         os.umask(own)
                         mode = 0o666 & ~own
                         mode |= (mode & 0o444) >> 2
-                    # (through a new file of a name no one could put a link at: the repo is the chat's)
-                    td.write_atomic(real, original, mode)
+                    with td.real_folder(folder, make=True) as at:
+                        td.write_atomic(name, original, mode, folder=at)
                 done += 1
         except OSError as exc:
             failed.append(f"{td.file_label(full, cwd, home)}: {exc.strerror or exc}")
@@ -3014,7 +3140,12 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=()):
     if not review.get("ok"):
         return False, review.get("message") or "Can't read the chat"
     by_repo, roots = {}, {}
+    places = ChangedPlaces(find_transcript(home, extra_dirs, chat_id, profile_key)[1], review["cwd"], home)
     for f in chosen(review["files"], set(wanted)):
+        try:
+            places.real(f["path"], last=False)
+        except OSError as exc:  # (it would commit in the repository the link leads to)
+            return False, f"Nothing committed: {f['label']}: {exc.strerror or exc}"
         folder = os.path.dirname(f["path"])
         while folder and not os.path.isdir(folder):
             folder = os.path.dirname(folder)

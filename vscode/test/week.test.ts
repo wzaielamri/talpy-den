@@ -619,6 +619,36 @@ test("the Recap's card is copied from a folder of its own, removed after; a fail
   }
 });
 
+test("the Recap's card is saved as a file of its own, never through a link of its name", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { Actions } = await import("../../core/src/actions");
+  const { recorded } = await import("./vscode-stub");
+  const { host } = await import("./useHost");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-home-"));
+  const saved = process.env.HOME;
+  process.env.HOME = home; // (os.homedir())
+  try {
+    const actions = new Actions(host, {} as never, {} as never, {} as never, {} as never, {} as never);
+    fs.mkdirSync(path.join(home, "Pictures"));
+    const card = path.join(home, "Pictures", "week.png"), mine = path.join(home, "notes.txt");
+    fs.writeFileSync(card, "an older, longer card");
+    await actions.shareCard("save", "week.png", Buffer.from("PNG!").toString("base64"));
+    assert.equal(fs.readFileSync(card, "utf8"), "PNG!");
+    fs.writeFileSync(mine, "mine");
+    fs.rmSync(card);
+    fs.symlinkSync(mine, card);
+    await actions.shareCard("save", "week.png", Buffer.from("PNG!").toString("base64"));
+    assert.equal(fs.readFileSync(mine, "utf8"), "mine");
+    assert.match(recorded.messages.at(-1)!, /^Talpy Den: couldn't save the card: ELOOP/);
+  } finally {
+    if (saved === undefined) delete process.env.HOME;
+    else process.env.HOME = saved;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("a day the clock changes on draws its times by its own clock: 18:00 under the 18 over the rows", async () => {
   const { dayMoment, dayPlace } = await import("../../core/src/shared/week");
   const was = process.env.TZ;

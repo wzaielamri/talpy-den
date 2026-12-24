@@ -7,7 +7,7 @@
 
 import * as fs from "node:fs";
 
-const { O_RDONLY, O_WRONLY, O_CREAT, O_NONBLOCK = 0, O_NOCTTY = 0 } = fs.constants; // (Windows has not all of them)
+const { O_RDONLY, O_WRONLY, O_CREAT, O_NONBLOCK = 0, O_NOCTTY = 0, O_NOFOLLOW = 0 } = fs.constants; // (Windows has not all of them)
 export const ANSWER_MS = 5000;
 const AT_ONCE = 2;
 const PART = 1 << 20; // bytes of a copy at a time
@@ -17,7 +17,7 @@ export interface MadeFile {
   readonly real: string; // (its own path, where the name was a link)
   /** Whether it begins as a video (made.py begins_as_video): a player goes by what's in a file, and takes a text for a list of addresses to load */
   isVideo(): Promise<boolean>;
-  /** Its content, as it was opened, written to a file; nothing where that's this file itself */
+  /** Its content, as it was opened, written to a file; nothing where that's this file itself. A link there isn't followed (ELOOP) */
   copyTo(to: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -86,9 +86,10 @@ const VIDEO_BOX = /^(ftyp|moov|mdat|wide|free|skip|pnot|uuid|styp)$/;
 const EBML = 0x1a45dfa3;
 
 // (as big as it was when opened, whatever is added meanwhile; one only you could read stays so. Emptied once it's known
-// not to be the file itself; one that couldn't be written whole goes)
+// not to be the file itself; one that couldn't be written whole goes. Never through a link: an agent can put one at a name
+// it expects you to save under, in a folder of its project's)
 async function copy(from: fs.promises.FileHandle, st: fs.BigIntStats, to: string): Promise<void> {
-  const out = await fs.promises.open(to, O_WRONLY | O_CREAT | O_NONBLOCK, Number(st.mode) & 0o666);
+  const out = await fs.promises.open(to, O_WRONLY | O_CREAT | O_NONBLOCK | O_NOFOLLOW, Number(st.mode) & 0o666);
   let whole = true;
   try {
     if (same(st, await out.stat({ bigint: true }))) return;

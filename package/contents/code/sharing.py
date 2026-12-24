@@ -1205,19 +1205,21 @@ def add_plans_setting(path):
     """Put "plansDirectory": ".claude/plans" into a project's
     settings.local.json (made if it isn't there), its other keys as they
     were (local_settings). The file itself: never what a link there points
-    to (move_plan refuses one)."""
+    to (move_plan refuses one, and one put there since isn't followed)."""
     data = local_settings(path)
     data[td.PLANS_SETTING] = td.PROJECT_PLANS_DIR
-    with td.your_umask():   # (in your project: as your other programs make files there)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        td.write_atomic(path, td.settings_json(data))
+    folder, name = os.path.split(path)
+    project, claude = os.path.split(folder)
+    # (in your project: as your other programs make files there)
+    with td.your_umask(), td.real_folder(os.path.join(os.path.realpath(project), claude), make=True) as at:
+        td.write_atomic(name, td.settings_json(data), folder=at)
 
 
-def place(src, dest):
-    """src's file at dest too (dest mustn't be there: FileExistsError), as a
-    link, or a copy on another disk."""
+def place(src, name, folder):
+    """src's file as name in an open folder too (name mustn't be there:
+    FileExistsError), as a link, or a copy on another disk."""
     try:
-        os.link(str(src), str(dest))
+        os.link(str(src), name, dst_dir_fd=folder, follow_symlinks=False)
         return
     except FileExistsError:
         raise
@@ -1226,7 +1228,7 @@ def place(src, dest):
     with open(str(src), "rb") as f:
         st = os.fstat(f.fileno())
         data = f.read()
-    td.write_atomic(dest, data, st.st_mode & 0o7777, (st.st_atime_ns, st.st_mtime_ns), new=True)
+    td.write_atomic(name, data, st.st_mode & 0o7777, (st.st_atime_ns, st.st_mtime_ns), new=True, folder=folder)
 
 
 def move_ctx(profiles, home):
@@ -1364,8 +1366,9 @@ def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True,
     except OSError:
         pass
     adds = False
+    real_dir = os.path.realpath(dest_dir)
     if not back:  # (a repo can ship them as links: to ~/.claude/rules, to an account's settings.json)
-        if td.stat_inside(os.path.normpath(dest_dir), folder) is False:
+        if td.stat_inside(os.path.normpath(dest_dir), folder) is False or not td.inside(real_dir, os.path.realpath(folder)):
             return dict(out, message=f"{short(dest_dir)} is a link to another folder: Talpy Den doesn't move a plan through a link")
         adds, settings = not out["setting"] and setting, td.local_settings_file(ctx, folder)
         linked = td.linked_settings(settings, os.path.dirname(os.path.dirname(settings)), home, "change a setting") \
@@ -1409,17 +1412,17 @@ def move_plan(profiles, home, slug, name, folder=None, back=False, setting=True,
     try:
         if adds:
             local_settings(settings)  # (one that can't be changed is said before anything moves)
-        with td.your_umask():   # (a folder of your project's)
-            os.makedirs(dest_dir, exist_ok=True)
-        if out["exists"] and if_exists == "replace":
-            ok, why = to_trash([Path(dest)], home)
-            if not ok:
-                return dict(out, message=why)
-        try:
-            if not same(dest, src):
-                place(src, dest)
-        except FileExistsError:
-            return dict(out, message=f"Another plan called {new_slug} came there meanwhile: nothing moved")
+        # (a folder of your project's; by its real path: a link put there since isn't followed)
+        with td.your_umask(), td.real_folder(real_dir, make=True) as at:
+            if out["exists"] and if_exists == "replace":
+                ok, why = to_trash([Path(dest)], home)
+                if not ok:
+                    return dict(out, message=why)
+            try:
+                if not same(dest, src):
+                    place(src, new_slug + ".md", at)
+            except FileExistsError:
+                return dict(out, message=f"Another plan called {new_slug} came there meanwhile: nothing moved")
     except (OSError, ValueError) as exc:
         return dict(out, message=f"Couldn't move it: {why_failed(exc)}")
     if adds:  # (once the plan is there: a move that fails changes no setting)

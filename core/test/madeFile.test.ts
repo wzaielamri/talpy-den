@@ -43,6 +43,10 @@ test("a made file is opened once and checked: its copy is of that file, whatever
   fs.writeFileSync(path.join(at, "old.png"), "x".repeat(100));
   await again.copyTo(path.join(at, "old.png"));
   assert.equal(fs.readFileSync(path.join(at, "old.png"), "utf8"), "a picture");
+  // (a link of that name, put there for you to save through: what it leads to stays)
+  fs.symlinkSync(key, path.join(at, "leads.png"));
+  await assert.rejects(again.copyTo(path.join(at, "leads.png")), { code: "ELOOP" });
+  assert.notEqual(fs.readFileSync(key, "utf8"), "a picture");
   // (over a pipe somebody reads, which can't be emptied: it isn't written, and stays)
   const reads = fs.openSync(pipe, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
   await assert.rejects(again.copyTo(pipe));

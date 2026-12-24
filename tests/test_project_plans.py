@@ -467,6 +467,26 @@ class MoveTests(ProjectPlanFixture):
         self.assertTrue((self.app / ".claude/plans/calm-red-owl.md").is_file())
         self.assertEqual(json.loads(user.read_text()), {"model": "opus"})
 
+    def test_nothing_goes_through_a_link_put_there_as_it_moves(self):
+        # (after its look, before it writes: the project's .claude, swapped for a link to an account's folder)
+        user = self.home / ".claude-work/settings.json"
+        write(user, {"model": "opus"})
+        (self.app / ".claude").mkdir()
+        look = td.linked_settings
+
+        def swapped(*args):
+            found = look(*args)
+            (self.app / ".claude").rmdir()
+            (self.app / ".claude").symlink_to(self.home / ".claude-work")
+            return found
+        with mock.patch.object(td, "linked_settings", swapped):
+            self.assertFalse(self.move()["ok"])
+        with self.assertRaises(OSError):
+            sharing.add_plans_setting(str(self.app / ".claude/settings.local.json"))
+        self.assertTrue(self.src.is_file())
+        self.assertEqual((json.loads(user.read_text()), os.listdir(self.home / ".claude-work/plans")), ({"model": "opus"}, ["calm-red-owl.md"]))
+        self.assertFalse((self.home / ".claude-work/settings.local.json").exists())
+
     def test_never_over_another_plan_of_that_name(self):
         other = self.plan(self.app / ".claude/plans/calm-red-owl.md", "Another one")
         td.change_stars(self.cache_root, "plans", "calm-red-owl")

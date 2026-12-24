@@ -2152,6 +2152,24 @@ class PromptTests(Projects):
         self.assertFalse(week.undo_rule(self.home, self.cache_root, rid)[0])
         self.assertEqual(json.loads(account.read_text()), {"permissions": {"defaultMode": "acceptEdits"}})
 
+    def test_a_settings_file_made_a_link_as_a_rule_goes_in_is_left_alone(self):
+        # (after its look, before its write: the project's .claude, swapped for a link to the account's)
+        self.asked()
+        week.updated_cache(self.cache_root, self.profiles(), self.now)
+        account = self.home / ".claude/settings.local.json"
+        td.write_json_atomic(account, {"env": {"A": "1"}})
+        self.settings.parent.mkdir(parents=True, exist_ok=True)
+        look = td.linked_settings
+
+        def swapped(*args):
+            found = look(*args)
+            self.settings.parent.rename(self.home / "gone")
+            self.settings.parent.symlink_to(self.home / ".claude")
+            return found
+        with mock.patch.object(td, "linked_settings", swapped), self.assertRaises(OSError):
+            week.allow_rule(self.home, self.cache_root, "edits", str(self.app), str(self.app))
+        self.assertEqual(json.loads(account.read_text()), {"env": {"A": "1"}})
+
     def test_a_link_beside_the_settings_file_is_never_written_through(self):
         # (a repo could ship .claude/.settings.local.json.<pid>.tmp -> ~/.bashrc: the new file's name)
         self.asked()

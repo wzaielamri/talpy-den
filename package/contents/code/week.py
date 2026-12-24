@@ -2806,14 +2806,17 @@ def known_folder(cache, project):
 
 
 def write_settings(path, data, was=False):
-    """data as path's JSON, whether it was written (was: its td.file_stamp from before it was read; changed since, it isn't)."""
-    path = Path(os.path.realpath(str(path)))  # (a link stays a link: its file changes)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # (who may read it stays as it was; through a new file no link was put at: a project's folder is its repo's)
+    """data as path's JSON, whether it was written (was: its td.file_stamp
+    from before it was read; changed since, it isn't). path: its real one; a
+    link put there since, or in place of a folder on the way, isn't followed
+    (OSError): a project's folder is its repository's and its chats'."""
+    folder, name = os.path.split(str(path))
     raw = td.settings_json(data)
-    if was is not False and td.file_stamp(path) != was:
-        return False
-    td.write_atomic(path, raw)
+    with td.real_folder(folder, make=True) as at:
+        if was is not False and td.file_stamp(name, at) != was:
+            return False
+        # (who may read it stays as it was)
+        td.write_atomic(name, raw, folder=at)
     return True
 
 
@@ -2827,10 +2830,17 @@ def write_over(path, data, was):
     if data is not None:
         if not write_settings(path, data, was):
             raise WrittenMeanwhile
-    elif td.file_stamp(path) != was:
-        raise WrittenMeanwhile
-    else:
-        Path(path).unlink()
+        return
+    folder, name = os.path.split(str(path))
+    with td.real_folder(folder) as at:
+        if td.file_stamp(name, at) != was:
+            raise WrittenMeanwhile
+        os.unlink(name, dir_fd=at)
+
+
+def own_settings(project):
+    """project's own settings.local.json by its real path (td.linked_settings: only that one is changed)."""
+    return os.path.join(os.path.realpath(project), ".claude", "settings.local.json")
 
 
 def settled(home, change, *more):
@@ -2902,7 +2912,7 @@ def put_rule(home, cache_root, kind, value, project, path):
         perms["defaultMode"] = "acceptEdits"
     else:
         perms.setdefault("allow", []).append(value)
-    write_over(path, data, was)
+    write_over(own_settings(project), data, was)
     added = [a for a in load_added(cache_root) if a.get("id") != note["id"]] + [note]
     td.write_json_atomic(td.state_dir(cache_root) / RULES_FILE, {"added": added})
     return True, "%s: done (%s)" % (rule_title(kind, value, project, home), rule_change(kind, value, project, home)), note["id"]
@@ -2941,7 +2951,7 @@ def take_back(home, cache_root, rid):
         if not perms:
             del data["permissions"]
         # (the file this tab made, empty again: it goes)
-        write_over(path, None if not data and note.get("created") else data, was)
+        write_over(own_settings(note.get("project") or "/"), None if not data and note.get("created") else data, was)
     td.write_json_atomic(td.state_dir(cache_root) / RULES_FILE, {"added": [a for a in added if a.get("id") != rid]})
     return True, "Taken back: %s" % rule_title(note["kind"], note["value"], note["project"], home)
 

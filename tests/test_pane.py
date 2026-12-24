@@ -3964,19 +3964,92 @@ class ReviewTests(PaneFixture):
         self.assertEqual((self.folder / "a.py").read_text(), "x = 1\ny = 2\n")
         self.assertEqual((self.folder / "other.py").read_text(), "mine, not the chat's\n")  # (not the chat's)
 
-    def test_undo_through_a_link_puts_back_the_file_it_points_to(self):
-        # (a dotfile kept elsewhere: the chat's Edit wrote through the link)
-        t = self.now - 50
-        real, link = self.home / "dotfiles/bashrc", self.folder / ".bashrc"
-        write(real, "alias ll='ls -l'\nexport EDITOR=vim\n")
-        link.symlink_to(real)
-        edited = tool_result("ln1", t + 1)
-        edited["toolUseResult"] = {"filePath": str(link), "originalFile": "alias ll='ls -l'\n", "structuredPatch": []}
+    def edited(self, path, was, now, at):
+        """The chat's Edit of path at that time (s): was, its content before; now, after."""
+        n = f"ed{int(at * 1000)}"
+        done = tool_result(n, at + 1)
+        done["toolUseResult"] = {"filePath": str(path), "oldString": was, "newString": now, "originalFile": was, "structuredPatch": []}
         with open(self.transcript, "a") as f:
-            f.write(lines(tool_use("ln1", "Edit", {"file_path": str(link), "old_string": "", "new_string": "x"}, t, "ln1"),
-                          edited))
-        self.assertEqual(pane.undo(self.home, [], SID, None, {str(link)}), (True, "Put back 1 file as before the chat"))
-        self.assertEqual((link.is_symlink(), real.read_text()), (True, "alias ll='ls -l'\n"))
+            f.write(lines(tool_use(n, "Edit", {"file_path": str(path), "old_string": was, "new_string": now}, at, n), done))
+
+    def test_undo_through_a_link_puts_back_the_file_it_points_to(self):
+        # (a dotfile kept elsewhere, by a link to it or to its folder: the chat's Edit wrote through the link)
+        real, link = self.home / "dotfiles/bashrc", self.folder / ".bashrc"
+        there, conf = self.home / "dotfiles/conf/app.ini", self.home / ".config"
+        for f in (real, there):
+            write(f, "yours, then the chat's\n")
+        link.symlink_to(real)
+        conf.symlink_to(self.home / "dotfiles/conf")
+        for f in (link, conf / "app.ini"):
+            self.edited(f, "yours\n", "yours, then the chat's\n", time.time() + 5)
+            self.assertEqual(pane.undo(self.home, [], SID, None, {str(f)}), (True, "Put back 1 file as before the chat"))
+        self.assertEqual((link.is_symlink(), conf.is_symlink(), real.read_text(), there.read_text()), (True, True, "yours\n", "yours\n"))
+
+    def test_undo_follows_no_link_put_there_since(self):
+        # (in the place of a file the chat made or changed, or of the folder it's in: what it leads to stays)
+        victim, docs = self.home / "docs/thesis.txt", self.home / "docs"
+        write(victim, "three years of work\n")
+        a, new = self.folder / "a.py", self.folder / "new.py"
+        for f in (a, new):
+            f.unlink()
+            f.symlink_to(victim)
+        self.edited(self.folder / "sub/thesis.txt", "", "x", self.now - 50)
+        (self.folder / "sub").symlink_to(docs)
+        for f, link in ((a, a), (new, new), (self.folder / "sub/thesis.txt", self.folder / "sub")):
+            ok, said = pane.undo(self.home, [], SID, None, {str(f)})
+            self.assertFalse(ok)
+            self.assertRegex(said, r"^Couldn't put back \S+: \S+/%s is a link that's newer than the chat's change of the file$" % link.name)
+            self.assertEqual((victim.read_text(), link.is_symlink()), ("three years of work\n", True))
+
+    def test_undo_follows_an_old_link_moved_there_only_to_the_file_as_the_chat_left_it(self):
+        # (a link from before the chat's change in a folder that was moved to where the chat's file was; one in a folder
+        # with other changes since still leads to the file the chat changed)
+        victim, mine = self.home / "docs/thesis.txt", self.home / "docs/notes.txt"
+        write(victim, "three years of work\n")
+        old, sub = self.folder / "old", self.folder / "sub"
+        old.mkdir()
+        (old / "thesis.txt").symlink_to(victim)
+        (old / "notes.txt").symlink_to(mine)
+        at = time.time() + 0.05
+        time.sleep(0.1)
+        self.edited(sub / "thesis.txt", "x", "three years of work\n", at)
+        self.edited(sub / "notes.txt", "mine\n", "mine, and the chat's\n", at + 0.01)
+        write(mine, "mine, and the chat's\n")
+        old.rename(sub)
+        ok, said = pane.undo(self.home, [], SID, None, {str(sub / "thesis.txt")})
+        self.assertEqual((ok, victim.read_text()), (False, "three years of work\n"))
+        self.assertIn("sub/thesis.txt is a link in a folder that changed since", said)
+        write(victim, "four years of work\n")   # (yours, changed since)
+        ok, _ = pane.undo(self.home, [], SID, None, {str(sub / "thesis.txt")})
+        self.assertEqual((ok, victim.read_text()), (False, "four years of work\n"))
+        self.assertEqual(pane.undo(self.home, [], SID, None, {str(sub / "notes.txt")}), (True, "Put back 1 file as before the chat"))
+        self.assertEqual(mine.read_text(), "mine\n")
+
+    def test_undo_writes_nothing_through_a_link_put_there_as_it_does(self):
+        # (after its look, before its write: the folder it's in, swapped for a link)
+        docs = self.home / "docs"
+        write(docs / "a.py", "yours\n")
+        real = pane.ChangedPlaces.real
+
+        def swapped(places, full, **k):
+            found = real(places, full, **k)
+            self.folder.rename(self.home / "gone")
+            self.folder.symlink_to(docs)
+            return found
+        with mock.patch.object(pane.ChangedPlaces, "real", swapped):
+            ok, _ = pane.undo(self.home, [], SID, None, {str(self.folder / "a.py")})
+        self.assertEqual((ok, (docs / "a.py").read_text(), sorted(os.listdir(docs))), (False, "yours\n", ["a.py"]))
+
+    @unittest.skipUnless(HAVE_GIT, "needs git")
+    def test_commit_makes_none_in_a_repository_a_link_put_there_leads_to(self):
+        other = self.home / "other"
+        write(other / "a.py", "yours, not done yet\n")
+        subprocess.run(["git", "init", "-q", str(other)], check=True, capture_output=True)
+        self.folder.rename(self.home / "gone")
+        self.folder.symlink_to(other)
+        answer = self.cli("--commit", SID, "--message", "x", "--file", str(self.folder / "a.py"))
+        self.assertFalse(answer["ok"])
+        self.assertRegex(answer["message"], r"^Nothing committed: a.py: \S+ is a link that's newer than the chat's change of the file$")
 
     def test_a_long_file_is_compared_only_where_it_changed_and_a_big_one_not_read(self):
         # (difflib over all of a long file took minutes; a file of GBs was read whole)
@@ -4049,8 +4122,10 @@ class ReviewTests(PaneFixture):
         # (~/work a link to another disk: git names its repository by the real folder)
         link = self.home / "linked"
         link.symlink_to(self.folder)
-        files = [{"path": str(link / name)} for name in ("a.py", "new.py")]
-        with mock.patch.object(pane, "chat_review", return_value={"ok": True, "files": files}):
+        files = [{"path": str(link / name), "label": name} for name in ("a.py", "new.py")]
+        for f in files:
+            self.edited(f["path"], "x", "y", time.time() + 5)
+        with mock.patch.object(pane, "chat_review", return_value={"ok": True, "files": files, "cwd": str(link)}):
             ok, message = pane.commit(self.home, [], SID, "Set x to 3")
         self.assertTrue(ok, message)
         self.assertEqual(self.git("show", "--name-only", "--format=", "HEAD").split(), ["a.py", "new.py"])
