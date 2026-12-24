@@ -1995,18 +1995,22 @@ describe("a key pressed for a prompt", () => {
     assert.ok(await until(async () => (await allow.count()) === 2, 3000));
     await awhile(600); // (the rows have moved to their places)
     await listen();
+    await page.evaluate(() => {
+      const clicks: number[] = ((window as unknown as { clicks: number[] }).clicks = []);
+      document.addEventListener("click", (e) => clicks.push(e.detail, (window as unknown as { posts: unknown[] }).posts.length), { capture: true });
+    });
+    const at = await Promise.all([0, 1].map((i) => allow.nth(i).boundingBox()));
     const press = async (i: number, clickCount: number) => {
-      const b = (await allow.nth(i).boundingBox())!;
+      const b = at[i]!;
       await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
       await page.mouse.down({ clickCount });
       await page.mouse.up({ clickCount });
     };
+    // (nothing asked of the page between the two: on a busy computer they came further apart than a double click's)
     await press(0, 1);
-    assert.equal((await posted("answerPermission")).length, 1);
-    await page.evaluate(() => void document.addEventListener("click", (e) => ((window as unknown as { detail: number }).detail = e.detail), { capture: true, once: true }));
     await press(1, 2);
     await awhile(100);
-    assert.equal(await page.evaluate(() => (window as unknown as { detail: number }).detail), 2, "(a double click's second)");
+    assert.deepEqual(await page.evaluate(() => (window as unknown as { clicks: number[] }).clicks), [1, 0, 2, 1], "(a double click's two, the first answered)");
     assert.equal((await posted("answerPermission")).length, 1);
     await awhile(ASK_SETTLE_MS);
     await press(1, 1);
