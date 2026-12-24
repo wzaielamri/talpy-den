@@ -6,6 +6,7 @@ import { I, Icon, T } from "../util/icons";
 import { shell } from "../util/shell";
 import { fill, words } from "../util/words";
 import { useWoken } from "../util/lazy";
+import { rowClick } from "../util/rowClick";
 import { useView } from "./context";
 import { askDelete, DeleteAsk, deleteAskFor } from "./DeleteAsk";
 import { askMove, MoveAsk } from "./MoveAsk";
@@ -44,9 +45,10 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
   const account = group.name || p.profile;
   const draggable = project !== undefined;   // (onto a project of its own machine: ProjectsView)
   const asking = useStore(moveAsk)?.key === askKey;
+  const openIt = () => post({ type: "openPlan", ...ref(p.key) });
   return (
     <>
-    <li class={"recent-item" + (accountTag ? " tagged" : "")} {...wake}>
+    <li class={"recent-item" + (accountTag ? " tagged" : "")} {...wake} {...rowClick(openIt)}>
       <Icon name={I.plan} class="line-icon" />
       <button
         type="button"
@@ -69,7 +71,7 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
           (p.inProject ? "\nIn its project's plans folder: every account has it." : "") +
           (p.chatId ? "" : "\nThe chat that made it isn't here anymore.")
         }
-        onClick={() => post({ type: "openPlan", ...ref(p.key) })}
+        onClick={openIt}
       >
         {p.title}
       </button>

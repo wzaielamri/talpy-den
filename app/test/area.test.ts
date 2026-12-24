@@ -848,15 +848,79 @@ describe("tiles", () => {
     await tile(SHORT).locator(".pane-list").click({ position: { x: 20, y: 20 } });
     await marked([IN, OPEN], "in the short one's");
     assert.deepEqual(await heights(), were, "nothing moves for it");
-    await short.locator(".folder").click();
+    await short.locator("button.session-name").focus();
     assert.equal(await dash.evaluate(() => document.activeElement?.closest(".area-tile") ?? null), null, "the keyboard in the dashboard");
     await new Promise((done) => setTimeout(done, 500));
     await marked([IN, OPEN], "in the dashboard");
     await long.locator("button.session-name").click(); // (its tile comes forward and has the keyboard)
     await marked([OPEN, IN], "a click on the long chat's row");
     assert.equal(await dash.locator("#area .area-tile").count(), 2, "the tile it had");
-    await short.locator(".folder").click(); // (the keyboard in the dashboard again)
+    await short.locator("button.session-name").focus(); // (the keyboard in the dashboard again)
     await marked([OPEN, IN], "in the dashboard again");
+  });
+
+  test("a click anywhere on a row goes to its chat, not on its buttons or its panels, nor one that closes a menu or ends a drag", skip, async () => {
+    const [short, long] = [rowOf("Bench short chat"), rowOf("Bench long chat")];
+    const isIn = async () => ((await short.getAttribute("data-chat-open")) === "in" ? SHORT : (await long.getAttribute("data-chat-open")) === "in" ? LONG : null);
+    const goes = async (id: string, why: string) => assert.ok(await until(async () => (await isIn()) === id, 5000), `${why}: ${await isIn()}`);
+    // (nothing opened: still the chat you were in, half a second on)
+    const stays = async (id: string, why: string) => {
+      await new Promise((done) => setTimeout(done, 500));
+      assert.equal(await isIn(), id, why);
+    };
+    // where its second line has no words
+    const line = async (row: Locator) => {
+      const [r, f] = [(await row.boundingBox())!, (await row.locator(".folder").boundingBox())!];
+      return { x: r.x + r.width * 0.6, y: f.y + f.height / 2 };
+    };
+    const click = async (row: Locator) => {
+      const at = await line(row);
+      await dash.mouse.click(at.x, at.y);
+    };
+    await click(short);
+    await goes(SHORT, "the short chat's row");
+    await click(long);
+    await goes(LONG, "the long one's");
+    await short.locator(".state-dot").click();
+    await goes(SHORT, "its dot");
+    assert.equal(await dash.locator("#area .area-tile").count(), 2, "the tiles they had");
+    assert.equal(await long.evaluate((el) => getComputedStyle(el).cursor), "pointer");
+    // its question, whose words are yours to select, and its line of what it does, which unfolds
+    await long.locator(".ask-box .ask-title").click();
+    await stays(SHORT, "its question");
+    if (await long.locator("button.peek-line").count()) {
+      await long.locator("button.peek-line").click();
+      await stays(SHORT, "what it does, unfolded");
+      await long.locator("button.peek-line").click();
+    }
+    // a menu open over the page: the click closes it
+    await short.click({ button: "right" });
+    await dash.locator(".monaco-menu").waitFor({ timeout: 5000 });
+    await long.locator(".state-dot").click(); // (left of the menu)
+    assert.ok(await until(async () => (await dash.locator(".monaco-menu").count()) === 0, 5000), "closed");
+    await stays(SHORT, "the click that closed the menu");
+    // a drag begun on it and given up with Escape, let go on it
+    const at = await line(long);
+    await dash.mouse.move(at.x, at.y);
+    await dash.mouse.down();
+    await dash.mouse.move(at.x + 20, at.y, { steps: 4 });
+    assert.equal(await dash.locator(".area-drag-label").count(), 1, "dragged");
+    await dash.keyboard.press("Escape");
+    await dash.mouse.up();
+    await stays(SHORT, "a drag given up");
+    await click(long);
+    await goes(LONG, "the next click");
+    // (given up where no click follows: the keyboard's next still counts)
+    const again = await line(long);
+    await dash.mouse.move(again.x, again.y);
+    await dash.mouse.down();
+    await dash.mouse.move(again.x + 20, again.y, { steps: 4 });
+    await dash.keyboard.press("Escape");
+    await short.locator("button.session-name").focus();
+    await dash.keyboard.press("Enter");
+    await goes(SHORT, "Enter on a name");
+    await dash.mouse.up();
+    await stays(SHORT, "the button let go only then");
   });
 
   test("a key in the dashboard reaches no tile; its Ctrl+F finds a chat", skip, async () => {
@@ -1267,7 +1331,7 @@ describe("the tree of splits", () => {
 
   // A press goes on as a press: on a tile's bar it takes the keyboard into that tile, as VS Code's press on a group's tab
   // focuses it; on a dashboard row it takes it out of the tiles, as VS Code's list takes the focus
-  test("a press on a tile's bar takes the keyboard there; a press on a row takes it out of the tiles", skip, async () => {
+  test("a press on a tile's bar takes the keyboard there; a press on the dashboard's empty part takes it out of the tiles, one on a row goes to its chat", skip, async () => {
     const box = (id: string) => tile(id).locator("textarea.pane-reply").first();
     await box(SHORT).click();
     const name = (await tile(LONG).locator(".area-frame-name").boundingBox())!;
@@ -1276,12 +1340,23 @@ describe("the tree of splits", () => {
     assert.equal(await box(LONG).inputValue(), "hi", "typed into the tile pressed");
     assert.equal(await box(SHORT).inputValue(), "", "not the one the caret was in");
     await box(SHORT).click();
-    const row = await handleOf(sessionRow("Bench short chat"));
-    await dash.mouse.click(row.x, row.y);
+    // (under its last list: nothing there to click)
+    const empty = await dash.evaluate(() => {
+      for (let y = innerHeight - 10; y > 0; y -= 10) {
+        const at = document.elementFromPoint(20, y);
+        if (at && !at.closest(".area, .area-tile, button, a, input, [data-opens], [tabindex], .session, li, header")) return { x: 20, y };
+      }
+      return null;
+    });
+    assert.ok(empty, "an empty part");
+    await dash.mouse.click(empty.x, empty.y);
     await dash.keyboard.type("zz");
-    assert.equal(await box(SHORT).inputValue(), "", "the row took the keyboard out of the tile");
+    assert.equal(await box(SHORT).inputValue(), "", "the press took the keyboard out of the tile");
     assert.equal(await dash.evaluate(() => document.activeElement?.closest(".area-tile") ?? null), null);
+    const row = await handleOf(sessionRow("Bench short chat"));
     await box(LONG).fill("");
+    await dash.mouse.click(row.x, row.y);
+    assert.ok(await until(() => box(SHORT).evaluate((el) => el === document.activeElement), 5000), "the row's chat has it");
   });
 
   test("the sash between two tiles resizes them and stops at the minimum", skip, async () => {

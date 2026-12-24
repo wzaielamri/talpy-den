@@ -155,6 +155,8 @@
 - With more running chats than colors, the color fewest of a machine's chats have is the one that repeats.
 - The rows of the chats open in Talpy Chat are framed, and the one you're in is filled, as the Explorer shows the file
   you're in.
+- A click anywhere on a chat's row opens it, not only on its name; one that's open already comes to the front. Recent
+  chats, plans, memories and instructions open the same way.
 - **Instructions** lists every agent's file, not only Claude's: GitHub Copilot's `copilot-instructions.md`, OpenCode's
   `AGENTS.md`, Gemini CLI's `GEMINI.md` and so on, to read or edit, with **Create…** for one that isn't there yet.
 - The Projects tab has every agent's chats by project, on every machine, with the header's Filter.

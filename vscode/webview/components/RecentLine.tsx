@@ -9,6 +9,7 @@ import { apartTitle, recentRef } from "../util/chat";
 import { colorOfChat } from "../util/chatColors";
 import { openAttr, openCurrent, openTip, useOpenMark } from "../util/openChats";
 import { useWoken } from "../util/lazy";
+import { rowClick } from "../util/rowClick";
 import { ChatMenuButton, chatMenuOn } from "./ChatMenu";
 import { chatTint, ColorBar } from "./ColorBar";
 import { useView } from "./context";
@@ -62,7 +63,7 @@ export function reopenOf(view: ViewState, group: Group): Reopen {
 }
 
 // One of an account's chats that no Claude has open (Recent chats, ★ Starred
-// chats, a project's chats): a click opens its tab (else the chat itself);
+// chats, a project's chats): a click on the line opens its tab (else the chat itself: util/rowClick.ts);
 // its ⋯ (on hover), a right-click on it or Shift+F10 open its menu (ChatMenu.tsx: reopen it, star it, share it or
 // continue it on another account, delete it…); at a limit, Keep Going stays on the line.
 // In a project (project: its folder) the folder says only the part below the
@@ -82,6 +83,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
   const agent = isAcp(c.profileDir as AgentId);
   const paneFirst = agent || view.settings.clickOpensPane !== false;
   const reopenIt = () => post(inCode ? { type: "openInClaudeCode", chat } : inTalpy ? { type: "openPane", chat } : { type: "openWindow", chat });
+  const openIt = paneFirst ? () => post({ type: "openPane", chat }) : canOpen ? reopenIt : null;
   const toReview = !reviewSeen({ ...c, chatId: c.sessionId }, view.status, group.host); // (its ±N highlighted till marked reviewed)
   // (in a project: only the part of its folder below the project's)
   const folder = project !== undefined ? folderIn(c.cwd, project, c.cwdShort || "~") : c.cwdShort || "~";
@@ -96,7 +98,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
   const open = useOpenMark(where === "row" ? c : null, group.host);
   return (
     <>
-    <li class={"recent-item chat-line" + (agent ? " agent-chat" : "") + (accountTag ? " tagged" : "") + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...(menu ? chatMenuOn(menu) : {})} {...chatTint(picked ? color : null)} {...openAttr(open)}
+    <li class={"recent-item chat-line" + (agent ? " agent-chat" : "") + (accountTag ? " tagged" : "") + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...(menu ? chatMenuOn(menu) : {})} {...chatTint(picked ? color : null)} {...openAttr(open)} {...rowClick(where === "row" ? openIt : null)}
       ref={where === "row" ? (el) => dragSource(el, chat) : undefined}>
       {picked ? <ColorBar color={color} picked /> : null}
       <button
@@ -116,7 +118,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
           (open ? `\n${openTip(open)}` : "")
         }
         aria-current={openCurrent(open)}
-        onClick={() => (paneFirst ? post({ type: "openPane", chat }) : canOpen && reopenIt())}
+        onClick={() => openIt?.()}
       >
         {c.name}
       </button>

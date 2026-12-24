@@ -1658,6 +1658,15 @@ button.wf-phase-line:hover {
   background-color: var(--td-hover);
 }
 
+/* (a click anywhere on a row or line opens it, but on what its panels say: util/rowClick.ts) */
+[data-opens] {
+  cursor: pointer;
+}
+
+[data-opens] :is(.peek, .ask-box, .agents, .row-workflows, .delete-ask) {
+  cursor: auto;
+}
+
 /* What a click works on in it (a tag, an agent's lines, a phase's line) one shade over the row's, under the pointer:
    their own shade is the row's (mostly an opaque colour), so they light up as Talpy Chat's header's tags do; see-through,
    so a chat's tint stays under them */

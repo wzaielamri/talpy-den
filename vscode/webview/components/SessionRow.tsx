@@ -44,6 +44,7 @@ import { alsoOnTag, alsoOnTitle, APART_TAG, apartTitle, chatRefOf, isBackground,
 import { colorOfChat } from "../util/chatColors";
 import { type OpenMark, openAttr, openCurrent, openTip, useOpenMark } from "../util/openChats";
 import { dragSource } from "../area/drag";
+import { rowClick } from "../util/rowClick";
 import { useStore } from "../util/store";
 import { useLiveView } from "../util/stores";
 import { toggleAgentDetail, toggleAgents, togglePeek, toggleWorkflows, uiState, workflowRunKey } from "../util/ui";
@@ -99,7 +100,7 @@ function TaskProgress({ done, total }: { done: number; total: number }) {
   );
 }
 
-// One chat: state, name (click to open), tags, folder, model, context fill,
+// One chat: state, name (a click on it or on the row opens the chat: util/rowClick.ts), tags, folder, model, context fill,
 // what it's doing or needs or said last (click it for more), and its
 // subagents. With `host`, the chat is on that SSH host. Its buttons are its menu's (its ⋯, a right-click on it,
 // Shift+F10: ChatMenu.tsx), but the one its state calls for: Stop while it works, and in its handover line Keep Going
@@ -158,8 +159,9 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const goesOnOn = goingOn ? onAccount(goingOn.account, machineStatus(view, host)) : "";
   const goesOnWords = goingOn ? `Goes on at ${startText(goingOn.startAt, now)}${goingOn.account !== group.title ? goesOnOn : ""}` : "";
   const resetsAt = s.stopped?.kind === "limit" && !s.stopped.over && s.stopped.resetsAt ? s.stopped.resetsAt : 0;
-  // a click on its name opens its tab (else the chat itself)
+  // a click on its row, its name's too, opens its tab (else the chat itself)
   const paneFirst = view.settings.clickOpensPane !== false;
+  const openIt = () => post({ type: "open", chat });
   // it changed files: its ±N highlighted until you mark them reviewed (its Review tab's Mark Reviewed), also while it
   // works
   const toReview = !reviewSeen(s, view.status, host);
@@ -175,7 +177,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   return (
     <AgentChatOpen.Provider value={(agentId) => post({ type: "openAgentChat", chat, agentId })}>
     <RowShell tone={`${agent ? "agent-chat " : ""}${s.notRunning ? "st-not-running" : stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={flip ?? rowKey} menu={menu} color={color} open={open}
-      rowRef={place === "row" ? (el) => dragSource(el, chat) : undefined}
+      rowRef={place === "row" ? (el) => dragSource(el, chat) : undefined} onOpen={place === "row" ? openIt : null}
       stop={stop && s.state === "working" ? { label: stop, title: menu.facts.stopTitle ?? stopTitle(chat),
                                                 // (another agent's: its turn stops through its own interrupt, as its menu's Stop)
                                                 onClick: () => post(agent ? { type: "chatAct", chat, act: { act: "stop" } } : { type: "stop", chat }) } : null}>
@@ -186,7 +188,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
             title={(paneFirst || agent ? (s.notRunning || open ? "Show this chat in Talpy Chat, where it's open" : "Open this chat in Talpy Chat: its conversation as it goes, a box to reply, and what it changed")
               : openHint(s, host, reopenInCode, inTalpy)) + (open === "in" || !(paneFirst || agent) ? openTip(open) : "")}
             aria-current={openCurrent(open)}
-            onClick={() => post({ type: "open", chat })}
+            onClick={openIt}
           >
             {s.name}
           </button>
@@ -422,14 +424,15 @@ type RowMenu = Parameters<typeof ChatMenuButton>[0];
 // gave it, its menu's), its state's dot (tone: its state's class, the row's colour), then the one button its state calls for
 // (Stop while it works) and its ⋯: everything else, also on a right-click on it and Shift+F10. SessionRow's, and a chat
 // area card's line for a chat no list shows (area/CardRow.tsx). open: a dashboard row's, its
-// chat open in Talpy Chat, or the one you're in; rowRef: its drag source; flip: its key
-export function RowShell({ tone, flip, menu, color, open = null, rowRef, stop, children }: {
-  tone: string; flip?: string; menu: RowMenu | null; color: ShownColor | null; open?: OpenMark; rowRef?: (el: HTMLDivElement | null) => void;
+// chat open in Talpy Chat, or the one you're in; rowRef: its drag source; onOpen: what a click on the row does (none: a
+// card's); flip: its key
+export function RowShell({ tone, flip, menu, color, open = null, rowRef, onOpen = null, stop, children }: {
+  tone: string; flip?: string; menu: RowMenu | null; color: ShownColor | null; open?: OpenMark; rowRef?: (el: HTMLDivElement | null) => void; onOpen?: (() => void) | null;
   stop: { label: string; title?: string; onClick(): void } | null; children: ComponentChildren;
 }) {
   const picked = shownColor(menu?.facts.color ?? null);
   return (
-    <div class={`session ${tone}`} data-flip={flip} {...(menu ? chatMenuOn(menu) : {})} {...chatTint(picked)} {...openAttr(open)} ref={rowRef}>
+    <div class={`session ${tone}`} data-flip={flip} {...(menu ? chatMenuOn(menu) : {})} {...chatTint(picked)} {...openAttr(open)} {...rowClick(onOpen)} ref={rowRef}>
       <ColorBar color={color} picked={picked !== null} />
       <span class="state-dot" aria-hidden="true" />
       <div class="session-main">

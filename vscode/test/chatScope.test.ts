@@ -137,6 +137,12 @@ test("the active view is the one the focus or the last press went into; the page
   focus(a.box, null);
   assert.equal(activeView.get(), sb.id, "the last press went into b");
   assert.deepEqual(active(), [false, true]);
+  // with nothing focused, the focus comes to the dashboard (Tab): b's keys aren't its own anymore
+  focus(null, dashboard);
+  assert.deepEqual(active(), [false, false]);
+  fire("pointerdown", b.text);
+  focus(dashboard, null);
+  assert.deepEqual(active(), [false, true]);
   // the focus from b's box into a's
   focus(null, b.box);
   focus(b.box, a.box);
@@ -166,7 +172,7 @@ test("the active view is the one the focus or the last press went into; the page
   assert.equal(activeView.get(), 1, "the store says so too");
   activeView.set(sb.id);
   assert.equal(sp.isActive(), true, "the page's view is always active");
-  assert.deepEqual([pageRoot.listening(), doc.listening()], [0, 2], "(the page's view listens to nothing of its own; the document hears the tiles' presses)");
+  assert.deepEqual([pageRoot.listening(), doc.listening()], [0, 4], "(the page's view listens to nothing of its own; the document hears the presses and the focus for the two tiles)");
   detachPage();
 
   // a tile gone: it isn't the one any more, and listens to nothing

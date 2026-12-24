@@ -3,7 +3,7 @@
 // - a row of the dashboard (SessionRow, RecentLine: dragSource, a ref callback), pressed anywhere but a button, a link
 //   or a field (and its panels: its peek, its question, its subagents, whose text stays yours to select), its name
 //   included (a button, but the row's label: VS Code's list rows drag by theirs), while the area shows (the
-//   dashboard alone has nowhere to drop it); let go after a drag, its name isn't clicked;
+//   dashboard alone has nowhere to drop it); let go after a drag, the row isn't clicked (util/rowClick.ts);
 // - a tile, by its frame but its buttons (tileDragStart).
 // With pointer events, not HTML drag and drop, so the overlay follows at the screen's rate (Chromium fires dragover
 // every 50 ms): one frame of work a frame (requestAnimationFrame), nothing between drags.
@@ -110,7 +110,9 @@ function noDefault(e: Event): void {
   e.preventDefault();
 }
 
-function swallow(e: Event): void {
+// (a click by the keyboard, detail 0, is never a release's)
+function swallow(e: MouseEvent): void {
+  if (e.detail === 0) return;
   e.preventDefault();
   e.stopPropagation();
   removeEventListener("click", swallow, true);
@@ -233,11 +235,12 @@ function key(e: KeyboardEvent): void {
 }
 
 function cancel(): void {
-  end();
+  end(true);
 }
 
-// The drag over (or the press let go): nothing of it left, no listener till the next press
-function end(): void {
+// The drag over (or the press let go): nothing of it left, no listener till the next press. held: given up, its button
+// still down
+function end(held = false): void {
   const d = drag;
   drag = null;
   pressed = null;
@@ -246,9 +249,12 @@ function end(): void {
   cancelAnimationFrame(d.frame);
   d.label.remove();
   document.documentElement.classList.remove("area-dragging");
-  // (the click a release makes after a drag isn't one: a row's name pressed to drag it isn't opened)
+  // (the click a release makes after a drag isn't one: a row pressed to drag it isn't opened; given up, the release is
+  // still to come: till the next press)
   addEventListener("click", swallow, true);
-  setTimeout(() => removeEventListener("click", swallow, true), 0);
+  const over = () => removeEventListener("click", swallow, true);
+  if (held) addEventListener("pointerdown", over, { capture: true, once: true });
+  else setTimeout(over, 0);
   try {
     if (document.documentElement.hasPointerCapture(d.id)) document.documentElement.releasePointerCapture(d.id);
   } catch {

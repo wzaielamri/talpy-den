@@ -6,6 +6,7 @@ import { I, Icon, T, memoryIcon } from "../util/icons";
 import { shell } from "../util/shell";
 import { fill, words } from "../util/words";
 import { useWoken } from "../util/lazy";
+import { rowClick } from "../util/rowClick";
 import { useView } from "./context";
 import { askDelete, DeleteAsk, deleteAskFor } from "./DeleteAsk";
 import { Elided } from "./Elided";
@@ -26,12 +27,13 @@ export function MemoryLine({ memory: m, group, project, accountTag }: { memory: 
   const elsewhere = away && shell === "vscode"; // (its window can't open it)
   const edits = away ? fill(words(shell).editOnHost, hostLabel(host ?? "")) : words(shell).editHere; // (where its file opens to change it)
   const ref = (edit?: boolean) => ({ type: "openMemory" as const, groupId: group.id, memory: m.key, ...(host ? { host } : {}), ...(edit ? { edit } : {}) });
+  const openIt = elsewhere ? null : () => post(ref());
   // (in a project: only the part of its folder below the project's)
   const folder = project !== undefined ? folderIn(m.folder, project, m.folderShort) : m.folderShort || m.folder;
   const askKey = `memory|${host ?? ""}|${group.id}|${m.key}`; // (Delete?'s line)
   return (
     <>
-    <li class={"recent-item" + (accountTag ? " tagged" : "") + (elsewhere ? " unavailable" : "")} {...wake}>
+    <li class={"recent-item" + (accountTag ? " tagged" : "") + (elsewhere ? " unavailable" : "")} {...wake} {...rowClick(openIt)}>
       <Icon name={memoryIcon(m.type)} class="line-icon" />
       <button
         type="button"
@@ -44,7 +46,7 @@ export function MemoryLine({ memory: m, group, project, accountTag }: { memory: 
           (m.folder ? `\nFolder: ${host ? `${hostLabel(host)}:` : ""}${m.folder}${m.folderGone ? " (not there anymore)" : ""}` : "") +
           (away ? `\n\n${fill(words(shell).memoryOnHost, hostLabel(host))}` : "\n\nClick to read it.")
         }
-        onClick={() => !elsewhere && post(ref())}
+        onClick={() => openIt?.()}
       >
         {m.description || m.name}
       </button>

@@ -4,6 +4,7 @@ import type { Group, Memory } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { I, Icon, memoryIcon } from "../util/icons";
 import { useWoken } from "../util/lazy";
+import { rowClick } from "../util/rowClick";
 import { shell } from "../util/shell";
 import { fill, words } from "../util/words";
 import { useView } from "./context";
@@ -39,7 +40,7 @@ export function InstructionsLine({ memory: m, group, groups, tag }: { memory: Me
       </li>
     );
   return (
-    <li class={"recent-item" + (tag ? " tagged" : "") + (elsewhere ? " unavailable" : "")} {...wake}>
+    <li class={"recent-item" + (tag ? " tagged" : "") + (elsewhere ? " unavailable" : "")} {...wake} {...rowClick(elsewhere ? null : () => open())}>
       <Icon name={memoryIcon(m.type)} class="line-icon" />
       <button type="button" class="link recent-name" aria-disabled={elsewhere}
         title={`${about}\n${m.path}\n\n${away ? fill(words(shell).memoryOnHost, hostLabel(host)) : "Click to read it."}`}

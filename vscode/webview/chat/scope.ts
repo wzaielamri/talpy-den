@@ -133,8 +133,12 @@ export function viewScope(root: Root, place: ViewPlace): ViewScope & { attach():
       if (!el || !doc) return () => undefined;
       // (the focus came in: from elsewhere, or within it; gone out to another element of the page, none has it,
       // unless that's another tile, which says so; gone to nothing (a press that takes no focus, the window's focus
-      // gone): the last press says)
+      // gone): the last press says, till the focus comes to another element, as with Tab from there)
       const focusIn = () => activeView.set(id);
+      const focusElsewhere = (e: Event) => {
+        const at = e.target as Node | null;
+        if (activeView.get() === id && !el.contains(at) && !inPopup(at)) activeView.set(null);
+      };
       const focusOut = (e: FocusEvent) => {
         const to = e.relatedTarget as Node | null;
         if (to && !el.contains(to) && !inPopup(to) && activeView.get() === id) activeView.set(null);
@@ -147,10 +151,12 @@ export function viewScope(root: Root, place: ViewPlace): ViewScope & { attach():
       };
       el.addEventListener("focusin", focusIn);
       el.addEventListener("focusout", focusOut);
+      doc.addEventListener("focusin", focusElsewhere, true);
       doc.addEventListener("pointerdown", press, true);
       return () => {
         el.removeEventListener("focusin", focusIn);
         el.removeEventListener("focusout", focusOut);
+        doc.removeEventListener("focusin", focusElsewhere, true);
         doc.removeEventListener("pointerdown", press, true);
         if (activeView.get() === id) activeView.set(null);
       };
