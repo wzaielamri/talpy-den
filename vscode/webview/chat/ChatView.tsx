@@ -1858,7 +1858,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
 
   useEffect(() => {
     if (!info) return;
-    const t = setTimeout(() => setInfo(null), 12000);
+    const t = setTimeout(() => setInfo(null), Math.max(12000, info.message.length * 100)); // (as long as it takes to read)
     return () => clearTimeout(t);
   }, [info]);
 

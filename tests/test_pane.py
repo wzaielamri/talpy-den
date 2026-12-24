@@ -4035,8 +4035,9 @@ class ReviewTests(PaneFixture):
                                              "new.py (~/repos/app/new.py is a link to ~/docs/thesis.txt); "
                                              "shut/thesis.txt (~/repos/app/shut/thesis.txt is a link to ~/docs/thesis.txt); "
                                              "sub/thesis.txt, sub/three.txt and 1 more (~/repos/app/sub is a link to ~/docs); "
-                                             "~/tools/hooks.sh (~/tools is a link to ~/.claude-work). Talpy Den doesn't follow a link an agent "
-                                             "could have put there: open the file it leads to and change it back there."))
+                                             "~/tools/hooks.sh (~/tools is a link to ~/.claude-work). Talpy Den doesn't change files through such "
+                                             "links, as an agent could have put them there. To undo by hand, open the file the link leads to: "
+                                             "Review shows what the chat changed."))
         with open(self.transcript, "a") as f:   # (what's above the folder the agent went to since, by a cd, isn't)
             f.write(lines(prompt("go on", self.now, cwd=str(self.folder / "shut/deep"))))
         self.assertFalse(pane.undo(self.home, [], SID, None, {str(self.folder / "shut/thesis.txt")})[0])
@@ -4081,8 +4082,8 @@ class ReviewTests(PaneFixture):
         subprocess.run(["git", "init", "-q", str(other)], check=True, capture_output=True)
         (self.folder / "sub").symlink_to(other)
         self.edited(self.folder / "sub/b.py", "", "x", time.time() + 5)
-        left = ("Left 1 file alone: sub/b.py (~/repos/app/sub is a link to ~/other). Talpy Den doesn't follow a link an agent could "
-                "have put there: commit that file in the folder it's really in.")
+        left = ("Left 1 file alone: sub/b.py (~/repos/app/sub is a link to ~/other). Talpy Den doesn't commit through such links, "
+                "as an agent could have put them there. Commit by hand, in the folder the link leads to.")
         answer = self.cli("--commit", SID, "--message", "x", "--file", str(self.folder / "sub/b.py"))
         self.assertEqual((answer["ok"], answer["message"]), (False, "Nothing committed. " + left))
         answer = self.cli("--commit", SID, "--message", "x")   # (the others: committed)

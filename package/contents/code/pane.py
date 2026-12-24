@@ -2980,8 +2980,8 @@ class LeftAlone:
         self.why.setdefault(exc.strerror or str(exc), []).append(td.show_controls(label))
         self.linked = self.linked or isinstance(exc, td.NotFollowed)
 
-    def said(self, instead):
-        """"Left 3 files alone: …", instead: what to do about those behind a link; "": none was left."""
+    def said(self, does, by_hand):
+        """"Left 3 files alone: …"; of those behind a link, what Talpy Den does through none and what to do; "": none was left."""
         if not self.why:
             return ""
         groups, n = list(self.why.items()), sum(map(len, self.why.values()))
@@ -2989,7 +2989,7 @@ class LeftAlone:
         each = ["%s%s (%s)" % (", ".join(names[:2]), f" and {len(names) - 2} more" if len(names) > 2 else "", why)
                 for why, names in groups[:self.MOST]]
         return f"Left {n} file{'s' if n != 1 else ''} alone: " + "; ".join(each) + (f"; and {rest} more" if rest else "") + "." \
-            + (" Talpy Den doesn't follow a link an agent could have put there: " + instead if self.linked else "")
+            + (f" Talpy Den doesn't {does} through such links, as an agent could have put them there. {by_hand}" if self.linked else "")
 
 
 def undo(home, extra_dirs, chat_id, profile_key=None, wanted=(), shown=None):
@@ -3046,7 +3046,7 @@ def undo(home, extra_dirs, chat_id, profile_key=None, wanted=(), shown=None):
                 done += 1
         except OSError as exc:
             left.add(td.file_label(full, cwd, home), exc)
-    alone = left.said("open the file it leads to and change it back there.")
+    alone = left.said("change files", "To undo by hand, open the file the link leads to: Review shows what the chat changed.")
     message = f"Put back {done} file{'s' if done != 1 else ''} as before the chat" if done else "" if alone else "Nothing to put back"
     if unknown:
         message += f"{' ' if message else ''}({unknown} with no earlier version kept)"
@@ -3078,7 +3078,8 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=(), show
         root = git_root(folder, roots) if folder else None
         if root:
             by_repo.setdefault(root, []).append(os.path.relpath(real, os.path.realpath(root)))
-    alone = ". ".join(filter(None, ("" if wanted else unshown_said(review.get("unshown")), alone.said("commit that file in the folder it's really in."))))
+    alone = ". ".join(filter(None, ("" if wanted else unshown_said(review.get("unshown")),
+                                    alone.said("commit", "Commit by hand, in the folder the link leads to."))))
     if not by_repo:
         return False, f"Nothing committed. {alone}" if alone else "None of its files is in a git repository"
     done, ignored = [], 0
