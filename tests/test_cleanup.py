@@ -1170,9 +1170,10 @@ class DueTests(Home):
         def by(t):
             due = td.cleanup_due(self.cache, t), cleanup.others_due(self.cache, [], now=t)["due"] and cleanup.load_others(self.cache)[""]["by"] / 1000
             return [round((x - now) / DAY, 2) if x else None for x in due]
-        # (chosen just now; almost late; not a day after that one; late, and once it waited a day)
-        self.assertEqual([by(now + 60), by(now + 2.9 * DAY), by(now + 3.8 * DAY), by(now + 8 * DAY), by(now + 9.1 * DAY)],
-                         [[0, 0], [1, 1], [None] * 2, [None] * 2, [9.1, 9.1]])
+        # (chosen just now; almost late; not a day after that one; the next goes on from what that one went by; weeks later,
+        # and once it waited a day; the one after that)
+        self.assertEqual([by(now + 60), by(now + 2.9 * DAY), by(now + 3.8 * DAY), by(now + 3.95 * DAY), by(now + 28 * DAY), by(now + 29.1 * DAY), by(now + 30.2 * DAY)],
+                         [[0, 0], [1, 1], [None] * 2, [2, 2], [None] * 2, [29.1, 29.1], [30.1, 30.1]])
         # 29.5 days old, by a clock that's 2.9 days further than at the last run
         old, ahead, last = self.chat(A, 29.5), 2.9 * DAY, {"by": int((now + DAY / 4) * 1000), "asked": 5}
         with mock.patch("subprocess.Popen") as popen:
@@ -1267,8 +1268,13 @@ class DueTests(Home):
 class HostsTests(Home):
     def test_the_hosts_a_run_goes_to(self):
         answers = td.host_answers(self.cache)
+        stamp = td.state_dir(self.cache) / td.CLEANUP_STAMP
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        td.note_cleanup(stamp, time.time(), time.time() - 2 * DAY)
+        self.assertAlmostEqual(td.cleanup_went_by(stamp), time.time() - 2 * DAY, delta=60)
         answers.mkdir()
         for host, days in (("lab", 0.2), ("old-box", 3), ("docker:web", 0.1)):
+        self.assertAlmostEqual(td.cleanup_went_by(stamp), time.time(), delta=60)   # (it goes by the clock)
             (answers / (host + ".json")).write_text(json.dumps({"answer": {"ok": True, "result": {"groups": []}}}))
             aged(answers / (host + ".json"), days, self.now)
         for host, text in (("never-shown", "{}"), ("cut-off", '{"answer": {"ok'), ("empty", "")):

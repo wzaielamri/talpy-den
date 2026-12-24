@@ -13422,12 +13422,25 @@ def note_there(cache_root, by):
 
 
 def cleanup_by(now, ran, chosen, found, days):
-    """The time a daily run that's due takes for now, for how old a chat is; 0: it waits. One that comes long after the last
-    (ran) looks just as one does once the clock is ahead, when every chat would be old. It waits a day from when that was
-    first found (found; 0: only now). One that isn't so late takes no more than a day for gone since the last. A run right
-    after a choice (chosen) goes by the clock: what it deletes was shown and confirmed. All in s, but the days chats are kept
-    for: of a short limit, a clock ahead by two thirds makes one used the day before old."""
+    """The time a daily run that's due takes for now, for how old a chat is; 0: it waits. One that comes long after the time
+    the last one went by (ran) looks just as one does once the clock is ahead, when every chat would be old. It waits a day
+    from when that was first found (found; 0: only now). One that isn't so late takes no more than a day for gone since that
+    time, so with a clock that stays ahead the runs after it aren't earlier either. A run right after a choice (chosen) goes
+    by the clock: what it deletes was shown and confirmed. All in s, but the days chats are kept for: of a short limit, a
+    clock ahead by two thirds makes one used the day before old."""
     if now - max(ran, chosen) < min(CLEANUP_LATE_S, (days or CLEANUP_LATE_S) * CLEANUP_EVERY_S * 2 / 3):
+def cleanup_went_by(stamp):
+    """The time the last daily run took for now, s (cleanup_by): when it ran, but for how far behind that it was (note_cleanup)."""
+    behind = read_plain(stamp, 16) or b""
+    return (mtime(stamp) or 0.0) - (int(behind) if re.fullmatch(rb"[0-9]{1,9}", behind) else 0)
+
+
+def note_cleanup(stamp, now, by=None):
+    """Note in the stamp that a daily run begins, and what it takes for now (by; None: now)."""
+    write_atomic(stamp, b"%d" % max(0, now - (by or now)), 0o600)
+    touch_own(stamp, now)
+
+
         return now if chosen > ran else min(now, ran + CLEANUP_EVERY_S)
     return now if CLEANUP_EVERY_S <= now - found <= CLEANUP_FOUND_S else 0
 
@@ -13450,14 +13463,14 @@ def cleanup_due(cache_root, now):
     try:  # (asked again in a day, or once the setting changes)
         private_dir(state)
         found = mtime(first) or 0.0 if due else 0.0
-        by = cleanup_by(now, ran, changed, found, cleanup_days(data) if isinstance(data, dict) else None) if due else 0
+        by = cleanup_by(now, cleanup_went_by(stamp), changed, found, cleanup_days(data) if isinstance(data, dict) else None) if due else 0
         if due and not by:
             if not 0 <= now - found < CLEANUP_EVERY_S:
                 touch_own(first, now)
             return 0
         if found:
             os.unlink(str(first))
-        touch_own(stamp, now)
+        note_cleanup(stamp, now, by)
     except OSError:
         return 0  # (it would be asked every check)
     return by
@@ -13481,7 +13494,7 @@ def start_cleanup(cache_root, extra_dirs=(), by=None):
     stamp = state_dir(cache_root) / CLEANUP_STAMP
     try:
         private_dir(stamp.parent)
-        touch_own(stamp)
+        note_cleanup(stamp, time.time(), by)
     except OSError:
         pass
     import subprocess

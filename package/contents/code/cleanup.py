@@ -1754,11 +1754,11 @@ def others_due(cache_root, hosts, now=None):
     def due(runs):
         for machine in ["", *hosts]:
             row = dict(runs.get(machine) or {})
-            asked, found = ((td.number(row.get(k)) or 0) / 1000 for k in ("asked", "found"))
+            asked, found, went = ((td.number(row.get(k)) or 0) / 1000 for k in ("asked", "found", "by"))
             # (a clock set back doesn't hold it off for long)
             if asked >= chosen_at and abs(now - asked) < td.CLEANUP_EVERY_S:
                 continue
-            by = td.cleanup_by(now, asked, chosen_at, found, s["days"])
+            by = td.cleanup_by(now, went or asked, chosen_at, found, s["days"])
             if not by:
                 if not 0 <= now - found < td.CLEANUP_EVERY_S:
                     runs[machine] = dict(row, found=int(now * 1000))
