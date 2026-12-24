@@ -226,6 +226,7 @@
 - **Light and high-contrast themes are easier to read:** the green of done and Allow, golden stars, the names under the Talpys, a step's command and the picked row of a list. Plain buttons have the theme's thin frame, and checkboxes the theme's colors.
 - **In a narrow side bar** the counts beside big Talpy and a row's time aren't cut off, and chats, plans and memories keep room for their names.
 - **What a chat's Talpy shows stays inside the stage:** the top of his antenna was cut off as he stood up straight, and so was what appears over him, such as his bulb or *got it!*.
+- **A chat's tasks show what it's working on first,** then what's open, then what's done, and a long list no longer leaves open ones out.
 - **A chat keeps its color as long as it's listed** (the app and VS Code): with more chats than pets on a machine's stage, the ones without a pet lost the bar beside their row.
 - **Talpy's Run and Deep Dig are smooth at full speed,** also while your computer is busy: everything moves evenly from picture to picture, and the run no longer gets faster than it should.
 - **The Talpys' names no longer cover each other in a narrow list:** each keeps to its Talpy's part of the stage, cut with … where it's longer.

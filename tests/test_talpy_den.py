@@ -4564,7 +4564,20 @@ class TaskProgressTests(Fixture):
         (self.home / ".claude-work/tasks/busy/.lock").write_text("")
         t = self.tasks()
         self.assertEqual((t["done"], t["total"], t["current"]), (1, 3, "Testing the parser"))
-        self.assertEqual([i["subject"] for i in t["items"]], ["Write the parser", "Test it", "Ship it"])
+        # what it's on comes first, then what's open, then what's done
+        self.assertEqual([i["subject"] for i in t["items"]], ["Test it", "Ship it", "Write the parser"])
+
+    def test_a_long_list_leaves_out_only_what_was_done_first(self):
+        for n in range(1, 24):
+            self.task("busy", n, f"Step {n}", {6: "in_progress", 22: "in_progress", 23: "pending"}.get(n, "completed"))
+        t = self.tasks()
+        self.assertEqual((t["done"], t["total"], len(t["items"])), (20, 23, 20))
+        self.assertEqual([i["subject"] for i in t["items"]],
+                         ["Step 6", "Step 22", "Step 23"] + [f"Step {n}" for n in range(4, 22) if n != 6])
+        # more open ones than it lists: the first of them
+        for n in range(1, 24):
+            self.task("busy", n, f"Step {n}", "completed" if n == 1 else "pending")
+        self.assertEqual([i["subject"] for i in self.tasks()["items"]], [f"Step {n}" for n in range(2, 22)])
 
     def test_no_tasks(self):
         (self.home / ".claude-work/tasks/busy").mkdir(parents=True)

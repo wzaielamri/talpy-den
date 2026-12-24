@@ -185,6 +185,8 @@
 
 ### Fixed
 
+- A chat's tasks show what it's working on first, then what's open, then what's done. With more than 20, the newest were
+  left out, open or not; now it's the ones done first.
 - A long message pasted into Claude's terminal shows as you wrote it, without the marks Claude Code 2.1.357 puts around
   it. One that was only a paste was missing from Talpy Chat and from the chat's name.
 - *While you were away* no longer names a chat you've already opened, in any VS Code window or the app, since it began

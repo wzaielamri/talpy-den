@@ -4191,11 +4191,22 @@ def task_number(task):
         return (1, str(task.get("id")))
 
 
+def tasks_listed(tasks):
+    """The tasks a chat's list shows, in its order: what it's on, then what's
+    open, then what's done, each by number (another agent's plan has the same
+    order: status.ts tasksOf). At most TASKS_LISTED, and what's left out is
+    what was done first: an open one is only when there are more of those."""
+    on = [t for t in tasks if t.get("status") == "in_progress"]
+    done = [t for t in tasks if t.get("status") == "completed"]
+    rest = (on + [t for t in tasks if t.get("status") not in ("in_progress", "completed")])[:TASKS_LISTED]
+    return rest + done[max(0, len(done) - (TASKS_LISTED - len(rest))):]
+
+
 def task_progress(profiles, ids):
     """A chat's task list (Claude's TaskCreate/TaskUpdate keep it as
     <cfg>/tasks/<session id>/<n>.json), or None: {"done", "total", "current"
-    (what it's on, e.g. "Running the tests"), "items": [{"subject", "status"}]},
-    status being pending, in_progress or completed.
+    (what it's on, e.g. "Running the tests"), "items": [{"subject", "status"}]
+    (tasks_listed)}, status being pending, in_progress or completed.
 
     Only the folder written last counts: a chat moved or shared to another
     account keeps its old account's folder with the list it had there, and
@@ -4231,7 +4242,7 @@ def task_progress(profiles, ids):
         "total": len(tasks),
         "current": clean_text((current.get("activeForm") or current["subject"]) if current else "", 120),
         "items": [{"subject": clean_text(t["subject"], 120), "status": str(t.get("status") or "pending")}
-                  for t in tasks[:TASKS_LISTED]],
+                  for t in tasks_listed(tasks)],
     }
 
 

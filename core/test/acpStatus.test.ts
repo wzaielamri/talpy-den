@@ -545,8 +545,8 @@ test("an agent's second ask about the same step is told too", () => {
 });
 
 // An agent's plan (its plan updates): its row's task list, as Claude's tasks are (the row's peek, Talpy Chat's strip):
-// each entry's words one line, the one it's on said; none without one
-test("an agent's plan: its row's tasks, each entry one line, the one in progress said", () => {
+// each entry's words one line, the one it's on said and first, then what's open, then what's done; none without one
+test("an agent's plan: its row's tasks, each entry one line, the one in progress said and first", () => {
   const s = sessionOf(chatOf({
     build: (st) => applyUpdate(st, { sessionUpdate: "plan", entries: [
       { content: "Find why week 53\nbecomes week 1", status: "completed", priority: "high" },
@@ -557,8 +557,8 @@ test("an agent's plan: its row's tasks, each entry one line, the one in progress
   }), NOW);
   assert.deepEqual(s.tasks, {
     done: 1, total: 3, current: "Fix <b>isoWeek</b>",
-    items: [{ subject: "Find why week 53 becomes week 1", status: "completed" }, { subject: "Fix <b>isoWeek</b>", status: "in_progress" },
-            { subject: "Add a test", status: "pending" }],
+    items: [{ subject: "Fix <b>isoWeek</b>", status: "in_progress" }, { subject: "Add a test", status: "pending" },
+            { subject: "Find why week 53 becomes week 1", status: "completed" }],
   });
   assert.equal(sessionOf(chatOf({ state: "idle" }), NOW).tasks, null);
 });

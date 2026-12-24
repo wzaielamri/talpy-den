@@ -174,11 +174,15 @@ export function sessionOf(c: AcpChatView, now: number): Session {
   };
 }
 
-/** Its plan as a chat's tasks (Claude's task list has the same): each entry one line, how many are done, the one it's
- * on; null without a plan */
+// What it's on first, then what's open, then what's done (talpy_den.py tasks_listed: the same order for Claude's tasks)
+const TASK_ORDER: Record<string, number> = { in_progress: 0, completed: 2 };
+
+/** Its plan as a chat's tasks (Claude's task list has the same): each entry one line, in TASK_ORDER, how many are done,
+ * the one it's on; null without a plan */
 function tasksOf(st: State): TaskProgress | null {
   if (!st.plan.length) return null;
-  const items = st.plan.map((e) => ({ subject: rowText(e.content), status: e.status }));
+  const items = st.plan.map((e) => ({ subject: rowText(e.content), status: e.status }))
+    .sort((a, b) => (TASK_ORDER[a.status] ?? 1) - (TASK_ORDER[b.status] ?? 1)); // (stable: the plan's own order within each)
   return {
     done: items.filter((e) => e.status === "completed").length,
     total: items.length,
