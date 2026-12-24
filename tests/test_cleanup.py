@@ -322,12 +322,18 @@ class ChatTests(Home):
         (store / (A + ".file-history")).mkdir()
         aged(store / (A + ".file-history"), 40, self.now)
         link.symlink_to(store / (A + ".file-history"))
+        # (one that an account in a folder Talpy Den doesn't know still has)
+        other = self.home / "elsewhere/projects/-w" / (S + ".jsonl")
+        other.parent.mkdir(parents=True)
+        other.write_text("{}\n")
+        aged(other, 40, self.now)
+        os.link(str(other), str(store / other.name))
         td.touch_own(td.state_dir(self.cache) / td.CLEANUP_STAMP, self.now - DAY)
         self.assertTrue(td.cleanup_due(self.cache, self.now))
         self.assertFalse(td.cleanup_due(self.cache, self.now + 60))
         with mock.patch.object(cleanup.stores, "later", lambda st: self.now):   # (Claude's link that went changed the file's own time)
             self.run_here()
-        self.assertEqual(sorted(os.listdir(str(store))), [B, B + ".jsonl"])   # (B: gone for a moment only, maybe)
+        self.assertEqual(sorted(os.listdir(str(store))), sorted([B, B + ".jsonl", other.name]))   # (B: gone for a moment only, maybe)
         self.assertFalse(link.is_symlink())
         self.assertFalse((self.cache / cleanup.RUNS_FILE).exists())   # (the settings tell of no cleanup of ours)
         self.assertFalse((self.shared_settings.read_text()).count("cleanupPeriodDays"))
@@ -491,6 +497,12 @@ class InUseTests(Home):
                         path, "" if text == "{" else ". The file is empty: if Claude Code isn't running, you can delete it"), r["errors"][0].partition("told ")[2])
                 path.unlink()
                 old.exists() and old.unlink()
+        # (a job that has a worker isn't gone)
+        old, job = self.chat(A, 40), self.work / "jobs/j2/state.json"
+        job.write_text("")
+        aged(job, 31, self.now)
+        (self.work / "daemon/roster.json").write_text(json.dumps({"workers": {"j2": {"pid": os.getpid()}}}))
+        self.assertEqual((self.run_here()["ok"], old.exists()), (False, True))
 
     def test_what_is_beside_a_chat_stays_wherever_the_chat_is(self):
         self.chat(A, 1)
@@ -871,6 +883,10 @@ class OpenTests(Home):
             r = self.run_here()
             self.assertEqual((r["ok"], old.exists()), (goes, not goes or limit == 365), (days, pid))
             self.assertTrue(goes or r["errors"][0].endswith("The file is empty: if Talpy Den isn't running, you can delete it"), r)
+        self.talpy(365)
+        note.write_text('{"open": ["%s"]' % A)   # (cut off, not empty: it says something, whatever it is)
+        aged(note, 40, self.now)
+        self.assertIs(self.run_here()["ok"], False)
 
 
 class OneGuardTests(unittest.TestCase):
@@ -969,6 +985,8 @@ class LongestTests(Home):
         self.assertEqual((note["days"], note["every"], note["name"]), (cleanup.FOREVER, False, os.uname().nodename))
         remote.cleanup_noted("lab", json.dumps(note))
         self.assertEqual(remote.note_for("lab"), ("", True))
+        with mock.patch.object(os, "uname", return_value=mock.Mock(nodename="renamed")):
+            self.assertEqual(json.loads(remote.note_for("lab")[0])["name"], "renamed")
         self.talpy(30)
         self.assertEqual(json.loads(remote.cleanup_note("lab"))["days"], 30)
         cleanup.set_mode(self.home, self.cache, (), "claude", start=False)
@@ -1068,7 +1086,7 @@ class StopTests(Home):
 
     def test_a_chat_goes_from_every_account_in_one_part(self):
         paths = [(self.chat(c, 40), self.home / ".claude-personal/projects/-w" / (c + ".jsonl")) for c in (A, B)]
-        for work, personal in paths:
+        for work, personal in reversed(paths):  # (listed in another order there, where that's the order they came in)
             os.link(str(work), str(personal))
         delete = cleanup.Guard.delete
 
@@ -1451,7 +1469,7 @@ class OverSSHTests(FakeSSH):
         self.assertEqual(said(), [])
         # opened from here lately: noted there once an hour at most, and it stays for the other computer's run as well
         state = td.state_dir(here)
-        for back in (2, 1.98, 0.2):
+        for back in (2, 1.98, 1.9, 0.2):
             td.write_json_atomic(state / td.OPENED, {"chats": {"lab|" + S: int((now - back * DAY) * 1000)}})
             with mock.patch.object(remote, "with_texts", wraps=remote.with_texts) as sent:
                 self.assertTrue(remote.status("lab", tokens=False)["ok"])
