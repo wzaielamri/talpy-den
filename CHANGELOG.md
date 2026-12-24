@@ -202,7 +202,11 @@
 - **A file you unfold, open or save in Talpy Chat is the one its line names,** also when a link or another file takes its name at that moment, and a file you unfolded stays unfolded, and it alone, as the agent hands you more.
 - **A chat that names a file on a network drive that doesn't answer opens all the same,** without that file's line.
 - **What an SSH host or a container says of an action has its name in front,** also why it didn't work: *lab: Moved to the Trash*.
-- **Undo in Review leaves a file alone where a link has taken its place, or its folder's, since the chat changed it,** and says so. Links of your own from before, such as dotfiles kept elsewhere, work as they did.
+- **Undo and Commit in Review follow a link only where it stands in a folder above the one the chat started in,** such as a `~/.bashrc` that leads to your dotfiles. Any other could be an agent's: the file is left alone, and the answer names the link, where it leads and what to do instead.
+- **Save As… and the Recap's picture replace a file of the same name** instead of writing into it, and don't follow a link an agent could have put on the way.
+- **Review shows the first 1,000 files of a chat that changed more,** and says how many more there are. Undo All and Commit act on the files shown.
+- **A prompt of a chat on an SSH host or in a container that can't be shown is said,** and a changed line that's cut says how much more there was.
+- **Removing an account, and allowing or revoking a rule, on an SSH host** asks in Talpy Den's own words, with what hides or reorders text written out.
 - **Move to Project… asks with the plan's name and lists your projects:** it said *undefined* and had none to pick from.
 - **In VS Code, Talpy Den's views take messages from Talpy Den alone,** no longer from other extensions' pages.
 - **An SSH host or container that answers in a wrong shape, or with far too much, has the error on its own row.** It emptied the whole dashboard, the Recap or Projects, and kept chats elsewhere from going on. What Talpy Den can't read of an answer is left out and said with the host's name. The last answer kept of a host goes once it's off your list.
