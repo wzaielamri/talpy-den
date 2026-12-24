@@ -1886,10 +1886,12 @@ test("an agent's chat by its route-safe id: its record's session, else the one i
   const file = recordsPath(process.env);
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify([{ machine: "", agent: GEMINI, sessionId: "kept 1", chatId: chatIdOf("kept 1"), cwd: "/work/api", title: "Kept", startedAt: NOW - HOUR, lastAt: NOW - MIN }]));
+    const kept = (sessionId: string, startedAt: number) => ({ machine: "", agent: GEMINI, sessionId, chatId: chatIdOf(sessionId), cwd: "/work/api", title: "Kept", startedAt, lastAt: NOW - MIN });
+    fs.writeFileSync(file, JSON.stringify([kept("kept 1", NOW - HOUR), kept("its own", 0)]));
     dash.useAgents(() => agents as unknown as AcpHost);
     assert.notEqual(chatIdOf("kept 1"), "kept 1");
-    assert.deepEqual(dash.agentChatOf("", GEMINI, chatIdOf("kept 1")), { sessionId: "kept 1", cwd: "/work/api", title: "Kept", lastAt: NOW - MIN });
+    assert.deepEqual(dash.agentChatOf("", GEMINI, chatIdOf("kept 1")), { sessionId: "kept 1", cwd: "/work/api", title: "Kept", lastAt: NOW - MIN, started: "/work/api" });
+    assert.equal(dash.agentChatOf("", GEMINI, chatIdOf("its own"))!.started, undefined, "not started here: its folder is the agent's word");
     assert.equal(dash.agentChatOf("", GEMINI, chatIdOf("listed/2")), null, "not listed yet");
     await dash.listAgentChats("", GEMINI, { launch: {} as Launch });
     assert.deepEqual(dash.agentChatOf("", GEMINI, chatIdOf("listed/2")), { sessionId: "listed/2", cwd: "/work/web", title: "Listed", lastAt: NOW - HOUR });

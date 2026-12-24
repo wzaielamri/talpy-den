@@ -1895,11 +1895,13 @@ class Pane implements Disposable, ReadPlace {
     return { message: why.charAt(0).toLowerCase() + why.slice(1) };
   }
 
-  // The folder its chat started in (its transcript's first: the one its row has follows Claude's own cd). "": not known;
-  // null: an SSH host's or a container's chat, whose folder isn't here
+  // The folder its chat started in (its transcript's first: the one its row has follows Claude's own cd; another agent's:
+  // the one Talpy Den started it in, never what the agent says). "": not known; null: an SSH host's or a container's chat,
+  // whose folder isn't here
   private async startedIn(): Promise<string | null> {
     if (this.host) return null;
-    if (this.agentChat || this.fresh) return this.fresh?.cwd ?? this.chat.cwd ?? "";
+    if (this.fresh) return this.fresh.cwd;
+    if (this.agentChat) return this.owner.ext.dash.agentChatOf("", this.chat.profileDir as AcpAgentId, this.chatIdNow)?.started ?? "";
     const r = await this.owner.ext.backend.pane(["--started", this.chatId, ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : [])]);
     return r.ok && typeof r.folder === "string" ? r.folder : "";
   }

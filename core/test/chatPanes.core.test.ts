@@ -2827,7 +2827,7 @@ test("an agent's chat: a file it names unfolds and opens, one it doesn't isn't a
     const agents = new FakeAgents(host ? { machine: { kind: "remote", ident: host } } : {});
     applyUpdate(agents.state, { sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "text", text: `In ${paper} and ${fifo}` } }, NOW + 1);
     applyUpdate(agents.state, { sessionUpdate: "agent_message_chunk", messageId: "m1", content: { type: "image", mimeType: "image/png", data: PNG } }, NOW + 1);
-    const { surfaces, panes, fake, backend } = setup([], undefined, client);
+    const { surfaces, panes, fake, backend, dash } = setup([], undefined, client);
     const asked: string[][] = [], saved: string[][] = [];
     Object.assign(backend, {
       pane: async (args: string[]) => {
@@ -2874,6 +2874,21 @@ test("an agent's chat: a file it names unfolds and opens, one it doesn't isn't a
       page.say({ type: "openMade", path: paper });
       await until(() => (host ? page.of("result").length > before + 1 : fake.recorded.inApp.length === 1), 3000);
       assert.deepEqual([fake.recorded.inApp, asked], [host ? [] : [paper], []]);
+      if (host || client !== "app") continue;
+      // (saved in your Pictures, a link: the folder the chat started in counts only where Talpy Den started it, never as
+      // its agent says it)
+      fake.environment.variables.HOME = at;
+      fs.mkdirSync(path.join(at, "disk"));
+      fs.symlinkSync("disk", path.join(at, "Pictures"));
+      fake.answer.saveTo = () => path.join(at, "Pictures/sent.png");
+      for (const [started, said] of [[undefined, "Couldn't save it: ~/Pictures is a link to ~/disk. Choose the folder it leads to instead."],
+                                     [path.join(at, "app"), "Saved as ~/Pictures/sent.png"]] as const) {
+        Object.assign(dash, { agentChatOf: () => ({ sessionId: "s", cwd: path.join(at, "app"), title: null, lastAt: 0, started }) });
+        const n = page.of("result").length;
+        page.say({ type: "saveMade", path: "", step: sent.made!.step });
+        await until(() => page.of("result").length > n, 3000);
+        assert.equal(page.of("result").at(-1)!.message, said);
+      }
     } finally {
       panes.dispose();
     }

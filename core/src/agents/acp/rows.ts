@@ -35,7 +35,8 @@ export const ACP_LIST_MS = 60000; // an agent's own list of its chats, kept this
 // made here); how an agent starts on a machine (the dashboard's agentLaunch: a test's own); whether a host answers now;
 // whether it's gone; its agents' rows made again (acpUpdate)
 /** An agent's chat as Talpy Den knows it (AgentRows.chatOf) */
-export interface KnownChat { sessionId: string; cwd: string; title: string | null; lastAt: number }
+/** started: the folder Talpy Den started it in; not there for one it didn't start, whose folder only its agent says */
+export interface KnownChat { sessionId: string; cwd: string; title: string | null; lastAt: number; started?: string }
 
 export interface AgentRowsPorts {
   settings: Settings;
@@ -301,7 +302,8 @@ export class AgentRows {
     const record = this.recordsIfThere()?.byChatId(machine, agent, chatId);
     const listed = this.listed.get(`${machine}|${agent}`)?.listed;
     const l = listed?.find((x) => chatIdOf(x.sessionId) === chatId);
-    if (record) return { sessionId: record.sessionId, cwd: record.cwd, title: record.yours ?? record.title, lastAt: Math.max(record.lastAt, l?.updatedAt ?? 0) };
+    if (record) return { sessionId: record.sessionId, cwd: record.cwd, title: record.yours ?? record.title, lastAt: Math.max(record.lastAt, l?.updatedAt ?? 0),
+                         ...(record.startedAt ? { started: record.cwd } : {}) };
     return l ? { sessionId: l.sessionId, cwd: l.cwd, title: l.title, lastAt: l.updatedAt ?? 0 } : null;
   }
 
