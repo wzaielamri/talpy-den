@@ -110,7 +110,10 @@
   Chat, with the agent started as that chat's was: your own command, npx, or goose's Ollama model. A Copilot CLI chat
   started in VS Code asks first while VS Code is open, since both would write to it.
 - Install…, Install Page and Run with npx for an agent that's missing: Install… opens a terminal on that machine with
-  its maker's install command, run when you press Enter there. Claude Code too, when `claude` isn't found.
+  its maker's install command, run when you press Enter there, and says how it went. What npm installs goes to
+  `~/.local` where npm's global folder isn't yours to write to. Run with npx starts the agent once and says its version,
+  or why it didn't start. Claude Code has Install… too, when `claude` isn't found.
+- VS Code's own `copilot` isn't taken for the GitHub Copilot CLI: Talpy Den looks for the real one, here and on hosts.
 - Settings for the agents: `talpyDen.agents` (the ones you added), `talpyDen.newChatAgent`,
   `talpyDen.agentStartsWith`, `talpyDen.starredModels`, `talpyDen.agentCommands` (your own command for one) and
   `talpyDen.localModels` (where the model servers on this computer answer).
@@ -162,9 +165,9 @@
   hosts too: `dangerouslyDisableSandbox: true` stands under the command.
 - A notification offers a yes only to what it shows whole: for a longer command it had *Allow Once*. Now it has
   **Open** and **Deny**, and Claude's plan shows its words there, with **Approve** when all of them fit.
-- Hide and Find a Chat fit every agent: a chat that works or asks can't be hidden, a host's hidden chats come back with
-  that host, and *Find a Chat* finds agents' chats on a host that isn't answering. *Agents…* offers Sign In… or Sign
-  Out… as it fits.
+- Hide and Find a Chat fit every agent: Hide takes an idle chat off the list until it has a turn, a prompt or a message
+  from you, and one that works or asks can't be hidden. A host's hidden chats come back with that host. *Find a Chat*
+  goes by name and folder, and by what was said in a chat that's open, also on a host that isn't answering.
 - Plan usage stands once at the top, a line for each account, and folds to one line. An account on several machines
   shows once: `talpyDen.sshUsage` no longer has `all`.
 - Opus 5.6 and Sonnet 5.6: their chats show how much context is left, and the Recap counts them at their own prices.
@@ -183,17 +186,19 @@
 
 - A long message pasted into Claude's terminal shows as you wrote it, without the marks Claude Code 2.1.357 puts around
   it. One that was only a paste was missing from Talpy Chat and from the chat's name.
-- *While you were away* no longer names a chat you've already opened, in any VS Code window or the app, since it began to
-  need you or finished. As you open or answer the ones it names, they leave its card at the top of the view
+- *While you were away* no longer names a chat you've already opened, in any VS Code window or the app, since it began
+  to need you or finished. As you open or answer the ones it names, they leave its card at the top of the view.
 - A shared chat Claude copied on one account (its terminal was closed there) stays the chat it is on the others: the
   original left the lists, lost its star and Keep Going, and went to the Trash with the copy. It also left the lists
   when you kept it only on its first account again.
 - Delete and the clean-up leave what's still in use: a chat opened or moved meanwhile, the bookmarks and star of a copy
   another account keeps, and undo history, tasks and uploads where the projects folder is a link.
 - Keep only on … brings the newest plan along, and the task list and uploads of a chat shared by an earlier version.
-- A chat open on two accounts: your message, model or mode pick, plan feedback and go-on reach the Claude of the row
-  you used, not the other account's; neither Claude is ended while both have it open. A chat you just moved stays
-  moved when an older answer of its host comes in, and an account you hid gets no message.
+- With a chat open on two accounts, what you do on a row reaches that account's Claude: *Allow Once*, a message, a model
+  or mode pick, feedback on a plan and a go-on could reach the other account's, and Talpy Chat opened the other's. While
+  two have it open, neither is ended to go on, and *Keep only on …*, *Join with the copy on …* and a move are refused,
+  as its Claude could lose messages. A chat you just moved stays moved when an older answer of its host comes in, and an
+  account you hid gets no message.
 - A shared chat keeps its model, effort and permission mode on every account it goes on with: from the other account's
   row it took that account's own effort, or what an older background job there had saved. Ultracode stays on too.
 - A chat you moved to another account stays there: its next message, Keep Going, a *Go on at …* or a message that
@@ -208,11 +213,6 @@
   longer take the subagents, tool results and undo history another account's copy still uses.
 - A shared chat keeps its bookmarks and side questions when Claude makes a copy of it: they moved to the copy. A
   bookmark whose message a compacted copy left out opens the original at that message.
-- Installing an agent says how it went, and on a host its terminal stays at a shell there. An agent installed with npm
-  goes to `~/.local` where npm's global folder isn't yours to write to (it failed with *EACCES*).
-- VS Code's own `copilot` no longer counts as the GitHub Copilot CLI: its chats failed or waited on an install question.
-- Find a Chat finds every agent's chats, by name and folder, and by what was said in one that's open.
-- Hide takes any agent's idle chat off the list; it moves to the recent chats and comes back once it works again.
 - One wording for every agent: an account signs in and out, Claude's too (*Sign In…*, *Sign Out…*), and a permission
   prompt's choices say *Allow Once*, *Always Allow* and *Deny* where the agent's own words say no more.
 - Projects gives a chat the time its recent chat's line has, and Projects and the Recap show a shared chat under the
@@ -252,9 +252,6 @@
   job but deleted the chat, once it hadn't been used for the days you chose.
 - Old chats: a Claude chat that's open in Talpy Chat, or that you opened within the limit, is no longer deleted, and a
   computer's clock that's ahead no longer makes every chat old.
-- A chat open on two accounts is each account's own: *Allow Once* on one row answered the other account's Claude, so
-  nothing happened, and Talpy Chat opened the other account's. *Keep only on …*, *Join with the copy on …* and a move
-  are refused while another account has the chat open; its Claude could lose messages.
 - A move that can't be leaves everything as it was: the idle Claude that had the chat open quit, and its Remote
   Control was turned off, before Talpy Den found that the chat couldn't move (another disk, copies that each went on,
   a folder that can't be written).
@@ -344,14 +341,14 @@
   whole name there.
 - Talpy Chat's menus work with the keyboard, and a screen reader is told whose each message is, what the chat asks and
   what couldn't be sent. The keyboard's focus can be seen on every button.
-- Pictures, plans and videos far back in a long chat open and are saved, and a chat whose command printed a long run
+- What a chat made far back in a long conversation opens and is saved too, and a chat whose command printed a long run
   of base64 no longer makes Talpy Chat lag.
 - Dictating stops by itself at five minutes and writes down what you said; it went on counting while nothing more was
   recorded.
 - Side questions, Ask from Here and Explain This work once Claude has gone into a subfolder, and so do a project's own
   commands and skills in the `/` list. They failed with *No conversation found*.
-- Commit in Review works when a file was moved or removed with git, and in a project reached through a linked folder;
-  a second Ctrl+Enter no longer commits again. Review counts what a chat's subagents changed, and tests that ran
+- Commit in Review works when a file was moved or removed with git, and in a project reached through a link in your home
+  folder; a second Ctrl+Enter no longer commits again. Review counts what a chat's subagents changed, and tests that ran
   before a subagent's edit don't count as passed since.
 - Files Claude makes in a chat started or woken from Talpy Chat have their usual permissions; they were readable only
   by you.
@@ -389,21 +386,26 @@
 - Save As… and Open on a picture or a video an SSH host's or a container's chat made take that file alone: the machine
   could make them take a file of this computer instead.
 - A file you unfold, open or save in Talpy Chat is the one its line names, also when a link or another file takes its
-  name at that moment, and a file you unfolded stays unfolded, and it alone, as the agent hands you more.
+  name at that moment.
 - A chat that names a file on a network drive that doesn't answer opens all the same, without that file's line.
 - What an SSH host or a container says of an action has its name in front, also why it didn't work: *lab: Moved to the
   Trash*.
-- Undo and Commit in Review follow a link only where it stands in a folder above the one the chat started in, such as
-  a `~/.bashrc` that leads to your dotfiles. Any other could be an agent's: the file is left alone, and the answer
+- Undo and Commit in Review follow a link only where it stands in your home folder itself, such as a `~/.bashrc` that
+  leads to your dotfiles, or in a folder above it. Any other could be an agent's: the file is left alone, and the answer
   names the link, where it leads and what to do instead.
+- Review, Undo and Commit leave out an edit you refused or that failed: Undo All could put git's last commit over a file
+  such an edit named, with work in it you hadn't committed. The Recap doesn't count its lines either.
+- Undo leaves a file alone when only git's last commit has an earlier version of it and you changed it too, and says so.
+  It put that commit over your changes.
+- Commit makes none in another repository that a folder's `.git` leads to, and says which one it is.
 - Save As… and the Recap's picture replace a file of the same name instead of writing into it, and don't follow a link
   an agent could have put on the way.
 - Review shows the first 1,000 files of a chat that changed more, and says how many more there are. Undo All and
   Commit act on the files shown.
 - A prompt of a chat on an SSH host or in a container that can't be shown is said, and a changed line that's cut says
   how much more there was.
-- Removing an account, and allowing or revoking a rule, on an SSH host asks in Talpy Den's own words, with what hides
-  or reorders text written out.
+- Removing an account, and allowing or revoking a rule, on an SSH host asks in Talpy Den's own words, with what hides or
+  reorders text written out. Remove Account names the folder, and what moves to your other accounts, in quotes.
 - **Move to Project…** asks with the plan's name and lists your projects: it said *undefined* and had none to pick from.
 - Talpy Den's views take messages from Talpy Den alone, no longer from other extensions' pages.
 - An SSH host or container that answers in a wrong shape, or with far too much, has the error on its own row. It emptied
@@ -423,8 +425,8 @@
   a go-on no longer takes it, which put two Claudes on one conversation. Nothing there says for sure whether a chat's
   Claude still runs, so it stays where it is until you exit it.
 - On a Mac without a Python, the view says how to install one, instead of macOS opening a window at each check.
-- On Windows, **New Chat…** and the agents aren't offered, as they can't run there yet. The view says so; it said it
-  was looking for your chats, for good.
+- On Windows, **New Chat…** and the agents aren't offered: they can't run there yet. The view says so; it said it was
+  looking for your chats, for good.
 - A question's text in the box Other… opens is plain text: a link the chat put in it could run a VS Code command.
 - A chat opened in the side bar after another no longer starts with the other chat's unsent words in its box.
 - Show Changes of the plan usage bars shows the change asked about, also while an earlier diff is open.
