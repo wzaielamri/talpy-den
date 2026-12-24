@@ -9,13 +9,14 @@
 //   after PACE_MS at least and four times as long as the last one took. Nobody looking: none (read.ts asks look only then).
 //   Shown again after AGAIN_MS: every turn's files looked at anew (one may be gone).
 // - An agent isn't trusted, nor is a host: what's asked is capped (SAID_CHARS), and of the answer only a line of a reply or
-//   a step asked about, with a whole path of a kind that's shown, LINES_MAX of a chat (the newest). A page may ask for a
-//   file only by such a line (AcpRead.made), and it's checked again as it's read (made.py show).
+//   a step asked about, with a whole path of a kind that's shown, LINES_MAX of a chat (the newest), and as many of those
+//   only a name opens. A page may ask for a file only by such a line (AcpRead.made), and it's checked again as it's read
+//   (made.py show).
 // - What its history replayed has no time: its commands' files count as new from when the chat began, where that's known.
 
 import { posix } from "node:path";
 import { showControls } from "../../shared/model";
-import type { Made, PaneItem } from "../../shared/pane";
+import type { Made, Named, PaneItem } from "../../shared/pane";
 import type { AcpChatState, AcpEntry, AcpToolCall } from "./chat";
 import { toolKey } from "./ids";
 import { filesOf } from "./items";
@@ -31,9 +32,10 @@ const HEAD_CHARS = 4096; // (of a plan's text: its heading)
 const SHOWN = "png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv";
 export const NAMES = new RegExp(`\\.(?:${SHOWN}|pdf)(?![\\w-])`, "i"); // (made.py REPLY_IN)
 export const NAMES_SHOWN = new RegExp(`\\.(?:${SHOWN})(?![\\w-])`, "i"); // (a command's output: SHOWN_IN)
-export const NAMES_DOC = /\.(?:md|markdown|html?)(?![\w-])/i; // (DOC_IN: one it wrote has a line whatever path it's named by)
+export const NAMES_DOC = /\.(?:md|markdown|html?)(?![\w-])/i; // (DOC_IN: whatever path it's named by)
 const KINDS: readonly [Made["type"], RegExp][] = [["picture", /\.(?:png|jpe?g|gif|webp|svg)$/i], ["page", /\.html?$/i], ["plan", /\.(?:md|markdown)$/i], ["file", /\.(?:pdf|mp4|m4v|webm|mov|mkv)$/i]];
 const VIDEO = /\.(?:mp4|m4v|webm|mov|mkv)$/i;
+const NAMED = /\.(?:md|markdown|html?|pdf)$/i; // (what opens from its name alone)
 const EDITED = /\.(?:png|jpe?g|gif|webp|svg|html?|md|markdown)$/i; // (what an edit makes that's shown, there or once a reply names it: made.py edited)
 const LOOKS: ReadonlySet<string> = new Set(["read", "search", "fetch"]); // (ACP's kinds of a step whose links are what it looked at, not files it hands over)
 
@@ -48,7 +50,9 @@ interface Turn { first: string; at: number | null; mark: string; items: Said[] }
 
 export class AcpMade {
   /** The lines found, by the key of the item each is under (items.ts toPaneItems) */
-  readonly lines = new Map<string, readonly PaneItem[]>();
+  readonly lines = new Map<string, PaneItem[]>();
+  /** The documents and PDFs each reply only names, by its key (items.ts: its names) */
+  readonly names = new Map<string, Named[]>();
   private state: AcpChatState | null = null; // (the state they're of: one replayed anew is another)
   private readonly looked = new Map<string, { mark: string; keys: string[] }>(); // (each turn as last asked about, by its first entry)
   private quick = new WeakMap<AcpEntry | AcpToolCall, { mark: string; said: Naming | null }>();
@@ -68,6 +72,7 @@ export class AcpMade {
     if (this.state !== s) {
       this.state = s;
       this.lines.clear();
+      this.names.clear();
       this.looked.clear();
       this.found = null;
     }
@@ -131,27 +136,18 @@ export class AcpMade {
     if (this.state !== s) return this.changed();
     if (ok) {
       for (const { turn, keys } of asked) {
-        for (const k of this.looked.get(turn.first)?.keys ?? []) this.lines.delete(k);
+        for (const k of this.looked.get(turn.first)?.keys ?? []) this.lines.delete(k), this.names.delete(k);
         this.looked.set(turn.first, { mark: turn.mark, keys });
       }
       const at = new Map(s.entries.map((e) => [e.kind === "tool" ? toolKey(e.id) : e.id, e.at]));
-      for (const [key, lines] of linesOf(answer.lines, new Set(asked.flatMap((a) => a.keys)), at)) this.lines.set(key, lines);
-      this.newest(at);
+      const keys = new Set(asked.flatMap((a) => a.keys));
+      for (const [key, lines] of linesOf(answer.lines, keys, at)) this.lines.set(key, lines);
+      for (const [key, names] of namesOf(answer.names, keys)) this.names.set(key, names);
+      newest(this.lines, at);
+      newest(this.names, at);
     }
     this.changed();
     if (more || asked.length < due.length) this.later(this.notBefore - Date.now());
-  }
-
-  // LINES_MAX of them, the newest; none of an entry the chat let go
-  private newest(at: ReadonlyMap<string, number>): void {
-    let left = LINES_MAX;
-    for (const key of [...at.keys()].reverse()) {
-      const lines = this.lines.get(key);
-      if (!lines) continue;
-      if (lines.length > left) this.lines.delete(key);
-      left = Math.max(0, left - lines.length);
-    }
-    for (const key of this.lines.keys()) if (!at.has(key)) this.lines.delete(key);
   }
 
   // The turns that could name a file; more: not all of its words were looked at yet (LOOK_CHARS)
@@ -191,6 +187,18 @@ export class AcpMade {
     }
     return { turns, more };
   }
+}
+
+// LINES_MAX of them, the newest; none of an entry the chat let go
+function newest(of: Map<string, unknown[]>, at: ReadonlyMap<string, number>): void {
+  let left = LINES_MAX;
+  for (const key of [...at.keys()].reverse()) {
+    const lines = of.get(key);
+    if (!lines) continue;
+    if (lines.length > left) of.delete(key);
+    left = Math.max(0, left - lines.length);
+  }
+  for (const key of of.keys()) if (!at.has(key)) of.delete(key);
 }
 
 // What of a chat could name a file, by what changes with it: its entries, the last one's words once it has ended, its
@@ -240,21 +248,38 @@ export function linesOf(lines: unknown[], keys: ReadonlySet<string>, at: Readonl
   for (const l of lines.slice(-LINES_MAX)) {
     const { key, of, text, made } = (typeof l === "object" && l !== null ? l : {}) as Record<string, any>;
     if (typeof of !== "string" || !keys.has(of) || typeof key !== "string" || !key.startsWith(`${of}/made/`) || !/^\d{1,3}$/.test(key.slice(of.length + 6))) continue;
-    const path: unknown = made?.path;
-    if (typeof path !== "string" || !path.startsWith("/") || path.length > 4096 || path.includes("\0") || posix.normalize(path) !== path) continue;
-    const type = KINDS.find(([, ends]) => ends.test(path))?.[0];
+    const file = fileOf(made), type = file && KINDS.find(([, ends]) => ends.test(file.path))?.[0];
     const had = out.get(of) ?? [];
-    if (!type || had.some((it) => it.key === key)) continue;
+    if (!file || !type || had.some((it) => it.key === key)) continue;
+    const { path, ...more } = file;
     const name = posix.basename(path);
     const title = type === "plan" && typeof text === "string" && text.startsWith("Plan: ") && text.length <= 200 ? text : name;
-    // (how a text writes it: an end of its path, from the home folder or the chat's)
-    const short = (Array.isArray(made.short) ? made.short : []).filter((s: unknown) => typeof s === "string" && path.endsWith(`/${s.replace(/^~\//, "")}`)).slice(0, 2);
     had.push({
       kind: "made", key, of, at: at.get(of) ?? null, text: showControls(title),
-      made: { path, type, name, size: Number.isSafeInteger(made.size) && made.size >= 0 ? made.size : null,
-              ...(short.length ? { short } : {}), ...(VIDEO.test(path) ? { video: true } : {}), ...(made.gone === true ? { gone: true } : {}) },
+      made: { path, type, name, ...more, ...(VIDEO.test(path) ? { video: true } : {}), ...(made.gone === true ? { gone: true } : {}) },
     });
     out.set(of, had);
   }
   return out;
+}
+
+/** Its names, as those: documents and PDFs alone, by the reply that names each */
+export function namesOf(names: unknown, keys: ReadonlySet<string>): Map<string, Named[]> {
+  const out = new Map<string, Named[]>();
+  for (const n of Array.isArray(names) ? names.slice(-LINES_MAX) : []) {
+    const file = fileOf(n);
+    if (!file || !keys.has(n.of) || !NAMED.test(file.path)) continue;
+    const title = typeof n.title === "string" && n.title.length <= 200 && { title: showControls(n.title) };
+    out.set(n.of, [...(out.get(n.of) ?? []), { ...file, ...title }]);
+  }
+  return out;
+}
+
+// A file as an answer has it: its whole path, its size, and how a text writes it (an end of its path, from the home folder
+// or the chat's, or from a folder above that)
+function fileOf(v: any): Named | null {
+  const path: unknown = v?.path;
+  if (typeof path !== "string" || !path.startsWith("/") || path.length > 4096 || path.includes("\0") || posix.normalize(path) !== path) return null;
+  const short = (Array.isArray(v.short) ? v.short : []).filter((s: unknown) => typeof s === "string" && path.endsWith(`/${s.replace(/^(?:~\/|(?:\.\.\/)+)/, "")}`)).slice(0, 2);
+  return { path, size: Number.isSafeInteger(v.size) && v.size >= 0 ? v.size : null, ...(short.length ? { short } : {}) };
 }

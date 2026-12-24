@@ -72,6 +72,7 @@ export interface PaneItem {
   command?: { shell?: boolean; output?: string; error?: boolean }; // you: a command you ran (/compact, !ls: pane.py commands.py), what it printed (ANSI colours kept: ansi.mjs)
   of?: string; // made: the key of the step or the reply it's under
   made?: Made; // made: what it is (pane.py made.py); its text is its name, or "Plan: " and its title
+  names?: Named[]; // claude: the documents and PDFs it only names: no line of theirs till the name is clicked
   // (a subagent's own conversation, the agent panel's: pane.py --agent)
   task?: boolean; // you: its task, the main chat's words (its first prompt)
   from?: "main"; // you: a message of the main chat's (SendMessage), not yours
@@ -91,6 +92,26 @@ export interface Made {
   size: number | null; // bytes, when known
   gone?: boolean; // made by a step, not there now
   step?: string; // a Read's tool call: what Claude saw is in the transcript (pane.py --made --step); a sent picture's id (ChatReader.picture)
+}
+
+// A document or a PDF that's there and a reply only names (made.py placed: names), as its line would have it; title: a plan's
+export interface Named {
+  path: string;
+  size: number | null;
+  short?: string[];
+  title?: string;
+}
+
+// Its line, as those of the files with one are, the same object for the same file of an answer
+const NAME_LINES = new WeakMap<Named, PaneItem>();
+export function nameLine(reply: PaneItem, n: Named): PaneItem {
+  const had = NAME_LINES.get(n);
+  if (had) return had;
+  const name = n.path.slice(n.path.lastIndexOf("/") + 1), type = /\.pdf$/i.test(name) ? "file" : /\.html?$/i.test(name) ? "page" : "plan";
+  const line: PaneItem = { kind: "made", key: `${reply.key}/name/${n.path}`, of: reply.key, at: reply.at, text: n.title ? `Plan: ${n.title}` : name,
+                           made: { path: n.path, type, name, size: n.size, ...(n.short ? { short: n.short } : {}) } };
+  NAME_LINES.set(n, line);
+  return line;
 }
 
 // "2 KB", as a made file's folded line says it (Plasma's MadeLine.qml: the same rule)
@@ -114,11 +135,12 @@ export function madeAsk(m: Made): { path: string; step?: string } | null {
   return m.gone ? null : { path: m.path };
 }
 
-// The files and Read steps a conversation shows as made: the only ones its tab may ask for (the
-// extension's check, before pane.py's own)
+// The files and Read steps a conversation shows as made, or opens from their name in a reply: the only ones its tab may
+// ask for (the extension's check, before pane.py's own)
 export function madeOf(items: readonly PaneItem[] | undefined): { paths: Set<string>; steps: Set<string> } {
   const out = { paths: new Set<string>(), steps: new Set<string>() };
   for (const it of items ?? []) {
+    for (const n of it.names ?? []) if (typeof n.path === "string" && n.path) out.paths.add(n.path);
     if (it.kind !== "made" || !it.made || typeof it.made.path !== "string") continue;
     if (it.made.path) out.paths.add(it.made.path);
     if (it.made.step) out.steps.add(it.made.step);

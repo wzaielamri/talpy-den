@@ -15,7 +15,7 @@ import { VsCodeEditor } from "../src/vscodeEditor";
 import { demoState } from "../../core/src/shared/demo";
 import { findParts, madeAsk, madeLine, madeOf, madeSize, newBelow, showsOn, type PaneItem } from "../../core/src/shared/pane";
 import { foldKey, rowView, type RowPage } from "../webview/chat/ItemRow";
-import { madeNamed } from "../webview/chat/namedFiles";
+import { madeNamed, saidPath, withNamed } from "../webview/chat/namedFiles";
 import { madeTip, madeWhere, opensAtOnce, pictureCant } from "../webview/components/MadeLine";
 import { recorded } from "./vscode-stub";
 
@@ -88,6 +88,32 @@ test("a path in a reply shows its file: the reply's own line first, else the nea
   assert.equal(at("/w/app/docs/a.md", "u1"), undefined);
 });
 
+test("a file a reply only names has a line once its name is clicked, under that reply, and none again as it's folded", () => {
+  const plan = (key: string, path: string, ...short: string[]) => made(key, { path, type: "plan", short });
+  const items: PaneItem[] = [
+    { kind: "claude", key: "c1", at: NOW, text: "…", names: [{ path: "/w/app/test.md", size: 5, short: ["test.md", "~/app/test.md"] }, { path: "/w/b.md", size: null, short: ["../b.md"] }] },
+    plan("c1/made/1", "/w/app/new.md", "new.md"),
+    { kind: "tool", key: "t1", at: NOW, name: "Bash" },
+    { kind: "claude", key: "c2", at: NOW, text: "…", names: [{ path: "/w/app/test.md", size: 5, short: ["test.md"] }] }];
+  const plan2 = (key: string): PaneItem => ({ kind: "made", key, of: "c2", at: NOW, text: "test.md", made: { path: "/w/app/test.md", type: "plan", name: "test.md", size: 5, short: ["test.md"] } });
+  const at = (word: string, key: string) => madeNamed(items, key, word)?.key;
+  const shown = (...open: [string, string][]) => withNamed(items, Object.fromEntries(open.map(([of, path]) => [`${of}\0${path}`, true]))).map((it) => it.key);
+  assert.deepEqual([at("test.md", "c1"), at("test.md", "c2"), at("docs/../test.md:3", "c2"), at("./../b.md", "c1"), at("new.md", "c2")],
+                   ["c1/name//w/app/test.md", "c2/name//w/app/test.md", "c2/name//w/app/test.md", "c1/name//w/b.md", "c1/made/1"]);
+  assert.equal(at("../b.md", "c2"), undefined); // (another reply's: no line of the conversation)
+  assert.equal(withNamed(items, { "c1\0/w/app/new.md": true, c2: true }), items); // (nothing of theirs open: the same list)
+  assert.deepEqual(shown(["c1", "/w/app/test.md"]), ["c1", "c1/made/1", "c1/name//w/app/test.md", "t1", "c2"]);
+  assert.deepEqual(shown(["c1", "/w/b.md"], ["c2", "/w/app/test.md"]), ["c1", "c1/made/1", "c1/name//w/b.md", "t1", "c2", "c2/name//w/app/test.md"]);
+  const all = withNamed(items, { "c2\0/w/app/test.md": true });
+  assert.equal(madeNamed(all, "c2", "test.md"), all.at(-1)); // (the line shown, the same object at each look: its row isn't drawn again)
+  assert.deepEqual([all.at(-1), foldKey(all.at(-1)!)], [plan2("c2/name//w/app/test.md"), "c2\0/w/app/test.md"]);
+  // (nothing that counts, finds or lists what a chat made has them; a page may ask for them)
+  assert.deepEqual([items.filter((it) => it.kind === "made").length, [...madeOf(items).paths].sort()], [1, ["/w/app/new.md", "/w/app/test.md", "/w/b.md"]]);
+  // (a path is worked out as made.py does)
+  assert.deepEqual(["/w//a/./b/../c.md", "a/../../b.md", "../../b.md", "~/../b.md", "/../b.md", "x.md:12", "https://x.com/a.md", "a b.md", "x"].map(saidPath),
+                   ["/w/a/c.md", "../b.md", "../../b.md", "~/../b.md", "/b.md", "x.md", "https:/x.com/a.md", "a b.md", ""]);
+});
+
 test("where a made file is and why it can't come here name the chat's machine: a container as one, never its id", () => {
   assert.equal(madeWhere("lab", "/w/report.html"), "On lab: /w/report.html");
   assert.equal(madeWhere("docker:web", "/w/report.html"), "In web: /w/report.html");
@@ -122,19 +148,21 @@ test("a made file shows on both tabs, is found by its name, and counts as new be
 
 test("the tab gets a made file only if the conversation shows it: a picture as a data: URL, a plan's text, else why not", async (t) => {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-made-"));
-  const icon = path.join(at, "icon.svg"), plan = path.join(at, "x.md"); // (here: only a file that is there opens)
+  const icon = path.join(at, "icon.svg"), plan = path.join(at, "x.md"), old = path.join(at, "old.md"); // (here: only a file that is there opens)
   for (const file of [icon, plan]) fs.writeFileSync(file, "x");
   const asked: string[][] = [];
   const answers: Record<string, Record<string, unknown>> = {
     [icon]: { ok: true, type: "picture", mime: "image/svg+xml", data: "PHN2Zy8+", size: 6 },
     "/tmp/shot.png": { ok: true, type: "picture", mime: "image/png", data: "iVBORw0K", size: 6, seen: true },
     [plan]: { ok: true, type: "plan", text: "# Ship it", cut: false, size: 9 },
+    [old]: { ok: true, type: "plan", text: "# Old", cut: false, size: 5 },
     "/a/evil.png": { ok: true, type: "picture", mime: "text/html", data: "PGI+", size: 3 },
     "/a/gone.png": { ok: false, gone: true, message: "It isn't there anymore" },
   };
   const items: PaneItem[] = [made("w1/made/0", { path: icon }), made("r1/made/0", { path: "/tmp/shot.png", step: "r1" }),
                              made("p1/made/0", { path: plan, type: "plan" }, "Plan: Ship it"),
-                             made("w2/made/0", { path: "/a/evil.png" }), made("w3/made/0", { path: "/a/gone.png" })];
+                             made("w2/made/0", { path: "/a/evil.png" }), made("w3/made/0", { path: "/a/gone.png" }),
+                             { kind: "claude", key: "c1", at: NOW, text: "`old.md`", names: [{ path: old, size: 5 }] }];
   const backend = {
     pane: async (args: string[]) => {
       if (args[0] === "--conversation") return args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items, more: false, stamp: "s1" };
@@ -164,6 +192,7 @@ test("the tab gets a made file only if the conversation shows it: a picture as a
   assert.deepEqual(await ask({ id: 3, path: plan }), { type: "made", id: 3, ok: true, text: "# Ship it", cut: false });
   assert.deepEqual(await ask({ id: 4, path: "/a/evil.png" }), { type: "made", id: 4, ok: true });   // (only a picture's type makes a data: URL)
   assert.deepEqual(await ask({ id: 5, path: "/a/gone.png" }), { type: "made", id: 5, ok: false, message: "It isn't there anymore", gone: true });
+  assert.deepEqual(await ask({ id: 8, path: old }), { type: "made", id: 8, ok: true, text: "# Old", cut: false });   // (a reply only names it)
   const before = asked.length;
   assert.deepEqual(await ask({ id: 6, path: "/home/me/.ssh/id_ed25519" }), { type: "made", id: 6, ok: false, message: "Not a file this chat made" });
   assert.deepEqual(await ask({ id: 7, path: "/tmp/shot.png", step: "toolu_other" }), { type: "made", id: 7, ok: false, message: "Not a file this chat made" });

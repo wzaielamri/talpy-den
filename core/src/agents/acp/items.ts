@@ -5,7 +5,8 @@
 //   asked), and your answer under it ("you", answered, key "<its>/answer"). Keys are the entries' ids; a step's is toolKey(its toolCallId), apart from the others
 //   whatever id the agent gave it (an ask finds its step through the state's `tools`).
 // - What a reply or a step made or names (made.ts's lines) and the pictures it sent as their bytes ("made", key "<its>/picture/<n>",
-//   its step the picture's id) come right after it, a picture also where the reply has no words.
+//   its step the picture's id) come right after it, a picture also where the reply has no words; what a reply only names
+//   is in its own item (names).
 // - A step's changes are unified diff lines as Claude's edits have theirs (no "---"/"+++" lines, which the chat's diff
 //   draws as a line taken out and one added): each hunk's "@@" line (at the file's line numbers: a long change's kept
 //   part starts at its `from`) and its lines (jsdiff, CONTEXT lines around), DIFF_CUT after a change not all kept,
@@ -26,6 +27,7 @@ import { showLines } from "../../shared/model";
 import type { PaneItem } from "../../shared/pane";
 import { CONTEXT, cut, differing, LINE_CHARS, plainPrinted, TERMINAL_MARKS, type AcpChatState, type AcpDiff, type AcpPicture, type AcpToolCall } from "./chat";
 import { toolKey } from "./ids";
+import type { AcpMade } from "./made";
 
 export { toolKey };
 
@@ -54,14 +56,14 @@ export function formLead(said: string, questions: readonly { question: string }[
   return questions.length > 1 ? `${agentName} asked you ${questions.length} questions:` : `${agentName} asked you:`;
 }
 
-export function toPaneItems(s: AcpChatState, agentName: string, made?: ReadonlyMap<string, readonly PaneItem[]>): PaneItem[] {
+export function toPaneItems(s: AcpChatState, agentName: string, made?: Pick<AcpMade, "lines" | "names"> | null): PaneItem[] {
   const items: PaneItem[] = [];
   const under = (key: string, at: number, pictures: readonly string[] | undefined) => {
     pictures?.forEach((id, n) => {
       const p = s.pictures.get(id);
       if (p) items.push(pictureLine(key, n, id, p, at));
     });
-    const lines = made?.get(key);
+    const lines = made?.lines.get(key);
     if (lines) items.push(...lines);
   };
   for (const e of s.entries) {
@@ -71,7 +73,8 @@ export function toPaneItems(s: AcpChatState, agentName: string, made?: ReadonlyM
         break;
       case "reply":
         if (/\S/.test(e.thinking)) items.push({ kind: "claude", key: `${e.id}/thinking`, name: agentName, text: e.thinking, thinking: true, at: e.at });
-        if (/\S/.test(e.text)) items.push({ kind: "claude", key: e.id, name: agentName, text: e.text, at: e.at });
+        const names = made?.names.get(e.id);
+        if (/\S/.test(e.text)) items.push({ kind: "claude", key: e.id, name: agentName, text: e.text, at: e.at, ...(names ? { names } : {}) });
         under(e.id, e.at, e.pictures);
         break;
       case "tool": {

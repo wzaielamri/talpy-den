@@ -23,8 +23,10 @@ const TASK = "Fix the flaky test";
 const TERMINAL = "Started in its terminal"; // (a chat the agent lists, not one Talpy Den started)
 // (what its reply says of files, and a picture in it: said as it ends, and again by the history it replays)
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-const FILES = [{ say: "\n\nWhy is in `~/why-flaky.md`, the run in `out/run.pdf`, its times in `times.md`; also `~/keys.md`, `/etc/passwd`." },
+const FILES = [{ say: "\n\nWhy is in `~/why-flaky.md`, the run in `out/run.pdf`, its times in `times.md`; also `~/keys.md`, `/etc/passwd`. From before: `test.md` and `out/test.pdf`." },
                { update: { sessionUpdate: "agent_message_chunk" as const, content: { type: "image" as const, mimeType: "image/png", data: PNG } } }];
+
+const PDF = "%PDF-1.7\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n2 0 obj\n<</Type/Pages/Count 1/Kids[3 0 R]>>\nendobj\n3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>\nendobj\ntrailer\n<</Size 4/Root 1 0 R>>\n%%EOF\n";
 
 type Test = { talpyDenTest: { session: { run(call: unknown): Promise<void> } } };
 
@@ -132,7 +134,9 @@ step("1. Gemini CLI added from New chat's Add Agent…: ready, a chat with it; i
 });
 
 // The lines under its reply of the files it names (found by pane.py, where the chat runs) and of the picture it sent; a
-// document unfolded as it reads, a link that leads to another kind of file not; nothing for a file that isn't shown here
+// document unfolded as it reads, a link that leads to another kind of file not; nothing for a file that isn't shown here.
+// Two an earlier chat wrote have none, till their names, marked as those of all the others are, are clicked: unfolded
+// under the reply, and gone again as they're folded, by the line or the name
 async function filesShown(): Promise<void> {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle().endsWith("Talpy Chat"))!.setContentSize(700, 900)); // (room to click in)
   const names = chat.locator(".pane-made-name");
@@ -148,6 +152,20 @@ async function filesShown(): Promise<void> {
   await row("picture-1.png").locator(".pane-made-line").click();
   const picture = row("picture-1.png").locator(".pane-made-pic");
   assert.ok(await until(() => picture.evaluate((i) => (i as HTMLImageElement).naturalWidth === 1), 30000), "drawn");
+  const marked = await chat.locator(".pane-claude code").evaluateAll((all) => all.map((c) => [(c as HTMLElement).innerText, getComputedStyle(c).textDecorationStyle, getComputedStyle(c).textDecorationLine]));
+  assert.deepEqual(marked, [...["~/why-flaky.md", "out/run.pdf", "times.md", "~/keys.md"].map((n) => [n, "dotted", "underline"]), ["/etc/passwd", "solid", "none"],
+                            ...["test.md", "out/test.pdf"].map((n) => [n, "dotted", "underline"])]);
+  const name = (text: string) => chat.locator(".pane-claude code").getByText(text, { exact: true }), gone = (text: string) => row(text).waitFor({ state: "detached", timeout: 10000 });
+  await name("test.md").click();
+  await row("test.md").locator(".pane-made-text strong", { hasText: "earlier chat" }).waitFor({ timeout: 30000 });
+  await row("test.md").locator(".pane-made-line").click();
+  await gone("test.md");
+  await name("out/test.pdf").click();
+  await row("test.pdf").locator(".pane-made-pdf:not(.waiting)").waitFor({ timeout: 30000 });
+  assert.equal(await row("test.pdf").evaluate((el) => el.previousElementSibling?.classList.contains("pane-made")), true, "after the reply's own lines");
+  await name("out/test.pdf").click();
+  await gone("test.pdf");
+  assert.equal(await names.count(), 5);
 }
 
 step("2. its permission prompt, with no window focused: a desktop notification; its Allow Once answers it", async () => {
@@ -161,6 +179,9 @@ step("2. its permission prompt, with no window focused: a desktop notification; 
   fs.writeFileSync(path.join(home, "times.md"), "# Times\n\n| Test | Before | Now |\n| --- | --- | --- |\n| login | 4.2 s | 1.9 s |\n\n- One `clock` each\n");
   fs.writeFileSync(path.join(home, "signing-key"), "not for a chat\n");
   fs.symlinkSync(path.join(home, "signing-key"), path.join(home, "keys.md"));
+  fs.writeFileSync(path.join(home, "test.md"), "# Test\n\nWritten by an **earlier chat**.\n");
+  fs.writeFileSync(path.join(home, "out", "test.pdf"), PDF);
+  for (const f of ["test.md", "out/test.pdf"]) fs.utimesSync(path.join(home, f), 1_700_000_000, 1_700_000_000);
   fs.writeFileSync(go, "");
   assert.ok(await until(() => world!.notices().length > 0, 60000), "a desktop notification");
   const [notice] = world!.notices();

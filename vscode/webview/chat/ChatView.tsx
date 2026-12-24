@@ -69,7 +69,7 @@ import { bindingMatches, escTarget, KEY_GROUPS, KEYS, keyText } from "../../vend
 import { elsewhere as keyElsewhere, asideOf, ownEnter, keyWhat } from "./keys";
 import { type ChatChannel, clearFindMarks, popupOpen, POPUPS, setFindMarks, useViewScope, type ViewPlace } from "./scope";
 import { foldKey, ItemRow, keyed, MAC, rowActsOf, rowShown, rowView, type RowActs, type RowPage } from "./ItemRow";
-import { NamedFiles } from "./namedFiles";
+import { NamedFiles, withNamed } from "./namedFiles";
 import { reuseItems } from "./sameItems";
 
 declare global {
@@ -2411,9 +2411,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     return true;
   };
   useLayoutEffect(() => { toMade(); }, [scale]);
+  // (a line only its name opens: the name folds it too, and it's gone again)
+  const foldsMade = (it: PaneItem) => !!open[foldKey(it)] && !chatItems.includes(it);
   const showMade = (it: PaneItem) => {
     if (opensAtOnce(it.made!, chat?.host ?? "")) return openMade(post, it.made!);
     const key = String(it.key), fold = foldKey(it);
+    if (foldsMade(it)) return setOpen((was) => ({ ...was, [fold]: false }));
     setOpen((was) => (was[fold] ? was : { ...was, [fold]: true }));
     goToMark(key);
     keepMade({ key, fold, top: list.current?.scrollTop ?? 0, seen: keysNow() });
@@ -2613,21 +2616,23 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // (yours on their way, made as the conversation's items, the same objects while they're the same: their rows too
   // draw nothing as a step comes)
   const shownWas = useRef<PaneItem[]>([]);
-  const shownItems = useMemo((): PaneItem[] => (outgoing.length || answersOut.length
+  const chatItems = useMemo((): PaneItem[] => (outgoing.length || answersOut.length
     ? reuseItems(shownWas.current, [...items,
        ...answersOut.map((p) => ({ kind: "you" as const, key: `answer-${p.id}`, text: p.text, at: p.at, sending: p.state === "sending", answered: p.answered })),
        ...outgoing.map((p) => ({ kind: "you" as const, key: `pending-${p.id}`, text: p.text, at: p.at, sending: p.state === "sending",
                                  ...(p.state === "held" ? { until: p.until ?? 0 } : {}),
                                  ...(/^[/!]\S/.test(p.text) ? { command: p.text.startsWith("!") ? { shell: true } : {} } : {}) }))])
     : items), [items, outgoing, answersOut]);
-  shownWas.current = shownItems;
+  shownWas.current = chatItems;
+  // (and the lines opened from a file's name in a reply)
+  const shownItems = useMemo(() => withNamed(chatItems, open), [chatItems, open]);
   const answeringFor = useMemo(() => new Set(answersOut.map((p) => p.for).filter(Boolean)), [answersOut]);
   const shownNow = useRef(shownItems);   // (the hovered message's, HoverBar)
   shownNow.current = shownItems;
   // A line before the first item of each new day (dayBreaks), and what came in below since you scrolled up
   const breaks = useMemo(() => dayBreaks(shownItems, tab === "steps"), [shownItems, tab]);
   // (in the past view what Show Later reads isn't new: ↓ Latest there)
-  const unseen = useMemo(() => (seen && !past ? newBelow(seen, shownItems, tab === "steps") : 0), [seen, past, shownItems, tab]);
+  const unseen = useMemo(() => (seen && !past ? newBelow(seen, chatItems, tab === "steps") : 0), [seen, past, chatItems, tab]);
   // The context menu's actions: /compact (what it must keep), when the turn ends while Claude works or asks (typedLater);
   // the handoff prompt, then (the effect below) Claude's note in a new chat's box
   const compactNow = () => {
@@ -3080,8 +3085,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (!p || !el || !conversation) return;
     const row = firstRows(el).get(p.key);
     if (row) {
+      const m = madeAt.current;
       setPendingJump(null);
       goToRow(el, row, p.key);
+      if (m?.key === p.key) keepMade({ ...m, top: el.scrollTop });   // (a file's line its name just opened)
       if (p.close) closeMarks();
     } else if (!shownItems.some((it) => it.key === p.key)) setPendingJump(null);
   }, [steps, pendingJump, card]);
@@ -4186,7 +4193,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               </div>
             ) : null}
             {!past && chat?.state === "working" && soFar.shells.length ? <ShellLines shells={soFar.shells} steps={tab === "steps"} /> : null}
-            <NamedFiles list={list} items={() => shownNow.current} host={chat?.host ?? ""} show={showMade} />
+            <NamedFiles list={list} items={shownItems} host={chat?.host ?? ""} show={showMade} folds={foldsMade} />
             <HoverBar list={list} itemOf={(key) => shownNow.current.find((it) => it.key === key)} copied={copiedKey} onCopy={(it) => copyItem(it, true)}
               marked={(key) => !!markedKeys[key]} onMark={toggleMark} hovered={hoverKey} marks={!acp} />
             {/* (↓ Latest whenever it isn't at its newest, ↓ 3 new once something came in below: at the list's

@@ -349,7 +349,7 @@ export class AcpRead implements ChatReader {
 
   private itemsNow(): PaneItem[] {
     const v = this.chatNow()?.view;
-    return v ? toPaneItems(v.state, this.deps.agentName, this.files?.lines) : [];
+    return v ? toPaneItems(v.state, this.deps.agentName, this.files) : [];
   }
 
   // The conversation: its newest items, as far back as its places want, and the rest as Claude's (shared/pane.ts
@@ -361,7 +361,7 @@ export class AcpRead implements ChatReader {
     const { view: v, live } = now;
     const st = v.state;
     this.files?.look(st, v.began ?? null);
-    const all = toPaneItems(st, this.deps.agentName, this.files?.lines);
+    const all = toPaneItems(st, this.deps.agentName, this.files);
     const start = Math.max(0, all.length - this.limit);
     const closed = !live || st.state === "closed";
     return {

@@ -1696,7 +1696,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   (a PDF) and `toolUseResult.file.originalSize`; a Bash result's text naming a picture or a video newer than the
   turn; a SendUserFile call's `files` (a list of paths); pictures and videos a reply names, Markdown and pages it
   names by their whole path, or by any once the turn wrote them, and PDFs it names that were made or changed since the chat began (the first `timestamp` at the
-  transcript's start: pane.py began_at). Unfolding one (`pane.py --made`) finds the file's name in the transcript
+  transcript's start: pane.py began_at); any other Markdown, page or PDF it names that's there opens from its name
+  (`--by-name`). Unfolding one (`pane.py --made`) finds the file's name in the transcript
   as JSON writes it, and a Read's picture by its `tool_use_id`.
   - Used in: made.py Collector.step, Collector.reply, Collector.place, results_of, type_of, in_plans,
     named_paths, named_docs, document_of, named_in, seen_in, lines_with, show, keep_copy, to_play; pane.py conversation, conversation_items,

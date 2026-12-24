@@ -38,7 +38,7 @@ patch(pkg / "contents/code/pane.py", "def main(argv=None):\n    args = sys.argv[
         "--suggest", "--replies", "--reply-text", "--key", "--cwd", "--profile", "--host", "--config-dir", "--remote", "--pretty",
         "--made", "--path", "--step", "--as-file",
         "--reach", "--bookmark", "--kind", "--at", "--text", "--off",   # (a bookmark: kept in the render's own cache)
-        "--seen", "--away")]   # (a window's later reads: how far it showed the chat, kept in the render's own cache too)
+        "--seen", "--away", "--by-name")]   # (a window's later reads: how far it showed the chat, kept in the render's own cache too)
     if "--send" in args:
         print(json.dumps({"ok": True, "how": "background", "message": "bench: not sent"}))
         return

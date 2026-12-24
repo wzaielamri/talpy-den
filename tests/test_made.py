@@ -371,6 +371,7 @@ class MadeItemsTests(MadeFixture):
         self.assertEqual([(i["of"] == "b1", i["text"], i["made"]["type"], i["made"].get("video"), i["made"]["path"], i["made"]["size"])
                           for i in items if i["kind"] == "made"],
                          [(True, "demo.mp4", "file", True, str(new), 5), (False, "old.mp4", "file", True, str(old), 5)])
+        self.cli("--conversation", SID, "--profile", ".claude-work")   # (a host's arrives as one too: whole_answers.watch)
 
     def test_pdfs_a_reply_names(self):
         """By any path, there, and made or changed since the chat began: a manual that lay there before has none, nor
@@ -450,6 +451,69 @@ class MadeItemsTests(MadeFixture):
         self.assertEqual(made_items, [{"kind": "made", "key": "w1/made/0", "of": "w1", "at": int(self.at(1) * 1000), "text": "icon.svg",
                                        "made": {"path": str(svg), "type": "picture", "name": "icon.svg", "size": len(SVG)}}])
 
+    def names(self, *entries, **more):
+        """What opens only from its name in a reply (made.py names), as (the reply, how the reply can write it)."""
+        self.lines(*entries)
+        items = pane.conversation(self.transcript, limit=500, by_name=True, **more)[0]
+        self.assertEqual([i for i in items if i["kind"] == "made"], [i for i in pane.conversation(self.transcript, limit=500)[0] if i["kind"] == "made"])
+        return [(i["key"], n.get("short", [n["path"]])[0]) for i in items for n in i.get("names", ())]
+
+    def test_a_document_or_pdf_a_reply_only_names_opens_from_its_name(self):
+        """Whoever wrote it, whenever: no line of its own, but in the reply's "names", for a caller that asks (--by-name)."""
+        old = "test.md", "test.pdf", "docs/site.html", "README.md", "../beside.md", "shot.png", ".claude/plans/week.md"
+        for name in old:
+            write(self.folder / name, "%PDF- # T")
+            os.utime(self.folder / name, (self.t - 60, self.t - 60))
+        write(self.folder / "new.md", "x")
+        os.utime(self.folder / "new.md", (self.at(2), self.at(2)))
+        said = [text_reply("`test.md` (68 B), `test.pdf`, docs/./site.html and `../beside.md`; `new.md` is new, shot.png old; gone.md, a.txt no. "
+                           "By .claude/plans/week.md",
+                           self.at(3), "r1"),
+                *self.step(4, "b1"), text_reply(f"Again `test.md`, and {self.folder}/README.md", self.at(5), "r2")]
+        self.assertEqual(self.names(*said), [("r1", "test.pdf"), ("r1", "test.md"), ("r1", "docs/site.html"), ("r1", "../beside.md"), ("r1", ".claude/plans/week.md"), ("r2", "test.md")])
+        self.assertEqual(self.lines(*said), [("r1", "shot.png"), ("r1", "new.md"), ("r2", "README.md")])
+        self.assertNotIn("names", str(self.cli("--conversation", SID, "--profile", ".claude-work")))
+        got = self.cli("--conversation", SID, "--profile", ".claude-work", "--by-name")["items"][1]["names"]
+        self.assertEqual((got[1], got[-1]["title"]), ({"path": str(self.folder / "test.md"), "size": 9, "short": ["test.md"]}, "week"))
+        there = self.cli("--conversation", SID, "--slice", "r2", "--above", "0", "--below", "0", "--by-name")["items"]
+        self.assertEqual([[n["path"] for n in i["names"]] for i in there if i["kind"] == "claude"], [[str(self.folder / "test.md")]])
+        self.assertEqual(self.cli("--made", SID, "--path", str(self.folder / "test.md"))["text"], "%PDF- # T")
+
+    def test_what_only_a_name_opens_is_a_plain_file_of_its_kind(self):
+        key = self.home / "secret.key"
+        write(key, "SECRET")
+        os.mkfifo(self.folder / "fifo.md")
+        (self.folder / "folder.md").mkdir()
+        (self.folder / "zero.pdf").symlink_to("/dev/zero")
+        (self.folder / "link.md").symlink_to(key)
+        turned = "no\u202etes.md"   # (its name read backward: known by its own characters, never by how it looks)
+        for name in ("up.md", "run.sh", turned):
+            write(self.folder / name, "x")
+        for f in self.folder.iterdir():
+            if f.is_file():
+                os.utime(f, (self.t - 60, self.t - 60))
+        long = "x" * 300 + ".md"
+        got = self.names(text_reply(f"`fifo.md` `folder.md` `zero.pdf` `link.md` `docs/../../app/up.md` `run.sh` `{turned}` `up\0.md` `{long}` {'d/' * 3000}a.md",
+                                    self.at(3), "r1"))
+        self.assertEqual(got, [("r1", "link.md"), ("r1", "up.md"), ("r1", turned)])
+        for name in ("fifo.md", "folder.md", "zero.pdf", "link.md"):   # (link.md: there, and refused once it's opened)
+            shown = self.cli("--made", SID, "--path", str(self.folder / name))
+            self.assertFalse(shown["ok"], name)
+            self.assertNotIn("SECRET", str(shown))
+
+    def test_what_only_a_name_opens_takes_no_lines_place(self):
+        """Not listed among the items, and an answer has only the newest of them."""
+        for n in range(made.NAMED_MAX + 3):
+            write(self.folder / f"{n}.md", "x")
+            os.utime(self.folder / f"{n}.md", (self.t - 60, self.t - 60))
+        write(self.folder / "new.svg", SVG)
+        flood = " ".join(f"{n}.md" for n in range(made.NAMED_MAX + 3))
+        said = [text_reply(f"{flood} new.svg", self.at(n), f"r{n}") for n in range(1, 4)]
+        self.assertEqual(len(self.names(*said)), 3 * made.NAMED_MAX)
+        self.assertEqual(self.lines(*said), [("r1", "new.svg")])
+        with mock.patch.object(made, "NAMES_MAX", made.NAMED_MAX + 2):
+            self.assertEqual([of for of, _ in self.names(*said)], ["r2"] * 2 + ["r3"] * made.NAMED_MAX)
+
     def test_a_file_system_that_never_answers_keeps_no_chat_waiting(self):
         # (a mount whose server is gone: a look at a file there never ends)
         away, there = self.folder / "share", self.folder / "shot.png"
@@ -480,8 +544,8 @@ class MadeItemsTests(MadeFixture):
                         text_reply("Done, see the parser and the cache. " * 20, self.at(n) + 0.7, f"r{n}")]
         self.chat(prompt("go", self.t, cwd=self.cwd), *entries)
         with mock.patch.object(made.Collector, "stat", side_effect=AssertionError("stat")):
-            items, _ = pane.conversation(self.transcript, limit=2000)
-        self.assertFalse([i for i in items if i["kind"] == "made"])
+            items, _ = pane.conversation(self.transcript, limit=2000, by_name=True)
+        self.assertFalse([i for i in items if i["kind"] == "made" or "names" in i])
 
 
 class ShowMadeTests(MadeFixture):
@@ -772,6 +836,21 @@ class AgentLinesTests(MadeFixture):
         at = {"at": self.ms(0)}
         self.assertEqual(of({**you, **at}, {**reply, **at}), [("r", "test.md"), ("r", "README.md")])
         self.assertEqual(of({**you, "at": None}, {**edit, "at": None}, {**reply, "at": None}, began=None), [("r", "README.md")])
+
+    def test_what_only_a_name_opens(self):
+        """As in Claude's chats, beside the lines, each with a cap of its own."""
+        old, new = self.folder / "old.md", self.folder / "new.md"
+        for f, n in ((old, -60), (new, 2)):
+            write(f, "x")
+            os.utime(f, (self.at(n), self.at(n)))
+        said = lambda k, **at: {"kind": "claude", "key": k, "at": self.ms(3), "text": "`old.md` and `new.md`", **at}   # noqa: E731
+        ask = lambda items, began: self.cli("--named", "-", "--text", json.dumps({"cwd": self.cwd, "began": began, "items": items}))   # noqa: E731
+        both = lambda got: ([i["text"] for i in got["lines"]], [os.path.basename(i["path"]) for i in got["names"]])   # noqa: E731
+        self.assertEqual(both(ask([{"kind": "you", "at": self.ms(0)}, said("r")], self.ms(0))), (["new.md"], ["old.md"]))
+        self.assertEqual(both(ask([{"kind": "you", "at": None}, said("r", at=None)], None)), ([], ["old.md", "new.md"]))
+        turns = [x for n in range(made.LINES_MAX + 5) for x in ({"kind": "you", "at": self.ms(0)}, said(f"r{n}"))]
+        got = ask(turns, self.ms(0))
+        self.assertEqual([(len(got[k]), got[k][-1]["of"]) for k in ("lines", "names")], [(made.LINES_MAX, f"r{made.LINES_MAX + 4}")] * 2)
 
     def test_files_it_hands_over(self):
         """A resource_link's: any Markdown and a PDF from before the chat too, a file gone said so; once, though the reply names it."""

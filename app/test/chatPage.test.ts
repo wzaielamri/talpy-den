@@ -866,6 +866,36 @@ describe("an agent's chat with files", () => {
     assert.deepEqual((await asked()).slice(2), [{ type: "made", path: "/home/alice/projects/webapp/docs/week-53.md" }, { type: "made", path: "", step: "acp-9" }, { type: "saveMade", path: "", step: "acp-9" }]);
   });
 
+  test("a name that opens a file is marked at rest, by a look at the reply that came alone; one that has no line gets it as it's clicked, and loses it folded", skip, async () => {
+    await show("theme=hc&agent=acp:gemini&ask=none&made=1");
+    await listen();
+    const code = (key: string, text: string) => row(key).locator("code", { hasText: text }), path = "/home/alice/projects/webapp/docs/badge.md", line = row(`m3/name/${path}`);
+    const marks = () => page.locator(".pane-claude code").evaluateAll((all) => all.map((c) => (getComputedStyle(c).textDecorationStyle === "dotted" ? c.textContent : null)));
+    assert.deepEqual(await marks(), ["docs/week-53.md", "out/report.pdf", "out/weeks.html"]);
+    await page.evaluate((path) => {
+      const w = window as unknown as { told: { conversation: { answer: { items: { key: string; text: string }[] } } }; read: string[] }, c = w.told.conversation, all = Element.prototype.querySelectorAll;
+      w.read = [];
+      Element.prototype.querySelectorAll = function (this: HTMLElement, of: string) {
+        if (of === "code") w.read.push(this.dataset.key!);
+        return all.call(this, of);
+      } as typeof all;
+      const names = [{ path, size: 90, short: ["docs/badge.md"] }];
+      postMessage({ ...c, answer: { ...c.answer, items: c.answer.items.map((it) => (it.key === "m3" ? { ...it, text: "Shall I, as `docs/badge.md` says? Not `a.md`.", names } : it)) } }, "*");
+    }, path);
+    await code("m3", "docs/badge.md").waitFor({ timeout: 3000 });
+    assert.deepEqual([await marks(), await page.evaluate(() => (window as unknown as { read: string[] }).read)],
+                     [["docs/week-53.md", "out/report.pdf", "out/weeks.html", "docs/badge.md", null], ["m3"]]);
+    assert.equal(await line.count(), 0);
+    await code("m3", "docs/badge.md").click();
+    await line.locator(".pane-made-shown").waitFor({ timeout: 3000 });
+    assert.equal(await row("m3").evaluate((el) => (el.nextElementSibling as HTMLElement).dataset.key), `m3/name/${path}`);
+    assert.deepEqual(await asked(), [{ type: "made", path }]);
+    await code("m3", "docs/badge.md").hover();
+    assert.equal(await code("m3", "docs/badge.md").getAttribute("title"), `${path}\nFold it`);
+    await line.locator(".pane-made-line").click();
+    assert.ok(await until(async () => (await line.count()) === 0, 3000), "folded: no line");
+  });
+
   test("an SSH host's PDF in the app: its pages too, and where it is, with nothing to open it with here; folded early, no more of it is asked for", skip, async () => {
     await show("theme=light&agent=acp:gemini&ask=none&made=1&host=lab&shell=app", 400);
     await listen();

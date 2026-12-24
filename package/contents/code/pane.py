@@ -4,8 +4,8 @@ its permission prompt and its review.
 
     python3 -I pane.py ACTION [--host HOST] [--config-dir DIR]... [--remote] [--pretty]
 
-  --conversation CHAT [--profile P] [--limit N] [--if-changed STAMP [--wait S]] [--suggest] [--reach KEY] [--seen MS] [--away] [--catch-up]
-  --conversation CHAT --slice KEY [--profile P] [--above N] [--below N]
+  --conversation CHAT [--profile P] [--limit N] [--if-changed STAMP [--wait S]] [--suggest] [--reach KEY] [--seen MS] [--away] [--catch-up] [--by-name]
+  --conversation CHAT --slice KEY [--profile P] [--above N] [--below N] [--by-name]
         the chat as the pane shows it: your prompts, Claude's replies
         (markdown), each tool call as one line with how it went, and notes
         (a usage limit, an interruption); the newest N items. STAMP: the
@@ -47,6 +47,9 @@ its permission prompt and its review.
         it, the limit grown to show it as --reach grows it (up to
         PANE_ITEMS_MAX), "limit" in the answer (Talpy Chat's core asks so;
         Plasma's, which doesn't take another limit, not)
+        --by-name: the documents and PDFs a reply only names, no line of
+        their own, in that reply's "names", opened by a click on the name
+        (made.py; Talpy Chat's core asks so, no other has such a click)
   --conversation CHAT --agent ID [--profile P] [--limit N] [--if-changed STAMP [--wait S]]
         one of the chat's subagents (a workflow's agents too), as Talpy
         Chat's agent panel shows it: its own conversation, its task ("task"),
@@ -173,7 +176,7 @@ its permission prompt and its review.
   --named - --text ITEMS
         the lines another coding agent's chat has for the files it made or names,
         as --conversation gives Claude's: ITEMS, what Talpy Chat has of it in
-        memory (JSON: made.py lines_of). {"ok", "lines"}. No chat is read
+        memory (JSON: made.py lines_of). {"ok", "lines", "names"}. No chat is read
   --type-in CHAT --text T [--session ID] [--profile P] [--no-copy]
         a command that needs Claude's own panel (commands.py), put in the
         chat's own prompt for you to press Enter there: typed into its tmux
@@ -1025,7 +1028,7 @@ def reach_limit(limit, need):
 
 
 def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, reach=None, away=None, agent=False,
-                 catch_up=False):
+                 catch_up=False, by_name=False):
     """(items, more) of a chat: its newest limit items (conversation_items,
     pasted pictures saved in pictures; ends: how its last turn ended; so_far:
     its turn so far, and where the lines read start, "start"), and whether
@@ -1040,7 +1043,8 @@ def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, 
     PANE_ITEMS_MAX items: further back, Since you last looked's click goes
     there (Talpy Chat's past view). agent: path is a subagent's own
     transcript (conversation_items' agent), read no further back than
-    AGENT_TAIL_MAX (more: its earlier steps aren't in it)."""
+    AGENT_TAIL_MAX (more: its earlier steps aren't in it). by_name:
+    made.Collector.placed's names."""
     size = path.stat().st_size
     nbytes = PANE_TAIL_BYTES
     furthest = AGENT_TAIL_MAX if agent else PANE_TAIL_MAX
@@ -1083,7 +1087,7 @@ def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, 
             back = True
         if whole or len(items) > limit or nbytes >= furthest:
             # (what was made, placed in the items listed only: their replies alone are looked at)
-            shown = found.place(items, max(0, len(items) - limit))
+            shown = found.place(items, max(0, len(items) - limit), by_name)
             return within_budget(file_pictures(shown, found.looks)), len(items) > limit or not whole
         nbytes *= 4
 
@@ -1130,7 +1134,7 @@ def window_lines(path, size, lo, hi):
     return data.split(b"\n"), start, end
 
 
-def conversation_slice(path, key, above, below, pictures=None):
+def conversation_slice(path, key, above, below, pictures=None, by_name=False):
     """(items, earlier, later) around the message keyed key, as the pane shows them (conversation_items): above items
     before it and below after it (fewer at the chat's start or end), and whether the chat has items before them
     (earlier) or after them (later). None: it isn't in the chat. Read around where its key is in the file, not from
@@ -1166,7 +1170,7 @@ def conversation_slice(path, key, above, below, pictures=None):
     if not first <= n < last:
         return None
     lo, hi = max(first, n - above), min(last, n + below + 1)
-    shown = found.place(items[:hi], lo)
+    shown = found.place(items[:hi], lo, by_name)
     return within_budget(file_pictures(shown, found.looks)), lo > 0 or start > 0, hi < len(items) or end < size
 
 
@@ -1229,7 +1233,7 @@ def goes_on_with(home, extra_dirs, chat_id, profile_key):
 
 
 def chat_conversation(home, extra_dirs, chat_id, profile_key=None, limit=PANE_ITEMS, if_changed=None, wait=0, pictures=None,
-                      suggest=False, reach=None, away=None, marks=None, catch_up=False):
+                      suggest=False, reach=None, away=None, marks=None, catch_up=False, by_name=False):
     """--conversation. "options": the model and effort it uses now
     (chatpick.options_now). "context": how full its context is (turns.context_left),
     "turn": Claude's turn so far, while it's going on (turns.TurnSoFar.now:
@@ -1272,7 +1276,7 @@ def chat_conversation(home, extra_dirs, chat_id, profile_key=None, limit=PANE_IT
     ends, so_far = {} if suggest or away is not None else None, {}
     gone = turns.Away(away) if away is not None else None
     items, more = conversation(path, max(1, min(PANE_ITEMS_MAX, limit)), pictures, ends, so_far, reach or None, gone,
-                               catch_up=catch_up and gone is not None)
+                               catch_up=catch_up and gone is not None, by_name=by_name)
     limit = so_far.get("limit", limit)   # (grown to show what --reach goes to, or where you left it: --catch-up)
     name, cwd, _ = td.read_chat_info(path, path.stat().st_size)
     peek = td.chat_peek(path) or {}
@@ -1310,7 +1314,7 @@ def chat_conversation(home, extra_dirs, chat_id, profile_key=None, limit=PANE_IT
     return result
 
 
-def chat_slice(home, extra_dirs, chat_id, profile_key, key, above, below, pictures=None):
+def chat_slice(home, extra_dirs, chat_id, profile_key, key, above, below, pictures=None, by_name=False):
     """--conversation CHAT --slice KEY: the items around the message keyed KEY (conversation_slice), read once for
     Talpy Chat's past view: {"ok", "chatId", "key", "found": whether it's in the chat, "items", "earlier", "later"}.
     None of the chat's extras: those come with its newest part, read as ever"""
@@ -1319,7 +1323,7 @@ def chat_slice(home, extra_dirs, chat_id, profile_key, key, above, below, pictur
     _, path = find_transcript(home, extra_dirs, chat_id, profile_key)
     if path is None:
         return {"ok": False, "missing": True, "message": NO_CHAT}
-    got = conversation_slice(path, key, max(0, min(PANE_ITEMS_MAX, above)), max(0, min(PANE_ITEMS_MAX, below)), pictures)
+    got = conversation_slice(path, key, max(0, min(PANE_ITEMS_MAX, above)), max(0, min(PANE_ITEMS_MAX, below)), pictures, by_name)
     if got is None:
         return {"ok": True, "chatId": chat_id, "key": key, "found": False}
     items, earlier, later = got
@@ -3816,6 +3820,7 @@ def main(argv=None):
     mark_kind, mark_at, reach = "", 0, None   # (--bookmark's --kind and --at; --conversation's --reach)
     shown = None   # (--undo's and --commit's: the files Review showed)
     seen, away, since, catch_up = 0, False, None, False   # (--conversation's --seen MS, --away, --catch-up and, on a host, --since)
+    by_name = False   # (--conversation's --by-name)
     side_remove, history = None, []   # (--side-question's --remove ID, and --history, on a host)
     side_from, part_key, side_fold = None, None, None   # (--side-question's --from KEY, --part KEY, --fold ID)
     before, skip = None, []   # (--oldest's --before MS and --skip REQUEST, any number)
@@ -3928,6 +3933,8 @@ def main(argv=None):
             away = True
         elif arg == "--catch-up":
             catch_up = True
+        elif arg == "--by-name":
+            by_name = True
         elif arg == "--wait" and args:
             try:
                 wait = max(0.0, float(args.pop(0)))
@@ -4003,7 +4010,7 @@ def main(argv=None):
                                       since=side_from))
         if action == "--conversation" and slice_key is not None:   # (the past view's: read where it is, nothing kept here)
             answer = forward(host, rest, action, "--slice") if host and not remote else \
-                chat_slice(home, config_dirs, target, profile, slice_key, above, below, None if remote else td.images_dir(home))
+                chat_slice(home, config_dirs, target, profile, slice_key, above, below, None if remote else td.images_dir(home), by_name)
             if host and not remote and answer.get("ok"):
                 items_there(answer, host)
             return emit(answer)
@@ -4087,7 +4094,7 @@ def main(argv=None):
             result = chat_conversation(home, config_dirs, target, profile, limit, stamp, wait,
                                        None if remote else td.images_dir(home), suggest, reach,
                                        (since or 0) if away else None,
-                                       None if remote else (lambda: td.marks_stamp(cache_root, target)), catch_up)
+                                       None if remote else (lambda: td.marks_stamp(cache_root, target)), catch_up, by_name)
             if not remote and result.get("ok") and not result.get("unchanged"):   # (a host's: kept here, above)
                 td.bookmarks_answer(result, cache_root, target)
                 td.sides_answer(result, cache_root, target)

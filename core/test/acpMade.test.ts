@@ -8,7 +8,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
 import { applyUpdate, newChatState, PICTURE_MAX, PICTURES_EACH, SVG_MAX, turnEnded, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
+import { toPaneItems } from "../src/agents/acp/items";
 import { AcpMade, AGAIN_MS, LINES_MAX, linesOf, NAMES, NAMES_DOC, NAMES_SHOWN, PACE_MS, SAID_CHARS } from "../src/agents/acp/made";
+import { madeOf, nameLine } from "../src/shared/pane";
 
 const T0 = 1_765_000_000_000;
 const said = (text: string, messageId?: string): acp.SessionUpdate => ({ sessionUpdate: "agent_message_chunk", content: { type: "text", text }, ...(messageId ? { messageId } : {}) });
@@ -250,6 +252,41 @@ test("a flood is bounded: so many words asked about, the newest turns first; so 
   f.dispose();
 });
 
+test("a document or a PDF a reply only names is in that reply, no line of its own: a page may ask for it, and for no other", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+  const paths = ["/w/app/test.md", "/w/test.pdf", "/w/app/site.htm", "/w/app/shot.png", "/w/app/v.mp4", "/w/app/run.sh", "/w/../etc/a.md"];
+  const { f } = finder((items) => {
+    const key = items.at(-1)!.key as string;
+    return { ok: true, lines: [line(key, "/w/app/new.md", 9)], names: [...paths.map((path) => ({ of: key, path, size: 3, type: "picture", x: 1 })), { of: "other", path: "/w/app/x.md" }, null, 7] };
+  });
+  const s = chat();
+  turnStarted(s, "What's there?", T0);
+  applyUpdate(s, said("`test.md`, `../test.pdf` and site.htm; `new.md` is new", "m1"), T0 + 1);
+  turnEnded(s, "end_turn", null, T0 + 2);
+  f.look(s, T0);
+  await settle();
+  const items = toPaneItems(s, "Gemini CLI", f);
+  assert.deepEqual(items.map((i) => [i.kind, i.made?.path]), [["you", undefined], ["claude", undefined], ["made", "/w/app/new.md"]]);
+  assert.deepEqual(items[1].names, ["/w/app/test.md", "/w/test.pdf", "/w/app/site.htm"].map((path) => ({ path, size: 3 })));
+  const [md, pdf, htm] = items[1].names!.map((n) => nameLine(items[1], n));
+  assert.deepEqual([md, pdf.made!.type, htm.made!.type], [{ kind: "made", key: `${items[1].key}/name/${paths[0]}`, of: items[1].key, at: T0 + 1, text: "test.md", made: { path: paths[0], type: "plan", name: "test.md", size: 3 } }, "file", "page"]);
+  assert.deepEqual([...madeOf(items).paths].sort(), ["/w/app/new.md", "/w/app/site.htm", "/w/app/test.md", "/w/test.pdf"]);
+  f.dispose();
+  // (each has a cap of its own: what's only named takes no line's place)
+  const many = finder((asked) => {
+    const each = <T,>(of: (key: string, path: string, n: number) => T) => asked.filter((i) => i.kind === "claude").flatMap((i) => Array.from({ length: 12 }, (_, n) => of(i.key, `/w/app/${n}.md`, n)));
+    return { ok: true, lines: each(line), names: each((of, path) => ({ of, path: `/w${path}` })) };
+  });
+  const long = chat();
+  for (let i = 0; i < 40; i++) turnStarted(long, "more", T0 + i), applyUpdate(long, said("a.md", `m${i}`), T0 + i);
+  turnEnded(long, "end_turn", null, T0 + 50);
+  many.f.look(long, T0);
+  await settle();
+  const counts = [many.f.lines, many.f.names].map((m) => [...m.values()].reduce((n, l) => n + l.length, 0));
+  assert.ok(counts[0] === counts[1] && counts[0] > LINES_MAX - 24 && counts[0] <= LINES_MAX, `${counts}`);
+  many.f.dispose();
+});
+
 test("an answer isn't trusted: only lines of what was asked about, a whole path of a kind that's shown, nothing else of them", () => {
   const at = new Map([["r", 5]]);
   const paths = (...lines: unknown[]) => [...linesOf(lines, new Set(["r"]), at).values()].flat().map((i) => i.made!.path);
@@ -265,7 +302,8 @@ test("an answer isn't trusted: only lines of what was asked about, a whole path 
   const short = (v: unknown) => linesOf([line("r", "/home/u/app/docs/a.md", 0, { short: v })], new Set(["r"]), at).get("r")![0].made!.short;
   assert.deepEqual(short(["docs/a.md", "~/app/docs/a.md"]), ["docs/a.md", "~/app/docs/a.md"]);
   assert.deepEqual(short(["~/notes.md", "", 7, "/etc/passwd", "a.md", "u/app/docs/a.md", "docs/a.md"]), ["a.md", "u/app/docs/a.md"]);
-  for (const bad of [undefined, null, "docs/a.md", {}, ["b.md"]]) assert.equal(short(bad), undefined);
+  assert.deepEqual(short(["../docs/a.md", "../../app/docs/a.md"]), ["../docs/a.md", "../../app/docs/a.md"]);
+  for (const bad of [undefined, null, "docs/a.md", {}, ["b.md"], ["../b.md", "x/../docs/a.md"]]) assert.equal(short(bad), undefined);
   const plan = linesOf([{ ...line("r", "/w/plans/x.md"), text: "Plan: Ship it" }, line("r", "/w/v.mp4", 1), line("r", "/w/v.mp4", 1), line("r", "/w/gone.html", 2, { gone: true })], new Set(["r"]), at).get("r")!;
   assert.deepEqual(plan.map((i) => [i.text, i.made!.type, i.made!.video, i.made!.gone]),
                    [["Plan: Ship it", "plan", undefined, undefined], ["v.mp4", "file", true, undefined], ["gone.html", "page", undefined, true]]);

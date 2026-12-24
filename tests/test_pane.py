@@ -5652,7 +5652,7 @@ class AwayTests(PaneFixture):
         self.assertFalse(away.result(10 ** 9, whole=False)["partial"])
 
     def test_the_usage_says_so(self):
-        self.assertIn("[--suggest] [--reach KEY] [--seen MS] [--away] [--catch-up]", pane.__doc__)
+        self.assertIn("[--suggest] [--reach KEY] [--seen MS] [--away] [--catch-up] [--by-name]", pane.__doc__)
 
 
 class ContextAndTurnTests(PaneFixture):

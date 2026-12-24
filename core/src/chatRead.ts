@@ -256,7 +256,7 @@ export class ChatRead implements ChatReader {
   sliceOf(key: string, above: number, below: number): Promise<Record<string, any>> {
     return this.deps.backend.pane([
       "--conversation", this.chatId, "--slice", key, "--above", String(above), "--below", String(below),
-      ...this.profileArgs(), ...(this.host ? ["--host", this.host] : this.deps.configDirArgs()),
+      "--by-name", ...this.profileArgs(), ...(this.host ? ["--host", this.host] : this.deps.configDirArgs()),
     ], this.host ? 60000 : 30000);
   }
 
@@ -375,7 +375,7 @@ export class ChatRead implements ChatReader {
         "--conversation", this.chatId, "--limit", String(this.limit),
         ...(this.reaching ? ["--reach", this.reaching.key] : this.stamp ? ["--if-changed", this.stamp] : []),
         ...(this.deps.suggest() ? ["--suggest"] : []), ...this.seenArgs(), ...(away.length ? ["--away", "--catch-up"] : []),
-        ...this.profileArgs(), ...(this.host ? ["--host", this.host] : this.deps.configDirArgs()),
+        "--by-name", ...this.profileArgs(), ...(this.host ? ["--host", this.host] : this.deps.configDirArgs()),
       ], this.host ? 60000 : 30000);
       if (this.disposed) return;
       if (r.ok) for (const p of away) {   // (asked till it's answered: what it did since, or nothing new since it showed)
@@ -460,7 +460,7 @@ export class ChatRead implements ChatReader {
         const asked = Date.now();
         const r = await this.deps.backend.pane([
           "--conversation", this.chatId, "--limit", String(limit), "--if-changed", stamp, "--wait", "50", ...(this.deps.suggest() ? ["--suggest"] : []),
-          ...this.seenArgs(), ...this.profileArgs(), ...this.deps.configDirArgs(),
+          ...this.seenArgs(), "--by-name", ...this.profileArgs(), ...this.deps.configDirArgs(),
         ], 70000, this.stopWatch.signal);
         if (this.disposed) return;
         if (!r.ok) {

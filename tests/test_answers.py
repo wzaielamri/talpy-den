@@ -275,6 +275,13 @@ class ConversationTests(FakeSSH):
         self.assertEqual((sum(i["kind"] == "made" for i in got["items"]), got["items"][1]["key"], got["items"][0]["text"]),
                          (1500, "k1", "lab: only 1,500 of 5,000 files are shown."))
 
+    def test_what_a_reply_only_names_is_a_document_or_a_pdf_and_so_many(self):
+        file = lambda path, **more: {"path": path, "size": 3, **more}  # noqa: E731
+        reply = lambda n, *names: {"kind": "claude", "key": f"k{n}", "text": "a.md", "at": NOW, "names": list(names)}  # noqa: E731
+        got = self.read([reply(0, file("/srv/a.md", short=["a.md"], step="toolu_1", x=1), *map(file, ("/srv/a.png", "/srv/key", "a.md", "/srv/\0.md", 7, "/srv/B.PDF")), 7)])["items"]
+        self.assertEqual(got[0]["names"], [{"path": "/srv/a.md", "size": 3, "short": ["a.md"]}, {"path": "/srv/B.PDF", "size": 3}])
+        got = self.read([reply(n, *(file(f"/srv/{i}.md") for i in range(50))) for n in range(100)])["items"]
+        self.assertEqual((len(got), len(got[-1]["names"]), sum(len(i["names"]) for i in got)), (100, 24, 500))
 
 
 class OthersTests(FakeSSH):

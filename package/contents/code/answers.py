@@ -399,13 +399,15 @@ ASKED = record({
     "state": need(one_of("open", "answered", "declined", "chat", "approved", "keep", "denied", "failed")),
     "questions": opt(rows(record(dict(QUESTION, picked=rows(text(4000), 50))), 20)), "plan": opt(text(ITEM_TEXT)), "title": opt(label)})
 MADE = record({"path": need(word(4096)), "type": need(one_of("picture", "plan", "page", "video", "file")), "name": label,
-               "short": opt(rows(word(4096), 10)), "size": maybe(num), "gone": opt(flag), "step": opt(word(300))})
+               "short": opt(rows(word(4096), 10)), "size": maybe(num), "gone": opt(flag), "step": opt(word(300)), "video": opt(flag)})
+# (one only its name in the reply opens: a document or a PDF)
+NAMED = {"path": need(word(4096, r"/[^\0]*\.(?i:md|markdown|html?|pdf)")), "size": maybe(num), "short": opt(rows(word(4096), 10)), "title": opt(label)}
 ITEM = {
     "you": {"text": sure(text(ITEM_TEXT)), "queued": opt(flag), "pictures": opt(rows(word(4096), 100)), "task": opt(flag), "from": opt(one_of("main")),
             "answered": opt(one_of("question", "plan", "permission")),
             "answers": opt(rows(record({"header": text(4000), "question": text(4000), "answer": text(ITEM_TEXT), "notes": text(ITEM_TEXT)}), 50)),
             "command": opt(record({"shell": opt(flag), "output": opt(text(ITEM_TEXT)), "error": opt(flag)}))},
-    "claude": {"text": sure(text(ITEM_TEXT)), "thinking": opt(flag), "report": opt(flag)},
+    "claude": {"text": sure(text(ITEM_TEXT)), "thinking": opt(flag), "report": opt(flag), "names": opt(rows(record(NAMED), 24))},
     "tool": {"name": tool, "line": text(4000), "status": one_of("open", "ok", "error"), "input": text(8000), "output": text(8000),
              "summary": text(1000), "diff": details(text(4000), 100), "asked": opt(ASKED)},
     "note": {"text": need(text(1000)), "error": opt(flag)},
@@ -420,11 +422,11 @@ def item_look(value, left):
 
 def items(most, files=1500):
     """The items of a conversation: at most most of its messages and steps, the newest, with the files under them (made.py:
-    NAMED_MAX a reply; at most files)."""
+    NAMED_MAX a reply; at most files), and those only a name in a reply opens (NAMES_MAX of them, the newest)."""
     def read(value, left):
         if not isinstance(value, list):
             return NO
-        out, at, plain, odd = [], len(value), 0, 0
+        out, at, plain, odd, names = [], len(value), 0, 0, 500
         while at and plain < most and left.chars > 0:   # (from the newest)
             at -= 1
             if not isinstance(value[at], dict) or value[at].get("kind") != "made":
@@ -436,6 +438,9 @@ def items(most, files=1500):
                 odd += 1
             else:
                 out.append(got)
+                if "names" in got:
+                    got["names"] = got["names"][:names]
+                    names -= len(got["names"])
         if at:
             left.had[STEPS] = [len(value) - at, len(value)]
         if odd:
@@ -490,7 +495,7 @@ PANE = {
         "label": need(text(4096)), "path": need(word(4096)), "original": need(word(4096)), "created": flag, "deleted": flag}), 1000, whole=True))}))},
     "--made": {"type": need(one_of("picture", "plan", "page", "video", "file")), "mime": word(100, r"[a-z]+/[a-z0-9.+-]+"), "data": word(16 << 20),
                "text": text(600_000), "size": num, "stamp": word(300), "cut": flag, "seen": flag, "big": flag, "gone": flag},
-    "--named": {"lines": rows(ITEMS["made"], 400)},
+    "--named": {"lines": rows(ITEMS["made"], 400), "names": rows(record({"of": need(word(300)), **NAMED}), 400)},
     "--complete": {
         "commands": rows(record({"name": need(word(300)), "about": text(2000), "kind": text(200), **COMMANDS}), 2000),
         "typed": keyed(word(200), record(COMMANDS), 1000), "files": rows(word(4096), 20_000), "filesCut": flag, "history": rows(text(8000), 500),

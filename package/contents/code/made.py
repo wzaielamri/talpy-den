@@ -19,7 +19,9 @@ chat in memory (lines_of: pane.py --named), by the same rules:
 - pictures and videos a reply names that are there, documents (Markdown, a page) it
   names by their full path (/… or ~/…: one to read, not the README.md it speaks of),
   or by any path when the turn wrote or changed them (`test.md`, just made), and PDFs
-  it names by any path that were made or changed since the chat began.
+  it names by any path that were made or changed since the chat began. Any other
+  document or PDF it names that's there opens too, but only from its name: it has no
+  line, the reply's "names" have it, for a front end that asks (--by-name).
 
 (ExitPlanMode's plan is AskedCard's card, already shown in the Chat tab.)
 
@@ -83,6 +85,7 @@ DOC_SPAN = re.compile(r"`(~?/[^`\n]+\.(?:md|markdown|html?))(?::\d+(?:[:-]\d+)*)
 WROTE_PATH = re.compile(r"(?<![^\s`'\"()\[\]<>{}|,;:=*?])[^\s`'\"()\[\]<>{}|,;:=*?]+\.(?:md|markdown|html?)(?![\w-])", re.I)
 WROTE_SPAN = re.compile(r"`([^`\n]+\.(?:md|markdown|html?))(?::\d+(?:[:-]\d+)*)?`", re.I)
 NAMED_MAX = 12
+NAMES_MAX = 500   # of one answer: the files only a name opens ("names"), the newest
 APART = 120   # items: a line that far up is off the page, the newest ones (pane.py PANE_ITEMS)
 LINES_MAX = 200   # of one answer about another agent's chat (lines_of), the newest: an agent can name any number
 LOOK_S = 1.0   # how long a file a chat names is waited for (Looks)
@@ -314,18 +317,21 @@ class Collector:
     def stat(self, path):
         return self.looks.look(path)
 
-    def short_of(self, path, folder):
-        """{"short": how a text writes the file but by its whole path: from the chat's folder (docs/a.md), from the
-        home folder (~/notes/a.md)}, so a click on it in a reply shows this file, not another whose path ends so."""
+    def short_of(self, path, folder, text=""):
+        """{"short": how a text writes the file but by its whole path: from the chat's folder (docs/a.md; ../a.md, if the
+        text has such a path), from the home folder (~/notes/a.md)}, so a click on it in a reply shows this file, not
+        another whose path ends so."""
         home = os.path.normpath(os.path.expanduser("~"))
-        short = [lead + path[len(at) + 1:] for at, lead in ((folder, ""), (home, "~/")) if at and path.startswith(at + "/")]
+        short = [lead + path[len(at.rstrip("/")) + 1:] for at, lead in ((folder, ""), (home, "~/")) if at and path.startswith(at.rstrip("/") + "/")]
+        if "../" in text and folder and folder.startswith("/") and not path.startswith(folder.rstrip("/") + "/"):
+            short.insert(0, os.path.relpath(path, folder))
         return {"short": short} if short else {}
 
-    def place(self, items, first=0):
+    def place(self, items, first=0, names=False):
         """placed(), a file that isn't answered for left out (Looks)."""
-        return self.looks.run(lambda: self.placed(items, first))
+        return self.looks.run(lambda: self.placed(items, first, names))
 
-    def placed(self, items, first):
+    def placed(self, items, first, names=False):
         """items[first:] with what was made after each step and reply that made or named it:
         {"kind": "made", "key": "<its key>/made/<n>", "of": its key, "at", "text" (its name, or
         "Plan: " and its title), "made": {"path", "type" (a video's: "file", with "video": True,
@@ -345,9 +351,13 @@ class Collector:
         turn; a PDF a reply names, when it was made or changed since the chat began, where that's
         known; a document it names but by its full path, when a step of the turn edited it, or it was
         made or changed between the turn's start and the reply: a later turn's change gives an old
-        reply no line). Those before first aren't listed (the conversation's newest only): only those of the
-        turn first is in are gone through, for what that turn showed already."""
+        reply no line). With names, a document or a PDF that's there and has no line for that alone is
+        in its reply's "names": {"path", "size", "short", "title" (a plan's)}, opened by its name there,
+        and no line to whoever counts, finds or draws them (NAMES_MAX, the newest). Those before first
+        aren't listed (the conversation's newest only): only those of the turn first is in are gone
+        through, for what that turn showed already."""
         out, start, shown, unseen, wrote = [], None, set(), {}, set()   # (unseen: path -> the line of a file shown with nothing Claude saw on it)
+        named = []   # (the replies with "names": where they are in out)
         there, last = {}, -1   # (path -> where the newest line of it listed is, and whether it's a step's; the last step)
         begin = first
         while begin > 0 and not (items[begin].get("kind") == "you" and not items[begin].get("answered") and not items[begin].get("queued")):
@@ -374,9 +384,10 @@ class Collector:
                 docs = named_docs(text)
                 found += [(p, document_of(p), None, "read") for p in docs]
                 found += [(p, document_of(p), None, "wrote") for p in named_paths(text, self.folders.get(it.get("key")), DOC_IN, WROTE_PATH, WROTE_SPAN)
-                          if p not in docs and (p in wrote or start is not None)]
+                          if p not in docs and (p in wrote or start is not None or names and listed)]
             else:
                 continue
+            quiet = []
             for n, (path, what, size, how) in enumerate(found or ()):
                 seen = isinstance(how, tuple)
                 if not by_step:
@@ -401,9 +412,14 @@ class Collector:
                         continue
                     changed, till = st.st_mtime_ns // 1000000, None
                     since = (start if start is not None else it.get("at")) if how == "new" else self.since() if how == "since" else None
-                    if how == "wrote" and path not in wrote:   # (a chat replayed: all of it has the time it began)
+                    spoken = how == "wrote" and path not in wrote
+                    if spoken and start is not None:   # (a chat replayed: all of it has the time it began)
                         since, till = start, it.get("at") if (it.get("at") or 0) > start else None
-                    if since and changed < since - NEW_SLACK_MS or till and changed > till + NEW_SLACK_MS:
+                    if spoken and start is None or since and changed < since - NEW_SLACK_MS or till and changed > till + NEW_SLACK_MS:
+                        if names and listed and not by_step:
+                            title = self.title_of(path, what)
+                            quiet.append({"path": path, "size": st.st_size, **self.short_of(path, self.folders.get(it.get("key")), text),
+                                          **({"title": title} if title else {})})
                         continue
                 shown.add(path)
                 if listed:
@@ -413,7 +429,7 @@ class Collector:
                 name = os.path.basename(path)
                 made = {"path": path, "type": "file" if what == "video" else what, "name": name,
                         "size": st.st_size if st is not None else size, **({"video": True} if what == "video" else {}),
-                        **self.short_of(path, self.folders.get(it.get("key")))}
+                        **self.short_of(path, self.folders.get(it.get("key")), it.get("text") or "")}
                 if seen:
                     made["step"] = it["key"]
                 else:
@@ -421,11 +437,29 @@ class Collector:
                         unseen[path] = made
                     if st is None:
                         made["gone"] = True
-                title = (self.titles.get(path) or os.path.splitext(name)[0]) if what == "plan" and in_plans(path) else None
+                title = self.title_of(path, what)
                 if listed:
                     out.append({"kind": "made", "key": f"{it['key']}/made/{n}", "of": it["key"], "at": it.get("at"),
                                 "text": "Plan: " + title if title else name, "made": made})
+            if quiet:
+                at = len(out) - 1
+                while out[at] is not it:   # (its lines are after it)
+                    at -= 1
+                out[at] = {**it, "names": quiet}   # (items may be placed anew: Looks)
+                named.append(at)
+        left = NAMES_MAX
+        for at in reversed(named):
+            quiet = out[at]["names"]
+            if left <= 0:
+                del out[at]["names"]
+            elif len(quiet) > left:
+                out[at]["names"] = quiet[:left]
+            left -= len(quiet)
         return out
+
+    def title_of(self, path, what):
+        """A plan's title (one in a plans folder), else None."""
+        return (self.titles.get(path) or os.path.splitext(os.path.basename(path))[0]) if what == "plan" and in_plans(path) else None
 
 
 def new_ones(output, cwd):
@@ -452,7 +486,8 @@ def lines_of(said):
     {"kind": "you", "at"}, {"kind": "claude", "key", "at", "text", "files" (whole paths it hands over)} a reply,
     {"kind": "tool", "key", "at", "edited" ([{"path" (whole), "text" (all of it, or its start)}]), "output" (a
     command's), "files"} a step, {"kind": "steps", "n"} so many steps in between that name no file}. {"ok", "lines":
-    place()'s, LINES_MAX at most, the newest}. What isn't as said is left out: the agent wrote it."""
+    place()'s, "names": its replies' (each with "of", the reply's key), LINES_MAX at most of each, the newest}. What
+    isn't as said is left out: the agent wrote it."""
     try:
         given = json.loads(said)
         given = given if isinstance(given, dict) and isinstance(given.get("items"), list) else None
@@ -490,7 +525,9 @@ def lines_of(said):
         elif kind != "you":
             continue
         items.append(item)
-    return {"ok": True, "lines": [i for i in found.place(items) if i["kind"] == "made"][-LINES_MAX:]}
+    placed = found.place(items, names=True)
+    return {"ok": True, "lines": [i for i in placed if i["kind"] == "made"][-LINES_MAX:],
+            "names": [{"of": i["key"], **n} for i in placed for n in i.get("names", ())][-LINES_MAX:]}
 
 
 # ---------------------------------------------------------------- unfolded (pane.py --made)
