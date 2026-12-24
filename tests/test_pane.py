@@ -4269,6 +4269,12 @@ class TestsAfterEditTests(PaneFixture):
         # edited again since: no run counts
         with open(self.transcript, "a") as f:
             f.write(lines(tool_use("e2", "Edit", {"file_path": a, "old_string": "b", "new_string": "c"}, t + 5)))
+        self.assertFalse(cache.review(self.transcript)["tests"]["ok"])   # (not before it was carried out …
+        with open(self.transcript, "a") as f:
+            f.write(lines(tool_result("e2", t + 5.5, error=True), tool_use("e3", "Edit", {"file_path": a}, t + 5.6)))
+        self.assertFalse(cache.review(self.transcript)["tests"]["ok"])   # … nor one that was refused)
+        with open(self.transcript, "a") as f:
+            f.write(lines(tool_result("e3", t + 5.7)))
         self.assertIsNone(cache.review(self.transcript)["tests"])
         with open(self.transcript, "a") as f:
             f.write(lines(tool_use("t2", "Bash", {"command": "cd app && npm test"}, t + 6), tool_result("t2", t + 7)))
@@ -4289,20 +4295,21 @@ class TestsAfterEditTests(PaneFixture):
         # (every entry of a subagent's own transcript is a side chain's; one in the chat's own is older Claude Code's
         # copy of it)
         t, a = self.now - 100, str(self.folder / "a.py")
-        edit = lambda tid, at: tool_use(tid, "Edit", {"file_path": a, "old_string": "a", "new_string": "b"}, at, isSidechain=True)
+        edit = lambda tid, at: lines(tool_use(tid, "Edit", {"file_path": a, "old_string": "a", "new_string": "b"}, at, isSidechain=True),
+                                     dict(tool_result(tid, at + 0.5), isSidechain=True))
         ran = [tool_use("t1", "Bash", {"command": "npm test"}, t + 3), tool_result("t1", t + 4)]
-        self.chat(prompt("go", t, cwd=str(self.folder)), *ran, edit("e0", t + 5))
+        write(self.transcript, lines(prompt("go", t, cwd=str(self.folder)), *ran) + edit("e0", t + 5))
         cache = td.TestsCache(self.cache / td.TESTS_CACHE)
         self.assertIsNone(cache.review(self.transcript))
         sub = self.transcript.with_suffix("") / "subagents/agent-a1.jsonl"
-        write(sub, lines(edit("e1", t + 1)))
+        write(sub, edit("e1", t + 1))
         read = lambda: (cache.review(self.transcript), td.chat_tests(self.transcript))
         for review, tests in (read(),):
             self.assertEqual((review["editedAt"], review["tests"]["ok"]), (int((t + 1) * 1000), True))
             self.assertEqual((tests["editAt"], tests["run"]["ok"]), (int((t + 1) * 1000), True))
         # it edits again after the chat's test run, then runs the tests itself
         with open(sub, "a") as f:
-            f.write(lines(edit("e2", t + 6)))
+            f.write(edit("e2", t + 6))
         for review, tests in (read(),):
             self.assertEqual((review["tests"], tests["run"]), (None, None))
         with open(sub, "a") as f:

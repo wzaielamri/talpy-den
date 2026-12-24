@@ -1644,7 +1644,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   was interrupted or that failed has `is_error: true`, in subagents' transcripts too. Only one without it changed
   its file. A refused one leaves no file-history record (below) either.
   - Used in: talpy_den.py tool_results, fold_edits, scan_edits (a chat's changed files: its row, the Review tab,
-    Undo, Commit).
+    Undo, Commit), fold_tests (tests since the last edit); week.py edit_done (the Recap's changed files and lines).
   - Check: say No to an edit in a throwaway chat. The first command should give true, the second nothing.
 
     ```bash

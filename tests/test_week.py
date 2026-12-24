@@ -1276,13 +1276,16 @@ class WorkTests(Home):
         tr = Transcript().prompt(t0).reply(t0 + 1000, "a", tools=[
             ("E", "Edit", edit), ("W", "Write", {"file_path": "/w/app/b.py", "content": "x\ny\n"}),
             ("E2", "Edit", dict(edit, old_string="a")), ("B", "Bash", {"command": "make test"}),
-            ("A", "Agent", {"prompt": "look"}), ("M", "mcp__github__search", {})])
+            ("A", "Agent", {"prompt": "look"}), ("M", "mcp__github__search", {}),
+            ("E3", "Edit", {"file_path": "/w/app/refused.py", "old_string": "a", "new_string": "b\nc\nd\n"})])
+        for n, tid in enumerate(("E", "W", "E2", "E3")):   # (what one that was refused or failed asked for isn't what it did)
+            tr.result(t0 + 2000 + n, tid, error=tid == "E3")
         tr.compacted(t0 + 50_000).reply(t0 + 60_000, "b", tools=[("S", "WebFetch", {"url": "https://x.org"})])
         tr.duration(t0 + 70_000, 70_000)
         self.write(tr)
         w = self.recap()["work"]
         self.assertEqual((w["toolCalls"], w["commands"], w["edits"], w["files"], w["subagents"], w["compactions"],
-                          w["webFetches"]), (7, 1, 3, 2, 1, 1, 1))
+                          w["webFetches"]), (8, 1, 4, 2, 1, 1, 1))
         self.assertEqual((w["linesAdded"], w["linesRemoved"]), (2 + 2 + 2, 1 + 0 + 0))
         self.assertEqual(week.edit_lines("Write", {"content": "1\n2\n3"}), (3, 0))
         self.assertEqual(week.edit_lines("MultiEdit", {"edits": [edit, edit]}), (4, 2))
@@ -1353,7 +1356,7 @@ class DoneTests(Home):
         sub = Transcript().reply(t0 + 20_000, "s", isSidechain=True, tools=[
             ("E", "Edit", {"file_path": "/w/app/a.py", "old_string": "a", "new_string": "b"}),
             commit_call("C1", 'git commit -qm "Fix the parser"')])
-        self.write(sub.result(t0 + 21_000, "C1", text=""), sub="agent-1")
+        self.write(sub.result(t0 + 20_500, "E").result(t0 + 21_000, "C1", text=""), sub="agent-1")
         cache = self.scan()
         chat = self.chat_of(self.recap_of(cache), "chat-a")
         self.assertEqual((chat["review"], chat["commitCount"]), ({"editedAt": t0 + 20_000, "tests": None}, 1))

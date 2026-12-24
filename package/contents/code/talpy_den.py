@@ -3996,15 +3996,15 @@ def tool_results(e):
 
 
 def result_entry(line):
-    """A transcript's line of tool results as an entry of its message alone: what's beside it (toolUseResult, for an
-    edit the whole file) isn't read. ValueError when it can't be."""
-    at, end = line.find(b'"message":'), line.find(b'"toolUseResult":')
-    if 0 <= at < end:
+    """A transcript's line of tool results as an entry, up to what it says beside its message (toolUseResult, for an edit
+    the whole file), which isn't read. ValueError when it can't be."""
+    end = line.find(b'"toolUseResult":')
+    if end > 0:
         try:
-            e = {"type": "user", "message": json.JSONDecoder().raw_decode(line[at + 10:end].decode("utf-8").lstrip())[0]}
+            e = json.loads(line[:end].rstrip(b", ") + b"}")
             if tool_results(e):
                 return e
-        except ValueError:   # (another order, or half an emoji)
+        except ValueError:   # (another order)
             pass
     e = json.loads(line)
     return e if isinstance(e, dict) else {}
@@ -5229,9 +5229,15 @@ def reviewed_since(cache_root, now_ms):
 
 def new_tests():
     """A transcript's last edit (editAt, ms) and its newest test run
-    ({"command", "ok": True/False, "at"}), with the test runs that have no
-    result yet (pending: {tool id: [command, at]})."""
-    return {"editAt": None, "run": None, "pending": {}}
+    ({"command", "ok": True/False, "at"}), with the test runs and the edits
+    that have no result yet (pending: {tool id: [command, at]}, waits: {tool
+    id: at}, EDITS_WAITING at most)."""
+    return {"editAt": None, "run": None, "pending": {}, "waits": {}}
+
+
+def tests_awaited(rec):
+    """The ids of the calls of a new_tests whose results are wanted, as bytes."""
+    return [i.encode("utf-8", "replace") for i in (*rec["pending"], *rec.get("waits", ()))]
 
 
 # (one left open: to the line's end, so a line of many is still read once)
@@ -5299,22 +5305,29 @@ def fold_tests(rec, e):
         for c in blocks_of(e)[1]:
             if c.get("type") != "tool_use" or not isinstance(c.get("input"), dict):
                 continue
-            if c.get("name") in EDIT_TOOLS:
-                rec["editAt"] = at if rec["editAt"] is None or (at or 0) >= rec["editAt"] else rec["editAt"]
+            if c.get("name") in EDIT_TOOLS and isinstance(c.get("id"), str):
+                waits = rec.setdefault("waits", {})   # (a record of an older copy has none)
+                waits[c["id"]] = at
+                if len(waits) > EDITS_WAITING:
+                    del waits[next(iter(waits))]
             elif c.get("name") == "Bash" and is_test_run(c["input"].get("command")) and isinstance(c.get("id"), str):
                 rec["pending"][c["id"]] = [short_text(c["input"]["command"].split("\n", 1)[0], 120), at]
     elif kind == "user":
-        for c in blocks_of(e)[1]:
-            if c.get("type") == "tool_result" and c.get("tool_use_id") in rec["pending"]:
-                command, started = rec["pending"].pop(c["tool_use_id"])
-                rec["run"] = {"command": command, "ok": not c.get("is_error"), "at": at or started}
+        for tid, done in tool_results(e):
+            if tid in rec["pending"]:
+                command, started = rec["pending"].pop(tid)
+                rec["run"] = {"command": command, "ok": done, "at": at or started}
+            elif tid in rec.get("waits", ()):
+                asked = rec["waits"].pop(tid)
+                if done and (rec["editAt"] is None or (asked or 0) >= rec["editAt"]):
+                    rec["editAt"] = asked
 
 
 def scan_tests(path, rec, start=0, agent=False):
     """Fold a transcript's lines from byte offset start into rec (new_tests);
     returns the offset read up to. agent: it's a subagent's own, whose every
     entry is a side chain's (one in the chat's own is a copy of that)."""
-    offset = start
+    offset, ids = start, tests_awaited(rec)
     try:
         with open(path, "rb") as f:
             f.seek(start)
@@ -5322,17 +5335,16 @@ def scan_tests(path, rec, start=0, agent=False):
                 if not line.endswith(b"\n"):
                     break
                 offset += len(line)
-                wanted = (ASSISTANT_LINE.search(line) and (EDIT_LINE.search(line) or BASH_LINE.search(line))) or (
-                    rec["pending"] and b'"tool_result"' in line
-                    and any(i.encode() in line for i in rec["pending"]))
-                if not wanted:
+                call = ASSISTANT_LINE.search(line) and (EDIT_LINE.search(line) or BASH_LINE.search(line))
+                if not call and not (ids and b'"tool_result"' in line and any(i in line for i in ids)):
                     continue
                 try:
-                    e = json.loads(line)
+                    e = json.loads(line) if call else result_entry(line)
                 except (ValueError, RecursionError):
                     continue
                 if isinstance(e, dict) and (agent or not e.get("isSidechain")):
                     fold_tests(rec, e)
+                    ids = tests_awaited(rec)
     except OSError:
         pass
     return offset

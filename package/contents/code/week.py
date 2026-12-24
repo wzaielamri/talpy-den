@@ -509,7 +509,7 @@ def backfill_work(path, rec, counted):
     work_from, effort_from = data.get("workTo", 0), data.get("effortTo", 0)
     recaps, tests = data.setdefault("recaps", []), data.setdefault("tests", td.new_tests())
     calls = {}  # (the git commits those lines ran: {tool id: [ms, their messages]})
-    ids = [i.encode() for i in tests["pending"]]  # (the tool calls whose results are wanted)
+    ids = td.tests_awaited(tests)  # (the tool calls whose results are wanted)
     # (each reply this record counted, by its id: the hour it counts in; and those lines' efforts)
     replies = ({m: h for h, agg in data["hours"].items() for m in agg.get("m", ()) if ":" not in m}
                if effort_from < hi else {})
@@ -545,7 +545,7 @@ def backfill_work(path, rec, counted):
             return
         if rec["sub"] or not e.get("isSidechain"):
             td.fold_tests(tests, e)
-        ids = [i.encode() for i in list(calls) + list(tests["pending"])]
+        ids = [i.encode() for i in calls] + td.tests_awaited(tests)
 
     try:
         with open(path, "rb") as f:
@@ -1089,7 +1089,7 @@ def take_reply(e, ts, rec, counted):
         track_context(state["ctx"], mid, inp, out, read, write, sub)
         if last[1] is None:
             return  # (a reply counted in another transcript)
-        count_tools(data, last[1], uses)
+        count_tools(rec, last[1], uses)
         delta = [max(0, a - b) for a, b in zip(vals, last[3])]
         if any(delta) and not rec["sub"]:
             turn_tokens(state, last[2], delta)
@@ -1158,7 +1158,7 @@ def take_reply(e, ts, rec, counted):
     if level:
         levels = agg.setdefault("e", {})  # (an hour read before the cache kept them has none)
         levels[level] = levels.get(level, 0) + w
-    count_tools(data, h, uses)
+    count_tools(rec, h, uses)
     if not rec["sub"]:
         turn_tokens(state, key, vals)
         # Back after an hour or more: the cache let the chat's context go, and
@@ -1177,22 +1177,32 @@ def take_reply(e, ts, rec, counted):
     state["msg"] = [mid, h, key, vals, flags, bucket, level]
 
 
-def count_tools(data, h, uses):
+def count_tools(rec, h, uses):
     """The tool calls of a reply's block, in its hour: by name, and what the
-    edits changed (lines, files)."""
-    agg = data["hours"].get(h)
+    edits change (lines, files), once they're carried out (edit_done)."""
+    agg = rec["data"]["hours"].get(h)
     if agg is None:
         return
+    edits = rec["state"].setdefault("edits", {})   # (a record of an older copy has none)
     for c in uses:
         name = c["name"]
         agg["u"][name] = agg["u"].get(name, 0) + 1
         if name in EDIT_TOOLS:
-            added, removed = edit_lines(name, c.get("input"))
-            agg["x"][0] += added
-            agg["x"][1] += removed
-            path = tool_detail(name, c.get("input"))
-            if path and path not in agg["fe"] and len(agg["fe"]) < FILES_KEPT:
-                agg["fe"].append(path)
+            edits[c["id"]] = [h, *edit_lines(name, c.get("input")), tool_detail(name, c.get("input"))]
+            if len(edits) > TOOLS_KEPT:
+                del edits[next(iter(edits))]
+
+
+def edit_done(rec, tid, done):
+    """An edit's result came: what it changed, in its reply's hour (nothing when it was refused or failed)."""
+    h, added, removed, path = rec["state"].get("edits", {}).pop(tid, None) or ("", 0, 0, "")
+    agg = rec["data"]["hours"].get(h)
+    if agg is None or not done:
+        return
+    agg["x"][0] += added
+    agg["x"][1] += removed
+    if path and path not in agg["fe"] and len(agg["fe"]) < FILES_KEPT:
+        agg["fe"].append(path)
 
 
 def turn_tokens(state, key, vals):
@@ -1224,6 +1234,8 @@ def take_user(e, ts, rec, line, counted):
         pd = e.get("permissionDecision") if isinstance(e.get("permissionDecision"), dict) else {}
         yours = isinstance(pd.get("source"), str) and pd["source"].startswith("user")
         asked = None
+        for tid, done in td.tool_results(e):
+            edit_done(rec, tid, done)
         for r in results:
             tool = state["tools"].pop(r.get("tool_use_id"), None) if isinstance(r.get("tool_use_id"), str) else None
             if tool is None:
