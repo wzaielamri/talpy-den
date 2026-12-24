@@ -72,18 +72,25 @@
   unfolds it, here, on SSH hosts and in containers.
 - A PDF a reply names has a line too: a click on it, or on its path in code, opens it in your PDF viewer.
 - Pictures an agent sends in its replies show in the chat.
-- Old chats is one choice for every agent: keep them all, or delete the ones you haven't used for a year, 90 days, 30
-  days or a number of days of your own, once a day, on this computer, SSH hosts and containers. Starred, open and
-  queued chats always stay. Choosing a limit first shows how many chats of each agent it deletes, and asks. GitHub
-  Copilot's are counted, but only Copilot can delete them.
+- Old chats is one choice for Claude Code and the nine agents Talpy Den knows the chats of: keep them all, or delete
+  the ones you haven't used for a year, 90 days, 30 days or a number of days of your own, once a day, on this
+  computer, SSH hosts and containers. Starred, open and queued chats always stay, and those you opened in Talpy Den
+  within that time. Choosing a limit first shows how many chats of each agent it deletes, and asks; a longer one,
+  *Keep all* or *Not set* stops a cleanup that's going on. GitHub Copilot's are counted, but only Copilot can delete
+  them.
 - See how much space your chats take: *Talpy Den: Old Chats* shows how many chats each agent has stored on a machine,
   their size and what each limit would delete; **Delete Old Chats…** deletes them once, whenever you choose.
+- Old chats where several of your computers clean up, on an SSH host or in a container: the daily cleanup goes by the
+  longest time one of them, or that machine itself, keeps chats for, and the setting names that computer. On a machine
+  whose clock is more than an hour off, nothing is deleted.
+- A chat you put back from the Trash or a backup, alone or with its project's or account's folder, is kept for the
+  whole time again. The setting says how many old chats stay for that.
 - Gemini CLI's own cleanup of chats after 30 days is turned off while Old chats is set, as Claude Code's is; *Not set*
   puts both back.
 - An Old chats choice you made before is still for Claude's chats only, until you press **Apply to Every Agent…**
   there.
-- Delete This Chat… is there for every agent's chat, all but GitHub Copilot's: it asks first, stops a chat that's at
-  work, and deletes it at its agent, for good.
+- Delete This Chat… deletes chats of Codex, Gemini CLI, goose, Kimi Code, Mistral Vibe, OpenCode, pi ACP and Qwen Code
+  too: it asks first, stops a chat that's at work, and deletes it at its agent, for good.
 - Whoever replies in Talpy Chat has one color, Talpy's lilac, the same for every agent, in place of Claude's orange.
 - Every agent's row shows what was said last, the step it's on, or why its turn failed, and unfolds to the last
   exchange.
@@ -235,6 +242,10 @@
 - Talpy Den's own cleanup of old chats no longer deletes one you just moved or are opening. An old chat moved to
   another account and not used there yet, or one whose Claude was still starting, went for good. And a chat in use on
   one account keeps its checkpoints, task list and uploads when another account's old copy of it goes.
+- **Old chats: unfinished background chats, routines and /loop chats are no longer deleted.** The cleanup kept their
+  job but deleted the chat, once it hadn't been used for the days you chose.
+- Old chats: a Claude chat that's open in Talpy Chat, or that you opened within the limit, is no longer deleted, and a
+  computer's clock that's ahead no longer makes every chat old.
 - A chat open on two accounts is each account's own: *Allow Once* on one row answered the other account's Claude, so
   nothing happened, and Talpy Chat opened the other account's. *Keep only on …*, *Join with the copy on …* and a move
   are refused while another account has the chat open; its Claude could lose messages.
