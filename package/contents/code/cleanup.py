@@ -846,15 +846,15 @@ class Guard:
         self.kept, self.plans = {id_key(c) for c in chats}, plans | self.plans_kept
 
     def last_used(self, paths, mtimes=False):
-        """(the latest date of paths, the latest time one of them was changed or put there; mtimes: not looked at), None when
-        one isn't there."""
+        """(the latest date of paths, the latest time one of them was changed or put there; mtimes: for a file that's its
+        date), None when one isn't there."""
         try:
             stats = [os.lstat(str(p)) for p in paths]
         except OSError:
             return None
         # (one of the links to a file that went changed the others' times)
         return max([st.st_mtime for st in stats] or [0]), max(
-            [st.st_mtime if mtimes or self.mtimes or (st.st_dev, st.st_ino) in self.went else stores.later(st) for st in stats] or [0])
+            [st.st_mtime if mtimes and stat.S_ISREG(st.st_mode) or self.mtimes or (st.st_dev, st.st_ino) in self.went else stores.later(st) for st in stats] or [0])
 
     def since(self, root, chat, at):
         """Since when a chat is in root (load_seen), s: 0 where the last daily run saw it, or it was used since then (at), or
@@ -874,8 +874,8 @@ class Guard:
     def why(self, what, ids, files, name="", chat=None, store=None, closely=True, root=""):
         """Why something stays, "" when it may go now. "back": it's old by its date, but was put there, or its files were
         changed, within the days kept. what: "chat" (Claude's: files is its transcript), "left" (what's beside a chat, or
-        named after it), "stored" (in sharing.py's store, of a chat no account has any more: by its files' dates, which an
-        account's link that goes leaves as they are), "link" (to a chat's things there, of an account that has the chat no
+        named after it), "stored" (in sharing.py's store, of a chat no account has any more: by its transcript's date, which
+        an account's link that goes leaves as it is, and since its folders are there), "link" (to a chat's things there, of an account that has the chat no
         more), "job" (a background job's folder, name), "plan" (name), "other" (another agent's chat, of store; closely: whether it's open
         there too) or "" (nobody's). ids: of the chats it's of. files: by whose times it's old. root: the account's folder a
         chat is in."""

@@ -331,7 +331,12 @@ class ChatTests(Home):
         td.touch_own(td.state_dir(self.cache) / td.CLEANUP_STAMP, self.now - DAY)
         self.assertTrue(td.cleanup_due(self.cache, self.now))
         self.assertFalse(td.cleanup_due(self.cache, self.now + 60))
-        with mock.patch.object(cleanup.stores, "later", lambda st: self.now):   # (Claude's link that went changed the file's own time)
+        # (Claude's link that went changed the file's own time, not the folders'. Those of the ones put back from a backup are new)
+        with mock.patch.object(cleanup.stores, "later", lambda st: self.now):
+            self.run_here()
+        self.assertEqual(len([n for n in os.listdir(str(store)) if n.startswith(A)]), 3)
+        td.touch_own(td.state_dir(self.cache) / td.CLEANUP_STAMP, self.now - DAY)
+        with mock.patch.object(cleanup.stores, "later", lambda st: self.now if cleanup.stat.S_ISREG(st.st_mode) else st.st_mtime):
             self.run_here()
         self.assertEqual(sorted(os.listdir(str(store))), sorted([B, B + ".jsonl", other.name]))   # (B: gone for a moment only, maybe)
         self.assertFalse(link.is_symlink())
