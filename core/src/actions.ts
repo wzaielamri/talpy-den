@@ -35,6 +35,7 @@ import { folderOf, recentFolders, tildeFolder, typedFolder, windowFolders } from
 import { chatRef, noLinks } from "./notify";
 import { canRaiseWindows, isGnome } from "./platform/linux/desktop";
 import type { ChatPanesPort, EditorPort, TerminalHandle, TerminalPort } from "./ports";
+import { saveFile } from "./savedFile";
 import { cacheDir, chatOptionArgsOf, type ChatStartOptions, homeOf, type Settings, settingsOf } from "./settings";
 import {
   agentTag,
@@ -2596,7 +2597,6 @@ export class Actions {
       const folder = await fs.stat(pictures).then((st) => (st.isDirectory() ? pictures : os.homedir()), () => os.homedir());
       const file = path.join(folder, name);
       try {
-        const { saveFile } = await import("./savedFile");
         await saveFile(file, 0o666, (out) => out.writeFile(data), { home: os.homedir(), started: async () => null });
         const choice = await this.host.message("info", noLinks(`Saved: ${file}`), undefined, "Show It");
         if (choice === "Show It") await this.host.revealFile(file);
