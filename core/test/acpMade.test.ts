@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
 import { applyUpdate, newChatState, PICTURE_MAX, PICTURES_EACH, SVG_MAX, turnEnded, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
-import { AcpMade, AGAIN_MS, LINES_MAX, linesOf, NAMES, NAMES_DOC, NAMES_DOC_SPAN, NAMES_SHOWN, PACE_MS, SAID_CHARS } from "../src/agents/acp/made";
+import { AcpMade, AGAIN_MS, LINES_MAX, linesOf, NAMES, NAMES_DOC, NAMES_SHOWN, PACE_MS, SAID_CHARS } from "../src/agents/acp/made";
 
 const T0 = 1_765_000_000_000;
 const said = (text: string, messageId?: string): acp.SessionUpdate => ({ sessionUpdate: "agent_message_chunk", content: { type: "text", text }, ...(messageId ? { messageId } : {}) });
@@ -41,8 +41,7 @@ test("the quick looks and the limits are made.py's", () => {
   const same = (re: RegExp) => re.source.replaceAll("\\/", "/");
   assert.equal(same(NAMES), of("REPLY_IN"));
   assert.equal(same(NAMES_SHOWN), of("SHOWN_IN"));
-  assert.equal(same(NAMES_DOC), of("DOC_PATH"));
-  assert.equal(same(NAMES_DOC_SPAN), of("DOC_SPAN"));
+  assert.equal(same(NAMES_DOC), of("DOC_IN"));
   const number = (name: string) => Number(new Function(`return ${new RegExp(`^${name} = ([\\d <]+)`, "m").exec(py)![1]}`)());
   assert.deepEqual([number("NAMED_MAX"), number("LINES_MAX"), number("PICTURE_SHOW_MAX"), number("SVG_SHOW_MAX")], [PICTURES_EACH, LINES_MAX, PICTURE_MAX, SVG_MAX]);
 });
@@ -50,12 +49,12 @@ test("the quick looks and the limits are made.py's", () => {
 test("only what could name a file is asked about, once it has ended: a chat that names none starts no process", async () => {
   const { f, asked } = finder();
   const s = chat();
-  turnStarted(s, "Look at /w/app/shot.png and README.md", T0 + 1);
-  applyUpdate(s, said("It's in the README.md and src/main.ts; see https://example.com/ and a.b.c", "m1"), T0 + 2);
+  turnStarted(s, "Look at /w/app/shot.png", T0 + 1);
+  applyUpdate(s, said("It's in src/main.ts; see https://example.com/ and a.b.c", "m1"), T0 + 2);
   applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: "r", title: "Read shot.png", kind: "read", status: "completed",
                    content: [{ type: "content", content: { type: "text", text: "shot.png" } }, { type: "content", content: { type: "resource_link", name: "x", uri: "file:///w/app/shot.png" } }] }, T0 + 3);
   applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: "e", title: "Edit", kind: "edit", status: "completed",
-                   content: [{ type: "diff", path: "README.md", oldText: "a", newText: "b" }, { type: "diff", path: "old.svg", oldText: "<svg/>", newText: "" }] }, T0 + 4);
+                   content: [{ type: "diff", path: "main.ts", oldText: "a", newText: "b" }, { type: "diff", path: "old.svg", oldText: "<svg/>", newText: "" }] }, T0 + 4);
   applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: "x", title: "make", kind: "execute", status: "failed", rawOutput: "out.png" }, T0 + 5);
   turnEnded(s, "end_turn", null, T0 + 6);
   f.look(s, T0);

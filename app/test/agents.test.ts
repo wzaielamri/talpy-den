@@ -23,7 +23,7 @@ const TASK = "Fix the flaky test";
 const TERMINAL = "Started in its terminal"; // (a chat the agent lists, not one Talpy Den started)
 // (what its reply says of files, and a picture in it: said as it ends, and again by the history it replays)
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-const FILES = [{ say: "\n\nWhy is in `~/why-flaky.md`, the run in `out/run.pdf`; also `~/keys.md`, `/etc/passwd`." },
+const FILES = [{ say: "\n\nWhy is in `~/why-flaky.md`, the run in `out/run.pdf`, its times in `times.md`; also `~/keys.md`, `/etc/passwd`." },
                { update: { sessionUpdate: "agent_message_chunk" as const, content: { type: "image" as const, mimeType: "image/png", data: PNG } } }];
 
 type Test = { talpyDenTest: { session: { run(call: unknown): Promise<void> } } };
@@ -136,11 +136,13 @@ step("1. Gemini CLI added from New chat's Add Agent…: ready, a chat with it; i
 async function filesShown(): Promise<void> {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle().endsWith("Talpy Chat"))!.setContentSize(700, 900)); // (room to click in)
   const names = chat.locator(".pane-made-name");
-  assert.ok(await until(async () => (await names.count()) === 4, 30000), JSON.stringify(await names.allInnerTexts()));
-  assert.deepEqual((await names.allInnerTexts()).sort(), ["keys.md · 15 B", "picture-1.png · 68 B", "run.pdf · 9 B", "why-flaky.md · 43 B"]);
+  assert.ok(await until(async () => (await names.count()) === 5, 30000), JSON.stringify(await names.allInnerTexts()));
+  assert.deepEqual((await names.allInnerTexts()).sort(), ["keys.md · 15 B", "picture-1.png · 68 B", "run.pdf · 9 B", "times.md · 99 B", "why-flaky.md · 43 B"]);
   const row = (name: string) => chat.locator(".pane-made", { hasText: name });
   await chat.locator(".pane-claude code", { hasText: "~/why-flaky.md" }).click();
   await row("why-flaky.md").locator(".pane-made-text strong", { hasText: "shared clock" }).waitFor({ timeout: 30000 });
+  await chat.locator(".pane-claude code", { hasText: "times.md" }).click(); // (named by its name: written as the turn ran)
+  await row("times.md").locator(".pane-made-text table td", { hasText: "1.9 s" }).waitFor({ timeout: 30000 });
   await row("keys.md").locator(".pane-made-line").click();
   await row("keys.md").locator(".pane-made-note", { hasText: "It leads to a file that isn't a document" }).waitFor({ timeout: 30000 });
   await row("picture-1.png").locator(".pane-made-line").click();
@@ -156,6 +158,7 @@ step("2. its permission prompt, with no window focused: a desktop notification; 
   fs.mkdirSync(path.join(home, "out"));
   fs.writeFileSync(path.join(home, "out", "run.pdf"), "%PDF-1.7\n");
   fs.writeFileSync(path.join(home, "why-flaky.md"), "# Why\n\nTwo tests share a **shared clock**.\n");
+  fs.writeFileSync(path.join(home, "times.md"), "# Times\n\n| Test | Before | Now |\n| --- | --- | --- |\n| login | 4.2 s | 1.9 s |\n\n- One `clock` each\n");
   fs.writeFileSync(path.join(home, "signing-key"), "not for a chat\n");
   fs.symlinkSync(path.join(home, "signing-key"), path.join(home, "keys.md"));
   fs.writeFileSync(go, "");

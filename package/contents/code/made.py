@@ -18,7 +18,8 @@ chat in memory (lines_of: pane.py --named), by the same rules:
   than the turn;
 - pictures and videos a reply names that are there, documents (Markdown, a page) it
   names by their full path (/… or ~/…: one to read, not the README.md it speaks of),
-  and PDFs it names by any path that were made or changed since the chat began.
+  or by any path when the turn wrote or changed them (`test.md`, just made), and PDFs
+  it names by any path that were made or changed since the chat began.
 
 (ExitPlanMode's plan is AskedCard's card, already shown in the Chat tab.)
 
@@ -78,6 +79,9 @@ DOC_PATH = re.compile(r"(?<![^\s`'\"()\[\]<>{}|,;:=*?])~?/[^\s`'\"()\[\]<>{}|,;:
 # number after it or not)
 REPLY_SPAN = re.compile(r"`([^`\n]+\.(?:png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv|pdf))(?::\d+(?:[:-]\d+)*)?`", re.I)
 DOC_SPAN = re.compile(r"`(~?/[^`\n]+\.(?:md|markdown|html?))(?::\d+(?:[:-]\d+)*)?`", re.I)
+# (a document by any path: one the turn wrote)
+WROTE_PATH = re.compile(r"(?<![^\s`'\"()\[\]<>{}|,;:=*?])[^\s`'\"()\[\]<>{}|,;:=*?]+\.(?:md|markdown|html?)(?![\w-])", re.I)
+WROTE_SPAN = re.compile(r"`([^`\n]+\.(?:md|markdown|html?))(?::\d+(?:[:-]\d+)*)?`", re.I)
 NAMED_MAX = 12
 APART = 120   # items: a line that far up is off the page, the newest ones (pane.py PANE_ITEMS)
 LINES_MAX = 200   # of one answer about another agent's chat (lines_of), the newest: an agent can name any number
@@ -242,6 +246,7 @@ class Collector:
         self.began = began
         self.steps = {}    # a step's key -> [(path, type, size from the transcript, how: "made"|"new")]
         self.sent = {}     # a reply's key -> the same, of the files it hands over (another agent's: lines_of)
+        self.wrote = {}    # a step's key -> the documents its edits wrote, a line of their own or not (README.md)
         self.titles = {}   # a plan's path -> its title (from a Write of it)
         self.folders = {}  # a step's or a reply's key -> the chat's folder then
         self.looks = Looks()
@@ -254,7 +259,7 @@ class Collector:
         made = None
         if name in STEP_TOOLS:
             content = inp.get("content") if name == "Write" and isinstance(inp.get("content"), str) else None
-            made = self.edited(inp.get("file_path") or inp.get("notebook_path"), content)
+            made = self.edited(item["key"], inp.get("file_path") or inp.get("notebook_path"), content)
         elif name == "Read":
             path = inp.get("file_path")
             ext = path[path.rfind("."):].lower() if isinstance(path, str) else ""
@@ -279,13 +284,16 @@ class Collector:
             self.steps[item["key"]] = made
             self.reply(item, cwd)
 
-    def edited(self, path, content=None):
-        """The file an edit wrote, if it's one to show: [(path, type, size, "made")] (content: all of it, where known)"""
+    def edited(self, key, path, content=None):
+        """The file an edit (a step, its key) wrote, if it's one to show: [(path, type, size, "made")] (content: all of
+        it, where known)"""
         # (most edits are of code: its extension says so at once)
         if not isinstance(path, str) or not path.startswith("/") or path[path.rfind("."):].lower() not in KNOWN:
             return []
         path = os.path.normpath(path)
         kind = type_of(path)
+        if document_of(path) in ("plan", "page"):
+            self.wrote.setdefault(key, set()).add(path)
         if kind is None:
             return []
         if kind == "plan" and content is not None:
@@ -335,9 +343,11 @@ class Collector:
           page (listed, and less than APART items up). A thinking line has none.
         One a command or a reply names only when it's there (a command's, when it's newer than the
         turn; a PDF a reply names, when it was made or changed since the chat began, where that's
-        known). Those before first aren't listed (the conversation's newest only): only those of the
+        known; a document it names but by its full path, when a step of the turn edited it, or it was
+        made or changed between the turn's start and the reply: a later turn's change gives an old
+        reply no line). Those before first aren't listed (the conversation's newest only): only those of the
         turn first is in are gone through, for what that turn showed already."""
-        out, start, shown, unseen = [], None, set(), {}   # (unseen: path -> the line of a file shown with nothing Claude saw on it)
+        out, start, shown, unseen, wrote = [], None, set(), {}, set()   # (unseen: path -> the line of a file shown with nothing Claude saw on it)
         there, last = {}, -1   # (path -> where the newest line of it listed is, and whether it's a step's; the last step)
         begin = first
         while begin > 0 and not (items[begin].get("kind") == "you" and not items[begin].get("answered") and not items[begin].get("queued")):
@@ -350,17 +360,21 @@ class Collector:
             kind = it.get("kind")
             if kind == "you":
                 if not it.get("answered") and not it.get("queued"):
-                    start, shown, unseen, there = it.get("at"), set(), {}, {}   # (a turn of its own)
+                    start, shown, unseen, there, wrote = it.get("at"), set(), {}, {}, set()   # (a turn of its own)
                 continue
             by_step = kind == "tool"
             if by_step:
                 found, last = self.steps.get(it.get("key")), i
+                wrote |= self.wrote.get(it.get("key"), set())
             elif kind == "claude" and not it.get("thinking"):
                 text = it.get("text") or ""
                 found = [*self.sent.get(it.get("key"), ())]
                 found += [(p, kind_of(p), None, "named" if type_of(p) else "since")
                           for p in named_paths(text, self.folders.get(it.get("key")), REPLY_IN, REPLY_PATH, REPLY_SPAN)]
-                found += [(p, document_of(p), None, "read") for p in named_docs(text)]
+                docs = named_docs(text)
+                found += [(p, document_of(p), None, "read") for p in docs]
+                found += [(p, document_of(p), None, "wrote") for p in named_paths(text, self.folders.get(it.get("key")), DOC_IN, WROTE_PATH, WROTE_SPAN)
+                          if p not in docs and (p in wrote or start is not None)]
             else:
                 continue
             for n, (path, what, size, how) in enumerate(found or ()):
@@ -385,8 +399,11 @@ class Collector:
                 if how != "made" and not seen:
                     if st is None:
                         continue
+                    changed, till = st.st_mtime_ns // 1000000, None
                     since = (start if start is not None else it.get("at")) if how == "new" else self.since() if how == "since" else None
-                    if since and st.st_mtime_ns // 1000000 < since - NEW_SLACK_MS:
+                    if how == "wrote" and path not in wrote:   # (a chat replayed: all of it has the time it began)
+                        since, till = start, it.get("at") if (it.get("at") or 0) > start else None
+                    if since and changed < since - NEW_SLACK_MS or till and changed > till + NEW_SLACK_MS:
                         continue
                 shown.add(path)
                 if listed:
@@ -459,7 +476,7 @@ def lines_of(said):
             made = []
             for e in it["edited"][:NAMED_MAX] if isinstance(it.get("edited"), list) else ():
                 if isinstance(e, dict):
-                    made += found.edited(e.get("path"), e["text"] if isinstance(e.get("text"), str) else None)
+                    made += found.edited(key, e.get("path"), e["text"] if isinstance(e.get("text"), str) else None)
             if isinstance(it.get("output"), str):
                 made += new_ones(it["output"], cwd)
             if isinstance(it.get("files"), list):

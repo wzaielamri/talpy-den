@@ -234,6 +234,34 @@ class MadeItemsTests(MadeFixture):
         got = self.cli("--made", SID, "--path", str(notes), "--profile", ".claude-work")
         self.assertEqual((got["ok"], got["type"], got["text"]), (True, "plan", "# The API\n\nWords."))
 
+    def test_documents_a_reply_names_by_their_name_once_the_turn_wrote_them(self):
+        """`test.md` right after it was written, by a step or a command; not the README.md it only speaks of, nor an
+        earlier turn's reply once a later turn, or you, changed it."""
+        test, readme, site = self.folder / "test.md", self.folder / "README.md", self.folder / "docs/site.html"
+        for f in (test, readme, site):
+            write(f, "# A test\n\nWords.")
+        at = lambda f, n: os.utime(f, (self.at(n), self.at(n)))   # noqa: E731
+        at(test, 2), at(site, 2), at(readme, -60)
+        ran = [*self.step(1, "b1"), text_reply("Created `test.md` and docs/site.html, as README.md says.", self.at(3), "r1")]
+        self.assertEqual(self.lines(*ran), [("r1", "test.md"), ("r1", "site.html")])
+        items = [i for i in pane.conversation(self.transcript)[0] if i["kind"] == "made"]
+        self.assertEqual([(i["made"]["type"], i["made"]["path"], i["made"]["short"][0]) for i in items],
+                         [("plan", str(test), "test.md"), ("page", str(site), "docs/site.html")])
+        got = self.cli("--made", SID, "--path", str(test), "--profile", ".claude-work")
+        self.assertEqual((got["ok"], got["type"], got["text"]), (True, "plan", "# A test\n\nWords."))
+        # (changed in a later turn: that one's reply has the line)
+        at(readme, 12)
+        later = [prompt("now the README", self.at(10), cwd=self.cwd), *self.step(11, "b2"), text_reply("README.md says so now.", self.at(13), "r2")]
+        self.assertEqual(self.lines(*ran, *later), [("r1", "test.md"), ("r1", "site.html"), ("r2", "README.md")])
+        # (a step wrote it: its line stays, whenever the file changed since)
+        wrote = [tool_use("w1", "Edit", {"file_path": str(readme), "old_string": "a", "new_string": "b"}, self.at(1), "m1"),
+                 tool_result("w1", self.at(2)), text_reply("I changed `README.md`.", self.at(3), "r1")]
+        self.assertEqual(self.lines(*wrote), [("r1", "README.md")])
+        self.assertEqual(self.lines(*wrote, *later), [("r1", "README.md"), ("r2", "README.md")])
+        self.assertEqual(self.lines(text_reply("See `README.md`.", self.at(3), "r1")), [])
+        readme.unlink()
+        self.assertEqual(self.lines(*wrote), [])
+
     def lines(self, *entries, limit=500):
         """What a chat shows of what was made, as (the item it's under, its name)."""
         for e in entries:
@@ -705,7 +733,8 @@ class AgentLinesTests(MadeFixture):
             ("made", "tool/e1/made/2", "tool/e1", "gone.svg", "picture", str(self.folder / "gone.svg"), True),
             ("made", "tool/b1/made/0", "tool/b1", "shot.png", "picture", str(shot), False),
             ("made", "acp-3/made/1", "acp-3", "paper.pdf", "file", str(paper), False),
-            ("made", "acp-3/made/3", "acp-3", "notes.md", "plan", str(notes), False)])
+            ("made", "acp-3/made/3", "acp-3", "notes.md", "plan", str(notes), False),
+            ("made", "acp-3/made/4", "acp-3", "README.md", "plan", str(readme), False)])   # (this turn's edit)
         # (when it began isn't known, a chat the agent had before Talpy Den did: a PDF that's there)
         said = {"kind": "claude", "key": "r", "at": None, "text": "old.pdf"}
         self.assertEqual([[i["made"]["path"] for i in self.named(said, began=b)] for b in (None, self.ms(0))], [[str(old)], []])
@@ -726,6 +755,23 @@ class AgentLinesTests(MadeFixture):
         for n in (None, -1, True, 1.5, "9"):
             self.assertEqual(of(shoot, {"kind": "steps", "n": n}, {**reply("r1"), "text": "shot.png"}), ["tool/b"], n)
         self.assertEqual([i["made"]["short"][0] for i in self.named(reply("r1"))], ["shot.png", "notes.md"])
+
+    def test_a_document_named_by_its_name_once_the_turn_wrote_it(self):
+        """As in Claude's chats: an edit's, or one a command wrote then; none an old turn only speaks of."""
+        test, readme = self.folder / "test.md", self.folder / "README.md"
+        for f, n in ((test, 2), (readme, 60)):
+            write(f, "# A test")
+            os.utime(f, (self.at(n), self.at(n)))
+        reply = {"kind": "claude", "key": "r", "at": self.ms(3), "text": "Made `test.md`; README.md is as it was."}
+        you, edit = {"kind": "you", "at": self.ms(0)}, {"kind": "tool", "key": "tool/e", "at": self.ms(1), "edited": [{"path": str(readme)}]}
+        of = lambda *items, **more: [(i["of"], i["text"]) for i in self.named(*items, **more)]   # noqa: E731
+        self.assertEqual(of(you, reply), [("r", "test.md")])
+        self.assertEqual(of(you, edit, reply), [("r", "test.md"), ("r", "README.md")])
+        self.assertEqual(of(you, edit, {"kind": "you", "at": self.ms(2.5)}, {**reply, "at": self.ms(4)}), [("r", "test.md")])
+        # (an earlier chat, replayed: all of it is of when it began; not known: only what an edit wrote)
+        at = {"at": self.ms(0)}
+        self.assertEqual(of({**you, **at}, {**reply, **at}), [("r", "test.md"), ("r", "README.md")])
+        self.assertEqual(of({**you, "at": None}, {**edit, "at": None}, {**reply, "at": None}, began=None), [("r", "README.md")])
 
     def test_files_it_hands_over(self):
         """A resource_link's: any Markdown and a PDF from before the chat too, a file gone said so; once, though the reply names it."""

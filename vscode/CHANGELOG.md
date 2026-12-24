@@ -65,9 +65,10 @@
   unfolds to a player that fits the chat, with a button that fills the tab with it (VS Code gives extensions no full screen); an SSH
   host's or a container's too, up to 100 MB. VS Code's player shows only H.264 (MP4, MOV), most without
   sound, and says so: **Open** plays any video in your video player.
-- Read a plan or a document right in the chat: one a reply names by its path (`~/plans/design.md`) has a line under
-  the reply, as pictures and videos do, and a click on the line, or on its path in code, shows it there; **Open** opens
-  it in the editor. A link that leads to another kind of file isn't shown.
+- Read a plan or a document right in the chat: one a reply names by its path (`~/plans/design.md`), or just by
+  its name when the agent has just written it (`notes.md`), has a line under the reply, as pictures and videos do, and
+  a click on the line, or on its path in code, shows it there; **Open** opens it in the editor. A link that leads to
+  another kind of file isn't shown.
 - Every agent's chat has a line for each file it makes or names: pictures, videos, pages, Markdown and PDFs. A click
   unfolds it, here, on SSH hosts and in containers.
 - A PDF a reply names has a line too: a click on it, or on its path in code, opens it in your PDF viewer.

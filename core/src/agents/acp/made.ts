@@ -29,15 +29,12 @@ const LOOK_CHARS = 8 << 20; // (of a chat's words looked at in one go, the newes
 const HEAD_CHARS = 4096; // (of a plan's text: its heading)
 
 const SHOWN = "png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv";
-const WORD = "[^\\s`'\"()\\[\\]<>{}|,;:=*?]"; // (of a path in a text: made.py's SHOWN_PATH)
 export const NAMES = new RegExp(`\\.(?:${SHOWN}|pdf)(?![\\w-])`, "i"); // (made.py REPLY_IN)
 export const NAMES_SHOWN = new RegExp(`\\.(?:${SHOWN})(?![\\w-])`, "i"); // (a command's output: SHOWN_IN)
-export const NAMES_DOC = new RegExp(`(?<!${WORD})~?/${WORD}+\\.(?:md|markdown|html?)(?![\\w-])`, "i"); // (DOC_PATH)
-// (a path with spaces in it, in a code span: DOC_SPAN)
-export const NAMES_DOC_SPAN = new RegExp("`(~?/[^`\\n]+\\.(?:md|markdown|html?))(?::\\d+(?:[:-]\\d+)*)?`", "i");
+export const NAMES_DOC = /\.(?:md|markdown|html?)(?![\w-])/i; // (DOC_IN: one it wrote has a line whatever path it's named by)
 const KINDS: readonly [Made["type"], RegExp][] = [["picture", /\.(?:png|jpe?g|gif|webp|svg)$/i], ["page", /\.html?$/i], ["plan", /\.(?:md|markdown)$/i], ["file", /\.(?:pdf|mp4|m4v|webm|mov|mkv)$/i]];
 const VIDEO = /\.(?:mp4|m4v|webm|mov|mkv)$/i;
-const EDITED = /\.(?:png|jpe?g|gif|webp|svg|html?)$|\/plans\/.*\.(?:md|markdown)$/i; // (what an edit makes that's shown: made.py type_of)
+const EDITED = /\.(?:png|jpe?g|gif|webp|svg|html?|md|markdown)$/i; // (what an edit makes that's shown, there or once a reply names it: made.py edited)
 const LOOKS: ReadonlySet<string> = new Set(["read", "search", "fetch"]); // (ACP's kinds of a step whose links are what it looked at, not files it hands over)
 
 // What's asked of one entry, or of the steps between two that name nothing: made.py lines_of's item
@@ -208,7 +205,7 @@ function whatOf(s: AcpChatState, began: number | null): string {
 const endedReply = (s: AcpChatState) => s.apart || s.state !== "working";
 
 function replySaid(key: string, r: { text: string; files?: string[] }): Naming | null {
-  const names = NAMES.test(r.text) || NAMES_DOC.test(r.text) || NAMES_DOC_SPAN.test(r.text);
+  const names = NAMES.test(r.text) || NAMES_DOC.test(r.text);
   const files = shownFiles(r.files);
   return names || files.length ? { kind: "claude", key, at: null, text: names ? r.text : "", ...(files.length ? { files } : {}) } : null;
 }
