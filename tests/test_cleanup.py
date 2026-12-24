@@ -502,11 +502,6 @@ class InUseTests(Home):
                         path, "" if text == "{" else ". The file is empty: if Claude Code isn't running, you can delete it"), r["errors"][0].partition("told ")[2])
                 path.unlink()
                 old.exists() and old.unlink()
-        # (a job that has a worker isn't gone)
-        old, job = self.chat(A, 40), self.work / "jobs/j2/state.json"
-        job.write_text("")
-        aged(job, 31, self.now)
-        (self.work / "daemon/roster.json").write_text(json.dumps({"workers": {"j2": {"pid": os.getpid()}}}))
         # (the chat the job's folder is named after stays, whatever it was doing)
         old, other, job = self.chat(A, 40), self.chat("ab12cd34" + A[8:], 40), self.work / "jobs/AB12cd34/state.json"
         job.parent.mkdir()
@@ -514,6 +509,11 @@ class InUseTests(Home):
         aged(job, 31, self.now)
         r = self.run_here()
         self.assertEqual((r["ok"], r["chats"], old.exists(), other.exists(), job.exists()), (True, 1, False, True, True))
+        # (a job that has a worker isn't gone)
+        old, job = self.chat(A, 40), self.work / "jobs/j2/state.json"
+        job.write_text("")
+        aged(job, 31, self.now)
+        (self.work / "daemon/roster.json").write_text(json.dumps({"workers": {"j2": {"pid": os.getpid()}}}))
         self.assertEqual((self.run_here()["ok"], old.exists()), (False, True))
 
     def test_what_is_beside_a_chat_stays_wherever_the_chat_is(self):
@@ -962,23 +962,23 @@ class LongestTests(Home):
         self.assertEqual(self.daily(), (0, there))
         self.assertEqual(self.daily(once=True), (1, None))         # (Delete Old Chats... goes by its question)
 
-    def test_a_computers_newest_note_counts_while_its_renewed(self):
+    def test_a_computers_newest_note_counts_for_a_year(self):
         self.chat(A, 40)
         forever = {"days": cleanup.FOREVER, "by": "another"}
-        self.note(cleanup.FOREVER, name="build-server", computer="c" * 32, old=59)
-        self.assertEqual(self.daily(dry=True), (0, dict(forever, name="build-server")))
-        self.note(cleanup.FOREVER, name="[x](http://x)", computer="d", old=59)
+        for days in (31, 33, 364):
+            self.note(cleanup.FOREVER, name="build-server", computer="c" * 32, old=days)
+            since = {} if days == 31 else {"since": int((self.now - days * DAY) * 1000)}   # (it's off, or was sold)
+            self.assertEqual(self.daily(dry=True), (0, dict(forever, name="build-server", **since)))
+        self.note(cleanup.FOREVER, old=366)
+        self.assertEqual(self.daily(dry=True), (1, None))
+        self.note(cleanup.FOREVER, name="[x](http://x)", computer="d")
         self.assertEqual(self.daily(dry=True), (0, forever))               # (neither is one)
-        self.note(cleanup.FOREVER, chats=[A], old=61)
-        self.assertEqual(self.daily(dry=True), (0, None))                  # (what it starred stays for a year)
         # one machine under two names of a computer's: what it says under the newer one
         self.note(cleanup.FOREVER, computer="c" * 32, old=20)
         self.note(7, by="b", computer="c" * 32, old=10)
         self.assertEqual(self.daily(dry=True), (1, None))
         self.note(cleanup.FOREVER, chats=[A], computer="c" * 32, old=20)
         self.assertEqual(self.daily(dry=True), (0, None))                  # (starred, as far as is known)
-        self.note(cleanup.FOREVER, chats=[A], computer="c" * 32, old=61)
-        self.assertEqual(self.daily(dry=True), (1, None))
 
     def test_a_note_of_this_computers_own_keeps_nothing_for_longer(self):
         """(as a container that shares the home folder has it)"""
@@ -987,7 +987,24 @@ class LongestTests(Home):
         self.talpy(cleanup.FOREVER)
         self.assertTrue(td.note_kept(self.cache, remote.cleanup_note("docker:box")))
         self.talpy(30)
-        self.assertEqual(self.daily(), (1, None))
+        self.assertEqual(self.daily(dry=True), (1, None))
+        # nor does its id alone make a note its own: a computer set up with a copy of its home folder has it too
+        self.talpy(cleanup.FOREVER)
+        with mock.patch.object(td, "machine_id", return_value="another"):
+            self.assertTrue(td.note_kept(self.cache, remote.cleanup_note("docker:box")))
+        self.talpy(30)
+        self.assertEqual(self.daily(), (0, {"days": cleanup.FOREVER, "by": "another", "name": os.uname().nodename}))
+        self.assertTrue(td.note_kept(self.cache, remote.cleanup_note("docker:box")))   # (and doesn't replace that one's)
+        self.assertEqual(self.daily()[0], 0)
+
+    def test_which_computer_this_is(self):
+        ids = [self.home / "machine-id", self.home / "dbus-id"]
+        self.assertEqual(td.machine_id(ids), os.uname().nodename)
+        ids[1].write_text("b" * 32 + "\n")
+        ids[0].write_text("uninitialized\n")
+        self.assertEqual(td.machine_id(ids), "b" * 32)
+        ids[0].write_text("a" * 32 + "\n")
+        self.assertEqual(td.machine_id(ids), "a" * 32)
 
     def test_what_a_note_says_of_the_choice(self):
         import remote
@@ -1251,8 +1268,13 @@ class DueTests(Home):
             self.assertEqual(start.call_count, 1)
 
     def test_choosing_starts_one_run_and_the_next_check_none(self):
+        stamp = td.state_dir(self.cache) / td.CLEANUP_STAMP
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        td.note_cleanup(stamp, time.time(), time.time() - 2 * DAY)
+        self.assertAlmostEqual(td.cleanup_went_by(stamp), time.time() - 2 * DAY, delta=60)
         with mock.patch("subprocess.Popen") as popen:
             cleanup.set_mode(self.home, self.cache, (), "talpy", 30)
+        self.assertAlmostEqual(td.cleanup_went_by(stamp), time.time(), delta=60)   # (it goes by the clock)
         self.assertEqual(popen.call_count, 1)
         self.assertEqual(popen.call_args[0][0][-1:], ["--run"])
         self.assertFalse(td.cleanup_due(self.cache, time.time()))  # (the stamp went with the start)
@@ -1273,13 +1295,8 @@ class DueTests(Home):
 class HostsTests(Home):
     def test_the_hosts_a_run_goes_to(self):
         answers = td.host_answers(self.cache)
-        stamp = td.state_dir(self.cache) / td.CLEANUP_STAMP
-        stamp.parent.mkdir(parents=True, exist_ok=True)
-        td.note_cleanup(stamp, time.time(), time.time() - 2 * DAY)
-        self.assertAlmostEqual(td.cleanup_went_by(stamp), time.time() - 2 * DAY, delta=60)
         answers.mkdir()
         for host, days in (("lab", 0.2), ("old-box", 3), ("docker:web", 0.1)):
-        self.assertAlmostEqual(td.cleanup_went_by(stamp), time.time(), delta=60)   # (it goes by the clock)
             (answers / (host + ".json")).write_text(json.dumps({"answer": {"ok": True, "result": {"groups": []}}}))
             aged(answers / (host + ".json"), days, self.now)
         for host, text in (("never-shown", "{}"), ("cut-off", '{"answer": {"ok'), ("empty", "")):

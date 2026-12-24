@@ -151,7 +151,7 @@ LOCK_WAIT_S = 10  # for another computer's part on a host: what stays was told a
 CLOCK_OFF_S = 3600  # a host whose clock is further from the asking computer's: which chats are old isn't known there
 HOST_FRESH_S = 86400  # a host is cleaned when it answered a check in the last day
 KEPT_NOTE_DAYS = 365  # a computer's note of what it keeps here (td.note_kept) goes when it wasn't written anew for so long
-NOTE_HOLDS_DAYS = 60  # ... and how long it keeps chats counts for so long only (remote.NOTE_AGAIN_S: renewed each month)
+NOTE_QUIET_DAYS = 32  # ... and after so long its computer is off, or doesn't show this one (remote.NOTE_AGAIN_S: it's renewed)
 ERRORS_KEPT = 5
 HEAD_BYTES = 16384  # read of a transcript's start, for its entrypoint
 # A chat Claude Desktop keeps is Claude's own exception (entrypoint claude-desktop…, local-agent)
@@ -606,10 +606,10 @@ def kept_notes(cache_root, now):
 
 
 def noted(cache_root, now):
-    """The notes that count, the newest first. How long a computer keeps chats ("days") counts in its newest alone, while
-    it's renewed (NOTE_HOLDS_DAYS), and not in one of this computer's own: a container may share its home folder, and it may
-    show one host under two names. Such a note says nothing more once it isn't renewed. OSError when one can't be read: what
-    it says stays isn't known then."""
+    """The notes that count, the newest first. How long a computer keeps chats ("days") counts in its newest alone, and not in
+    one of this computer's own: a container may share its home folder, and it may show one host under two names. "since":
+    when a computer was last heard from that isn't any more (NOTE_QUIET_DAYS), ms. OSError when a note can't be read: what it
+    says stays isn't known then."""
     try:
         notes = kept_notes(cache_root, now)[0]
     except OSError as exc:
@@ -619,9 +619,8 @@ def noted(cache_root, now):
         if note is None:
             raise OSError(f"What another computer keeps here can't be read ({path}). No more chats are deleted until it can. "
                           "If you no longer use that computer, you can delete the file")
-        who, renewed = note.get("computer") or path, now - when <= NOTE_HOLDS_DAYS * 86400
-        if renewed or who not in known:
-            out.append(note if renewed and who not in known else dict(note, days=0))
+        who = note.get("computer") or path
+        out.append(dict(note, days=0) if who in known else dict(note, since=int(when * 1000)) if now - when > NOTE_QUIET_DAYS * 86400 else note)
         known.add(who)
     return out
 
@@ -641,7 +640,7 @@ def kept_by_all(cache_root, now, cutoff=0, notes=None):
 
 def longest(cache_root, notes, days, every, own):
     """(the days a daily run goes by here, whose they are: {"days", "by": "there", this machine's own choice (own: it
-    counts), or "another", a computer's that shows it, "name"}, None when they're the asking computer's own: days): the
+    counts), or "another", a computer's that shows it, "name", "since": noted's}, None when they're the asking computer's own: days): the
     longest of them all, so that each keeps what it was set to keep. every: for the other agents' chats, of which a choice
     for Claude's alone says nothing. notes: noted's."""
     found = [(days, None)]
@@ -649,8 +648,8 @@ def longest(cache_root, notes, days, every, own):
         s = load_setting(cache_root, strict=True)
         found += [(s["days"], {"by": "there"})] if s["mode"] == "talpy" and (s["every"] or not every) else []
     for note in notes:
-        theirs, name = td.cleanup_days({"days": note.get("days")}), note.get("name")
-        found += [(theirs, {"by": "another", **({"name": name} if name else {})})] if theirs and (note.get("every") is True or not every) else []
+        theirs = td.cleanup_days({"days": note.get("days")})
+        found += [(theirs, {"by": "another", **{k: note[k] for k in ("name", "since") if note.get(k)}})] if theirs and (note.get("every") is True or not every) else []
     most, whose = max(found, key=lambda f: f[0])
     return most, dict(whose, days=most) if whose else None
 

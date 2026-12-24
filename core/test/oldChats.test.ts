@@ -68,6 +68,8 @@ test("the last cleanup: what it deleted, or why it didn't finish", () => {
   assert.equal(runText(null, when, { ok: true, at: 1, agents: [], longer: { days: 365, by: "another" } }),
     "Last cleanup t1: nothing to delete. Chats on this computer are kept for 1 year, as the Old chats setting on another computer says.");
   assert.match(runText({ ok: true, at: 1, mode: "talpy", longer: { days: 3649, by: "another", name: "build-server" } }, when), /as the Old chats setting on build-server says\.$/);
+  assert.match(runText({ ok: true, at: 1, mode: "talpy", longer: { days: 90, by: "another", name: "build-server", since: new Date(2026, 10, 3, 12).getTime() } }, when),
+    /are kept for 90 days, as the Old chats setting on build-server says\. That computer was last heard from on 3 Nov\.$/);
 });
 
 test("the table: agents by name, an account named where there are several", () => {

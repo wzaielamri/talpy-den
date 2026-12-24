@@ -13375,6 +13375,7 @@ def note_opened(cache_root, chat, host="", now_ms=None):
 # opened: the chats it had open there, and when last (opened_on).
 # days, every: how long it keeps chats (Old chats), and whether every agent's.
 # computer, name: a word for the computer, the same in each of its notes (computer_word), and its name, for whose choice it is.
+# (by and computer are made from its computer-id and its machine: one set up with a copy of its home folder has that id too)
 KEPT_NOTES_DIR = "cleanup-kept"  # (in the state folder there)
 KEPT_NOTE_BY = re.compile(r"^[0-9a-f]{32}$")  # (a random word: which computer, and which name it has the machine under)
 KEPT_NOTE_NAME = re.compile(r"[\w.-]{1,64}")
@@ -13382,10 +13383,16 @@ KEPT_NOTE_RACE_MS = 600_000
 COMPUTER_ID = "computer-id"  # (state folder: a random word, this computer's own; it never leaves it)
 
 
-def computer_word(cache_root):
-    """The word this computer's notes have for it, whatever name they have the machine under; "" while it has made none."""
+def machine_id(files=("/etc/machine-id", "/var/lib/dbus/machine-id")):
+    """What this computer has and no other: its machine id, else its name (as the core's computerId has it)."""
+    return next((said.strip() for said in map(read_text, files) if KEPT_NOTE_BY.match(said or "")), os.uname().nodename)
+
+
+def computer_word(cache_root, host=""):
+    """The word this computer's notes have for it, whatever name they have the machine under (host: the one its note on that
+    host goes by); "" while it has made none."""
     own = read_text(state_dir(cache_root) / COMPUTER_ID) or ""
-    return hashlib.sha256(f"{own}|".encode()).hexdigest()[:32] if KEPT_NOTE_BY.match(own) else ""
+    return hashlib.sha256(f"{own}|{machine_id()}|{host}".encode()).hexdigest()[:32] if KEPT_NOTE_BY.match(own) else ""
 
 
 def note_kept(cache_root, text):
@@ -13421,14 +13428,6 @@ def note_there(cache_root, by):
     return bool(KEPT_NOTE_BY.match(by)) and os.path.lexists(str(path)) and not left_empty(path)
 
 
-def cleanup_by(now, ran, chosen, found, days):
-    """The time a daily run that's due takes for now, for how old a chat is; 0: it waits. One that comes long after the time
-    the last one went by (ran) looks just as one does once the clock is ahead, when every chat would be old. It waits a day
-    from when that was first found (found; 0: only now). One that isn't so late takes no more than a day for gone since that
-    time, so with a clock that stays ahead the runs after it aren't earlier either. A run right after a choice (chosen) goes
-    by the clock: what it deletes was shown and confirmed. All in s, but the days chats are kept for: of a short limit, a
-    clock ahead by two thirds makes one used the day before old."""
-    if now - max(ran, chosen) < min(CLEANUP_LATE_S, (days or CLEANUP_LATE_S) * CLEANUP_EVERY_S * 2 / 3):
 def cleanup_went_by(stamp):
     """The time the last daily run took for now, s (cleanup_by): when it ran, but for how far behind that it was (note_cleanup)."""
     behind = read_plain(stamp, 16) or b""
@@ -13441,6 +13440,14 @@ def note_cleanup(stamp, now, by=None):
     touch_own(stamp, now)
 
 
+def cleanup_by(now, ran, chosen, found, days):
+    """The time a daily run that's due takes for now, for how old a chat is; 0: it waits. One that comes long after the time
+    the last one went by (ran) looks just as one does once the clock is ahead, when every chat would be old. It waits a day
+    from when that was first found (found; 0: only now). One that isn't so late takes no more than a day for gone since that
+    time, so with a clock that stays ahead the runs after it aren't earlier either. A run right after a choice (chosen) goes
+    by the clock: what it deletes was shown and confirmed. All in s, but the days chats are kept for: of a short limit, a
+    clock ahead by two thirds makes one used the day before old."""
+    if now - max(ran, chosen) < min(CLEANUP_LATE_S, (days or CLEANUP_LATE_S) * CLEANUP_EVERY_S * 2 / 3):
         return now if chosen > ran else min(now, ran + CLEANUP_EVERY_S)
     return now if CLEANUP_EVERY_S <= now - found <= CLEANUP_FOUND_S else 0
 

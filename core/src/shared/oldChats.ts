@@ -2,6 +2,8 @@
 // Den, kept by cleanup.py in Talpy Den's state folder), how many each agent has stored, and the words for it. Pure: the
 // core and the pages use it.
 
+import { dateText } from "./model";
+
 // What a run deleted, or would delete (and what stayed of what it would have)
 export interface CleanupCounts {
   chats?: number;
@@ -23,8 +25,9 @@ export interface AgentRun { agent: string; name: string; chats: number; bytes: n
 export interface AgentsRun { ok: boolean; at?: number; message?: string; agents: AgentRun[]; longer?: LongerChoice }
 
 // The daily run on a machine goes by the longest choice for it: whose, where that isn't this computer's: the machine's own
-// ("there"), or that of another computer that shows it (name: what it calls itself)
-export interface LongerChoice { days: number; by: "there" | "another"; name?: string }
+// ("there"), or that of another computer that shows it (name: what it calls itself; since: when it was last heard from,
+// where that's long ago)
+export interface LongerChoice { days: number; by: "there" | "another"; name?: string; since?: number }
 
 // A machine's last run
 export interface CleanupRun extends CleanupCounts {
@@ -125,7 +128,8 @@ export function overridesNote(list: readonly CleanupOverride[] | undefined): str
 // (place: "this computer", or a host's name)
 export function longerText(longer: LongerChoice, place: string): string {
   return `Chats on ${place} are kept ${longer.days >= FOREVER_DAYS ? "until you delete them" : `for ${daysText(longer.days)}`}, as ` +
-    `${longer.by === "there" ? "its own Old chats setting" : `the Old chats setting on ${longer.name || "another computer"}`} says.`;
+    `${longer.by === "there" ? "its own Old chats setting" : `the Old chats setting on ${longer.name || "another computer"}`} says.` +
+    (longer.since ? ` That computer was last heard from on ${dateText(longer.since)}.` : "");
 }
 
 // Why chats stay that weren't used for the days of a limit, where nothing else says it

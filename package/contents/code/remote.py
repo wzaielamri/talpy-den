@@ -1763,8 +1763,7 @@ def publish_host_jobs(out):
 # too, for the cleanup another computer runs there, or the host itself (talpy_den.note_kept, cleanup.kept_by_all): those of
 # every machine, as one host may be there under two names, and a container may have this computer's chats. It's sent with a
 # status check once it changed, once the host has it no more (a container made anew: --cleanup-noted asks), or after
-# NOTE_AGAIN_S (how long a computer keeps chats counts there while it renews its note, cleanup.NOTE_HOLDS_DAYS, and one no
-# computer renews goes after a year).
+# NOTE_AGAIN_S (a note no computer renews goes after a year).
 NOTE_ID_FILE = td.COMPUTER_ID
 NOTE_ID = re.compile(r"^[0-9a-f]{32}$")
 NOTED_DIR = "cleanup-noted"  # (state folder: what each host has noted of this computer)
@@ -1775,11 +1774,12 @@ def note_by(host):
     """The word this computer's note goes by on host: random, so it says
     nothing of either, and another for each host (two of them may have one
     home folder: neither's note takes the other's place)."""
-    path = td.state_dir(td.cache_dir(Path.home())) / NOTE_ID_FILE
+    cache = td.cache_dir(Path.home())
+    path = td.state_dir(cache) / NOTE_ID_FILE
     if not NOTE_ID.match(td.read_text(path) or ""):
         td.private_dir(path.parent)
         td.write_atomic(path, secrets.token_hex(16).encode(), 0o600)
-    return hashlib.sha256(f"{td.read_text(path)}|{host}".encode()).hexdigest()[:32]
+    return td.computer_word(cache, host)
 
 
 def noted_file(host):
