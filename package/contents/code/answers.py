@@ -121,6 +121,7 @@ def between(least, most):
 
 flag = Kind(lambda v, left: v if isinstance(v, bool) else NO, bool)
 num = between(-1e15, 1e15)
+count = between(0, 1e15)
 time = between(0, 1e13)   # (ms)
 # (a chat's, a session's or a job's id: "" or None in one just starting. It goes on as a word of command lines here,
 # and into paths and patterns: a chat "*" was any chat of this computer, "--screenshot" that flag)
@@ -497,21 +498,23 @@ LIVE_WAIT = {
 
 # (the Recap's and the Projects tab's: worked with together with this computer's own, so whole or not at all)
 price = word(200)
-HOUR_KEY = word(30, r"\d{1,8}(\.\d{1,20})?")
-numbers = lambda n: rows(num, n, whole=True)  # noqa: E731
+HOUR = re.compile(r"\d{1,7}(\.\d{1,20})?")
+HOUR_KEY = Kind(lambda v, left: v if isinstance(v, str) and HOUR.fullmatch(v) and float(v) * 3.6e6 <= 1e13 else NO)
+TIME_KEY = Kind(lambda v, left: v if isinstance(v, str) and re.fullmatch(r"\d{1,14}", v) and int(v) <= 1e13 else NO)
+numbers = lambda n: several(*[count] * n)  # noqa: E731
 WEEK_HOUR = record({
-    "t": need(keyed(price, several(*[num] * 7), 200, whole=True)), "w": need(numbers(12)), "b": need(keyed(word(4, r"\d+"), num, 100, whole=True)),
-    "a": need(keyed(word(300), num, 1000, whole=True)), "g": need(keyed(word(20_000), several(num, num), 5000, whole=True)),
-    "u": need(keyed(tool, num, 1000, whole=True)), "x": need(several(num, num)), "fe": need(rows(text(4096), 2000, whole=True)), "k": need(num),
-    "c": need(rows(several(time, price, num, num), 1000, whole=True)), "e": need(keyed(word(40), num, 50, whole=True)),
-    "p": need(rows(several(time, tool, text(5000), text(200), num, num), 5000, whole=True)),
+    "t": need(keyed(price, numbers(7), 200, whole=True)), "w": need(numbers(12)), "b": need(keyed(word(4, r"\d+"), count, 100, whole=True)),
+    "a": need(keyed(word(300), count, 1000, whole=True)), "g": need(keyed(word(20_000), several(count, count), 5000, whole=True)),
+    "u": need(keyed(tool, count, 1000, whole=True)), "x": need(several(count, count)), "fe": need(rows(text(4096), 2000, whole=True)), "k": need(count),
+    "c": need(rows(several(time, price, count, count), 1000, whole=True)), "e": need(keyed(word(40), count, 50, whole=True)),
+    "p": need(rows(several(time, tool, text(5000), text(200), num, count), 5000, whole=True)),
     "gc": opt(rows(several(time, text(100), text(1000)), 1000, whole=True))})
 WEEK_CHAT = record({
     "profiles": need(rows(profile, 100, whole=True)), "accounts": need(rows(word(100), 100, whole=True)), "folder": need(path), "project": need(path),
     "name": need(label), "prompts": need(rows(time, 100_000, whole=True)), "limits": need(rows(time, 100_000, whole=True)),
-    "limitResets": need(keyed(word(20, r"\d+"), time, 100_000, whole=True)), "startTokens": maybe(num), "nextPrompt": maybe(time),
+    "limitResets": need(keyed(TIME_KEY, time, 100_000, whole=True)), "startTokens": maybe(num), "nextPrompt": maybe(time),
     "turns": need(rows(several(time, time, num, rows(several(time, time, one_of("y", "p")), 5000, whole=True),
-                               keyed(price, several(*[num] * 6), 200, whole=True), least=4), 100_000, whole=True)),
+                               keyed(price, numbers(6), 200, whole=True), least=4), 100_000, whole=True)),
     "hours": need(keyed(HOUR_KEY, WEEK_HOUR, 20_000, whole=True)), "recaps": need(rows(several(time, text(4000)), 10_000, whole=True)),
     "review": maybe(REVIEW)})
 OWN_ACCOUNT = {"account": label}
@@ -535,10 +538,10 @@ COPILOT = record({
                           "place": text(4096), "where": text(4096), "shared": flag}), 2000, "rules")})
 DAY = word(10, r"\d{4}-\d\d-\d\d")
 WEEK = {
-    "--data": {"now": num, "host": text(300), "first": maybe(between(1.5e12, 1e13)), "chats": need(keyed(chat_id, WEEK_CHAT, 20_000, "chats")),
+    "--data": {"now": need(time), "host": text(300), "first": maybe(between(1.5e12, 1e13)), "chats": need(keyed(chat_id, WEEK_CHAT, 20_000, "chats")),
                "accounts": rows(record({"id": need(word(100)), "name": need(label), "plan": maybe(text(100))}), 100, "accounts")},
     "--projects": {
-        "generatedAt": num, "now": num, "projects": need(rows(WEEK_PROJECT, 5000, "projects")), "hidden": num, "hiddenPaths": rows(word(4096), 5000),
+        "generatedAt": num, "now": time, "projects": need(rows(WEEK_PROJECT, 5000, "projects")), "hidden": num, "hiddenPaths": rows(word(4096), 5000),
         "folders": keyed(word(4096), record({"name": text(4096), "path": need(word(4096)), "short": text(4096), "gone": flag}), 200)},
     "--permissions": {
         "generatedAt": num, "from": DAY, "to": DAY, "copilot": COPILOT,

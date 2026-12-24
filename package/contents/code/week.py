@@ -5170,14 +5170,15 @@ def host_chats(host, back, span="week", since=None, until=None):
     if not answer.get("ok"):
         return {"host": host, "ok": False, "error": answer.get("message") or answer.get("error") or "no answer",
                 "chats": {}, "accounts": []}
-    shift = int(time.time() * 1000) - int(answer.get("now") or 0)
+    now = int(time.time() * 1000)
+    shift = now - int(answer["now"])
     chats = answer["chats"]
     shift = shift if abs(shift) > 5000 else 0  # (its clock differs from this one's)
     if shift:
         chats = {cid: later_by(c, shift) for cid, c in chats.items()}
-    first = answer.get("first")
+    first = int(answer.get("first") or 0) + shift   # (how far back the Recap goes: not before there was a Claude Code)
     return {"host": host, "ok": True, "error": answer.get("leftOut", ""), "chats": chats, "accounts": answer.get("accounts") or [],
-            "shift": shift, "first": int(first) + shift if first else None}
+            "shift": shift, "first": first if 1.5e12 <= first <= now else None}
 
 
 # ---------------------------------------------------------------- projects

@@ -245,6 +245,26 @@ class OthersTests(FakeSSH):
         self.assertEqual((got["sum"]["prompts"], got["sources"][1]), (1, {
             "host": "lab", "ok": True, "error": "lab: %d chats and 1 account are left out, as Talpy Den can't read them." % len(odd)}))
 
+    def test_a_hosts_number_that_cant_be_one_of_its_recap_never_ends_the_recap(self):
+        # (a clock in the year 33658, an hour's empty list, a first hour before Claude Code: no Recap at all, or one of 100,000 days)
+        hour = {k: v for k, v in week.new_hour().items() if k != "m"}
+        chat = {"profiles": [".claude"], "accounts": [], "folder": "/srv/x", "project": "/srv/x", "name": "Port", "prompts": [NOW - 5000], "limits": [],
+                "limitResets": {}, "startTokens": 5, "nextPrompt": None, "turns": [[NOW - 5000, NOW - 1000, 4000, [], {}]],
+                "hours": {str((NOW - 5000) // 3_600_000): hour}, "recaps": [], "review": None}
+        of = lambda **more: dict(chat, hours={"%d" % (NOW // 3_600_000): dict(hour, **more)})  # noqa: E731
+        cant, one = "lab sent an answer Talpy Den can't read.", "lab: 1 chat is left out, as Talpy Den can't read it."
+        for what, answer, error in (
+                ("clock", {"now": 1e15}, cant), ("no clock", {"now": None}, cant), ("first", {"first": 5}, ""),
+                ("no work", {"chats": {CHAT: of(w=[])}}, one), ("work of one", {"chats": {CHAT: of(w=[1])}}, one),
+                ("less than none", {"chats": {CHAT: of(k=-1)}}, one), ("hour", {"chats": {CHAT: dict(chat, hours={"99999999": hour})}}, one),
+                ("reset", {"chats": {CHAT: dict(chat, limitResets={"9" * 20: NOW})}}, one)):
+            for span in ("week", "all"):
+                with self.subTest(what, span=span), says({"ok": True, "now": NOW, "first": NOW - 9e6, "accounts": [], "chats": {CHAT: chat}, **answer}):
+                    got = ran(week, "--span", span, "--host", "lab")
+                    self.assertTrue(got["ok"], got)
+                    self.assertEqual(got["sources"][1]["error"], error)
+                    self.assertLess(len(got["days"]), 40)
+
     def test_a_hosts_odd_find_and_projects(self):
         found = {"key": "k", "sessionId": CHAT, "name": "Port", "cwd": "/srv/x", "profileDir": ".claude"}
         with says({"ok": True, "results": [found, None, dict(found, name=5), dict(found, sessionId="")], "more": False}):
