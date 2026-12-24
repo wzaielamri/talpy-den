@@ -441,6 +441,8 @@
   where it's longer.
 - Containers go by their name everywhere (*web on lab*, *in web*), and a stopped one, or a host that waits for your
   login, says so in the status bar's tooltip.
+- Talpy's Run and Deep Dig are smooth at full speed, also while your computer is busy: everything moves evenly from
+  picture to picture, and the run no longer gets faster than it should.
 - Talpy Chat's ⋯ menu on an older chat has all its actions, **Rename…**, **Share or Move to Another Account…** and
   **Hide** too, and the dashboard's headline opens the chat that has waited longest.
 - A chat you're looking at no longer counts on the badge, the tray icon or *Go to the Chat That Needs You* when it
