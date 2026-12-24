@@ -456,9 +456,10 @@ class RunsTests(Agents):
         self.pi(1)
         program = self.home / "bin/pi"
         program.parent.mkdir()
-        shutil.copy(shutil.which("sleep"), str(program))
+        # (a shell that waits for a line: a copy of sleep ends at once where one program is all of coreutils, by its name)
+        shutil.copy(shutil.which("sh"), str(program))
         self.looks.stop()
-        with subprocess.Popen([str(program), "60"], cwd=str(self.home), env=dict(os.environ)) as p:
+        with subprocess.Popen([str(program), "-c", "read line"], stdin=subprocess.PIPE, cwd=str(self.home), env=dict(os.environ)) as p:
             try:
                 time.sleep(0.05)  # (its program is in place once it's exec'd)
                 s = self.store("pi-acp")
