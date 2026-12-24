@@ -8938,13 +8938,8 @@ def canonical_git_root(folder):
         if os.path.isdir(git):
             return d
         if os.path.isfile(git):
-            line = git_line(git) or ""
-            gitdir = os.path.join(d, line[len("gitdir:"):].strip()) if line.startswith("gitdir:") else ""
-            back = git_line(os.path.join(gitdir, "commondir")) if gitdir else None
-            if back is None:
-                return d  # (a submodule, or a worktree whose repository went)
-            common = os.path.normpath(os.path.join(gitdir, back))
-            return os.path.dirname(common) if os.path.basename(common) == ".git" else d
+            main = str(main_repository(Path(d)))   # (d itself: a submodule, or one that repository doesn't name)
+            return main if os.path.isdir(os.path.join(main, ".git")) else d
         up = os.path.dirname(d)
         if up == d:
             return ""
@@ -10519,28 +10514,78 @@ def main_repository(root):
     for a worktree of another repository (its .git a file naming a folder in
     that one's .git/worktrees, which names it back) that repository's, else
     root itself."""
-    text = git_line(root / ".git")  # (a repository's own .git is a folder: None)
+    at = str(root)
+    own = os.path.join(at, ".git")
+    text = git_line(own)  # (a repository's own .git is a folder: None)
     if not text or not text.startswith("gitdir:"):
         return root
     try:
-        gitdir = Path(os.path.normpath(root / text[7:].strip()))
-        common, back = git_line(gitdir / "commondir"), git_line(gitdir / "gitdir")
+        gitdir = os.path.normpath(os.path.join(at, text[7:].strip()))
+        common, back = git_line(os.path.join(gitdir, "commondir")), git_line(os.path.join(gitdir, "gitdir"))
         if common is None or back is None:
             return root
-        common, back = Path(os.path.normpath(gitdir / common)), Path(os.path.normpath(gitdir / back))
-        if gitdir.parent != common / "worktrees" or back.resolve() != root.resolve() / ".git":
+        common, back = os.path.normpath(os.path.join(gitdir, common)), os.path.normpath(os.path.join(gitdir, back))
+        if os.path.dirname(gitdir) != os.path.join(common, "worktrees") \
+                or back != own and os.path.realpath(back) != os.path.join(os.path.realpath(at), ".git"):
             return root
-        return common.parent if common.name == ".git" else common
+        return Path(os.path.dirname(common) if os.path.basename(common) == ".git" else common)
     except (OSError, ValueError):  # (ValueError: a NUL in a path)
         return root
+
+
+class NotItsRepository(NotFollowed):
+    """A .git that leads to a repository which doesn't belong to its folder (own_repository): strerror says how."""
+
+    def __init__(self, said):
+        self.there = ""
+        OSError.__init__(self, errno.ELOOP, said)
+
+
+def own_repository(at, home):
+    """Raises NotFollowed unless what a commit writes at the folder at (git_root's) stays in the repository that's its
+    own: an agent can make a .git that leads to any other. It's a folder, or a file naming a worktree's or a submodule's,
+    which names at back; git works in at itself; and nothing a commit writes is behind a link in it. (Hooks and settings
+    are the repository's own business: they run as when you commit there yourself.)"""
+    def shown(path):
+        return show_controls(short_folder(path, home))
+
+    def out(*args):
+        return os.fsdecode(git(at, *args, timeout=5)[1])
+    at = os.path.realpath(at)
+    git_file = os.path.join(at, ".git")
+    if os.path.islink(git_file):
+        raise NotFollowed(git_file, git_file, home)
+    says = out("rev-parse", "--git-dir", "--git-common-dir", "--show-toplevel").split("\n")
+    if len(says) != 4:
+        raise NotItsRepository("git can't work with %s" % shown(git_file))
+    # (--git-common-dir: said back by a git that has no worktrees yet, before 2.5)
+    gitdir, common, top = (os.path.realpath(os.path.join(at, p)) for p in (says[0], says[0] if says[1][:2] == "--" else says[1], says[2]))
+    if top != at:
+        raise NotItsRepository("git works in %s there, not in %s" % (shown(top), shown(at)))
+    if os.path.isdir(git_file):
+        its_own = gitdir == common == git_file
+    elif gitdir != common:   # (a worktree's)
+        back = git_line(os.path.join(gitdir, "gitdir"))
+        its_own = os.path.dirname(gitdir) == os.path.join(common, "worktrees") and back and os.path.realpath(os.path.join(gitdir, back)) == git_file
+    else:   # (a submodule's)
+        back = out("config", "--get", "core.worktree")[:-1]
+        its_own = back and os.path.realpath(os.path.join(gitdir, back)) == at
+    if not its_own:
+        raise NotItsRepository("%s names %s, which doesn't name it back" % (shown(git_file), shown(common)))
+    branch = out("symbolic-ref", "-q", "HEAD")[:-1] or "HEAD"
+    for base, names in ((gitdir, ("HEAD", "index", "COMMIT_EDITMSG", "logs/HEAD")),
+                        (common, ("objects", "packed-refs", "reftable", branch, "logs/" + branch))):
+        for path in (os.path.join(base, name) for name in names):
+            if os.path.realpath(path) != path:
+                raise NotFollowed(path, path, home)
 
 
 def git_line(path):
     """What a git file (.git, commondir, gitdir) says, from its start; None
     when it isn't a plain file (a project unpacked from an archive can link
-    one to a device or a pipe: never read)."""
+    one to a device or a pipe: never read), or has a NUL in it (no path has)."""
     data = read_plain(path, 4096, head=True)
-    return data.decode("utf-8", "replace").strip() if data is not None else None
+    return data.decode("utf-8", "replace").strip() if data is not None and b"\0" not in data else None
 
 
 def folder_trusted(profile, folder, home=None, trusted=None):

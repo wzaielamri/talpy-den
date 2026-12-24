@@ -102,6 +102,7 @@ class PlansDirectoryTests(ProjectPlanFixture):
         tree = self.app / ".claude/worktrees/fix"
         (self.app / ".git/worktrees/fix").mkdir(parents=True)
         write(self.app / ".git/worktrees/fix/commondir", "../..\n")
+        write(self.app / ".git/worktrees/fix/gitdir", f"{tree}/.git\n")
         write(tree / ".git", f"gitdir: {self.app}/.git/worktrees/fix\n")
         write(self.app / ".claude/settings.local.json", {"plansDirectory": "plans-here"})
         write(tree / ".claude/settings.local.json", {"plansDirectory": "not-read"})  # (Claude doesn't read it there)
@@ -112,6 +113,8 @@ class PlansDirectoryTests(ProjectPlanFixture):
         self.plan(tree / "plans-here/fix-plan.md", "Fix")
         self.plan(tree / "not-read/other-plan.md", "Other")
         self.assertEqual(self.listed("work"), [("fix-plan", True, str(tree))])
+        write(self.app / ".git/worktrees/fix/gitdir", f"{self.home}/elsewhere/.git\n")   # (it's another's: a move would write there)
+        self.assertEqual(td.canonical_git_root(str(tree)), str(tree))
 
     def test_a_folder_out_of_the_project_counts_as_none(self):
         app = str(self.app)

@@ -4169,7 +4169,7 @@ class ReviewTests(PaneFixture):
         (self.folder / "sub").symlink_to(other)
         self.edited(self.folder / "sub/b.py", "", "x", time.time() + 5)
         left = ("Left 1 file alone: sub/b.py (~/repos/app/sub is a link to ~/other). Talpy Den doesn't commit through such links, "
-                "as an agent could have put them there. Commit by hand, in the folder the link leads to.")
+                "as an agent could have put them there. If they're yours, commit by hand.")
         answer = self.cli("--commit", SID, "--message", "x", "--file", str(self.folder / "sub/b.py"))
         self.assertEqual((answer["ok"], answer["message"]), (False, "Nothing committed. " + left))
         answer = self.cli("--commit", SID, "--message", "x")   # (the others: committed)
@@ -4177,6 +4177,54 @@ class ReviewTests(PaneFixture):
         self.assertRegex(answer["message"], r"^Committed 2 files in \S+ \([0-9a-f]{7,}\)\. " + re.escape(left) + "$")
         self.assertEqual(self.git("show", "--name-only", "--format=", "HEAD").split(), ["a.py", "new.py"])
         self.assertEqual(subprocess.run(["git", "-C", str(other), "status", "--porcelain"], capture_output=True, text=True).stdout, "?? b.py\n")
+
+    @unittest.skipUnless(HAVE_GIT, "needs git")
+    def test_commit_makes_none_in_a_repository_that_isnt_the_folders_own(self):
+        # (an agent can make a .git that leads to another of yours, whose branch the commit landed on)
+        self.filed(self.folder)
+        other, sub, dot = self.home / "other", self.folder / "sub", self.folder / "sub/.git"
+
+        def git(folder, *args):
+            return subprocess.run(["git", "-C", str(folder), "-c", "protocol.file.allow=always", *args], check=True, capture_output=True, text=True).stdout
+        other.mkdir()
+        git(other, "init", "-q", "-b", "main")
+        git(other, "commit", "-q", "--allow-empty", "-m", "yours")
+        self.edited(sub / "b.py", "", "x\n", time.time() + 5)
+        write(sub / "b.py", "x\n")
+        fake, made = sub / "fake/worktrees/w", dot / "HEAD"
+
+        def is_a_link(): dot.symlink_to(other / ".git")
+        def names_it(): write(dot, f"gitdir: {other}/.git\n")
+        def shares_its_branches(): write(made, "ref: refs/heads/main\n"), write(dot / "commondir", f"{other}/.git\n")
+        def goes_by_a_link(): write(made, "ref: refs/heads/main\n"), [(dot / n).symlink_to(other / ".git" / n) for n in ("objects", "refs")]
+        def a_made_up_worktree():
+            for name, text in (("HEAD", "ref: refs/heads/main\n"), ("gitdir", f"{dot}\n"), ("commondir", "../lnk/..\n")):
+                write(fake / name, text)
+            (fake.parent / "lnk").symlink_to(other / ".git/objects")
+            write(dot, f"gitdir: {fake}\n")
+        def works_there(): git(sub, "init", "-q"), git(sub, "config", "core.worktree", str(other))
+        def writes_over_a_file(): git(sub, "init", "-q"), (dot / "COMMIT_EDITMSG").symlink_to(other / "notes")
+        whys = {is_a_link: "~/repos/app/sub/.git is a link to ~/other/.git", works_there: "git works in ~/other there, not in ~/repos/app/sub",
+                goes_by_a_link: "~/repos/app/sub/.git/objects is a link to ~/other/.git/objects",
+                writes_over_a_file: "~/repos/app/sub/.git/COMMIT_EDITMSG is a link to ~/other/notes"}
+        write(other / "notes", "yours\n")
+        for case in (is_a_link, names_it, shares_its_branches, goes_by_a_link, a_made_up_worktree, works_there, writes_over_a_file):
+            with self.subTest(case.__name__):
+                case()
+                answer = self.cli("--commit", SID, "--message", "x", "--file", str(sub / "b.py"))
+                why = whys.get(case, "~/repos/app/sub/.git names ~/other/.git, which doesn't name it back")
+                self.assertEqual((answer["ok"], answer["message"].split(". Talpy")[0]), (False, f"Nothing committed. Left 1 file alone: sub/b.py ({why})"))
+                self.assertEqual((git(other, "log", "--format=%s").split(), (other / "notes").read_text()), (["yours"], "yours\n"))
+            dot.unlink() if dot.is_symlink() or dot.is_file() else shutil.rmtree(dot)
+        # a worktree and a submodule of the project: they're named there
+        git(self.folder, "worktree", "add", "-q", ".claude/worktrees/wt")
+        git(self.folder, "submodule", "--quiet", "add", str(other), "lib")
+        for i, path in enumerate((self.folder / ".claude/worktrees/wt/c.py", self.folder / "lib/c.py")):
+            self.edited(path, "", "x\n", time.time() + 6 + i)
+            write(path, "x\n")
+            answer = self.cli("--commit", SID, "--message", "honest", "--file", str(path))
+            self.assertTrue(answer["ok"], answer)
+            self.assertEqual(git(path.parent, "log", "-1", "--format=%s", "--name-only").split(), ["honest", "c.py"])
 
     def test_a_long_file_is_compared_only_where_it_changed_and_a_big_one_not_read(self):
         # (difflib over all of a long file took minutes; a file of GBs was read whole)

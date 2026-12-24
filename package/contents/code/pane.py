@@ -3106,7 +3106,7 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=(), show
     review = chat_review(home, extra_dirs, chat_id, profile_key, only=set(wanted) or (None if shown is None else set(shown)))
     if not review.get("ok"):
         return False, review.get("message") or "Can't read the chat"
-    by_repo, roots, alone = {}, {}, LeftAlone()
+    by_repo, roots, checked, alone = {}, {}, {}, LeftAlone()
     started = td.start_folder(find_transcript(home, extra_dirs, chat_id, profile_key)[1])
     for f in review["files"]:
         try:
@@ -3120,9 +3120,19 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=(), show
             folder = os.path.dirname(folder)
         root = git_root(folder, roots) if folder else None
         if root:
+            at = td.git_root(folder)
+            try:
+                if at not in checked:
+                    checked[at] = None
+                    td.own_repository(at, home)
+            except OSError as exc:
+                checked[at] = exc
+            if checked[at]:
+                alone.add(f["label"], checked[at])
+                continue
             by_repo.setdefault(root, []).append(os.path.relpath(real, os.path.realpath(root)))
     alone = ". ".join(filter(None, ("" if wanted else unshown_said(review.get("unshown")),
-                                    alone.said("commit", "Commit by hand, in the folder the link leads to."))))
+                                    alone.said("commit", "If they're yours, commit by hand."))))
     if not by_repo:
         return False, f"Nothing committed. {alone}" if alone else "None of its files is in a git repository"
     done, ignored = [], 0
