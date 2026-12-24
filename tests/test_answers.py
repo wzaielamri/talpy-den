@@ -21,16 +21,19 @@ import remote  # noqa: E402
 import sharing  # noqa: E402
 import talpy_den as td  # noqa: E402
 import week  # noqa: E402
+import whole_answers  # noqa: E402
 from test_remote import FakeSSH  # noqa: E402
 
 CHAT = "5c1d7a6e-0d4f-4a8b-9a51-1f2e3d4c5b6a"
 NOW = int(time.time() * 1000)
 
 
+@contextlib.contextmanager
 def says(answer):
     """A machine that answers so, whatever it's asked."""
     said = subprocess.CompletedProcess([], 0, "\n" + td.REMOTE_MARK + " " + json.dumps(answer) + "\n", "")
-    return mock.patch.object(remote, "run_script", return_value=said)
+    with whole_answers.made_up(), mock.patch.object(remote, "run_script", return_value=said):
+        yield
 
 
 def ran(module, *args):
@@ -40,19 +43,7 @@ def ran(module, *args):
     return json.loads(out.getvalue().strip().splitlines()[-1])
 
 
-def missing(given, taken, at=""):
-    """Where a value that was given isn't in what was taken as it was."""
-    if isinstance(given, dict) and isinstance(taken, dict):
-        return [p for k, v in given.items() for p in (missing(v, taken[k], f"{at}.{k}") if k in taken else [f"{at}.{k}"])]
-    if isinstance(given, list) and isinstance(taken, list) and len(given) == len(taken):
-        return [p for v, w in zip(given, taken) for p in missing(v, w, at + "[]")]
-    return [] if given == taken else [at]
-
-
 class HonestTests(FakeSSH):
-    # (what these scripts say only for the computer they run on, or this computer says itself)
-    HERE = {".queue", ".keep", ".marks", ".reviewed", ".reviewedSince", ".agentStars", ".agentHidden", ".question", ".canDefault"}
-
     def setUp(self):
         super().setUp()
         work = self.fake_home / "repos/app"
@@ -89,34 +80,28 @@ class HonestTests(FakeSSH):
         (self.fake_home / f".claude/projects/-app/{CHAT}.jsonl").write_text("".join(json.dumps(e, separators=(",", ":")) + "\n" for e in lines))
 
     def test_every_answer_of_these_scripts_is_taken_whole(self):
-        # (a field a list doesn't have never arrives: the front ends would miss it on hosts alone)
-        seen, taken = {}, answers.taken
+        # (whole_answers.watch fails one that isn't)
+        (group,) = remote.status("lab", recent=5)["result"]["groups"]
+        self.assertEqual([c["sessionId"] for c in group["recent"]], [CHAT])
+        self.assertEqual((group["plans"][0]["title"], [m["name"] for m in group["memories"]]), ("Calm plan", ["CLAUDE.md", "style"]))
+        self.assertEqual(len(remote.find("lab", "plan")["plans"]), 1)
+        self.assertEqual(remote.find_replies("lab", "commit")["results"][0]["sessionId"], CHAT)
+        read = ran(pane, "--conversation", CHAT, "--host", "lab", "--suggest")
+        self.assertEqual([i["kind"] for i in read["items"]],
+                         ["you", "tool", "tool", "tool", "made", "tool", "you", "note", "you", "claude"])
+        for args in (["--conversation", CHAT, "--slice", read["items"][3]["key"], "--above", "2", "--below", "2"], ["--review", CHAT], ["--complete", CHAT],
+                     ["--replies", CHAT], ["--reply-text", CHAT, "--key", read["items"][-1]["key"]]):
+            self.assertTrue(ran(pane, *args, "--host", "lab")["ok"], args)
+        self.assertEqual([len(week.host_chats("lab", 0)["chats"]), week.host_projects("lab")["projects"][0]["chatCount"]], [1, 1])
+        self.assertEqual([g["value"] for g in week.host_permissions("lab")["granted"]], ["Bash(git status)"])
+        for ask in (lambda: remote.accounts("lab", ["--list"]), lambda: remote.delete("lab", "chat", CHAT, describe=True), lambda: remote.who_has("lab", CHAT),
+                    lambda: remote.move_plan("lab", "calm-red-owl", ".claude", describe=True), lambda: remote.plan_text("lab", "calm-red-owl", ".claude")):
+            self.assertTrue(ask()["ok"])
 
-        def look(script, action, answer, name):
-            out, left = taken(script, action, answer, name)
-            self.assertIsNotNone(out, (script, action))
-            self.assertEqual(left, [], (script, action))
-            seen[f"{script} {action}"] = {p for p in missing({k: v for k, v in answer.items() if k not in ("ok", "message", "error")}, out)} - self.HERE
-            return out, left
-        with mock.patch.object(answers, "taken", look):
-            (group,) = remote.status("lab", recent=5)["result"]["groups"]
-            self.assertEqual([c["sessionId"] for c in group["recent"]], [CHAT])
-            self.assertEqual((group["plans"][0]["title"], [m["name"] for m in group["memories"]]), ("Calm plan", ["CLAUDE.md", "style"]))
-            self.assertEqual(len(remote.find("lab", "plan")["plans"]), 1)
-            self.assertEqual(remote.find_replies("lab", "commit")["results"][0]["sessionId"], CHAT)
-            read = ran(pane, "--conversation", CHAT, "--host", "lab", "--suggest")
-            self.assertEqual([i["kind"] for i in read["items"]],
-                             ["you", "tool", "tool", "tool", "made", "tool", "you", "note", "you", "claude"])
-            for args in (["--conversation", CHAT, "--slice", read["items"][3]["key"], "--above", "2", "--below", "2"], ["--review", CHAT], ["--complete", CHAT],
-                         ["--replies", CHAT], ["--reply-text", CHAT, "--key", read["items"][-1]["key"]]):
-                self.assertTrue(ran(pane, *args, "--host", "lab")["ok"], args)
-            self.assertEqual([len(week.host_chats("lab", 0)["chats"]), week.host_projects("lab")["projects"][0]["chatCount"]], [1, 1])
-            self.assertEqual([g["value"] for g in week.host_permissions("lab")["granted"]], ["Bash(git status)"])
-            for ask in (lambda: remote.accounts("lab", ["--list"]), lambda: remote.delete("lab", "chat", CHAT, describe=True), lambda: remote.who_has("lab", CHAT),
-                        lambda: remote.move_plan("lab", "calm-red-owl", ".claude", describe=True), lambda: remote.plan_text("lab", "calm-red-owl", ".claude")):
-                self.assertTrue(ask()["ok"])
-        self.assertEqual({k: sorted(v) for k, v in seen.items() if v}, {})
-        self.assertEqual(len(seen), 17, sorted(seen))
+    def test_a_field_a_list_lacks_fails_the_test_that_has_it(self):
+        for what, fields in (("no such field", {k: v for k, v in answers.STATUS.items() if k != "home"}), ("another kind", dict(answers.STATUS, home=answers.num))):
+            with self.subTest(what), mock.patch.dict(answers.TALPY_DEN, {"--status": fields}), self.assertRaisesRegex(AssertionError, "--status loses home"):
+                remote.status("lab")
 
     def test_what_the_front_ends_types_have_is_in_the_lists(self):
         # (what only the core says of a chat, an account or a conversation: another agent's, its own marks)

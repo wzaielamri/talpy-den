@@ -14,8 +14,8 @@ action), field by field, each of its type and no longer than such a thing is:
   taken() says so in a sentence with the machine's name.
 
 The caps are well above what this folder's own reads give, so an honest answer
-comes out as it went in (tests/test_answers.py). A new field a front end shows
-of a host's answer goes in here too, or it never arrives.
+comes out as it went in. A new field goes in here too, or it never arrives from
+a host: tests/whole_answers.py fails the test that has it.
 
 This file stays here: no host gets it.
 """
@@ -209,7 +209,7 @@ def record(fields):
 
 RESET = record({"text": need(text(2000)), "at": maybe(time)})
 STOPPED = record({"kind": need(one_of("limit", "login", "network", "update")), "window": maybe(word(100)), "text": text(1000),
-                  "at": maybe(time), "resetsAt": opt(maybe(time)), "over": opt(flag), "moved": opt(flag), "resets": opt(text(200)),
+                  "at": maybe(time), "resetsAt": opt(maybe(time)), "over": opt(flag), "moved": opt(flag), "resets": opt(maybe(time)),
                   "freedEarly": opt(flag)})
 TESTS = record({"command": text(4000), "ok": flag, "at": maybe(time)})
 REVIEW = record({"editedAt": maybe(time), "tests": maybe(TESTS)})
@@ -331,7 +331,9 @@ STATUS = {
     "changed": opt(keyed(row_key, rows(text(4096), 1000), 1000)),
     "moved": opt(keyed(chat_id, chat_id, 10_000)), "movedCopies": opt(rows(chat_id, 10_000)),
     "keptTurns": opt(keyed(chat_id, record({
-        "turn": opt(maybe(record({"kind": need(word(40)), "at": maybe(time), "text": opt(text(1000)), "ended": opt(flag)}))),
+        # (window, resets: when it goes on again after a usage limit, talpy_den.kept_step)
+        "turn": opt(maybe(record({"kind": need(word(40)), "at": maybe(time), "text": opt(text(1000)), "ended": opt(flag),
+                                  "window": opt(maybe(word(100))), "resets": opt(maybe(time))}))),
         "gone": opt(flag), "away": opt(flag)}), 1000))}
 
 # ---------------------------------------------------------------- a chat's conversation (pane.py)

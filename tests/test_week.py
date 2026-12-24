@@ -19,6 +19,7 @@ spec = importlib.util.spec_from_file_location("week", CODE / "week.py")
 week = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(week)
 td = week.td
+import whole_answers  # noqa: E402
 
 MIN = 60_000
 
@@ -111,6 +112,7 @@ class Home(unittest.TestCase):
     """A made-up home: ~/.claude-work (a Team account) and ~/.claude-personal (a Pro one)."""
 
     def setUp(self):
+        whole_answers.watch(self, week)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.home = Path(self.tmp.name) / "home"

@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("talpy_den", ROOT / "package/contents/code/talpy_den.py")
 td = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(td)
+import whole_answers  # noqa: E402
 
 PID = os.getpid()
 PROC_START = td.proc_start_time(PID)
@@ -84,6 +85,7 @@ def assistant(msg_id, ts, output, model="claude-opus-5-5"):
 
 class Fixture(unittest.TestCase):
     def setUp(self):
+        whole_answers.watch(self, td)
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name) / "home"
         self.cache = Path(self.tmp.name) / "cache"

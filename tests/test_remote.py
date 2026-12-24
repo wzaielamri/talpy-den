@@ -26,6 +26,7 @@ spec = importlib.util.spec_from_file_location("remote", CODE / "remote.py")
 remote = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(remote)
 td = remote.td
+import whole_answers  # noqa: E402
 
 FAKE_SSH = r'''#!/bin/bash
 # Stand-in for ssh: skip options, take the host, run the command here with bash
@@ -308,6 +309,7 @@ class HostListTests(unittest.TestCase):
 
 class FakeSSH(unittest.TestCase):
     def setUp(self):
+        whole_answers.watch(self)
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.bin, self.fake_home, self.log = root / "bin", root / "remote-home", root / "ssh.log"
@@ -447,6 +449,7 @@ class StatusTests(FakeSSH):
         remote.publish_host_jobs(answer())
         self.assertEqual([j["state"] for j in json.loads(path.read_text())["jobs"]], ["waiting"])
 
+    @whole_answers.made_up()
     def test_an_answer_of_another_shape_is_that_hosts_error_alone(self):
         # (its accounts and chats are worked with together with this computer's: one odd answer took them all down, and
         # it was kept for the next start. What's odd in one that can be used: test_answers.py)
@@ -465,6 +468,7 @@ class StatusTests(FakeSSH):
             remote.answer_file("lab").write_text(json.dumps({"at": 5, "answer": {"ok": True, "host": "lab", "result": result}}))
             self.assertEqual(remote.last_answers(["lab"]), {}, result)
 
+    @whole_answers.made_up()
     def test_an_answer_names_no_file_here_and_its_reason_is_written_out(self):
         # ("file" is made.py's and a comparison's "manifest" pane.py's own, of this computer: Save As… copied a host's)
         ask = lambda: remote.host_answer("lab", ["--made", "-"], name="pane.py")
@@ -716,7 +720,7 @@ class ActionTests(FakeSSH):
         # (its reason written out, and a title that's none)
         for said, got in (({"ok": False, "message": "no\u202e" + "x" * 900}, (False, "lab: no\\u202e" + "x" * (remote.REASON_CHARS - 9) + "…")),
                           ({"ok": True, "message": "The run", "title": ["x"], "markdown": "# R"}, (True, "The run on lab"))):
-            with mock.patch.object(remote, "answer_after_mark", return_value=said), mock.patch.object(remote, "run_script") as ran:
+            with whole_answers.made_up(), mock.patch.object(remote, "answer_after_mark", return_value=said), mock.patch.object(remote, "run_script") as ran:
                 ran.return_value.stdout = "\n" + td.REMOTE_MARK
                 self.assertEqual(remote.agent_run("lab", "abc12345", "ag1", open_it=False)[:2], got)
         self.mode("unreachable")
