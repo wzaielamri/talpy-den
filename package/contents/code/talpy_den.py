@@ -13421,19 +13421,20 @@ def note_there(cache_root, by):
     return bool(KEPT_NOTE_BY.match(by)) and os.path.lexists(str(path)) and not left_empty(path)
 
 
-def cleanup_waits(now, ran, chosen, found, days):
-    """Whether a daily run that's due waits: one that comes long after the last (ran) looks just as one does once the
-    clock is ahead, when every chat would be old. It waits a day from when that was first found (found; 0: only now). A
-    run right after a choice (chosen) doesn't: what it deletes was shown and confirmed. All in s, but the days chats are
-    kept for: of a short limit, a clock ahead by two thirds makes one used the day before old."""
+def cleanup_by(now, ran, chosen, found, days):
+    """The time a daily run that's due takes for now, for how old a chat is; 0: it waits. One that comes long after the last
+    (ran) looks just as one does once the clock is ahead, when every chat would be old. It waits a day from when that was
+    first found (found; 0: only now). One that isn't so late takes no more than a day for gone since the last. A run right
+    after a choice (chosen) goes by the clock: what it deletes was shown and confirmed. All in s, but the days chats are kept
+    for: of a short limit, a clock ahead by two thirds makes one used the day before old."""
     if now - max(ran, chosen) < min(CLEANUP_LATE_S, (days or CLEANUP_LATE_S) * CLEANUP_EVERY_S * 2 / 3):
-        return False
-    return not CLEANUP_EVERY_S <= now - found <= CLEANUP_FOUND_S
+        return now if chosen > ran else min(now, ran + CLEANUP_EVERY_S)
+    return now if CLEANUP_EVERY_S <= now - found <= CLEANUP_FOUND_S else 0
 
 
 def cleanup_due(cache_root, now):
-    """Is a run of cleanup.py due: the setting changed since the last one,
-    or a day went by while Talpy Den cleans (or still has Claude Code's own
+    """Whether a run of cleanup.py is due (0: no; else what it takes for now,
+    cleanup_by): the setting changed since the last one, or a day went by while Talpy Den cleans (or still has Claude Code's own
     cleanup to put back somewhere: "pending"), or while chats are shared
     between accounts (whoever cleans: their store, cleanup.tidy_store)?"""
     state = state_dir(cache_root)
@@ -13442,23 +13443,24 @@ def cleanup_due(cache_root, now):
     changed = changed if changed <= now else 0.0  # (chosen while the clock was ahead: not due at each check till then)
     ran = mtime(stamp) or 0.0
     if ran >= changed and abs(now - ran) < CLEANUP_EVERY_S:  # (a clock set back doesn't hold it off for long)
-        return False
+        return 0
     data = read_json(state / CLEANUP_SETTING_FILE)
     due = isinstance(data, dict) and (data.get("mode") == "talpy" or data.get("pending") is True) \
         or shares_chats(Path.home()) or bool(names_in(host_answers(cache_root)))  # (a host may: cleanup.has_store)
     try:  # (asked again in a day, or once the setting changes)
         private_dir(state)
         found = mtime(first) or 0.0 if due else 0.0
-        if due and cleanup_waits(now, ran, changed, found, cleanup_days(data) if isinstance(data, dict) else None):
+        by = cleanup_by(now, ran, changed, found, cleanup_days(data) if isinstance(data, dict) else None) if due else 0
+        if due and not by:
             if not 0 <= now - found < CLEANUP_EVERY_S:
                 touch_own(first, now)
-            return False
+            return 0
         if found:
             os.unlink(str(first))
         touch_own(stamp, now)
     except OSError:
-        return False  # (it would be asked every check)
-    return due
+        return 0  # (it would be asked every check)
+    return by
 
 
 def shares_chats(home):
@@ -13466,11 +13468,12 @@ def shares_chats(home):
     return bool(names_in(shared_store(home)))
 
 
-def start_cleanup(cache_root, extra_dirs=()):
+def start_cleanup(cache_root, extra_dirs=(), by=None):
     """Start cleanup.py --run in the background, on its own (not a child the
-    check waits for): whether it started. The stamp first, so a check right
-    after a change of the setting doesn't start another. Not on an SSH host,
-    where this file comes on stdin: the computer that asks runs it there."""
+    check waits for; by: cleanup_by's): whether it started. The stamp first,
+    so a check right after a change of the setting doesn't start another. Not
+    on an SSH host, where this file comes on stdin: the computer that asks
+    runs it there."""
     here = globals().get("__file__")
     script = os.path.join(os.path.dirname(os.path.abspath(here)), "cleanup.py") if here else ""
     if not script or not os.path.isfile(script):
@@ -13482,7 +13485,8 @@ def start_cleanup(cache_root, extra_dirs=()):
     except OSError:
         pass
     import subprocess
-    subprocess.Popen([sys.executable or "python3", "-I", script, "--run", *("--config-dir=" + str(d) for d in extra_dirs)],
+    subprocess.Popen([sys.executable or "python3", "-I", script, "--run", *(["--by", str(int(by * 1000))] if by else []),
+                      *("--config-dir=" + str(d) for d in extra_dirs)],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True, close_fds=True, cwd=str(Path.home()))
     return True
@@ -17959,8 +17963,9 @@ def main(argv=None):
                 except Exception as exc:
                     result["errors"].append(f"jobs file: {exc}")
                 try:  # (old chats: Talpy Den's daily cleanup, when it's the one that cleans, cleanup.py)
-                    if cleanup_due(cache_root, time.time()):
-                        start_cleanup(cache_root, config_dirs)
+                    by = cleanup_due(cache_root, time.time())
+                    if by:
+                        start_cleanup(cache_root, config_dirs, by)
                 except Exception as exc:
                     result["errors"].append(f"old chats: {exc}")
             if (remote or keep_going or cleanup_check or result.get("notifier") is True) and tidy_due(home, time.time()):

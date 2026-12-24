@@ -1113,7 +1113,7 @@ class DueTests(Home):
         now = time.time()
 
         def due(t):
-            return td.cleanup_due(self.cache, t), cleanup.others_due(self.cache, [], now=t)["due"] == [""]
+            return td.cleanup_due(self.cache, t) != 0, cleanup.others_due(self.cache, [], now=t)["due"] == [""]
         self.assertEqual([due(now), due(now + 60)], [(True, True), (False, False)])   # (chosen just now)
         ahead = now + 60 * DAY
         self.assertEqual([due(ahead), due(ahead + 3600)], [(False, False)] * 2)
@@ -1124,7 +1124,7 @@ class DueTests(Home):
         later += 20 * DAY    # (used once a week: at the next time)
         self.assertEqual([due(later), due(later + 7 * DAY), due(later + 14 * DAY)], [(False, False), (True, True), (False, False)])
         # (a limit of a few days: a clock ahead by less makes a chat used the day before old)
-        self.assertEqual([td.cleanup_waits(now + ran * DAY, now, 0, 0, days) for ran, days in ((2.4, 30), (2.9, 3), (1.1, 3), (2.4, 2), (1.1, 2), (1.1, 1))],
+        self.assertEqual([td.cleanup_by(now + ran * DAY, now, 0, 0, days) == 0 for ran, days in ((2.4, 30), (2.9, 3), (1.1, 3), (2.4, 2), (1.1, 2), (1.1, 1))],
                          [False, True, False, True, False, True])
         # one chosen while the clock was ahead isn't due at each check once it's right again
         cleanup.change_setting(self.cache, lambda s: s.update(days=31))
@@ -1134,6 +1134,44 @@ class DueTests(Home):
         td.touch_own(state / td.CLEANUP_STAMP, now)
         cleanup.change_others(self.cache, lambda runs: runs.update({"": {"asked": int(now * 1000)}}))
         self.assertEqual([due(now + 60), due(now + 120)], [(False, False)] * 2)
+
+    def test_a_run_that_didnt_wait_takes_a_day_for_gone_since_the_last(self):
+        """(one that isn't late enough to wait: the clock may be ahead all the same)"""
+        import remote
+        self.talpy()
+        cleanup.change_setting(self.cache, lambda s: s.update(every=True))
+        now, state = time.time(), td.state_dir(self.cache)
+
+        def by(t):
+            due = td.cleanup_due(self.cache, t), cleanup.others_due(self.cache, [], now=t)["due"] and cleanup.load_others(self.cache)[""]["by"] / 1000
+            return [round((x - now) / DAY, 2) if x else None for x in due]
+        # (chosen just now; almost late; not a day after that one; late, and once it waited a day)
+        self.assertEqual([by(now + 60), by(now + 2.9 * DAY), by(now + 3.8 * DAY), by(now + 8 * DAY), by(now + 9.1 * DAY)],
+                         [[0, 0], [1, 1], [None] * 2, [None] * 2, [9.1, 9.1]])
+        # 29.5 days old, by a clock that's 2.9 days further than at the last run
+        old, ahead, last = self.chat(A, 29.5), 2.9 * DAY, {"by": int((now + DAY / 4) * 1000), "asked": 5}
+        with mock.patch("subprocess.Popen") as popen:
+            td.start_cleanup(self.cache, (), now + DAY / 4)
+        self.assertEqual(popen.call_args[0][0][-3:], ["--run", "--by", str(last["by"])])
+        with mock.patch.object(cleanup.time, "time", return_value=now + ahead), mock.patch.object(cleanup, "hosts_to_visit", return_value=["lab"]), \
+                mock.patch.object(remote, "host_answer", return_value={"ok": True, "raised": True}) as asked, mock.patch("sys.stdout"):
+            cleanup.main(popen.call_args[0][0][3:])
+            self.assertEqual(json.loads(asked.call_args[0][1][-1])["by"], last["by"])
+            self.assertTrue(old.exists())
+            place = [*asked.call_args[0][1][:2], "--remote", "--asker"]
+            cleanup.main([*place, json.dumps({"now": (now + ahead) * 1000, "by": last["by"]})])
+            self.assertTrue(old.exists())
+            cleanup.change_others(self.cache, lambda runs: runs.update({"": last, "lab": last}))
+            ask = lambda *more, **kw: cleanup.others_action(self.home, self.cache, "--others", "", 30, None, set(), set(), daily=True, **kw)  # noqa: E731
+            ask(host="lab")
+            self.assertEqual(json.loads(asked.call_args[0][1][-1])["by"], last["by"])
+            with mock.patch.object(cleanup, "others", side_effect=lambda guard: {"now": guard.now}):
+                self.assertEqual([round((ask(**kw)["now"] - now) / DAY, 2) for kw in ({}, {"remote_run": True, "by": last["by"]}, {"remote_run": True})],
+                                 [0.25, 0.25, 2.9])
+            cleanup.others_ran(self.cache, "", "{}")
+            self.assertEqual({k: v for k, v in cleanup.load_others(self.cache)[""].items() if k != "at"}, last)
+            cleanup.main([*place, json.dumps({"now": (now + ahead) * 1000})])
+        self.assertFalse(old.exists())
 
     def test_a_host_whose_clock_is_off_deletes_nothing(self):
         self.assertEqual([cleanup.clock_off({"now": (self.now - h * 3600) * 1000}, self.now)[:32] for h in (0, 0.9, -0.9, 1.1, -23, 49)],
