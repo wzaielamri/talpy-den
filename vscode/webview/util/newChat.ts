@@ -59,6 +59,7 @@ export const WORDS = {
   search: (n: number) => `Search ${n} models`,
   noModels: "No model matches",
   rest: (n: number) => `${n} more. Type to search them.`,
+  looking: "Checking which agents are ready…",
   afterFirst: "Any models and modes it offers show here after its first chat on this machine.",
   places: { talpy: "Talpy Chat", terminal: "Terminal", panel: "Claude Code" } as Record<NewChatPlace, string>,
   placeTitles: {
@@ -98,7 +99,21 @@ export function initialState(form: NewChatForm): NewChatState {
   const s: NewChatState = {
     machine: form.machine, entry: "", touched: false, task: form.task, folder: { kind: "none" }, typed: "", chosen: null, place: form.place, model: "", effort: "", mode: "",
   };
+  // (one drawn in place: as it was left, where that's still listed)
+  const k = form.kept;
+  if (k && form.entries.some((e) => e.id === k.entry)) {
+    const { machine, entry, folder, place, model, effort, mode } = k;
+    return { ...s, touched: true, machine, entry, folder, place, model, effort, mode, typed: folder.kind === "typed" ? folder.text : "",
+             chosen: folder.kind === "chosen" ? { machine, path: folder.path } : null };
+  }
   return on(form, s, form.entries.find((e) => e.id === form.entry), form.machine);
+}
+
+// Another form in the place of one drawn in place (was), which was started, or let go while it was out of sight: what's
+// picked and typed stays in the second case, where it's still listed
+export function nextForm(form: NewChatForm, s: NewChatState, was: NewChatForm, started: boolean): NewChatState {
+  if (started || !s.touched) return initialState(form);
+  return form.entries.some((e) => e.id === s.entry) ? followForm(form, s, was) : { ...initialState(form), task: s.task, touched: true };
 }
 
 // Where it opens: the one picked where it's offered, else its first (null: none offered)

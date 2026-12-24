@@ -20,6 +20,7 @@ const BUDGETS: Record<string, number> = {
   "dist/chat.js": 458_800, // (417,130)
   "dist/frameText.js": 8_100, // (7,474: a script a page loads only as an SVG is unfolded)
   "dist/doc.js": 32_500, // (29,576)
+  "dist/newChat.js": 86_000, // (78,219)
   "dist/webview-style.css": 183_700, // (167,025)
 };
 

@@ -25,7 +25,6 @@ import { SESSION_COMMANDS, USAGE_PAGE } from "../../core/src/app/commands";
 import { openChangesLink } from "./changes";
 import { chatEditor } from "./chatEditor";
 import { ChatSurfaces } from "./chatPane";
-import { NEW_CHAT_HERE } from "./chatSurface";
 import { initDocs } from "./doc";
 import { carryOverSettings, settingNames } from "./legacySettings";
 import { dialogPage } from "./pageDialogs";
@@ -70,7 +69,7 @@ export function activate(context: vscode.ExtensionContext): void {
   initDocs(context.extensionUri); // (plans, runs and memories open in Talpy Den's own tab)
   // The session's ports, VS Code's: the dashboard's pages (the side bar's view, an editor tab), and what the
   // window shows outside them (its status bar item, the badge, the context keys, the plan files that take
-  // comments, Talpy Chat's empty view); VS Code's own UI as the core asks for it (Claude Code's panel, the doc
+  // comments); VS Code's own UI as the core asks for it (Claude Code's panel, the doc
   // tab, the changes view, the plan review's comments); its terminals; and each chat's tab (its conversation,
   // a reply box, what it asks, its review)
   const viewHost = new ViewHost(context.extensionUri);
@@ -78,10 +77,13 @@ export function activate(context: vscode.ExtensionContext): void {
   const review = new PlanReview(() => settings.extraConfigDirs(), window); // (your comments on plans: plan feedback sends them)
   const editor = new VsCodeEditor(host, review);
   const terminals = new Terminals(host, codeDir);
-  const surfaces = new ChatSurfaces(context.extensionUri, host, window);
+  // (New Chat in Talpy Chat's view with no chat in it: asked of the session as its page is in sight)
+  const surfaces: ChatSurfaces = new ChatSurfaces(context.extensionUri, host, () =>
+    void session.run({ call: "newChatInView" }).catch((e: unknown) => log.warn(`New Chat in Talpy Chat's view: ${e instanceof Error ? e.message : String(e)}`)));
   // (New Chat… and the Agents page: Talpy Den's own, as in the app)
   host.shows({
     dialogPage: () => dialogPage([...viewHost.dialogPages, ...surfaces.dialogPages], () => viewHost.sideBarDialogs()),
+    newChatView: () => surfaces.newChatView,
     showAgents: (at) => viewHost.showAgents(at),
     showOldChats: () => viewHost.showOldChats(),
   });
@@ -98,12 +100,13 @@ export function activate(context: vscode.ExtensionContext): void {
   // Den's own). Until it's there, what the dashboard's pages say waits for it
   const ports = { terminals, editor, chats: surfaces, pages: viewHost, window };
   const settingsQuery = `@ext:${context.extension.id}`;
-  const session = keepSession({
+  const session: KeptSession = keepSession({
     env: process.env, build: BUILD, client: "vscode", host, ports, settingKeys, settingsQuery, log: (m) => log.info(m),
     environmentChanged: vscode.window.onDidChangeVisibleTextEditors,
     inProcess: () => startOwnSession(makeAgents, (agents) => startSession(host, ports, { codeDir, settingsQuery, workers, ...agents })),
     waiting: (on) => {
       viewHost.holdMessages(on);
+      surfaces.hold(on);
       if (on) host.closeDialogs(); // (its core's gone: nobody would hear the answer)
     },
   });
@@ -163,9 +166,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("talpyDen.openInEditor", () => viewHost.openInEditor()),
     // (a chat's resource dropped on the editor area, or its tab brought back: its Talpy Chat in a tab there)
     chatEditor(surfaces, (call) => session.run(call)),
-    // (the empty Talpy Chat view's buttons: a folder this window has open, by its URI, and the agent or account to start)
-    vscode.commands.registerCommand(NEW_CHAT_HERE, (uri?: unknown, entry?: unknown) =>
-      session.run({ call: "newChatHere", uri: typeof uri === "string" ? uri : undefined, entry: typeof entry === "string" ? entry : undefined })),
+    // (for a keybinding: New Chat… in a folder this window has open, by its URI, the first one without it)
+    vscode.commands.registerCommand("talpyDen.newChatHere", (uri?: unknown) => session.run({ call: "newChatHere", uri: typeof uri === "string" ? uri : undefined })),
     vscode.commands.registerCommand("talpyDen.setupUsageBars", () => setUpUsageBars(context.extensionUri, host, settings)),
     vscode.commands.registerCommand("talpyDen.removeUsageBars", () => setUpUsageBars(context.extensionUri, host, settings, true)),
     vscode.commands.registerCommand("talpyDen.openUsagePage", () =>

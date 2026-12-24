@@ -227,6 +227,7 @@ const builds = onlyWebview
         external: ["vscode"],
       },
       webview,
+      { ...webview, entryPoints: { newChat: "webview/newChat.tsx" }, outdir: "dist" }, // (Talpy Chat's view with no chat in it: VS Code's alone)
       frameText("dist"),
     ];
 

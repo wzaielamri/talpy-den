@@ -85,7 +85,7 @@ export interface QuickPick<T extends PickItem> {
 
 // A folder the window has open. path: where it is on its machine; remote: that machine is the host the window
 // is connected to (Remote-SSH, Dev Containers), not this computer; uri: the host's own name for the folder
-// (VS Code: its URI, which Talpy Chat's empty view hands back for "New Chat in <folder>")
+// (VS Code: its URI, which a keybinding's talpyDen.newChatHere names it by)
 export interface WindowFolder { name: string; path: string; remote: boolean; uri: string }
 
 // onRemote: the window's remote file system (Remote-SSH), not this computer's; localOnly: keep only this
@@ -134,9 +134,9 @@ export interface HostSettings {
 export interface HostAnswers { readonly answering: boolean; readonly lastHeard: number; readonly onDidChange: Event<void> }
 
 // A New Chat dialog's form while it's open: the last one, and each newer one as it comes; star: a model starred in its
-// list, or not any more (shared/newChat.ts starOf checks it), told back as a newer form; typed: the task typed so far
-// (shared/newChat.ts typedTask checks it), for a caller that keeps it should the dialog go: another New Chat that has it
-// closes this one
+// list, or not any more (shared/newChat.ts starOf checks it), told back as a newer form; typed: the task typed so far (one
+// drawn in place: its answer so far; the caller checks it), for a caller that keeps it should the dialog go: another New
+// Chat that has it closes this one, each kind (in place or not) apart
 export interface NewChatForms { readonly last: NewChatForm; readonly onDidChange: Event<NewChatForm>; star?(ask: unknown): void; typed?(task: unknown): void }
 
 export interface HostServices {

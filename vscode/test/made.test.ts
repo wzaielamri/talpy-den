@@ -172,8 +172,7 @@ test("the tab gets a made file only if the conversation shows it: a picture as a
   };
   const dash = { opened() {}, state: () => demoState(NOW), refresh: async () => undefined, pollHost: async () => undefined, onState: () => ({ dispose() {} }),
                  onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), liveHook: false };
-  const noWindow = { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) }; // (Talpy Chat's empty view: not shown here)
-  const p = new ChatPanes(host, backend as never, dash as never, new ChatSurfaces(vscode.Uri.file("/ext") as never, host, noWindow), {} as never,
+  const p = new ChatPanes(host, backend as never, dash as never, new ChatSurfaces(vscode.Uri.file("/ext") as never, host), {} as never,
                           { find: async () => undefined } as never, new VsCodeEditor(host));
   const tick = () => new Promise((r) => setTimeout(r, 10));
   p.open({ chatId: "c-made", sessionId: "c-made", profileDir: ".claude", name: "x" } as never);

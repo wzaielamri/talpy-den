@@ -2,10 +2,9 @@
 // each agent you added (talpyDen.agents) and each of your model servers, on every machine ("" this computer, else an SSH
 // host or a container: acp/offers.ts) where a chat with it can start now: it's installed there and signed in. Add Agent…
 // is where one gets ready (agentsPage.ts).
-// The agents are looked for as New Chat… opens, never before (added() gives their names alone, for Talpy Chat's empty view
-// in VS Code): their code (acp/*) is loaded then, so a window that needs neither loads none of it. This computer's answer
-// is waited for, LOOK_HERE_MS at most, before New Chat… shows; each host's and container's is told as it comes, never
-// waited for.
+// The agents are looked for as New Chat… opens, never before: their code (acp/*) is loaded then, so a window whose New
+// Chat… never opens loads none of it. This computer's answer is waited for, LOOK_HERE_MS at most, before New Chat…
+// shows; each host's and container's is told as it comes, never waited for.
 
 import * as os from "node:os";
 import { agentKeyOf, type AcpAgentId } from "../agents";
@@ -31,8 +30,6 @@ import type { Backend } from "./claudeCode/backend";
 
 // (this computer's answer, at most this long before New Chat… shows: what it finds then decides it)
 export const LOOK_HERE_MS = 150;
-// (a chat to start at once, with an agent not known to be there: its machine's answer, at most this long, then New Chat…)
-export const LOOK_AT_ONCE_MS = 5000;
 
 // LOOK_HERE_MS, unless the environment says (TALPY_DEN_AGENT_LOOK_MS: a test's own, for one that must never miss it)
 export function lookHereMs(env: Readonly<NodeJS.ProcessEnv>): number {
@@ -46,8 +43,7 @@ const ADD_AGENT = "Add Agent…";
 // agents()' call: a start, a sign-in; agentsIfMade: once made, never making it); where an agent's command is looked
 // for here (env) and how a machine is searched (find: findAgents, unless a test's own); Talpy Den's state folder, where your yeses to commands are kept
 // (stateDir); Talpy Chat (talpyChat: it's in this window; openChat: on a chat, draft: that text in its reply box,
-// unsent); a failure said (failSaying: logged in other words); an agent's sign-in run; Add Agent…, on a machine; the
-// task typed and not yet started (task)
+// unsent); a failure said (failSaying: logged in other words); an agent's sign-in run; Add Agent…, on a machine
 export interface AgentChatPorts {
   host: HostServices;
   dash: Dashboard;
@@ -65,8 +61,11 @@ export interface AgentChatPorts {
   failSaying(message: string, logged: string): void;
   signIn(agent: AcpAgentId, methodId: string, host?: string): Promise<unknown>;
   addAgent(host?: string): Promise<void>;
-  task: { get(): string; set(text: string): void };
 }
+
+// What was typed in a New Chat and hasn't started a chat yet, for the next one: the dialog's, or that of Talpy Chat's empty
+// view, with what was picked there (picks)
+export interface Unsent { task: string; picks?: NewChatAnswer }
 
 // A Claude account New Chat… lists: its name there ("Claude (work)"), whether New Chat starts with it on its machine, and
 // whether it's the default account there (whichever agent New Chat starts with)
@@ -84,22 +83,12 @@ const commandShown = (command: string) => shortLine(showControls(command), 160);
 export class AgentChats {
   constructor(private readonly p: AgentChatPorts) {}
 
-  // The agents you added and your model servers, by the names the search has them: nothing looked for
-  added(): { agent: AcpAgentId; name: string }[] {
-    const settings = settingsOf(this.p.host);
-    const servers = settings.modelServers();
-    const { agentInfo } = require("./info") as typeof import("./info");
-    const { serverAgentId, serverAgentName } = require("./acp/opencode") as typeof import("./acp/opencode");
-    return [...offersCode().offeredAgents(settings.agents()).map((agent) => ({ agent, name: agentInfo(agent).name })),
-      ...servers.map((s) => ({ agent: serverAgentId(s.id), name: serverAgentName(s) }))];
-  }
-
   // A search for other coding agents, started now (its code loaded now), on this computer and each host or container
-  // that answers (on: that machine alone): those you added, each listed where it can start; ready unless it said it
+  // that answers (on: that machine alone; waits: this computer first, the others once it's used): those you added, each listed where it can start; ready unless it said it
   // wants a sign-in there. asked: the agent New Chat was asked for on a machine (that agent listed there too, why not
   // where it can't start). An agent can start where its own command is found, where your yes covers its npx or uvx
   // launch and that runner is found, and here with your own command (talpyDen.agentCommands)
-  search(asked?: { agent: AcpAgentId; machine: string }, on?: string): AgentSearch {
+  search(asked?: { agent: AcpAgentId; machine: string }, on?: string, waits = false): AgentSearch {
     const code = offersCode();
     const agents = code.offeredAgents(settingsOf(this.p.host).agents(), asked?.agent);
     // (the machine asked for too, whether or not it answered the dashboard)
@@ -123,7 +112,7 @@ export class AgentChats {
       stateDir: this.p.stateDir(),
       ollama: () => this.localOllama(ollamaAt),
       client: this.p.host.environment.client,
-    });
+    }, waits);
   }
 
   // A local Ollama at its address (talpyDen.localModels), its models: asked now (1500 ms at most); null: none answers
@@ -220,12 +209,12 @@ export class AgentChats {
   }
 
   // The dialog's answer for an agent: its chat started there, in the folder picked, with the task and what was picked to
-  // start with
-  async answered(search: AgentSearch, entry: NewChatEntry, answer: NewChatAnswer, text: string): Promise<void> {
+  // start with (unsent: where the task stays till it started)
+  async answered(search: AgentSearch, entry: NewChatEntry, answer: NewChatAnswer, text: string, unsent: Unsent): Promise<void> {
     const o = search.offers().find((x) => x.id === entry.agent && x.machine === entry.machine);
     if (!o?.ready) return this.whyNot(search, entry.agent as AcpAgentId, entry.machine);
     const cwd = folderPath(entry.account, answer.folder);
-    return cwd ? this.start(search, o, cwd, text, answer) : this.p.fail("Choose the folder it starts in first.");
+    return cwd ? this.start(search, o, cwd, text, answer, unsent) : this.p.fail("Choose the folder it starts in first.");
   }
 
   // An agent's open chat as Continue With… sums it up (shared/continueWith.ts), from what its agent said here; null: it
@@ -275,10 +264,10 @@ export class AgentChats {
   // (Sign In…); any other failure is said, never logged (it may hold the agent's words)
   // w: the model, effort and mode it starts with (goose's of a local Ollama: that model's own launch, or it doesn't start)
   // draft: a text for its reply box, not sent
-  private async start(search: AgentSearch, o: AgentOffer, cwd: string, task: string, w: StartsWith, draft?: string): Promise<void> {
+  private async start(search: AgentSearch, o: AgentOffer, cwd: string, task: string, w: StartsWith, unsent: Unsent, draft?: string): Promise<void> {
     if (!this.p.talpyChat()) return void this.p.host.message("info", TALPY_CHAT_ONLY);
     // (why nothing started, and that the message it was to start with is still there)
-    const not = (why: string) => (task && task === this.p.task.get() ? `${why}${/[.!?…]$/.test(why) ? "" : "."} Your message is kept for the next New Chat.` : why);
+    const not = (why: string) => (task && task === unsent.task ? `${why}${/[.!?…]$/.test(why) ? "" : "."} Your message is kept for the next New Chat.` : why);
     const local = o.agent === "acp:goose" && w.model.startsWith(LOCAL.slice(1)) ? await search.ollamaOffer(o, w.model.slice(LOCAL.length - 1)) : undefined;
     if (typeof local === "string") return this.p.fail(not(`${o.name} wasn't started: ${local}`));
     const starts: StartsWith = { model: local ? "" : w.model, effort: w.effort, mode: w.mode };
@@ -308,7 +297,7 @@ export class AgentChats {
     // the next New Chat, and said)
     const where = chat ? "It's in the reply box." : "It's kept for the next New Chat.";
     if (r.unsent) this.p.fail(`Your message wasn't sent. ${r.unsent} ${where}`);
-    if (task && task === this.p.task.get() && (chat || !(r.held || r.unsent))) this.p.task.set("");
+    if (task && task === unsent.task && (chat || !(r.held || r.unsent))) unsent.task = "";
     if (r.held) {
       const why = this.missedText(this.optionsOf(search, o), starts, r.missed ?? [], r.refused ?? []);
       void this.p.host.message("info", noLinks(`${o.name} ${why}, so your message wasn't sent. ${where}`));

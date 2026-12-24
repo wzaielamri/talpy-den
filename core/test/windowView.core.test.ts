@@ -10,7 +10,6 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { test } from "node:test";
 import type { AccountShown } from "../src/accountSwitch";
-import type { WindowFolder } from "../src/host";
 import { settingsOf } from "../src/settings";
 import { demoState } from "./support/claudeState";
 import { statusBarText } from "../src/shared/model";
@@ -137,7 +136,7 @@ test("the status bar's colours, and its hover's lines", () => {
 // something of that kind is hidden here or on a host shown)
 test("needsYou and hidden.<kind> follow the state", () => {
   const { settings } = windowSettings();
-  const context = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).context;
+  const context = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set()).context;
   assert.deepEqual(context(withStates(demoState(NOW), ["waiting", "working"])), {
     "talpyDen.needsYou": true, "talpyDen.talpyLevel": "playful", "talpyDen.hidden.chats": false, "talpyDen.hidden.plans": false,
     "talpyDen.hidden.memories": false, "talpyDen.hidden.projects": false, "talpyDen.canHideThisComputer": false,
@@ -159,7 +158,7 @@ test("needsYou and hidden.<kind> follow the state", () => {
 // in the demo); Show This Computer while it's hidden. Hidden, what's hidden on this computer has no Show Hidden … Again
 test("canHideThisComputer and thisComputerHidden follow the state; hidden, this computer's hidden things don't count", () => {
   const { settings } = windowSettings();
-  const context = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).context;
+  const context = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set()).context;
   const keys = (state: ViewState) => {
     const c = context(state);
     return [c["talpyDen.canHideThisComputer"], c["talpyDen.thisComputerHidden"], c["talpyDen.hidden.chats"]];
@@ -180,7 +179,7 @@ test("canHideThisComputer and thisComputerHidden follow the state; hidden, this 
 test("usageBarsWanted says whether an account of the window's machine has no plan usage or old numbers", () => {
   const { settings, fake } = windowSettings();
   const real = (state: ViewState): ViewState => ({ ...state, demo: false });
-  const said = (state: ViewState, host?: string) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), [], host).context["talpyDen.usageBarsWanted"];
+  const said = (state: ViewState, host?: string) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), host).context["talpyDen.usageBarsWanted"];
   const state = real(withStates(demoState(NOW), ["working"]));
   const status = state.status!;
   const fresh = status.groups.map((g) => ({ ...g, plan: "Pro", loggedOut: false, limitsHidden: false, usageFetchAt: null,
@@ -195,7 +194,7 @@ test("usageBarsWanted says whether an account of the window's machine has no pla
   assert.equal(said({ ...state, status: { ...status, groups: old } }), false, "under the setting's 10");
   fake.set("usageRefreshMinutes", undefined);
   // not said before the status, nor for the demo
-  assert.equal("talpyDen.usageBarsWanted" in windowView({ ...state, status: null }, { finished: 0, waiting: 0 }, null, settings, new Set(), []).context, false);
+  assert.equal("talpyDen.usageBarsWanted" in windowView({ ...state, status: null }, { finished: 0, waiting: 0 }, null, settings, new Set()).context, false);
   assert.equal(said({ ...state, demo: true, status: { ...status, groups: none } }), undefined);
   // an SSH host's window: the host's accounts
   const host = { name: "lab", result: { ...status, groups: none } } as unknown as ViewState["hosts"][number];
@@ -208,7 +207,7 @@ test("claudeHere says whether the machine has a Claude account, a hidden one or 
   const { settings } = windowSettings();
   const state = { ...withStates(demoState(NOW), []), demo: false };
   const said = (more: object) => windowView({ ...state, status: { ...state.status!, groups: [], hiddenGroups: [], cli: { ...state.status!.cli!, installed: false }, ...more } },
-    { finished: 0, waiting: 0 }, null, settings, new Set(), []).context["talpyDen.claudeHere"];
+    { finished: 0, waiting: 0 }, null, settings, new Set()).context["talpyDen.claudeHere"];
   assert.deepEqual([said({}), said({ groups: state.status!.groups }), said({ hiddenGroups: [state.status!.groups[0]] }), said({ cli: { ...state.status!.cli!, installed: true } })],
                    [false, true, true, true]);
 });
@@ -220,7 +219,7 @@ test("noClaude: no machine shown has Claude", () => {
   const state = { ...withStates(demoState(NOW), []), demo: false };
   const none = { ...state.status!, groups: [], hiddenGroups: [], cli: { ...state.status!.cli!, installed: false } };
   const said = (status: ViewState["status"], ...hosts: object[]) => windowView({ ...state, status, hosts: hosts.map((result) => ({ name: "lab", result })) as unknown as ViewState["hosts"] },
-    { finished: 0, waiting: 0 }, null, settings, new Set(), []).context["talpyDen.noClaude"];
+    { finished: 0, waiting: 0 }, null, settings, new Set()).context["talpyDen.noClaude"];
   assert.deepEqual([said(none), said(state.status), said(none, none), said(none, state.status!)], [true, false, true, false]);
   assert.deepEqual([said(null), said({ ...none, agentsOnly: true })], [false, false], "not known yet");
 });
@@ -228,17 +227,17 @@ test("noClaude: no machine shown has Claude", () => {
 // The Activity Bar badge: the chats that need you, then the ones that finished unseen (the view's own badgeOf)
 test("the badge counts the chats that need you and those that finished unseen", () => {
   const { settings } = windowSettings();
-  assert.deepEqual(windowView(withStates(demoState(NOW), ["waiting", "working"]), { finished: 3, waiting: 0 }, null, settings, new Set(), []).badge, { waiting: 1, finished: 3 });
-  assert.deepEqual(windowView(withStates(demoState(NOW), []), { finished: 0, waiting: 0 }, null, settings, new Set(), []).badge, { waiting: 0, finished: 0 });
+  assert.deepEqual(windowView(withStates(demoState(NOW), ["waiting", "working"]), { finished: 3, waiting: 0 }, null, settings, new Set()).badge, { waiting: 1, finished: 3 });
+  assert.deepEqual(windowView(withStates(demoState(NOW), []), { finished: 0, waiting: 0 }, null, settings, new Set()).badge, { waiting: 0, finished: 0 });
 });
 
 // The app's tray icon blinks for the chats that began to need you unseen, unless its setting (trayBlink) is off
 test("the tray's blink: the chats that began to need you unseen, and whether it's on", () => {
   const { fake, settings } = windowSettings();
   const state = withStates(demoState(NOW), ["waiting", "waiting"]);
-  assert.deepEqual(windowView(state, { finished: 0, waiting: 2, finishes: 3 }, null, settings, new Set(), []).blink, { unseen: 2, finishes: 3, on: true });
+  assert.deepEqual(windowView(state, { finished: 0, waiting: 2, finishes: 3 }, null, settings, new Set()).blink, { unseen: 2, finishes: 3, on: true });
   fake.values.set("trayBlink", false);
-  assert.deepEqual(windowView(state, { finished: 0, waiting: 2 }, null, settings, new Set(), []).blink, { unseen: 2, finishes: 0, on: false });
+  assert.deepEqual(windowView(state, { finished: 0, waiting: 2 }, null, settings, new Set()).blink, { unseen: 2, finishes: 0, on: false });
 });
 
 // Send Feedback's button on a plan's file: plans in ~/.claude*, in talpyDen.extraConfigDirs' folders (and the
@@ -247,39 +246,19 @@ test("planFolders lists the plans folders of the extra config dirs and the proje
   const { fake, settings } = windowSettings();
   fake.values.set("extraConfigDirs", ["/data/claude-alt", "/data/claude-alt"]);
   const plans = new Set(["/w/app/.claude/plans/a.md", "/w/app/.claude/plans/b.md", "/w/api/docs/plans/c.md"]);
-  let view = windowView(demoState(NOW), { finished: 0, waiting: 0 }, null, settings, plans, []);
+  let view = windowView(demoState(NOW), { finished: 0, waiting: 0 }, null, settings, plans);
   assert.deepEqual(view.context["talpyDen.planFolders"], ["/data/claude-alt/plans", "/w/app/.claude/plans", "/w/api/docs/plans"]);
   assert.deepEqual(view.planFiles, ["/w/app/.claude/plans/a.md", "/w/app/.claude/plans/b.md", "/w/api/docs/plans/c.md"]);
   fake.environment.variables.CLAUDE_CONFIG_DIR = "/data/claude-own";
-  view = windowView(demoState(NOW), { finished: 0, waiting: 0 }, null, settings, new Set(), []);
+  view = windowView(demoState(NOW), { finished: 0, waiting: 0 }, null, settings, new Set());
   assert.deepEqual(view.context["talpyDen.planFolders"], ["/data/claude-own/plans", "/data/claude-alt/plans"]);
   assert.deepEqual(view.planFiles, []);
-});
-
-// Talpy Chat's view with no chat in it: a new chat in each folder this window has open (a Remote-SSH window's are the
-// host's), with the first six of the agents and accounts it's handed (Actions.startsHere)
-test("the empty chat view offers the window's folders on its machine, and six of what can start there", () => {
-  const { settings } = windowSettings();
-  const folders: WindowFolder[] = [
-    { name: "talpy-den", path: "/home/me/repos/talpy-den", remote: false, uri: "file:///home/me/repos/talpy-den" },
-    { name: "api", path: "/srv/api", remote: true, uri: "vscode-remote://ssh-remote%2Bbuild-server/srv/api" },
-  ];
-  const state = demoState(NOW);
-  const starts = [1, 2, 3, 4, 5, 6, 7].map((i) => ({ id: `\tacp:a${i}`, name: `Agent ${i}`, group: { id: "g" } }));
-  const shown = (open: WindowFolder[], host?: string, from = starts) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), open, host, from);
-  assert.deepEqual(shown(folders).emptyChat, {
-    folders: [{ uri: "file:///home/me/repos/talpy-den", name: "talpy-den", path: "/home/me/repos/talpy-den" }], starts: starts.slice(0, 6).map(({ id, name }) => ({ id, name })) });
-  const remote = shown(folders, "build-server", []);
-  assert.equal(remote.currentHost, "build-server");
-  assert.deepEqual(remote.emptyChat, { folders: [{ uri: "vscode-remote://ssh-remote%2Bbuild-server/srv/api", name: "api", path: "build-server:/srv/api" }], starts: [] });
-  // (no folder open: New Chat… only)
-  assert.deepEqual(shown([]).emptyChat.folders, []);
 });
 
 // The tray's menu: the chats that need you (the one waiting longest first), then those at work, ten at most
 test("the tray's chats: the ones that need you, then those at work, ten at most, each with its colour", () => {
   const { settings } = windowSettings();
-  const chats = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).chats;
+  const chats = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set()).chats;
   const base = withStates(demoState(NOW), ["working", "waiting", "idle"]);
   base.status!.marks = []; // (the demo has some)
   const group = base.status!.groups.find((g) => g.sessions.length)!;
@@ -316,7 +295,7 @@ test("the tray's chats: the ones that need you, then those at work, ten at most,
 // with a folder of its own; listed when more than one is), never the demo's
 test("the tray's menu: hidden counts, games with pets and playful, accounts only when more than one can be the default", () => {
   const { fake, settings } = windowSettings();
-  const menu = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).menu;
+  const menu = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set()).menu;
   // the demo: nothing hidden, the pets and their games, no account to pick (made up)
   assert.deepEqual(menu(demoState(NOW)), { hidden: [], games: ["peekaboo", "run", "dig"], level: "playful", accounts: [] });
   // (the pets' settings as the state has them, read when it was made: the settings aren't read again)

@@ -26,10 +26,12 @@ function inUse(state: vscode.WindowState): boolean {
   return (state as { active?: boolean }).active ?? state.focused;
 }
 
-// What Talpy Den's own pages show for the host: the page a dialog is drawn on (pageDialogs.ts dialogPage), and the Agents
+// What Talpy Den's own pages show for the host: the page a dialog is drawn on (pageDialogs.ts dialogPage), Talpy Chat's
+// view with no chat in it, whose content New Chat is there (none: a chat is in it, or it's out of sight), and the Agents
 // page in a tab
 export interface HostPages {
   dialogPage(): Promise<DialogTarget | undefined>;
+  newChatView?(): DialogTarget | undefined;
   showAgents(at: AgentsAt): void;
   showOldChats(): void;
 }
@@ -44,6 +46,7 @@ export class VsCodeHost implements HostServices {
   private subscriptions: vscode.Disposable[];
   private pages: HostPages | undefined;
   private drawn: Dialogs | undefined; // (the dialogs a page draws: New Chat…)
+  private inView: Dialogs | undefined; // (New Chat in Talpy Chat's view: apart, so neither closes the other)
 
   // settingKeys: the talpyDen.* settings the extension declares (without the prefix). VS Code says only whether
   // a section changed, so these are asked one by one which of them did. kept: where state is kept (the
@@ -71,7 +74,8 @@ export class VsCodeHost implements HostServices {
   // The dialogs its pages draw closed, as dismissed: the core that asked is gone, and with it who'd hear the answer
   closeDialogs(): void {
     this.drawn?.dispose();
-    this.drawn = undefined;
+    this.inView?.dispose();
+    this.drawn = this.inView = undefined;
   }
 
   dispose(): void {
@@ -154,11 +158,11 @@ export class VsCodeHost implements HostServices {
     return kept.map((u) => (options.onRemote ? u.path : u.fsPath));
   }
 
-  // New Chat…'s dialog, on the page you look at. Its Choose a Folder… is VS Code's folder dialog, on the machine picked (a
+  // New Chat…'s dialog, on the page you look at; or in place (form.inPlace), as Talpy Chat's view's own content. Its Choose a Folder… is VS Code's folder dialog, on the machine picked (a
   // host's only for the one this window is connected to), from the home folder there
   newChatDialog(form: NewChatForm, later?: NewChatForms): Promise<NewChatAnswer | undefined> {
-    this.drawn ??= new Dialogs(async () => this.pages?.dialogPage());
-    return this.drawn.newChat(form, (entry) => this.chooseFolder(entry), later);
+    const on = form.inPlace ? (this.inView ??= new Dialogs(async () => this.pages?.newChatView?.())) : (this.drawn ??= new Dialogs(async () => this.pages?.dialogPage()));
+    return on.newChat(form, (entry) => this.chooseFolder(entry), later);
   }
   private async chooseFolder(entry: NewChatEntry): Promise<string | undefined> {
     const onRemote = !!entry.machine;

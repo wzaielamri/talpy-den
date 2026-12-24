@@ -8,6 +8,7 @@
 !dist/chat.js
 !dist/frameText.js
 !dist/doc.js
+!dist/newChat.js
 !dist/webview-style.css
 !media/**
 # vendor/ by name: in vsce a ! pattern wins over any later exclusion, so with

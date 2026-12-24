@@ -113,7 +113,7 @@ function vscodeWindow(t: TestContext, sessionId: string): Win {
   const review = new PlanReview(() => [], window);
   const editor = new VsCodeEditor(host, review);
   const terminals = new Terminals(host, CODE);
-  const chats = new ChatSurfaces(EXT as never, host, window);
+  const chats = new ChatSurfaces(EXT as never, host);
   t.after(() => {
     for (const part of [terminals, review, window, viewHost, host]) part.dispose();
   });
@@ -338,14 +338,16 @@ test("the core killed mid-session: the window reconnects and the view gets the s
 });
 
 // Talpy Chat's view in the secondary side bar, as VS Code makes it for its provider: what's set on it (its
-// description: the chat's name; its page), shown
+// description: the chat's name; its page), shown; sent: what its page was told, says: what its page says
 function chatView() {
   const view = {
+    sent: [] as unknown[],
+    says: (_m: unknown): void => undefined,
     description: undefined as string | undefined,
     visible: true,
     webview: {
       options: {} as { enableScripts?: boolean }, html: "", cspSource: "vscode-webview:", asWebviewUri: (u: unknown) => u,
-      postMessage: async () => true, onDidReceiveMessage: () => ({ dispose() {} }),
+      postMessage: async (m: unknown) => (view.sent.push(m), true), onDidReceiveMessage: (l: (m: unknown) => void) => ((view.says = l), { dispose() {} }),
     },
     onDidChangeVisibility: () => ({ dispose() {} }),
     onDidDispose: () => ({ dispose() {} }),
@@ -354,7 +356,7 @@ function chatView() {
   return view;
 }
 
-test("the core killed with a chat in Talpy Chat's side bar: the view falls back to its empty view, and takes the next chat", skip, async (t) => {
+test("the core killed with a chat in Talpy Chat's side bar: the view falls back to New Chat, and takes the next chat", skip, async (t) => {
   stub.setVersion("1.110.0"); // (a VS Code with the secondary side bar: Talpy Chat's place by default)
   t.after(() => stub.setVersion("1.90.0"));
   const core = await startCore(t);
@@ -363,7 +365,12 @@ test("the core killed with a chat in Talpy Chat's side bar: the view falls back 
   activated(t, { runtime: core.runtime }, log);
   const side = chatView();
   (stub.recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void }).resolveWebviewView(side);
-  assert.match(side.webview.html, /No chat here yet/, "empty to start with");
+  // New Chat to start with: its form is the core's, and after it's gone the next one's
+  const forms = () => side.sent.flatMap((m) => ((m as { dialog?: { form?: { inPlace?: true; task: string } } }).dialog?.form ?? []));
+  assert.match(side.webview.html, /newChat\.js/);
+  side.says({ type: "ready" });
+  assert.ok(await until(() => forms().length === 1, 30000), log.join(" | "));
+  assert.equal(forms()[0].inPlace, true);
   void stub.recorded.commands.get("talpyDen.openInEditor")!();
   const page = stub.recorded.panels.at(-1)!;
   page.receive({ type: "ready" });
@@ -375,10 +382,11 @@ test("the core killed with a chat in Talpy Chat's side bar: the view falls back 
   assert.match(side.webview.html, /chat\.js/);
   const sentBefore = page.sent.length;
   core.kill();
-  assert.ok(await until(() => /No chat here yet/.test(side.webview.html), 10000), "the lost session's chat gone from the view: its empty view");
+  assert.ok(await until(() => /newChat\.js/.test(side.webview.html), 10000), "the lost session's chat gone from the view: New Chat");
   assert.equal(side.description, undefined);
-  assert.equal(side.webview.options.enableScripts, false);
+  side.says({ type: "ready" });
   assert.ok(await until(() => log.filter((l) => l === `Connected to Talpy Den's core (build ${BUILD})`).length === 2, 20000), log.join("\n"));
+  assert.ok(await until(() => forms().length === 2, 30000), log.join(" | "));
   // the next core's session opens a chat there again, once it has the chats (a click on one before that is one on
   // a chat it doesn't know yet)
   assert.ok(await until(() => {

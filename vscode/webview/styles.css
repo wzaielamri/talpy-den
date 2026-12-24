@@ -8448,7 +8448,8 @@ body.vscode-high-contrast .pane-list code[data-shows] {
   line-height: 1.4em;
 }
 
-.dialog-layer button {
+.dialog-layer button,
+.new-chat-here button {
   font: inherit;
 }
 
@@ -8492,12 +8493,14 @@ body.vscode-high-contrast .pane-list code[data-shows] {
 }
 
 .dialog-layer .icon.turned,
+.new-chat-here .icon.turned,
 .agent-card .nc-chip .icon.turned,
 .pane-options .icon.turned {
   transform: rotate(90deg);
 }
 
-.dialog-layer .icon.turned-up {
+.dialog-layer .icon.turned-up,
+.new-chat-here .icon.turned-up {
   transform: rotate(-90deg);
 }
 
@@ -9125,6 +9128,36 @@ body.vscode-high-contrast .pane-list code[data-shows] {
   box-shadow: 0 0 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36)), 0 0 20px rgba(0, 0, 0, 0.15);
 }
 
+/* Drawn in place (VS Code's Talpy Chat view with no chat in it): the same on the view's own ground, as wide as the view */
+.new-chat-here {
+  min-height: 100vh;
+  line-height: 1.4em;
+}
+
+.new-chat-here .new-chat {
+  width: min(600px, 100%);
+  padding: 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  box-shadow: none;
+}
+
+.new-chat-here .nc-head {
+  padding-right: 0;
+}
+
+/* (its form not told yet: said only where that takes a moment) */
+.nc-looking {
+  animation: nc-looking 0s 500ms backwards;
+}
+
+@keyframes nc-looking {
+  from {
+    visibility: hidden;
+  }
+}
+
 /* (a long title, a plan's or a chat's: the agent and the machine go under it, their names whole) */
 .nc-head {
   display: flex;
@@ -9723,7 +9756,8 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
     padding: 8px 6px;
   }
 
-  .new-chat {
+  .new-chat,
+  .new-chat-here .new-chat {
     padding: 10px;
   }
 
@@ -9731,6 +9765,10 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
     flex: 1 1 100%;
     max-width: none;
     margin-right: -26px;
+  }
+
+  .new-chat-here .nc-who {
+    margin-right: 0;
   }
 
   .nc-buttons {

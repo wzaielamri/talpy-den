@@ -7,7 +7,7 @@
 import { Emitter } from "./events";
 import type { NewChatForms } from "./host";
 import { hostLabel } from "./shared/model";
-import { type NewChatEntry, type NewChatForm, type NewChatMachine, listed, opensOnOf, starOf, usedLast } from "./shared/newChat";
+import { type NewChatEntry, type NewChatForm, type NewChatMachine, listed, opensOnOf, starOf } from "./shared/newChat";
 
 // Where the other agents' entries come from: the ones ready now, the machines looked at (as they are now), and what's
 // still to come there
@@ -30,7 +30,7 @@ export class NewChatDialogForms implements NewChatForms {
   readonly onDidChange = this.changed.event;
   typed?: (task: unknown) => void; // (where the task typed is kept, should the dialog go: its caller's)
 
-  constructor(private readonly base: Pick<NewChatForm, "title" | "plan" | "task" | "fixed" | "place">, private readonly claude: () => NewChatEntry[],
+  constructor(private readonly base: Pick<NewChatForm, "title" | "plan" | "task" | "fixed" | "place" | "inPlace" | "kept">, private readonly claude: () => NewChatEntry[],
               private readonly others: OtherAgents | undefined, private readonly opensOn: OpensOn,
               private readonly star_: (entry: NewChatEntry, model: string, on: boolean) => Promise<void>,
               private readonly gone: (entry: NewChatEntry) => string) {
@@ -89,7 +89,8 @@ export class NewChatDialogForms implements NewChatForms {
   private byDefault(entries: readonly NewChatEntry[], was: string | undefined): NewChatEntry | undefined {
     const { machine, not, last, added } = this.opensOn;
     const ready = entries.filter((e) => !e.problem);
-    const used = usedLast(ready, last, machine, not).find((e) => !was || e.id === was || e.machine === (machine ?? ""));
+    const used = last?.flatMap((id) => ready.find((e) => e.id === id && id !== not && (machine === undefined || e.machine === machine)) ?? [])
+      .find((e) => !was || e.id === was || e.machine === (machine ?? ""));
     if (used) return used;
     const on = opensOnOf(ready, machine, not, added);
     const opened = entries.find((e) => e.id === was);

@@ -55,7 +55,6 @@ function view(state: ViewState, o: { needsYou?: boolean; account?: AccountShown 
     blink: o.blink ?? { unseen: 0, finishes: 0, on: true },
     context: { "talpyDen.needsYou": !!o.needsYou, ...(o.level ? { "talpyDen.talpyLevel": o.level } : {}) },
     planFiles: [],
-    emptyChat: { folders: [] },
     chats: o.chats ?? [],
     menu: o.menu ?? NO_MENU,
   };

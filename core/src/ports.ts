@@ -228,14 +228,6 @@ export interface StatusBarView {
   label: string;
 }
 
-// Talpy Chat's view with no chat in it (VS Code: chatSurface.ts emptyHtml): a new chat in each folder of
-// these (uri: the host's own name for it, handed back; path: as shown, with its machine), with each agent or account of
-// starts (id: handed back too; name: as New Chat… has it), the one New Chat… opens on first; none: none known there (yet)
-export interface EmptyChatView {
-  folders: { uri: string; name: string; path: string }[];
-  starts?: { id: string; name: string }[];
-}
-
 // A chat in the tray's menu (windowView.ts trayChats): one that needs you or works, with its colour (null: none)
 export interface TrayChat {
   ref: ChatRef;
@@ -269,7 +261,6 @@ export interface WindowView {
   context: Record<string, unknown>;
   planFiles: string[]; // the projects' plans listed (plan comments and Send Feedback take them)
   currentHost?: string; // the SSH host or container the window is on (its terminal links)
-  emptyChat: EmptyChatView;
   chats: TrayChat[]; // the tray's chats: those that need you, then those at work, ten at most
   menu: TrayMenuView; // the rest of the tray's menu (VS Code's window has no such menu: it reads none of it)
   // A coding agent's chat at work (working, or waiting for you: session.ts agentsBusy), set only then: the app's Quit

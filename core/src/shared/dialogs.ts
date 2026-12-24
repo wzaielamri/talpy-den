@@ -8,7 +8,7 @@
 // set of items is one), and each of its buttons has a number for good (index), so a row or a button clicked just as
 // new ones come still names the one clicked.
 
-import type { NewChatAnswer, NewChatChosen, NewChatForm } from "./newChat";
+import type { NewChatAnswer, NewChatChosen, NewChatForm, NewChatHeld } from "./newChat";
 
 // A row of a pick list (host.ts PickItem as it shows): separator, a heading line, not a choice; icon, a codicon id;
 // heading, a choice drawn as a heading (1 a machine's, 2 a kind of thing under it); indent, how many steps in
@@ -65,8 +65,8 @@ export type DialogPageMessage =
   // hidden. A New Chat dialog's: newChat (go false: cancelled), or none (gone with its page)
   | { type: "dialogAnswer"; id: number; index?: number | null; indices?: number[] | null; value?: string | null; newChat?: NewChatAnswer }
   // typed: an input's (to validate), a live pick's, or a New Chat dialog's task so far (a moment after the last key):
-  // kept should its page go
-  | { type: "dialogValue"; id: number; value: string }
+  // kept should its page go; one drawn in place says all it holds (newChat)
+  | { type: "dialogValue"; id: number; value: string; newChat?: NewChatHeld }
   // a live pick's: the row under the cursor, the rows ticked (or picked), of the items of that version
   | { type: "dialogActive"; id: number; version: number; indices: number[] }
   | { type: "dialogSelection"; id: number; version: number; indices: number[] }

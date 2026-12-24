@@ -10,15 +10,16 @@ import { host } from "./useHost";
 import { ChatPanes, picturesDir, videosDir } from "../../core/src/chatPanes";
 import type { HostServices } from "../../core/src/host";
 import type { ChatPage } from "../../core/src/ports";
-import { settingsOf } from "../../core/src/settings";
-import { windowView } from "../../core/src/windowView";
 import { ChatSurfaces } from "../src/chatPane";
 import { VsCodeEditor } from "../src/vscodeEditor";
-import { ViewHost } from "../src/view";
-import { VsCodeWindow } from "../src/vscodeWindow";
-import { emptyHtml, emptyView, sideBarSupported, ViewSurface } from "../src/chatSurface";
+import { PageDialogs } from "../src/pageDialogs";
+import { VsCodeHost } from "../src/vscodeHost";
+import { sideBarSupported, ViewSurface } from "../src/chatSurface";
+import { showNotHere } from "../src/newChatPage";
 import { demoState } from "../../core/src/shared/demo";
+import type { DialogHostMessage } from "../../core/src/shared/dialogs";
 import { chatRefOf, placeKeyOf } from "../../core/src/shared/model";
+import type { NewChatForm } from "../../core/src/shared/newChat";
 import { answers, calls, changeSettings, overrides, recorded, setVersion } from "./vscode-stub";
 
 const NOW = 1_800_000_000_000;
@@ -85,45 +86,85 @@ test("the view is a chat's place until the chat closes: its name beside the view
   surface.title = "another chat's";
   surface.reveal();
   assert.deepEqual([view.description, view.shown, surface.visible], ["fix the tests", 1, false], "given back: nothing of it changes the view anymore");
-  emptyView(view as never);
-  assert.equal(view.description, undefined);
-  assert.equal(view.webview.options.enableScripts, false);
-  assert.match(view.webview.html, /No chat here yet/);
 });
 
-// The empty view's buttons as its page has them: each one's look, its command and what it says
-const buttonsOf = (page: string) => [...page.matchAll(/<a class="button([^"]*)" href="command:([^"]+)"[^>]*>([^<]+)<\/a>/g)]
-  .map((m) => [m[3], m[1].trim(), decodeURIComponent(m[2].replace(/&#38;/g, "&"))]);
+// The view with no chat in it is New Chat's own page, its place in the core's eyes while it's there and in sight: its form
+// comes from the core, asked for as it's ready, shown again, or its window has a session again. A chat takes the view, and
+// New Chat is back once it closes. The dialog New Chat… opens elsewhere is another
+test("Talpy Chat's view with no chat in it is New Chat itself: its form asked for in sight, let go out of it, there again after a chat", async () => {
+  const own = new VsCodeHost({ info() {}, warn() {}, error() {} } as never, []);
+  let asked = 0;
+  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, own, () => void asked++);
+  const told: DialogHostMessage[] = [];
+  const dashboard = new PageDialogs("dashboard", { tab: () => false, visible: () => true, show() {}, send: (m) => void told.push(m) });
+  dashboard.take({ type: "ready" });
+  own.shows({ dialogPage: async () => dashboard, newChatView: () => surfaces.newChatView, showAgents() {}, showOldChats() {} });
+  setVersion("1.110.0");
+  const side = surfaces.sideBar();
+  const made = fakeView();
+  const shown = () => made.sent.flatMap((m) => ((m as DialogHostMessage).type === "dialog" ? [(m as { dialog: { id: number } }).dialog.id] : []));
+  const turn = () => new Promise((r) => setTimeout(r, 0));
+  const form = { title: "New Chat", entries: [], machines: [], inPlace: true } as unknown as NewChatForm;
+  try {
+    assert.equal(await own.newChatDialog(form), undefined, "no view: no page for it");
+    surfaces.hold(true); // (its window has no session yet)
+    (recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void }).resolveWebviewView(made.view);
+    const page = made.view.webview.html;
+    const nonce = /script-src 'nonce-([^']+)'/.exec(page)![1];
+    assert.match(page, /default-src 'none'; base-uri 'none'; form-action 'none'/);
+    assert.deepEqual(page.match(/<script[^>]*>/g)!.map((tag) => [tag.includes(`nonce="${nonce}"`), /src="[^"]*\/dist\/newChat\.js"/.test(tag)]), [[true, true]]);
+    assert.doesNotMatch(page, / on[a-z]+=|command:|javascript:/);
+    assert.deepEqual([made.view.webview.options.enableScripts, "enableCommandUris" in made.view.webview.options, made.view.webview.options.localResourceRoots?.map((u) => u.path)], [true, false, ["/ext/dist"]]);
+    made.page({ type: "ready" });
+    assert.deepEqual([asked, surfaces.dialogPages.length], [0, 0], "nobody to ask yet; and no place of the dialog's");
+    surfaces.hold(false);
+    assert.equal(asked, 1);
 
-test("the empty view starts any agent in the window's folder: command links, no script", () => {
-  const den = { uri: "file:///home/me/repos/talpy-den", name: "talpy-den", path: "/home/me/repos/talpy-den" };
-  const odd = { uri: "file:///home/me/a&b", name: "<a&b>", path: "/home/me/a&b" };
-  const claude = { id: "\twork", name: "Claude (work)" }, server = { id: "\tacp:server-1", name: "<Lab> (OpenCode)" };
-  const here = (uri: string, entry?: string) => `talpyDen.newChatHere?${JSON.stringify([uri, ...(entry ? [entry] : [])])}`;
-  const more = ["More…", "more", "talpyDen.newChat"];
-  // one folder: each agent and account by its name, the first the main one
-  const one = emptyHtml({ folders: [den], starts: [claude, server] }, false);
-  assert.deepEqual(buttonsOf(one), [["Claude (work)", "", here(den.uri, claude.id)], ["&#60;Lab&#62; (OpenCode)", "secondary", here(den.uri, server.id)], more]);
-  assert.match(one, /New chat in talpy-den</);
-  assert.match(one, /title="New chat with Claude \(work\) in \/home\/me\/repos\/talpy-den"/);
-  // several: New Chat… in the one picked
-  assert.deepEqual(buttonsOf(emptyHtml({ folders: [den, odd], starts: [claude, server] }, false)),
-    [["New Chat in talpy-den…", "", here(den.uri)], ["New Chat in &#60;a&#38;b&#62;…", "", here(odd.uri)], more]);
-  // one agent in all: it, whichever it is
-  assert.deepEqual(buttonsOf(emptyHtml({ folders: [den], starts: [server] }, false)), [["New Chat in talpy-den", "", here(den.uri, server.id)], more]);
-  // none known yet, or no folder open: New Chat… only
-  for (const shown of [{ folders: [den] }, { folders: [], starts: [claude, server] }]) assert.deepEqual(buttonsOf(emptyHtml(shown, false)), [["New Chat…", "", "talpyDen.newChat"]]);
-  assert.doesNotMatch(one, /<script/);
-  const windows = emptyHtml({ folders: [den], starts: [claude] }, true);
-  assert.match(windows, /No chat here yet.*\n.*Talpy Den doesn&#39;t run on Windows yet\./);
-  assert.doesNotMatch(windows, /<a |command:/, "on Windows: nothing to start");
+    // its form and New Chat…'s, side by side: neither answers for the other
+    const inView = own.newChatDialog(form);
+    const dialog = own.newChatDialog({ ...form, inPlace: undefined });
+    await turn();
+    const [id] = shown();
+    const at = told.flatMap((m) => (m.type === "dialog" ? [m.dialog.id] : []))[0];
+    dashboard.take({ type: "dialogAnswer", id: at, newChat: { go: false, task: "The dialog's" } });
+    assert.deepEqual(await dialog, { go: false, task: "The dialog's" });
+    made.page({ type: "dialogAnswer", id: at, newChat: { go: true } }); // (another dialog's number: nothing)
+    made.page({ type: "dialogAnswer", id, newChat: { go: false, task: "The view's" } });
+    assert.deepEqual(await inView, { go: false, task: "The view's" });
 
+    // out of sight: let go, and asked for again once it's shown
+    const hidden = own.newChatDialog(form);
+    await turn();
+    made.setVisible(false);
+    assert.deepEqual([await hidden, await own.newChatDialog(form), asked], [undefined, undefined, 1]);
+    made.setVisible(true);
+    assert.equal(asked, 2);
+
+    // a chat takes the view (what's typed was told as the page's window lost the keyboard); closed, New Chat is back
+    const before = own.newChatDialog(form);
+    await turn();
+    const chat = surfaces.open("|c1", "fix the tests", {} as ChatPage)!;
+    assert.deepEqual([await before, surfaces.newChatView, /newChat\.js/.test(made.view.webview.html)], [undefined, undefined, false]);
+    made.setVisible(false);
+    made.setVisible(true);
+    assert.equal(asked, 2, "the chat's view now");
+    chat.dispose();
+    assert.match(made.view.webview.html, /newChat\.js/);
+    made.page({ type: "ready" });
+    assert.equal(asked, 3);
+  } finally {
+    setVersion("1.90.0");
+    side.dispose();
+    own.dispose();
+  }
+});
+
+test("on Windows Talpy Chat's view says that Talpy Den doesn't run there yet, with no script", () => {
   const { view } = fakeView();
-  emptyView(view as never, { folders: [den], starts: [claude] });
-  const set = view.webview.options as { enableScripts?: boolean; enableCommandUris?: unknown };
-  assert.deepEqual([set.enableScripts, set.enableCommandUris], [false, ["talpyDen.newChatHere", "talpyDen.newChat"]], "only its own two commands");
-  emptyView(view as never, { folders: [den], starts: [claude] });
-  assert.equal(view.webview.options, set, "the same page isn't set again (it would reload)");
+  showNotHere(view as never);
+  assert.match(view.webview.html, /<p>Talpy Den doesn't run on Windows yet\.<\/p>/);
+  assert.doesNotMatch(view.webview.html, /<script|command:/);
+  assert.equal(view.webview.options.enableScripts, false);
 });
 
 test("a chat opens in Talpy Chat's view in the side bar, one at a time; with Chat Place on tab, in a tab of its own", async () => {
@@ -133,8 +174,7 @@ test("a chat opens in Talpy Chat's view in the side bar, one at a time; with Cha
     opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
     onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }),
   };
-  const noWindow = { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) }; // (its empty view: New Chat… only)
-  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, noWindow);
+  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host);
   const panes = new ChatPanes(host, { pane: async () => ({ ok: true, message: "" }) } as never, dash as never, surfaces, {} as never,
                               { find: async () => undefined } as never, new VsCodeEditor(host));
   const side = surfaces.sideBar();
@@ -213,7 +253,7 @@ test("a chat opens in Talpy Chat's view in the side bar, one at a time; with Cha
 // pictures of your messages and those videos. No frame and no worker: the sealed frame that draws an SVG
 // (webview/sealed/) needs neither, and its policy can allow no more than its page's
 test("a chat's page plays videos from Talpy Den's folder of them, loads nothing from the web and no other file", () => {
-  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) });
+  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host);
   setVersion("1.110.0");
   changeSettings("talpyDen.chatPlace");
   const side = surfaces.sideBar();
@@ -238,7 +278,7 @@ test("a chat's page plays videos from Talpy Den's folder of them, loads nothing 
 // Open in Editor Tab (the view's title bar; a chat's menu, through the core) and Move to Side Bar (a tab's title bar):
 // the chat's surface moves, the same one, so the core's pane, its read and its queue stay; its page loads in the other
 // place where it was (what it last said of its box, its tab, its place), and the place it was in is let go: the view's
-// empty page, the tab closed. One place at a time: the side bar's chat, if another, closes as when a chat opens there
+// New Chat, the tab closed. One place at a time: the side bar's chat, if another, closes as when a chat opens there
 test("Open in Editor Tab and Move to Side Bar move a chat between the view and a tab: the same pane, one place at a time, its page where it was", async () => {
   const state = demoState(NOW);
   const rows = state.status!.groups.flatMap((g) => g.sessions).filter((s) => s.state !== "waiting");
@@ -253,8 +293,7 @@ test("Open in Editor Tab and Move to Side Bar move a chat between the view and a
       return args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items: [{ kind: "you", key: "k1", text: "Fix the parser" }], more: false, stamp: "s1" };
     },
   };
-  const noWindow = { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) };
-  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, noWindow);
+  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host);
   const panes = new ChatPanes(host, backend as never, dash as never, surfaces, { canMoveToClaudeCode: () => false } as never,
                               { find: async () => undefined } as never, new VsCodeEditor(host));
   const handed: string[] = [];
@@ -280,14 +319,14 @@ test("Open in Editor Tab and Move to Side Bar move a chat between the view and a
     made.page({ type: "keep", place: { draft: "and the docs", tab: "steps", top: { key: "k1", at: 12 } } });
     made.page({ type: "hold", id: 1, text: "wait for it", how: "auto" });
 
-    // Open in Editor Tab: a tab of its own with its page where it was; the view's empty page
+    // Open in Editor Tab: a tab of its own with its page where it was; the view's New Chat
     await command("talpyDen.chatOpenInEditor");
     assert.equal(recorded.panels.length, before + 1, "a tab of its own");
     const tab = recorded.panels.at(-1)! as unknown as { webview: { html: string }; title: string } & (typeof recorded.panels)[number];
     assert.deepEqual(configOf(tab.webview.html).kept, { draft: "and the docs", tab: "steps", top: { key: "k1", at: 12 } });
     assert.equal(configOf(tab.webview.html).chat, placeKeyOf("", rows[0].profileDir, rows[0].chatId), "and whose page it is: another chat's place is never taken (keptPlace.test.ts)");
     assert.equal(tab.title, rows[0].name);
-    assert.match(made.view.webview.html, /No chat here yet/);
+    assert.match(made.view.webview.html, /newChat\.js/);
     assert.deepEqual([made.view.description, hasChat()], [undefined, false]);
     // (VS Code shows a new tab at once, in front; the stub's starts hidden)
     tab.activate(true);
@@ -305,7 +344,7 @@ test("Open in Editor Tab and Move to Side Bar move a chat between the view and a
     panes.open(chatRefOf(rows[0]));
     await settle();
     assert.equal(recorded.panels.length, before + 1);
-    assert.match(made.view.webview.html, /No chat here yet/);
+    assert.match(made.view.webview.html, /newChat\.js/);
     assert.equal(reads.length, read, "the old page's Show Earlier didn't reach it");
     assert.equal(tab.sent.length, heard + 2, "brought up: its Chat tab and its box (tab:chat, focusReply)");
 
@@ -327,10 +366,10 @@ test("Open in Editor Tab and Move to Side Bar move a chat between the view and a
     // the chat menu's Open in Editor Tab, through the core: moved again; a chat that isn't open: a tab at once
     panes.openInTab(chatRefOf(rows[0]));
     assert.equal(recorded.panels.length, before + 2);
-    assert.match(made.view.webview.html, /No chat here yet/);
+    assert.match(made.view.webview.html, /newChat\.js/);
     panes.openInTab(chatRefOf(rows[1]));
     assert.equal(recorded.panels.length, before + 3, "several chats in tabs");
-    assert.match(made.view.webview.html, /No chat here yet/, "the view left as it was");
+    assert.match(made.view.webview.html, /newChat\.js/, "the view left as it was");
 
     // Move to Side Bar with the view gone: VS Code makes it first, then the chat moves there
     const focusing = () => calls.filter((c) => c.method === "executeCommand" && c.args[0] === "talpyDen.chatView.focus").length;
@@ -353,41 +392,10 @@ test("Open in Editor Tab and Move to Side Bar move a chat between the view and a
   }
 });
 
-// The empty view offers what the window shows (the core's windowView: the folders this window has open, the agents to
-// start there), shown again when that changes, and not over a chat the view holds
-test("Talpy Chat's empty view offers what the window shows, again when that changes", () => {
-  const window = new VsCodeWindow(new ViewHost(vscode.Uri.file("/ext") as never));
-  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, window);
-  setVersion("1.110.0");
-  const side = surfaces.sideBar();
-  const provider = recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void };
-  const folders = [{ name: "talpy-den", path: "/home/me/repos/talpy-den", remote: false, uri: "file:///home/me/repos/talpy-den" }];
-  const state = demoState(NOW);
-  try {
-    const made = fakeView();
-    provider.resolveWebviewView(made.view);
-    assert.match(made.view.webview.html, /<a class="button" href="command:talpyDen.newChat">New Chat…<\/a>/, "nothing shown yet: New Chat… only");
-    const shown = (starts: { id: string; name: string }[]) => window.show(windowView(state, { finished: 0, waiting: 0 }, null, settingsOf(host), new Set(), folders, undefined, starts));
-    shown([{ id: "\tacp:goose", name: "goose" }]);
-    assert.match(made.view.webview.html, />New Chat in talpy-den<.*\n.*>More…</);
-    shown([{ id: "\twork", name: "Claude (work)" }, { id: "\tacp:goose", name: "goose" }]);
-    assert.match(made.view.webview.html, />Claude \(work\)<.*\n.*>goose<.*\n.*>More…</);
-    // (a chat in the view: what the window shows next doesn't take its place)
-    const page: ChatPage = { tab: "chat", local: true, scale: 1, split: false, font: "", suggest: true, side: { open: false, pick: "" }, fresh: false };
-    surfaces.open("|c1", "fix the tests", page);
-    window.show(windowView(state, { finished: 0, waiting: 0 }, null, settingsOf(host), new Set(), []));
-    assert.match(made.view.webview.html, /chat\.js/);
-  } finally {
-    setVersion("1.90.0");
-    side.dispose();
-    window.dispose();
-  }
-});
-
 // Whether a chat would wait for its place (openLater), read without making it, and told each time it may have
 // changed (a window across the connection tells its core: servePorts); made, it's told before what waited opens
 test("whether a chat waits for Talpy Chat's view is read without making it, and told as the view comes and goes", () => {
-  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) });
+  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host);
   setVersion("1.110.0");
   const side = surfaces.sideBar();
   const provider = recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void };
@@ -426,7 +434,7 @@ test("whether a chat waits for Talpy Chat's view is read without making it, and 
 // Where a chat opens now, read and told each time it changes (a window across the connection tells its core, so
 // the core's surface starts as this one does): the side bar's view, shown or hidden, else a tab of its own
 test("where a chat opens is read, and told as Talpy Chat's view shows, hides and goes, and as its place changes", () => {
-  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) });
+  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host);
   setVersion("1.110.0");
   const side = surfaces.sideBar();
   const provider = recorded.viewProviders.get("talpyDen.chatView") as { resolveWebviewView(view: unknown): void };

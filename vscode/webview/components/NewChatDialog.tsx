@@ -11,7 +11,9 @@
 // Keys: the layer hands it every key while it shows (none reaches the page): Enter in the task starts (Shift+Enter: a
 // new line), Escape cancels (a menu open: closes it), Tab goes round task → folder → open in → the chips → Start →
 // Cancel → the agent → the machine, ← → pick where it opens, ↓ opens a menu, ↑ ↓ Enter in it (ChoiceMenu.tsx). Over the
-// dimmed page, as a modal message is.
+// dimmed page, as a modal message is; or drawn in place, as a page's own content (form.inPlace: VS Code's empty Talpy Chat
+// view, newChat.tsx): nothing dimmed, no Cancel, Tab leaves it, and the task takes the keyboard only once the page has it.
+// There a new form takes the place of the one answered; till the first is told (no machine), its title and task alone.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { OptionKind } from "../../../core/src/shared/agentOptions";
@@ -21,7 +23,7 @@ import type { NewChatOpen, Shown } from "../util/dialogState";
 import { AGENT_ICON, I, Icon, type IconName, TalpyChatLogo } from "../util/icons";
 import {
   accountOf, agentRows, answerFor, chipsOf, entryOf, folderLabel, folderPicked, followForm, initialState, laterChoices, machineLabel,
-  type NewChatState, noneReady, ownFolder, picked, placeHint, placeShown, searchHint, startProblem, taskHint, withChosen, withEntry, withMachine, WORDS,
+  nextForm, type NewChatState, noneReady, ownFolder, picked, placeHint, placeShown, searchHint, startProblem, taskHint, withChosen, withEntry, withMachine, WORDS,
 } from "../util/newChat";
 import { ChoiceMenu, choiceRows, firstActive, keyAt, menuKey, rowAt, type MenuRow } from "./ChoiceMenu";
 
@@ -33,8 +35,11 @@ const LINES_MAX = 8; // (the task box grows to this many lines, then scrolls; in
 const REST = 440;
 const TASK_TOLD_MS = 300; // (the typing paused this long: the task so far is told)
 
+// (under: a modal message is over it; one drawn in place: it's answered, the next form still to come)
 export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under: boolean }) {
   const form = n.d.form;
+  const inPlace = !!form.inPlace;
+  const looking = inPlace && !form.machines.length;
   const [st, setSt] = useState<NewChatState>(() => initialState(form));
   const [menu, setMenu] = useState<{ id: MenuId; on: string; query: string } | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -64,28 +69,50 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   }, [n.told]);
 
   // A newer form (a machine answered, a model starred): what's picked stays
-  const wasForm = useRef(form);
+  const wasForm = useRef({ n, form });
   useLayoutEffect(() => {
     const was = wasForm.current;
-    wasForm.current = form;
-    if (was !== form) setSt((x) => followForm(form, x, was));
+    wasForm.current = { n, form };
+    if (was.form !== form) setSt((x) => (was.n === n ? followForm(form, x, was.form) : nextForm(form, x, was.form, !!was.n.started)));
   }, [form]);
 
-  // The task so far, told as the typing pauses: kept should this page go
+  // The task so far, told as the typing pauses: kept should this page go (in place: what's picked too)
   const toldTask = useRef(st.task);
+  const tell = (used = false) => {
+    toldTask.current = now.current.st.task;
+    s.newChatTyped(n, toldTask.current, inPlace ? { ...n.answer!(), ...(used ? { used } : {}) } : undefined);
+  };
   useEffect(() => {
-    const task = st.task;
-    if (task === toldTask.current) return;
-    const t = setTimeout(() => {
-      toldTask.current = task;
-      s.newChatTyped(n, task);
-    }, TASK_TOLD_MS);
+    if (inPlace ? !st.touched : st.task === toldTask.current) return;
+    const t = setTimeout(tell, TASK_TOLD_MS);
     return () => clearTimeout(t);
-  }, [st.task]);
+  }, [inPlace ? st : st.task]);
+
+  // In place: the keyboard in the task once the page has it and nothing in it does, never taken from the window; gone
+  // elsewhere, a menu open closes, and what's there is told at once
+  const leave = useRef(tell);
+  leave.current = () => {
+    setMenu(null);
+    if (now.current.st.touched) tell();
+  };
+  useLayoutEffect(() => {
+    if (!inPlace) return;
+    const came = () => {
+      if (document.hasFocus() && document.activeElement === document.body) taskBox.current?.focus();
+    };
+    const left = () => leave.current();
+    came();
+    window.addEventListener("focus", came);
+    window.addEventListener("blur", left);
+    return () => {
+      window.removeEventListener("focus", came);
+      window.removeEventListener("blur", left);
+    };
+  }, []);
 
   // The keyboard in the task as it shows, the caret at its end; again once a modal message over it is gone
   useLayoutEffect(() => {
-    if (under) return;
+    if (under || inPlace) return;
     const root = box.current;
     if (root && root.contains(document.activeElement)) return;
     const t = taskBox.current;
@@ -172,6 +199,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   };
 
   const openMenu = (which: MenuId, from: "picked" | "first" | "last" = "picked", query = "") => {
+    if (inPlace && !menu && (which === "agent" || which === "machine")) tell(true);
     const list = rows(which, query);
     setMenu({ id: which, on: keyAt(list, firstActive(list, from)), query });
   };
@@ -202,10 +230,11 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
       });
       if (!mine) {
         closeMenu(open.id);
-        goRound(root, e);
+        if (!inPlace) goRound(root, e);
       }
       return;
     }
+    if (inPlace && (e.key === "Escape" || e.key === "Tab" || !target)) return; // (the page's, or VS Code's)
     if (e.key === "Escape") {
       e.preventDefault();
       cancel();
@@ -275,16 +304,16 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   const agentName = entry?.name ?? WORDS.noAgent;
 
   return (
-    <div class="dialog-modal-block new-chat-block" onMouseDown={(e) => {
+    <div class={inPlace ? "new-chat-here" : "dialog-modal-block new-chat-block"} onMouseDown={(e) => {
       // (a press outside an open menu closes it; on the dimmed page, nothing else: what's typed stays)
       const t = e.target instanceof Element ? e.target : null;
       if (menu && !t?.closest(".nc-menu, [data-menu]")) setMenu(null);
       if (t && !t.closest(".new-chat")) e.preventDefault();
     }}>
-      <div class="new-chat" ref={box} role="dialog" aria-modal="true" aria-labelledby={id("title")}>
+      <div class="new-chat" ref={box} {...(inPlace ? { role: "form" as const } : { role: "dialog" as const, "aria-modal": "true" as const })} aria-labelledby={id("title")}>
         <div class="nc-head">
           <span class="nc-title" id={id("title")} title={form.title}>{form.title}</span>
-          <span class="nc-who">
+          {looking ? null : <span class="nc-who">
             {form.fixed ? (
               <span class="nc-account nc-plain" title={agentName}><Icon name={AGENT_ICON} /><span class="nc-text">{agentName}</span></span>
             ) : (
@@ -309,17 +338,19 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
             ) : (
               <span class="nc-account nc-plain" title={machine}><Icon name={machineIcon(st.machine)} /><span class="nc-text">{machine}</span></span>
             )}
-          </span>
-          <button type="button" class="dialog-tool nc-close" title={WORDS.close} aria-label={WORDS.close} tabIndex={-1} onClick={cancel}>
-            <Icon name={I.close} />
-          </button>
+          </span>}
+          {inPlace ? null : (
+            <button type="button" class="dialog-tool nc-close" title={WORDS.close} aria-label={WORDS.close} tabIndex={-1} onClick={cancel}>
+              <Icon name={I.close} />
+            </button>
+          )}
         </div>
 
-        <textarea ref={taskBox} class="nc-task" rows={3} value={st.task} placeholder={hint} aria-label={hint}
+        <textarea ref={taskBox} class="nc-task" rows={3} readOnly={inPlace && under} value={st.task} placeholder={hint} aria-label={hint}
           spellcheck={true} onInput={(e) => set({ task: (e.currentTarget as HTMLTextAreaElement).value })} />
 
         {entry?.problem ? <div class={"nc-note" + (entry.pending ? "" : " problem")} role="status">{entry.problem}</div> : null}
-        {nothing ? (
+        {looking ? <div class="nc-hint nc-looking" role="status">{WORDS.looking}</div> : nothing ? (
           <div class="nc-control nc-nobody">
             <div class="nc-hint" role="status">{nothing}</div>
             <button type="button" class="nc-pick" onClick={addAgent}>{WORDS.addAgent}</button>
@@ -410,23 +441,23 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
           ) : null}
         </div>
 
-        <div class="nc-foot">
+        {looking ? null : <div class="nc-foot">
           <div class="nc-buttons">
             <span class="nc-wrap nc-split">
-              <button type="button" class={"btn nc-start" + (later.length ? " joined" : "")} disabled={!!problem}
+              <button type="button" class={"btn nc-start" + (later.length ? " joined" : "")} disabled={!!problem || (inPlace && under)}
                 title={problem || undefined}
                 onClick={() => start("now")}>{WORDS.start}</button>
               {later.length ? (
-                <button type="button" class="btn nc-start-more" title={WORDS.startOther} aria-label={WORDS.startOther} disabled={!!problem} {...menuButton("later")}>
+                <button type="button" class="btn nc-start-more" title={WORDS.startOther} aria-label={WORDS.startOther} disabled={!!problem || (inPlace && under)} {...menuButton("later")}>
                   <Icon name={I.unfolded} class="turned" />
                 </button>
               ) : null}
               {menuFor("later", WORDS.startOther)}
             </span>
-            <button type="button" class="btn secondary" onClick={cancel}>{WORDS.cancel}</button>
+            {inPlace ? null : <button type="button" class="btn secondary" onClick={cancel}>{WORDS.cancel}</button>}
           </div>
           {problem && !nothing && !entry?.problem ? <span class="nc-why">{problem}</span> : null}
-        </div>
+        </div>}
       </div>
     </div>
   );

@@ -236,9 +236,8 @@ test("New Chat… lists the folder this window has open first, also one no chat 
       projects: [{ path: "/srv/app", short: "/srv/app", newChatCommand: "cd /srv/app 2>/dev/null; claude", trusted: true }], ...more,
     } as unknown as Group);
     const helpers: string[][] = [];
-    let trusted = false;
     const backend = { action: async (_script: string, args: string[]) => (helpers.push(args), args[0] === "--pick-folder"
-      ? { ok: true, message: "", path: fresh, short: "~/repos/fresh", trusted, ...(trusted ? {} : { trustQuestion: "Do you trust it?" }) }
+      ? { ok: true, message: "", path: fresh, short: "~/repos/fresh", trusted: false, trustQuestion: "Do you trust it?" }
       : { ok: true, message: "" }) };
     const dash = { opened() {}, demo: false, currentHost: undefined, answeringHosts: () => [], hostCheckedAt: () => undefined, agentFolders: () => [], lookAtAgentFolders: async () => undefined, onState: () => ({ dispose() {} }), setActionError: () => undefined, setActionInfo: () => undefined, isVisible: () => true,
       state: () => ({ status: { groups: [group("personal"), group("work", { defaultHere: true })], cli: { installed: true } }, hosts: [] }) };
@@ -267,14 +266,6 @@ test("New Chat… lists the folder this window has open first, also one no chat 
       await actions.newChat("work");
       assert.deepEqual([opened.length, runs], [1, [`cd ${fresh} 2>/dev/null; claude --model opus --effort xhigh`]]);
 
-      // the empty view's button: on that account, at once, no dialog
-      trusted = true;
-      helpers.length = 0;
-      const shown = forms.length;
-      await actions.newChatHere(uri.toString(), "\twork");
-      assert.equal(forms.length, shown, "nothing to pick from");
-      assert.deepEqual(helpers.map((a) => a.slice(0, 2)), [["--pick-folder", ".claude-work"]]);
-      assert.deepEqual(opened.at(-1), ["work", fresh]);
     });
   } finally {
     window.showWarningMessage = saved.warn;

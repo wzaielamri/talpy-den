@@ -40,8 +40,7 @@ test("a chat dropped on the editor area opens in the tab VS Code made there; one
       return args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items: [], more: false, stamp: "s1" };
     },
   };
-  const noWindow = { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) };
-  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host, noWindow);
+  const surfaces = new ChatSurfaces(vscode.Uri.file("/ext") as never, host);
   const panes = new ChatPanes(host, backend as never, dash as never, surfaces, { canMoveToClaudeCode: () => false } as never,
                               { find: async () => undefined } as never, new VsCodeEditor(host));
   // (the core's chatTab, as session.ts runs it: the chat by its id, in a tab of its own)
@@ -97,7 +96,7 @@ test("a chat dropped on the editor area opens in the tab VS Code made there; one
     const third = await drop(chatResource("", rows[1].chatId!));
     assert.equal(third.title, rows[1].name);
     assert.match(third.webview.html, /chat\.js/);
-    assert.match(view.webview.html, /No chat here yet/);
+    assert.match(view.webview.html, /newChat\.js/);
 
     // a tab that names the chat by the id it had before (brought back as the window reloads, Claude having moved it to a
     // new one since): it opens in that tab, no other made

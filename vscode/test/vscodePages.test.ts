@@ -25,7 +25,7 @@ test("nothing VS Code's extension ships loads theme.css", () => {
   };
   walk(path.join(web, "styles.css"));
   assert.ok(seen.size >= 1);
-  for (const entry of ["main.tsx", "chat.tsx", "doc.tsx"]) assert.doesNotMatch(readFileSync(path.join(web, entry), "utf8"), /theme\.css/, entry);
+  for (const entry of ["main.tsx", "chat.tsx", "doc.tsx", "newChat.tsx"]) assert.doesNotMatch(readFileSync(path.join(web, entry), "utf8"), /theme\.css/, entry);
   const shipped = readFileSync(path.join(vscode, ".vscodeignore"), "utf8").split("\n").filter((l) => l.startsWith("!"));
   assert.deepEqual(shipped.filter((l) => /theme\.css|webview\/|\*\*\/\*\.css/.test(l)), [], "the whitelist ships none of the pages' sources");
 });

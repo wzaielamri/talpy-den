@@ -3,7 +3,7 @@
 // post an answer, draw again, tell the time and whether the page shows, and keep the keyboard's place to put it back.
 
 import type { Dialog, DialogHostMessage, DialogPageMessage } from "../../../core/src/shared/dialogs";
-import type { NewChatAnswer, NewChatChosen, NewChatStar } from "../../../core/src/shared/newChat";
+import type { NewChatAnswer, NewChatChosen, NewChatHeld, NewChatStar } from "../../../core/src/shared/newChat";
 import { groupStep, nextActive, TOAST_MS, toastExpires, TOASTS_SHOWN, ToastClock, visibleRows } from "./dialogs";
 
 export type Of<K extends Dialog["kind"]> = Extract<Dialog, { kind: K }>;
@@ -31,9 +31,10 @@ export interface ToastOpen { d: Of<"message"> | Of<"progress">; clock: ToastCloc
 export interface StatusOpen { d: Of<"status"> | Of<"progress">; timer?: ReturnType<typeof setTimeout> }
 // The New Chat dialog shown: the folder Choose a Folder… picked, told by the core (chosen, counted: told,
 // for the dialog to take it once); answer: its answer as it stands, which the dialog sets (a dismissal sends it, go
-// false, so the task typed is kept); keys: the dialog's own key handling, which the layer hands every key while it shows
+// false, so the task typed is kept); keys: the dialog's own key handling, which the layer hands every key while it shows;
+// started: Start was pressed (one drawn in place is there still, till the next one comes)
 export interface NewChatOpen {
-  d: Of<"newChat">; chosen: NewChatChosen | null; told: number;
+  d: Of<"newChat">; chosen: NewChatChosen | null; told: number; started?: boolean;
   answer?: () => NewChatAnswer; keys?: (e: KeyboardEvent) => void;
 }
 
@@ -94,6 +95,7 @@ export class Shown {
   // The New chat dialog's Start (go) or Cancel: its answer, and it's gone
   newChatAnswered(n: NewChatOpen, answer: NewChatAnswer): void {
     if (this.newChat !== n) return;
+    n.started = answer.go;
     this.post({ type: "dialogAnswer", id: n.d.id, newChat: answer });
     this.close(n.d.id);
     this.changed();
@@ -104,9 +106,10 @@ export class Shown {
     if (this.newChat === n) this.post({ type: "dialogChoose", id: n.d.id, entry });
   }
 
-  // The task typed in it so far: kept by the core should this page go before it's answered
-  newChatTyped(n: NewChatOpen, task: string): void {
-    if (this.newChat === n) this.post({ type: "dialogValue", id: n.d.id, value: task });
+  // The task typed in it so far (newChat: one drawn in place's whole answer): kept by the core should this page go before
+  // it's answered
+  newChatTyped(n: NewChatOpen, task: string, newChat?: NewChatHeld): void {
+    if (this.newChat === n) this.post({ type: "dialogValue", id: n.d.id, value: task, ...(newChat ? { newChat } : {}) });
   }
 
   // A model starred in its list, or not any more (told back as a newer form)

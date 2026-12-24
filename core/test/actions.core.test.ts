@@ -1153,13 +1153,6 @@ test("Ultracode is an effort after Max, and a new chat starts with claude --effo
   const [script, args] = app.helpers.at(-1)!;
   assert.deepEqual([script, args.slice(0, 2), args.slice(args.indexOf("--model"))], ["remote.py", ["--task", "lab"], ["--model", "opus", "--effort", "ultracode", "--prompt", "Fix it"]]);
 
-  // the setting: the chat started in the window's folder at once
-  const vscode = setup({ groups: [{ ...withFolders(), projects: withFolders().projects.map((f) => ({ ...f, trusted: false })) } as unknown as Group] });
-  vscode.fake.values.set("newChatEffort", "ultracode");
-  vscode.fake.folders = [{ name: "app", path: "/w/app", uri: "file:///w/app" }] as never;
-  await vscode.actions.newChatHere(undefined, "\tw");
-  assert.equal(vscode.terminals.runs.at(-1)?.command, "cd /w/app 2>/dev/null; claude --model opus --effort ultracode");
-
   // the setting offers the same choices, and so do Plasma's new-chat box and its Talpy Chat's ⚙ line
   assert.deepEqual(specOf("newChatEffort")?.enum, efforts);
   for (const qml of ["NewChatOptions.qml", "NewChatBox.qml"]) {
@@ -2123,88 +2116,134 @@ test("New Chat Here, on a project: the dialog on its machine and folder, the def
   await app.actions.newChat(undefined, "lab", undefined, undefined, pay);
   await app.actions.newChat(undefined, undefined, undefined, undefined, pay);
   assert.deepEqual(forms.map(opens), [["Claude", "lab", "/w/pay"], ["Gemini CLI", "lab", "/w/pay"], ["Gemini CLI", "", "/w/pay"]]);
+  // VS Code's command: the window's folder it names, the first one without it; one the window doesn't have isn't listed
+  const vscode = setup(options());
+  vscode.fake.folders = ["one", "two"].map((name) => ({ name, path: `/w/${name}`, uri: `file:///w/${name}` })) as never;
+  const window = answering(vscode.fake);
+  for (const uri of ["file:///w/two", undefined, "file:///etc"]) await vscode.actions.newChatHere(uri);
+  assert.deepEqual(window.forms.map(opens), [["Claude", "", "/w/two"], ["Claude", "", "/w/one"], ["Claude", "", "/w/one"]]);
+  assert.ok(!JSON.stringify(window.forms).includes("/etc"));
 });
 
-// ---------------------------------------------------------------- a new chat in the window's folder (Talpy Chat's empty view)
-
-const APP_URI = "file:///w/app";
-// A VS Code window with the folder ~/app open, its machine's accounts, Gemini CLI and goose added
-const inWindow = (opts: Parameters<typeof setup>[0] = {}) => {
-  const w = setup({ groups: [withFolders()], ...opts });
-  const remote = !!opts.currentHost;
-  w.fake.folders = [{ name: "app", path: "/w/app", remote, uri: APP_URI }, { name: "other", path: "/w/other", remote: !remote, uri: "file:///w/other" }] as never;
-  w.fake.values.set("agents", { gemini: true, goose: true });
-  return { ...w, acp: agentsOf(w.actions), ...answering(w.fake), names: () => w.actions.startsHere().map((s) => s.name) };
+// New Chat in Talpy Chat's empty view (VS Code): each form told its page (forms), answered as the test says (say, the last
+// one's); New Chat…'s own beside it (dialogs) is answered as it opens (dialog; none: closed)
+const viewOf = (s: ReturnType<typeof setup>) => {
+  const view = {
+    forms: [] as NewChatForms[], dialogs: [] as NewChatForm[],
+    say: (_raw: NewChatAnswer | undefined): void => undefined,
+    dialog: undefined as ((form: NewChatForm) => NewChatAnswer) | undefined,
+    now: () => view.forms.at(-1)!.last,
+    next: (n: number) => until(() => view.forms.length === n),
+  };
+  s.fake.answer.newChat = (form, later) => {
+    if (!form.inPlace) return view.dialogs.push(form), view.dialog?.(form);
+    view.forms.push(later!);
+    return new Promise((done) => (view.say = done));
+  };
+  return view;
 };
 
-test("what the window's folder can start: Claude's accounts signed in there, the agents added and the model servers, the one New Chat opens on first; nothing is looked for", async () => {
-  const second = { ...work(), id: "p", title: "personal", name: "personal" } as Group, out = { ...work(), id: "o", name: "old", loggedOut: true } as unknown as Group;
-  const w = inWindow({ groups: [withFolders(), second, out], hostGroups: [work("lab")] });
-  w.actions.agentFind = async () => assert.fail("nothing looked for");
-  w.fake.values.set("modelServers", [{ name: "Lab", url: "https://a.example/v1" }]);
-  assert.deepEqual(w.names(), ["Claude (work)", "Claude (personal)", "Gemini CLI", "goose", "Lab (OpenCode)"]);
-  await noteUsed(w.fake, "\tp");
-  await noteUsed(w.fake, "lab\tacp:gemini");
-  assert.deepEqual(w.names(), ["Claude (personal)", "Claude (work)", "Gemini CLI", "goose", "Lab (OpenCode)"], "used last here");
-  w.fake.values.set("newChatAgent", "goose");
-  assert.deepEqual(w.names(), ["goose", "Claude (work)", "Claude (personal)", "Gemini CLI", "Lab (OpenCode)"], "the default agent");
-  assert.equal(w.acp.made(), 0);
-  // (a Remote-SSH window's: its host's accounts; its check not answered: none yet)
-  assert.deepEqual(inWindow({ currentHost: "lab" }).actions.startsHere().map((s) => s.id), ["lab\tw", "lab\tacp:gemini", "lab\tacp:goose"]);
-  assert.deepEqual(inWindow({ currentHost: "lab", hosts: [{ name: "lab", ok: false, result: null }] }).names(), []);
+test("New Chat in Talpy Chat's view: the window's folder first, what was used last; empty again once a chat started, else as it was left", async () => {
+  const s = setup({ groups: [withFolders()] });
+  s.fake.folders = [{ name: "notes", path: "/w/notes", uri: "file:///w/notes" }, { name: "app", path: "/w/app", uri: "file:///w/app" }] as never;
+  s.fake.values.set("agents", { gemini: true });
+  const acp = agentsOf(s.actions);
+  const view = viewOf(s);
+  const done = s.actions.newChatInView();
+  await view.next(1);
+  await until(() => looked(view.forms[0]));
+  const first = view.now();
+  assert.deepEqual([first.title, first.inPlace, first.task, first.kept, first.machine, listed(first)], ["New Chat", true, "", undefined, "", [["Claude", ""], ["Gemini CLI", ""]]]);
+  assert.deepEqual(first.entries.map((e) => e.account.folders[0].path), ["/w/notes", "/w/notes"]);
+  // started: the next form is empty, on the agent it started with
+  view.say(answer(first, { entry: idOf(first, "acp:gemini"), task: "Fix it" }));
+  await view.next(2);
+  await until(() => view.now().entry === idOf(first, "acp:gemini"));
+  assert.deepEqual(acp.started.map((c) => [c.cwd, c.text]), [["/w/notes", "Fix it"]]);
+  assert.deepEqual([view.now().task, view.now().kept], ["", undefined]);
+  // out of sight (its page let go): nothing more is asked for; in sight again, as it was left
+  const left = answer(view.now(), { go: false, entry: idOf(first, "claude-code"), folder: { kind: "listed", path: "/w/app" }, place: "terminal", mode: "plan", task: "Half a though" });
+  view.forms[1].typed!(left);
+  view.forms[1].typed!({ ...left, task: 7 });
+  view.say(undefined);
+  await done;
+  assert.equal(view.forms.length, 2);
+  const again = s.actions.newChatInView();
+  await view.next(3);
+  const kept = view.now().kept!;
+  assert.deepEqual([view.now().task, kept.go, kept.entry, kept.folder, kept.place, kept.mode], ["Half a though", false, left.entry, left.folder, "terminal", "plan"]);
+  // a start that fails keeps it, and the form is there again
+  view.say({ ...left, go: true, entry: "nobody" });
+  await view.next(4);
+  assert.deepEqual([view.now().task, s.errors.length], ["Half a though", 1]);
+  view.say(undefined);
+  await again;
+
+  const pc = setup({ groups: [withFolders()] });
+  (pc.dash as { platform: string }).platform = "win32";
+  await pc.actions.newChatInView();
+  assert.deepEqual([pc.fake.recorded.newChats, pc.fake.recorded.messages], [[], []], "on Windows the view says so itself");
 });
 
-test("an agent picked for the window's folder starts there at once, as New Chat answered with it, and New Chat opens on it next", async () => {
-  const w = inWindow();
-  let used = 0;
-  w.actions.onUsed = () => void used++;
-  w.fake.values.set("agentStartsWith", { gemini: { model: "flash", mode: "plan" } });
-  // (a task left in New Chat stays there)
-  w.answers.push((f) => answer(f, { go: false, task: "Fix it" }));
-  await w.actions.newChat();
-  await Promise.all([w.actions.newChatHere(APP_URI, "\tacp:gemini"), w.actions.newChatHere(APP_URI, "\tacp:gemini")]); // (a double click: one)
-  assert.deepEqual(w.acp.started.map((s) => [s.machine, s.agent, s.cwd, s.with, s.text]), [[{ kind: "here" }, "acp:gemini", "/w/app", { model: "flash", effort: "", mode: "plan" }, undefined]]);
-  assert.deepEqual([openedChats(w.opened).map((o) => o[2]), w.forms.length, w.errors], [["acp:gemini"], 1, []]);
-  await until(() => used === 1);
-  assert.equal(w.names()[0], "Gemini CLI");
-  await w.actions.newChatHere(APP_URI);
-  assert.deepEqual([w.forms[1].entry, w.forms[1].task, w.forms[1].entries[0].account.folders[0].path], ["\tacp:gemini", "Fix it", "/w/app"], "no agent named: New Chat in that folder");
-  // a Claude account's, on it; a Remote-SSH window's agent, on its host
-  await w.actions.newChatHere(APP_URI, "\tw");
-  assert.deepEqual(w.opened.at(-1), [w.actions.startsHere()[0].group, { path: "/w/app", short: "~/app" }, "", undefined, "", { model: "opus", effort: "xhigh", mode: "" }]);
-  const lab = inWindow({ currentHost: "lab", answering: ["lab"], which: { lab: { gemini: "/usr/bin/gemini" } } });
-  lab.fake.answer.message = () => "Start"; // (its command isn't in a folder agents are installed in: asked first, as New Chat does)
-  await lab.actions.newChatHere(APP_URI, "lab\tacp:gemini");
-  assert.deepEqual([lab.acp.started.map((s) => [s.machine, s.cwd]), lab.fake.recorded.messages.length, lab.forms.length], [[[{ kind: "remote", ident: "lab" }, "/w/app"]], 1, 0]);
+test("New Chat in Talpy Chat's view, only shown: no host is looked at till it's used, nothing is loaded or said with no agent added", async () => {
+  const s = setup({ groups: [withFolders()], hostGroups: [work("lab")], answering: ["lab"], which: { lab: { goose: "/opt/goose" } } });
+  s.fake.values.set("agents", { goose: true });
+  agentsOf(s.actions);
+  const asked: string[] = [];
+  s.actions.agentFind = async (m, agents, deps) => (asked.push(machineKey(m)), findAgents(m, agents, deps));
+  const view = viewOf(s);
+  const done = s.actions.newChatInView();
+  await view.next(1);
+  s.told();
+  view.forms[0].typed!({ ...answer(view.now()), go: false, task: "Fix" });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual([asked, listed(view.now()), notes(view.now())], [[""], [["Claude", ""], ["Claude", "lab"]], [["This computer", ""], ["lab", ""]]]);
+  view.forms[0].typed!({ ...answer(view.now()), go: false, task: "Fix", used: true }); // (its agent or machine menu opened)
+  await until(() => view.now().entries.length === 3);
+  assert.deepEqual([asked, listed(view.now())], [["", "lab"], [["Claude", ""], ["Claude", "lab"], ["goose", "lab"]]]);
+  view.say(undefined);
+  await done;
+
+  const none = setup({ groups: [] }); // (before this computer's first check: told once it's in)
+  none.actions.agents = () => assert.fail("their code isn't loaded");
+  const state = none.dash.state();
+  (none.dash as unknown as { state(): unknown }).state = () => ({ ...state, status: none.opts.groups?.length ? { groups: none.opts.groups, cli: { installed: true } } : null });
+  const empty = viewOf(none);
+  const waiting = none.actions.newChatInView();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(empty.forms.length, 0);
+  none.opts.groups = [withFolders()];
+  none.told();
+  await empty.next(1);
+  assert.deepEqual([listed(empty.now()), none.fake.recorded.messages], [[["Claude", ""]], []]);
+  empty.say(undefined);
+  await waiting;
 });
 
-test("one that can't start in the window's folder, or would ask nothing there, opens New Chat on it, which says so; what isn't offered starts nothing", async () => {
-  const w = inWindow();
-  const last = () => { const f = w.forms.at(-1)!, e = f.entries.find((x) => x.id === f.entry); return [e?.name, e?.account.folders[0]?.path, e?.problem]; };
-  await w.actions.newChatHere(APP_URI, "\tacp:goose");
-  assert.deepEqual(last(), ["goose", "/w/app", "goose isn't installed on this computer."]);
-  w.fake.values.set("agentStartsWith", { gemini: { mode: "yolo" } });
-  await w.actions.newChatHere(APP_URI, "\tacp:gemini");
-  assert.deepEqual(last(), ["Gemini CLI", "/w/app", undefined]);
-  w.fake.values.set("newChatMode", "bypassPermissions");
-  await w.actions.newChatHere(APP_URI, "\tw");
-  assert.deepEqual([last(), w.forms.at(-1)!.entries.length], [["Claude", "/w/app", undefined], 2], "with the other agents to pick");
-  // (a command's words: an agent not added, one on another machine, a folder the window doesn't have there)
-  w.fake.values.set("newChatMode", "");
-  for (const entry of ["\tacp:codex-acp", "lab\tw", "acp:gemini"]) {
-    await w.actions.newChatHere(APP_URI, entry);
-    assert.deepEqual(last().slice(0, 2), ["Claude", "/w/app"], entry);
-  }
-  await w.actions.newChatHere("file:///w/other", "\tacp:gemini");
-  assert.equal(w.forms.length, 7);
-  assert.deepEqual([w.acp.started, w.opened, w.terminals.runs, w.fake.recorded.messages], [[], [], [], []]);
-  // (a host slow to answer: New Chat on it, still checking)
-  const hosts = held();
-  const slow = inWindow({ currentHost: "lab", answering: ["lab"], hold: hosts.hold });
-  slow.actions.agentLookMs = 20;
-  slow.fake.answer.newChat = (f) => (hosts.go(), slow.forms.push(f), undefined);
-  await slow.actions.newChatHere(APP_URI, "lab\tacp:gemini");
-  assert.deepEqual(slow.forms.map((f) => [f.entry, f.entries.find((e) => e.id === f.entry)?.problem]), [["lab\tacp:gemini", "Checking lab…"]]);
+test("New Chat in Talpy Chat's view and New Chat… each keep their own text; a chat started, or a setting changed, tells the view anew", async () => {
+  const s = setup({ groups: [withFolders()] });
+  s.fake.values.set("agents", { gemini: true });
+  agentsOf(s.actions);
+  const view = viewOf(s);
+  const first = s.actions.newChatInView();
+  await view.next(1);
+  view.forms[0].typed!({ ...answer(view.now()), go: false, task: "The view's" });
+  view.dialog = (form) => answer(form, { go: false, task: "The dialog's" });
+  await s.actions.newChat();
+  await s.actions.newChat();
+  assert.deepEqual([view.dialogs.map((f) => [f.task, !!f.inPlace]), view.forms.length], [[["", false], ["The dialog's", false]], 1], "the view's form stays");
+  // a chat started from New Chat…: the view opens on what it was started with; the form before it, let go by its page, is
+  // asked for no more
+  const letGo = view.say;
+  view.dialog = (form) => answer(form, { place: "terminal", task: form.task });
+  await s.actions.newChat();
+  await view.next(2);
+  letGo({ ...answer(view.now()), go: false, task: "The view's" });
+  await first;
+  assert.deepEqual([view.now().task, view.now().kept?.go, view.forms.length], ["The view's", false, 2]);
+  s.fake.set("agents", { gemini: false });
+  await view.next(3);
+  assert.deepEqual(listed(view.now()), [["Claude", ""]]);
 });
 
 // Continue With… on a chat: a new chat in its folder on its machine, with its summary to read first (what it says:
@@ -2444,7 +2483,6 @@ test("claude missing where a chat would start: Carry out a plan says so, with Ad
   }
   const vscode = setup({ groups: [withFolders()], cli: false });
   vscode.fake.folders = [{ name: "app", path: "/w/app", uri: "file:///w/app" }] as never;
-  assert.deepEqual(vscode.actions.startsHere(), [], "no button for it");
-  await vscode.actions.newChatHere("file:///w/app", "\tw");
+  await vscode.actions.newChatHere("file:///w/app");
   assert.deepEqual([vscode.fake.recorded.newChats.map((f) => f.entries), vscode.terminals.runs, vscode.opened], [[[]], [], []]);
 });

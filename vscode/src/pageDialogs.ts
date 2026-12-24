@@ -61,6 +61,11 @@ export class PageDialogs implements DialogTarget {
     return false;
   }
 
+  // What's open on it is nobody's anymore, though its page is still there (New Chat's in Talpy Chat's view, out of sight)
+  letGo(): void {
+    if (!this.closed) this.gone.fire(undefined);
+  }
+
   // Its page is loaded anew in another panel: what it drew is gone, and it's not ready till it says so
   moved(): void {
     if (this.closed || !this.ready) return;

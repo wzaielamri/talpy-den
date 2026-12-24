@@ -366,7 +366,7 @@ test("quickPick shows the caller's items and title bar buttons as VS Code's, and
 });
 
 // (actions' newChat lists this computer's folders, or in a Remote-SSH window its host's, and newChatHere
-// finds one by the URI Talpy Chat's empty view hands back)
+// finds one by its URI)
 test("workspaceFolders lists names, paths, whether each is the window's host's, and URIs, and tells of changes", () => {
   const host = make();
   assert.deepEqual(host.workspaceFolders(), []);

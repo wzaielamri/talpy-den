@@ -23,7 +23,6 @@ import { Dashboard } from "./dashboard";
 import { CHAT_ID, chatProfileOf, DashboardPages } from "./dashboardPages";
 import { dictationModels } from "./dictation";
 import { type Disposable, Emitter, type Event } from "./events";
-import { windowFolders } from "./folders";
 import type { HostServices } from "./host";
 import { noLinks, Notifier } from "./notify";
 import { answerOldest as answerOldestOf } from "./oldest";
@@ -83,8 +82,8 @@ export interface SessionOptions {
 // - chatKey: one of Talpy Chat's keys, to the chat tab in front (keys.mjs's id);
 // - answerOldest: the permission prompt that has waited longest, of any agent, allowed or denied (oldest.ts);
 // - refresh, forgetRecapHistory, oldChats, pickHosts, newChat, findChat: as the dashboard's buttons;
-// - newChatHere: a new chat in one of the window's folders (uri: the host's name for it, WindowFolder.uri), with an agent
-//   or account at once (entry: its id, EmptyChatView.starts), else New Chat… there;
+// - newChatHere: New Chat… in one of the window's folders (uri: the host's name for it, WindowFolder.uri);
+// - newChatInView: New Chat in Talpy Chat's empty view (VS Code), asked for by its page as it's in sight;
 // - showHidden: what's hidden of a kind, to show again;
 // - play: a game with the big Talpy (none named: any) on the dashboard's Chats tab;
 // - toggleDemo: made-up chats, or yours again;
@@ -105,7 +104,7 @@ export type SessionCall =
   | { call: "chatTab"; host: string; id: string }
   | { call: "refresh" } | { call: "forgetRecapHistory" } | { call: "oldChats" } | { call: "pickHosts" }
   | { call: "hideThisComputer" } | { call: "showThisComputer" }
-  | { call: "newChat" } | { call: "newChatHere"; uri?: string; entry?: string } | { call: "findChat" }
+  | { call: "newChat" } | { call: "newChatHere"; uri?: string } | { call: "newChatInView" } | { call: "findChat" }
   | { call: "showHidden"; kind: HiddenKind } | { call: "play"; game?: GameName } | { call: "toggleDemo" }
   | { call: "answerPermissions" } | { call: "liveMode" } | { call: "dictationModels" } | { call: "suggestHiddenReplies" }
   | { call: "sendPlanFeedback"; file: string; slug: string }
@@ -280,18 +279,14 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   }, MONDAY_FIRST_MS);
   held.push({ dispose: () => (clearInterval(mondayTimer), clearTimeout(mondayFirst)) });
   // What the window shows outside the pages (windowView.ts), worked out again whenever a part of it may have
-  // changed: the state, what finished or began to need you unseen, the settings (the plans folders, the usage in the status bar), the
-  // open folders (Talpy Chat's empty view) and the Projects tab's read (the plan files). A view equal to the one
-  // shown last isn't shown again; the account the status bar names is the switch's, as of the last state (its
+  // changed: the state, what finished or began to need you unseen, the settings (the plans folders, the usage in the status bar),
+  // and the Projects tab's read (the plan files). A view equal to the one shown last isn't shown again; the account the status bar names is the switch's, as of the last state (its
   // update can offer a reload: once per state, as it always was)
   let accountShown: AccountShown | null = null;
   let windowShown = "";
   const showWindow = (state: ViewState = dash.state()) => {
     const unseen = { finished: dash.unseenCount(state), waiting: dash.unseenWaitingCount(state), finishes: dash.unseenFinishes() };
-    // (what Talpy Chat's empty view offers to start: VS Code's, with a folder open)
-    const folders = host.workspaceFolders();
-    const offers = host.environment.client === "vscode" && windowFolders(folders, dash.currentHost, dash.currentHost).length > 0;
-    const next = windowView(state, unseen, accountShown, settings, projectPlans(), folders, dash.currentHost, offers ? actions.startsHere(state) : []);
+    const next = windowView(state, unseen, accountShown, settings, projectPlans(), dash.currentHost);
     // (an agent's chat at work: the app's Quit asks the core about them first; none, no question and no request)
     const agents = options.agentsIfMade?.();
     if (agents || atWorkWatch) atWorkOf().hear(agents);
@@ -368,9 +363,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     dash.onUnseen(() => showWindow()),
     dash.onProjectsRead(() => showWindow()),
     host.settings.onDidChange(() => showWindow()),
-    host.onDidChangeWorkspaceFolders(() => showWindow()),
   );
-  actions.onUsed = () => showWindow();
   const first = dash.state();
   accountShown = account.update(first);
   showWindow(first);
@@ -439,7 +432,9 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
         case "newChat":
           return actions.newChat();
         case "newChatHere":
-          return actions.newChatHere(call.uri, call.entry);
+          return actions.newChatHere(call.uri);
+        case "newChatInView":
+          return actions.newChatInView();
         case "findChat":
           return actions.findChat();
         case "showHidden":

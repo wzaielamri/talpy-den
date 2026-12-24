@@ -15,9 +15,9 @@ import type { HostServices } from "../../core/src/host";
 import type { ChatPage, ChatPlace, ChatWhere, PaneSurface, PaneSurfaces } from "../../core/src/ports";
 import { type Settings, settingsOf } from "../../core/src/settings";
 import { type PageKept, type PaneHostMessage, type PaneMessage, pageKeptOf } from "../../core/src/shared/pane";
-import { CHAT_OPEN, CHAT_TO_SIDE, CHAT_TO_TAB, CHAT_VIEW, CHAT_VIEW_CONTEXT, CHAT_VIEW_HAS_CHAT, emptyView, sideBarSupported, ViewSurface } from "./chatSurface";
+import { CHAT_OPEN, CHAT_TO_SIDE, CHAT_TO_TAB, CHAT_VIEW, CHAT_VIEW_CONTEXT, CHAT_VIEW_HAS_CHAT, sideBarSupported, ViewSurface } from "./chatSurface";
+import { NewChatPage, showNotHere } from "./newChatPage";
 import { PageDialogs } from "./pageDialogs";
-import type { VsCodeWindow } from "./vscodeWindow";
 
 // Where the core's chats show: an editor tab each, or the side bar's view
 export class ChatSurfaces implements PaneSurfaces {
@@ -33,6 +33,8 @@ export class ChatSurfaces implements PaneSurfaces {
 
   private sideView: vscode.WebviewView | undefined; // the view, once VS Code made it
   private side: ChatSurface | undefined; // the chat it shows
+  private newChat: NewChatPage | undefined; // (none: New Chat, its content then)
+  private held = false; // (the window has no session: hold)
   private readonly tabs = new Set<ChatSurface>(); // (the chats in tabs of their own)
   private sideNext: (() => void) | undefined; // (what opens once the view is made)
   private placing = false; // (a chat takes the view's place: no empty view in between)
@@ -44,9 +46,8 @@ export class ChatSurfaces implements PaneSurfaces {
   // talpyDen.chatPlace changed)
   readonly onDidChangePlace: Event<void> = this.placeChanged.event;
 
-  // window: what the empty view offers, as the window shows it (the folders it has open, the agents to start there)
-  constructor(private extensionUri: vscode.Uri, private host: HostServices,
-              private window: Pick<VsCodeWindow, "emptyChat" | "onDidChangeEmptyChat">) {
+  // ask: New Chat asked of the core for the view with no chat in it (session.ts newChatInView)
+  constructor(private extensionUri: vscode.Uri, private host: HostServices, private readonly ask: () => void = () => undefined) {
     this.settings = settingsOf(host);
   }
 
@@ -79,6 +80,7 @@ export class ChatSurfaces implements PaneSurfaces {
           view.onDidDispose(() => {
             watching.dispose();
             if (this.sideView === view) this.sideView = undefined;
+            this.dropNewChat(view);
             this.side?.dispose();
             this.placeChanged.fire(undefined);
           });
@@ -93,8 +95,6 @@ export class ChatSurfaces implements PaneSurfaces {
         if (!e.affectsConfiguration("talpyDen.chatPlace")) return;
         this.placeChanged.fire(undefined); // (the next chat opens in the other place; the view and its chat stay)
       }),
-      // (the empty view's buttons: the folders this window has open, the agents to start there)
-      this.window.onDidChangeEmptyChat(() => this.emptyAgain()),
       vscode.commands.registerCommand(CHAT_OPEN, () => vscode.commands.executeCommand(`${CHAT_VIEW}.focus`)),
       vscode.commands.registerCommand(CHAT_TO_TAB, () => {
         if (this.side) this.move(this.side, "tab");
@@ -107,13 +107,25 @@ export class ChatSurfaces implements PaneSurfaces {
     return { dispose: () => made.forEach((d) => d.dispose()) };
   }
 
-  // The view with no chat in it: a new chat in a folder this window has open, with each agent you can start there, or
-  // any other (chatSurface.ts emptyView; the core's windowView.ts works out what it offers)
+  // The view with no chat in it: New Chat (newChatPage.ts), its page as New Chat's place while it's in sight, and whether
+  // the window has no session now (nothing is asked for till it has one)
   private showEmpty(view: vscode.WebviewView): void {
-    emptyView(view, this.window.emptyChat);
+    if (process.platform === "win32") return showNotHere(view);
+    if (this.newChat?.view === view) return;
+    this.newChat = new NewChatPage(view, this.extensionUri, this.ask);
+    this.newChat.hold(this.held);
   }
-  private emptyAgain(): void {
-    if (this.sideView && !this.side) this.showEmpty(this.sideView);
+  private dropNewChat(view: vscode.WebviewView): void {
+    if (this.newChat?.view !== view) return;
+    this.newChat.close();
+    this.newChat = undefined;
+  }
+  get newChatView(): PageDialogs | undefined {
+    return this.newChat?.target;
+  }
+  hold(on: boolean): void {
+    this.held = on;
+    this.newChat?.hold(on);
   }
 
   // The view's chat (none: its empty view), and the context key its title bar's Open in Editor Tab shows by
@@ -160,7 +172,7 @@ export class ChatSurfaces implements PaneSurfaces {
   // Open in Editor Tab, Move to Side Bar (the title bars' buttons; a chat's menu, through the core: PaneSurface.moveTo):
   // the chat's surface to the other place, the same surface (one pane in the core: one read of its conversation, one
   // queue of what you send), its page loaded there again where it was (what it last said of its box, its tab and its
-  // place in the conversation: ChatSurface.kept), the place it was in let go: the view to its empty page, the tab closed.
+  // place in the conversation: ChatSurface.kept), the place it was in let go: the view to New Chat, the tab closed.
   // The side bar's chat, if another, closes as when a chat opens there. There already, or no side bar here: brought to
   // the front. The view not made yet: VS Code makes it first, as for a chat that opens there. droppedKey: as open's
   private move(surface: ChatSurface, where: ChatWhere, droppedKey?: string): void {
@@ -175,7 +187,7 @@ export class ChatSurfaces implements PaneSurfaces {
       if (fromSide) this.setSide(undefined);
       surface.moveInto(this.tabPanel(surface.title, key));
       if (fromSide) this.inTab(surface);
-      was.dispose(); // (the view let go: its empty page; or the tab it was in, closed)
+      was.dispose(); // (the view let go: New Chat; or the tab it was in, closed)
       return;
     }
     if (surface === this.side || !this.hasSide()) return surface.reveal();
@@ -207,7 +219,7 @@ export class ChatSurfaces implements PaneSurfaces {
   }
 
   // The side bar's view for a chat: the one it showed closes (a message it held still goes) without the empty view in
-  // between, the view shown. Let go (its chat closed, or moved to a tab), the view's empty page, while no other took it
+  // between, the view shown. Let go (its chat closed, or moved to a tab), New Chat, while no other took it
   private viewPanel(view: vscode.WebviewView): ViewSurface {
     this.placing = true;
     try {
@@ -215,6 +227,7 @@ export class ChatSurfaces implements PaneSurfaces {
     } finally {
       this.placing = false;
     }
+    this.dropNewChat(view);
     view.show(false);
     const panel = new ViewSurface(view, chatWebviewOptions(this.extensionUri, this.host.environment.variables));
     panel.onDidDispose(() => {

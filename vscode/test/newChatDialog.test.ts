@@ -11,7 +11,7 @@ import { newChatForm } from "../dev/newChatForm";
 import { choiceRows, firstActive, menuKey, rowAt } from "../webview/components/ChoiceMenu";
 import { Shown } from "../webview/util/dialogState";
 import {
-  accountOf, agentRows, answerFor, chipsOf, entryOf, folderLabel, followForm, initialState, laterChoices, menuStep, noneReady, optionRows, picked, placeHint, placeShown, searchHint, settingRows, startProblem,
+  accountOf, agentRows, answerFor, chipsOf, entryOf, folderLabel, followForm, initialState, laterChoices, menuStep, nextForm, noneReady, optionRows, picked, placeHint, placeShown, searchHint, settingRows, startProblem,
   taskHint, withEntry, withMachine, WORDS,
 } from "../webview/util/newChat";
 
@@ -184,6 +184,22 @@ test("a newer form: what you picked stays; its default comes in while you picked
   assert.deepEqual(followForm(shorter, mine, f).folder, { kind: "chosen", path: "/home/me/app" });
 });
 
+// Talpy Chat's empty view: each form takes the place of the one before it, and the first one after its page went has what
+// was there (kept)
+test("drawn in place: as it was left where that's still listed; the next form is empty once Start was pressed", () => {
+  const f = form({ inPlace: true });
+  const mine = picked({ ...withEntry(f, initialState(f), COPILOT), folder: { kind: "typed", text: "/home/me/new" }, typed: "/home/me/new", mode: "plan" }, { task: "Fix it" });
+  const kept = answerFor(f, mine, false);
+  assert.deepEqual(initialState({ ...f, task: "Fix it", kept }), mine);
+  const without = form({ entries: f.entries.filter((e) => e.id !== COPILOT) });
+  assert.deepEqual(initialState({ ...without, task: "Fix it", kept }), { ...initialState(without), task: "Fix it" }, "its agent isn't listed anymore: its task");
+  // the next one: after a start, as New Chat opens; else what's picked and typed stays, what isn't offered anymore goes
+  const next = form({ entry: COPILOT });
+  assert.deepEqual([nextForm(next, mine, f, true), nextForm(next, initialState(f), f, false)], [initialState(next), initialState(next)]);
+  assert.deepEqual(nextForm(next, mine, f, false), mine);
+  assert.deepEqual(nextForm(without, mine, f, false), { ...initialState(without), task: "Fix it", touched: true });
+});
+
 test("the agent picked can't start anymore: it stays, with why, Start off; it's as it was once it can again", () => {
   const f = form();
   const c = picked(withEntry(f, initialState(f), COPILOT), { task: "Fix it", mode: "plan" });
@@ -349,7 +365,9 @@ test("the layer shows it, takes the chosen folder, and answers once", () => {
   // the task typed so far, too
   shown.newChatTyped(n, "Fix");
   shown.newChatTyped({ ...n }, "another's");
-  assert.deepEqual(posted.splice(1), [{ type: "dialogValue", id: 1, value: "Fix" }]);
+  shown.newChatTyped(n, "Fix", { ...answerFor(f, initialState(f), false), used: true }); // (one drawn in place: its whole answer)
+  assert.deepEqual(posted.splice(1), [{ type: "dialogValue", id: 1, value: "Fix" },
+    { type: "dialogValue", id: 1, value: "Fix", newChat: { ...answerFor(f, initialState(f), false), used: true } }]);
   // a pick in its place: dismissed with what's typed
   n.answer = () => ({ ...answerFor(f, initialState(f), false), task: "Fix it" });
   shown.told({ type: "dialog", dialog: { kind: "pick", id: 2, many: false, live: false, version: 1, items: [{ label: "One" }] } });

@@ -70,13 +70,10 @@ function ownCache(prefix: string): string {
   return dir;
 }
 
-// (Talpy Chat's empty view, as a window that showed nothing yet offers it: New Chat… only)
-const noWindow = { emptyChat: { folders: [] }, onDidChangeEmptyChat: () => ({ dispose() {} }) };
-
 // Talpy Chat as extension.ts makes it: the core's ChatPanes on VS Code's surfaces (the stub's panels), on a
 // VsCodeHost (useHost's: settings from stub.overrides, nothing kept), with no terminal running a chat
 function chatPanes(backend: unknown, dash: unknown, actions: unknown = {}, terminals: unknown = { find: async () => undefined }, on: HostServices = host) {
-  return new ChatPanes(on, backend as never, dash as never, new ChatSurfaces(vscode.Uri.file("/ext") as never, on, noWindow), actions as never,
+  return new ChatPanes(on, backend as never, dash as never, new ChatSurfaces(vscode.Uri.file("/ext") as never, on), actions as never,
                        terminals as never, new VsCodeEditor(host));
 }
 

@@ -160,8 +160,8 @@
 - The Projects tab has every agent's chats by project, on every machine, with the header's Filter.
 - A project's new chat can be with any agent: its button opens New Chat… on its machine and in its folder.
 - Talpy's icon at the top right of every editor opens Talpy Chat in the side bar. Right-click it to hide it.
-- The empty Talpy Chat view starts a chat with any of your agents and accounts in the open folder, a button for each; it
-  offered Claude's default account alone.
+- The empty Talpy Chat view is New Chat itself: any of your agents and accounts, on any machine, the folder you have open
+  picked. It offered Claude's default account alone.
 - **The Permissions tab has every agent's permissions**, each line with whose it is: Claude's, the agents you allowed to
   start, and GitHub Copilot's own *Always Allow* rules, each with Revoke, and a filter by agent and machine.
 - **The Recap counts every coding agent** beside Claude, from their first turn after this update. A row at the top

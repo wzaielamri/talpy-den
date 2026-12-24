@@ -11,6 +11,8 @@
 // command is looked for with the others). And goose with a model of a local Ollama, "goose · <model> (Ollama)", on this
 // computer where Goose is found: Ollama is asked for its models once this computer's answer found Goose (ollama:
 // never before, nor when Goose isn't offered). An offer's id names its choice: its agent's, or one of its own.
+// One that waits (New Chat in Talpy Chat's empty view, there without being asked for) looks at this computer alone, its
+// files: hosts, containers and Ollama once it's used (lookThere).
 // An agent that isn't installed on a machine that answered isn't offered there (the one asked for is, with why: pinned):
 // the Agents page (agentsPage.ts) is where it's set up.
 
@@ -106,9 +108,10 @@ export class AgentSearch {
   private ollamaThere = false; // (a local Ollama answered)
 
   // (pinned: the one offer listed whatever its state, why not where it can't start: the agent New Chat was asked for,
-  // on its machine; every other offer is listed only where the agent can start)
+  // on its machine; every other offer is listed only where the agent can start; waits: this computer's files alone, till
+  // lookThere)
   constructor(agents: readonly AcpAgentId[], private readonly pinned: { agent: AcpAgentId; machine: string } | undefined,
-              machines: readonly string[], private readonly deps: SearchDeps) {
+              machines: readonly string[], private readonly deps: SearchDeps, private waits = false) {
     // (a model server's agent: through OpenCode, looked for as OpenCode is)
     const opencode = registryAgent("opencode");
     const serverOf = (server: ModelServer): Known[] => {
@@ -127,13 +130,25 @@ export class AgentSearch {
     });
     for (const server of deps.servers ?? []) if (!this.knows(serverAgentId(server.id))) this.known.push(...serverOf(server));
     this.all = [...new Set(this.known.map((k) => k.a))];
-    this.machines.push(...machines);
-    for (const m of machines) {
-      const kept = this.all.length ? foundKept(machineOf(m), this.all) : undefined;
-      if (kept) this.answers.set(m, kept);
-    }
+    for (const m of machines) this.add(m);
     this.list();
-    for (const m of machines) this.look(m);
+    for (const m of machines) if (!m || !waits) this.look(m);
+  }
+
+  // A machine listed, with what the last search found there
+  private add(m: string): void {
+    this.machines.push(m);
+    const kept = this.all.length ? foundKept(machineOf(m), this.all) : undefined;
+    if (kept) this.answers.set(m, kept);
+  }
+
+  // One that waits: the machines it hasn't looked at yet, now, and those that answer from now on
+  lookThere(): void {
+    if (!this.waits || this.stopped) return;
+    this.waits = false;
+    for (const m of this.machines) if (m) this.look(m);
+    if (this.answers.get("")?.some((f) => f.agentId === "goose")) this.askOllama();
+    this.tell();
   }
 
   private look(m: string): void {
@@ -145,8 +160,9 @@ export class AgentSearch {
   // A machine that answers the dashboard (again): looked at as the others are, or once more where it didn't answer
   answersNow(machine: string): void {
     if (this.stopped || this.asking.has(machine) || (this.machines.includes(machine) && this.answers.get(machine) !== null)) return;
-    if (!this.machines.includes(machine)) this.machines.push(machine);
-    this.look(machine);
+    if (!this.machines.includes(machine)) this.add(machine);
+    if (this.waits) this.list();
+    else this.look(machine);
     this.tell();
   }
 
@@ -233,7 +249,7 @@ export class AgentSearch {
   private answered(m: string, found: Found[] | null): void {
     this.asking.delete(m);
     this.answers.set(m, found);
-    if (!m && found?.some((f) => f.agentId === "goose")) this.askOllama();
+    if (!m && !this.waits && found?.some((f) => f.agentId === "goose")) this.askOllama();
     if (this.stopped) return;
     this.list();
     this.tell();
