@@ -2424,11 +2424,14 @@ test("a Stop the agent doesn't answer ends it, unless another chat's work is in 
   await until(() => recordOf(w.record).pids.length === 2 && stateOf(h, key) === "working");
 });
 
-// The fake behind a line that brings it 3 MB a second (ssh's), and nothing more once the file `cut` is there
+// The fake behind a line that brings it 3 MB a second (ssh's), and once the file `cut` is there and more comes, nothing
+// ever again: it stands still, having written the file `cut`-off
 const overLine = (w: Written, cut: string): Launch => {
   const fake = launchOf(w);
-  const line = `const { spawn } = require("child_process"), { existsSync } = require("fs"), to = spawn(process.argv[1], process.argv.slice(2), { stdio: ["pipe", "inherit", "inherit"] });
-    process.stdin.on("data", (d) => { process.stdin.pause(); to.stdin.write(d); setTimeout(() => existsSync(${JSON.stringify(cut)}) || process.stdin.resume(), d.length / 3000); });
+  const line = `const { spawn } = require("child_process"), { existsSync, writeFileSync } = require("fs"), to = spawn(process.argv[1], process.argv.slice(2), { stdio: ["pipe", "inherit", "inherit"] });
+    process.stdin.on("data", (d) => { process.stdin.pause(); to.stdin.write(d); setTimeout(() => {
+      if (existsSync(${JSON.stringify(cut)})) { writeFileSync(${JSON.stringify(`${cut}-off`)}, ""); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); }
+      process.stdin.resume(); }, d.length / 3000); });
     process.stdin.on("end", () => to.stdin.end()); to.on("exit", (code) => process.exit(code ?? 1));`;
   return { ...fake, argv: [process.execPath, "-e", line, ...(fake as { argv: string[] }).argv] } as Launch;
 };
@@ -2463,11 +2466,41 @@ test("a chat that lives only in its agent: a Stop still on its way leaves the ag
     await until(() => replies(h, key).includes("hello") && stateOf(h, key) === "idle");
     if (cut.endsWith("cut")) writeFileSync(cut, "");
     void h.send(key, "look", picture(6));
-    await sleep(100);
+    if (!cut.endsWith("cut")) await sleep(100);
+    else {
+      // (stopped once nothing is read any more: the line stands still, and the pipe has what it still takes)
+      await until(() => existsSync(`${cut}-off`));
+      for (let turn = 0; turn < 100; turn++) await new Promise((done) => setImmediate(done));
+    }
     await h.cancel(key);
     await until(() => stateOf(h, key) === "idle");
     assert.equal(notes(h, key).at(-1), `Gemini CLI didn't answer the Stop${cut.endsWith("cut") ? ", so it was ended" : ""}.`);
   }
+});
+
+// What it's told never gets there, and another chat in it keeps it from being ended: each is done in its time all the same
+test("an agent that reads nothing more holds up no Stop, no Stop and Quit and no chat's close", async () => {
+  const cut = join(root, "cut-both");
+  const w = scenario({ image: true, close: true, turns: [[{ untilFile: join(root, "never") }]] });
+  const { h } = hostOf({ stopTimeoutMs: 400 });
+  const launch = overLine(w, cut);
+  const one = await started(h, w, { launch }), two = await started(h, w, { launch });
+  const settled = async (told: Promise<unknown>) => {
+    let done = false;
+    void told.then(() => (done = true));
+    await until(() => done);
+  };
+  await h.send(one, "fix it");
+  await until(() => prompts(w).length === 1);
+  writeFileSync(cut, "");
+  await h.send(two, "look", picture(6));
+  await settled(h.cancel(one));
+  assert.deepEqual([notes(h, one).at(-1), stateOf(h, two)], ["Gemini CLI didn't answer the Stop.", "working"]);
+  await stopAgentsOf(h, 100);
+  assert.equal(stateOf(h, two), "working", "its own limit, not the Stop's");
+  const [pid] = recordOf(w.record).pids;
+  await settled(Promise.all([h.close(one), h.close(two)]));
+  await until(() => !alive(pid)); // (no chat is in it any more)
 });
 
 // An ask the agent sends while the chat opens (session/load): the chat waits for you once it's open, not idle

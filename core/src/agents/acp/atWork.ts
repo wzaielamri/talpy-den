@@ -27,22 +27,22 @@ export function agentsBusyOf(host: Pick<AcpHost, "chats"> | undefined): AgentsBu
   const { working, waiting } = atWork(host);
   return { working: working.length, waiting: waiting.length };
 }
-// (endMs: done only once each one's turn ended, at most this long: the agents end with the app, killed as its process
-// exits, before one on a busy computer has even read its stop)
+// (endMs: done only once each one was told and its turn ended, at most this long, also when an agent reads nothing: the
+// agents end with the app, killed as its process exits, before one on a busy computer has even read its stop)
 export async function stopAgentsOf(host: Pick<AcpHost, "chats" | "chat" | "cancel" | "events"> | undefined, endMs = 0): Promise<void> {
   if (!host) return;
   const { working, waiting } = atWork(host);
   const left = new Set([...working, ...waiting]);
-  await Promise.all([...left].map((key) => host.cancel(key).catch(() => undefined)));
-  if (endMs <= 0) return;
+  const telling = Promise.all([...left].map((key) => host.cancel(key).catch(() => undefined)));
+  if (endMs <= 0) return void (await telling);
   await new Promise<void>((done) => {
+    let told = false;
     const check = () => {
       for (const key of left) {
         const c = host.chat(key);
         if (!c || !atWorkAs(c)) left.delete(key);
       }
-      if (left.size) return;
-      over();
+      if (told && !left.size) over();
     };
     const over = () => {
       clearTimeout(timer);
@@ -51,7 +51,10 @@ export async function stopAgentsOf(host: Pick<AcpHost, "chats" | "chat" | "cance
     };
     const timer = setTimeout(over, endMs);
     const listener = host.events(check);
-    check();
+    void telling.then(() => {
+      told = true;
+      check();
+    });
   });
 }
 

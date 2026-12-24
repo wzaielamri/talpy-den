@@ -706,7 +706,9 @@ export class AcpHost implements Disposable {
     await new Promise<void>((done) => setImmediate(done));
     // (the turn it was for ended meanwhile, and your next message may have started another: that one isn't stopped)
     if (chat.turns !== turns || chat.prompting !== prompting || chat.closed) return;
-    await p.agent.notify(acp.methods.agent.session.cancel, { sessionId: chat.sessionId }).catch(() => undefined);
+    // (done once it's written, or a Stop's time is up: one that reads nothing more, but isn't ended (stopDeadline), never
+    // takes it)
+    await this.within(p.agent.notify(acp.methods.agent.session.cancel, { sessionId: chat.sessionId }).catch(() => undefined), undefined, this.stopMs());
   }
 
   private settleAll(chat: Chat): void {
@@ -845,7 +847,7 @@ export class AcpHost implements Disposable {
 
   /** The chat leaves the list: its asks cancelled, its turn stopped, what was queued handed back (kept till taken:
    * takeBack; one whose send waits for its open: that send has it), its record written, then session/close where the
-   * agent offers it (one being opened: once it's open) */
+   * agent offers it (closeThere; one being opened: once it's open) */
   async close(key: string): Promise<void> {
     const chat = this.chatList.get(key);
     if (!chat) return;
@@ -870,12 +872,21 @@ export class AcpHost implements Disposable {
     if (p && proc) {
       proc.users++;
       try {
-        if (working) await p.agent.notify(acp.methods.agent.session.cancel, { sessionId: chat.sessionId }).catch(() => undefined);
-        if (proc.offers?.close) await p.agent.request(acp.methods.agent.session.close, { sessionId: chat.sessionId }).catch(() => undefined);
+        await this.closeThere(proc, p, chat.sessionId, working);
       } finally {
         this.unclaim(proc);
       }
     }
+  }
+
+  // A chat's session closed at its agent, where it offers that, its turn stopped first (working). An agent that doesn't
+  // take it within a Stop's time (it may read nothing more) is given up on, as one that doesn't answer a list is
+  private async closeThere(proc: Proc, p: AcpProcess, sessionId: string, working: boolean): Promise<void> {
+    const told = async () => {
+      if (working) await p.agent.notify(acp.methods.agent.session.cancel, { sessionId }).catch(() => undefined);
+      if (proc.offers?.close) await p.agent.request(acp.methods.agent.session.close, { sessionId }).catch(() => undefined);
+    };
+    if ((await this.within(told(), undefined, this.stopMs())) === LATE) this.endUnused(proc);
   }
 
   /** The chats the agent lists (session/list, every page up to LIST_MAX), in cwd when given; [] when it doesn't offer
@@ -1398,19 +1409,19 @@ export class AcpHost implements Disposable {
 
   // A chat's start's or open's request (session/new, load, resume), a list's page (session/list) or a name told
   // (session/set_title), answered within SESSION_TIMEOUT_MS (an npx or uvx launch's: FIRST_RUN_TIMEOUT_MS), else LATE (its
-  // answer, when it comes, dropped)
-  private within<T>(request: Promise<T>, launch?: Launch): Promise<T | typeof LATE> {
+  // answer, when it comes, dropped). A Stop or a chat's close told: within ms
+  private within<T>(request: Promise<T>, launch?: Launch, ms = this.deps.sessionTimeoutMs ?? (launch?.needsYes ? FIRST_RUN_TIMEOUT_MS : SESSION_TIMEOUT_MS)): Promise<T | typeof LATE> {
     request.catch(() => undefined);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<typeof LATE>((done) => {
-      timer = setTimeout(() => done(LATE), this.deps.sessionTimeoutMs ?? (launch?.needsYes ? FIRST_RUN_TIMEOUT_MS : SESSION_TIMEOUT_MS));
+      timer = setTimeout(() => done(LATE), ms);
       timer.unref?.();
     });
     return Promise.race([request, late]).finally(() => clearTimeout(timer));
   }
 
-  // A process a chat's start or open, or a list, gave up on (it didn't answer): ended, unless another request of the
-  // host's is under way on it (users: that request's own claim aside) or another chat is on it
+  // A process a chat's start, open or close, or a list, gave up on (it didn't answer): ended, unless another request of
+  // the host's is under way on it (users: that request's own claim aside) or another chat is on it
   private endUnused(proc: Proc, chat?: Chat): void {
     if (proc.status === "gone" || proc.users > 1) return;
     for (const c of this.chatList.values()) if (c.proc === proc && c !== chat) return;
@@ -1446,8 +1457,12 @@ export class AcpHost implements Disposable {
       this.changed(chat);
       if (ends) this.endNow(proc!);
       else this.idleCheck(proc);
-    }, this.deps.stopTimeoutMs ?? STOP_TIMEOUT_MS);
+    }, this.stopMs());
     chat.stopTimer.unref?.();
+  }
+
+  private stopMs(): number {
+    return this.deps.stopTimeoutMs ?? STOP_TIMEOUT_MS;
   }
 
   // Its idle end: on its way when nothing uses it (no request of the host's in flight, none of its chats at work, with
@@ -2002,7 +2017,7 @@ export class AcpHost implements Disposable {
       if (chat.closed && !this.disposed) {
         // (closed while it opened: its session closed now, and what the agent sent of it meanwhile, no chat's, dropped)
         earlyOf(proc, chat.sessionId);
-        if (offers.close) await p.agent.request(acp.methods.agent.session.close, { sessionId: chat.sessionId }).catch(() => undefined);
+        await this.closeThere(proc, p, chat.sessionId, false);
         earlyOf(proc, chat.sessionId);
         return { ok: false, message: GONE, replayed: false };
       }
