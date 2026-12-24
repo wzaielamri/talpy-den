@@ -23,12 +23,12 @@ export function madeNamed(items: readonly PaneItem[], key: string, word: string)
 }
 
 // On the list (its own listeners, so no row is drawn for it): a path that has a line is underlined under the pointer
-// (data-shows: styles.css), the whole path of the file in its tooltip. touched: you may have scrolled the list since
-export function NamedFiles({ list, items, host, show, touched }: {
-  list: { readonly current: HTMLElement | null }; items: () => readonly PaneItem[]; host: string; show: (it: PaneItem) => void; touched: () => void;
+// (data-shows: styles.css), the whole path of the file in its tooltip
+export function NamedFiles({ list, items, host, show }: {
+  list: { readonly current: HTMLElement | null }; items: () => readonly PaneItem[]; host: string; show: (it: PaneItem) => void;
 }) {
-  const now = useRef({ items, host, show, touched });
-  now.current = { items, host, show, touched };
+  const now = useRef({ items, host, show });
+  now.current = { items, host, show };
   useEffect(() => {
     const el = list.current;
     if (!el) return undefined;
@@ -55,15 +55,9 @@ export function NamedFiles({ list, items, host, show, touched }: {
       const it = lineOf(e.target)?.[1];
       if (it) now.current.show(it);
     };
-    const touch = (e: Event) => {
-      if (!(e instanceof WheelEvent && e.ctrlKey)) now.current.touched();   // (Ctrl and the wheel: the text's size)
-    };
-    const touches = ["wheel", "touchmove", "pointerdown", "keydown"];
     el.addEventListener("mouseover", over);
     el.addEventListener("click", click);
-    for (const t of touches) el.addEventListener(t, touch, { passive: true });
     return () => {
-      for (const t of touches) el.removeEventListener(t, touch);
       el.removeEventListener("mouseover", over);
       el.removeEventListener("click", click);
     };

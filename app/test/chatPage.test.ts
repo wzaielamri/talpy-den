@@ -915,6 +915,52 @@ describe("a click on a file's path in a reply", () => {
       assert.ok((await at()).below <= 1, `${(await at()).below} px from the end`);
     });
 
+  // (a reply that streams in: pushes a few ms apart, as the core sends them)
+  for (const how of ["the wheel", "the scroll bar", "the keyboard"])
+    test(`while a reply streams in, the document stays there; ${how} moves the list, and it stays where you leave it`, skip, async () => {
+      await open("another agent's at work", design, "plan", 1000, 700);
+      await text().waitFor({ timeout: 3000 });
+      await page.evaluate(() => {
+        const w = window as unknown as { told: { conversation: { answer: { items: object[] } } }; streams: number }, c = w.told.conversation;
+        let n = 0;
+        w.streams = window.setInterval(() => {
+          const said = { kind: "claude", key: "S", text: "And so on. ".repeat(++n), at: Date.now() };
+          window.postMessage({ ...c, answer: { ...c.answer, items: [...c.answer.items.slice(0, 22), said], stamp: String(n) } }, "*");
+        }, 16);
+      });
+      await page.locator('.pane-list > [data-key="S"]').waitFor({ timeout: 3000 });
+      await awhile(400);
+      assert.equal((await at()).top, 8, "as it streams");
+      const top = () => page.evaluate(() => document.querySelector(".pane-list")!.scrollTop);
+      const was = await top();
+      if (how === "the wheel") {
+        await page.locator('.pane-list > [data-key="R/made/0"] .pane-made-head').hover();
+        await page.mouse.wheel(0, -300);
+      } else if (how === "the keyboard") {
+        await page.evaluate(() => { const l = document.querySelector<HTMLElement>(".pane-list")!; l.tabIndex = -1; l.focus({ preventScroll: true }); });
+        await page.keyboard.press("ArrowUp");
+      } else {
+        const bar = await page.evaluate(() => {
+          const l = document.querySelector<HTMLElement>(".pane-list")!, r = l.getBoundingClientRect(), of = l.clientHeight / l.scrollHeight;
+          return { x: r.right - (l.offsetWidth - l.clientWidth) / 2, y: r.top + (l.scrollTop + l.clientHeight / 2) * of };
+        });
+        await page.mouse.move(bar.x, bar.y);
+        await page.mouse.down();
+        for (let i = 1; i <= 8; i++) {
+          await page.mouse.move(bar.x, bar.y - i * 12);
+          await awhile(30);
+        }
+        await page.mouse.up();
+      }
+      const least = how === "the keyboard" ? 20 : 200;
+      assert.ok(await until(async () => (await top()) < was - least, 2000), `moved from ${was} to ${await top()}`);
+      await awhile(200);
+      const left = await top();
+      await awhile(500);
+      assert.equal(await top(), left, "where you left it");
+      await page.evaluate(() => clearInterval((window as unknown as { streams: number }).streams));
+    });
+
   test("a page's buttons, all there is to see of it, are in view, and it stays as replies come; folded, or with a message of yours, the list is at its end again", skip, async () => {
     const nine = async () => {
       for (let i = 0; i < 9; i++) await add([reply(`N${i}`, "The tests pass.\n\nAll of them.\n\nThe page too.")]);
