@@ -228,6 +228,7 @@ export class Pet {
   private readonly contextTimer: Timer;
   private readonly usageTimer: Timer;
   private readonly homing: Timer;
+  private readonly tagTimer: Timer; // a chat that joins the others: when its name shows
   private digging = false; // a dig under way (digTo)
   private digRun = 0;
 
@@ -292,6 +293,9 @@ export class Pet {
       this.say(next.text);
     }, true, true);
 
+    this.tagTimer = new Timer(clock, 900, () => {
+      if (this.tag) this.tag.style.visibility = "";
+    });
     // A chat's pet ends up on its spot, whatever came while it dug: another
     // move cut the dig short, or the spot moved again while it tunnelled (it
     // digs on there, once what it's doing now is over; out of sight: once
@@ -344,6 +348,11 @@ export class Pet {
       this.tag = div("td-pet-tag");
       this.tag.addEventListener("click", () => this.clicked());
       this.wear(chat?.color ?? "");
+      // (a chat that joins the others: its name comes up with it, not over a neighbor's that's still digging aside)
+      if (stage.shownOnce() && !world.still) {
+        this.tag.style.visibility = "hidden";
+        this.tagTimer.start();
+      }
     }
     // (the hole and the cookie's shadow first: under the pet; the cookie last:
     // over it, so it shows whole as the pet gets there, and pressed first)
@@ -1784,7 +1793,7 @@ export class Pet {
     this.stopGame();
     for (const c of this.playHoles) c.remove();
     for (const t of [this.stride, this.faller, this.popper, this.fill]) t.stop();
-    for (const t of [this.lookTimer, this.tickleTimer, this.contextTimer, this.usageTimer, this.homing]) t.stop();
+    for (const t of [this.lookTimer, this.tickleTimer, this.contextTimer, this.usageTimer, this.homing, this.tagTimer]) t.stop();
     for (const el of [this.leftHole, this.cookieShadow, this.cookie, this.sheets, this.tag, this.grab]) el?.remove();
   }
 }

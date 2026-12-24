@@ -199,6 +199,7 @@
 
 ### Fixed
 
+- A new chat's Talpy brings its name up with it; the name lay over its neighbor's while that one was still moving aside.
 - A chat's tasks show what it's working on first, then what's open, then what's done. With more than 20, the newest were
   left out, open or not; now it's the ones done first.
 - A long message pasted into Claude's terminal shows as you wrote it, without the marks Claude Code 2.1.357 puts around

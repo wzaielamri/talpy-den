@@ -1202,8 +1202,14 @@ test("a pet whose spot moves hurries over to it", () => {
   give([chat("p/1")]);
   const pet = stage.petFor("p/1");
   wait(pet, 3000); // up out of the ground
+  pet.tagTimer.fire();
   give([chat("p/0"), chat("p/1")]); // a new chat comes first in the list: p/1's spot moves right
   assert.equal(pet.talpy.run?.name, "scoot");
+  // (the new one's name comes up with it: at once it lay over the neighbor's, still on its way)
+  const joins = stage.petFor("p/0");
+  assert.deepEqual([joins.tag.style.visibility, pet.tag.style.visibility], ["hidden", ""]);
+  joins.tagTimer.fire();
+  assert.equal(joins.tag.style.visibility, "");
   stage.destroy();
 });
 
