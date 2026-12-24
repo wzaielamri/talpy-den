@@ -1478,7 +1478,7 @@ export function shellLine(s: BackgroundShell): string {
 }
 // (a long command on the Steps tab: its first SHELL_FOLD lines, and how many more; null: shown whole)
 export function shellFold(command: string): { shown: string; more: number } | null {
-  const lines = command.replace(/\s+$/, "").split("\n");
+  const lines = command.trimEnd().split("\n");
   return lines.length > SHELL_FOLD + 2 ? { shown: lines.slice(0, SHELL_FOLD).join("\n"), more: lines.length - SHELL_FOLD } : null;
 }
 // (its turn is over and a shell it ran goes on: Claude takes it up as it ends)
@@ -1791,8 +1791,12 @@ const ENDED_AFTER: Record<TurnEnded, string> = {
 // A reply as replies are compared (pane.py reply_key): case, outer quotes, final punctuation and
 // extra spaces left out
 export function replyKey(text: string): string {
-  return text.normalize("NFKC").toLowerCase().trim().replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, "")
-    .replace(/[\s.!?,;:…。！？]+$/u, "").split(/\s+/).filter(Boolean).join(" ");
+  const t = text.normalize("NFKC").toLowerCase().trim();
+  let from = 0, to = t.length;
+  while (from < to && /["'`“”‘’]/.test(t[from])) from++;
+  while (to > from && /["'`“”‘’]/.test(t[to - 1])) to--;
+  while (to > from && /[\s.!?,;:…。！？]/.test(t[to - 1])) to--;
+  return t.slice(from, to).split(/\s+/).filter(Boolean).join(" ");
 }
 
 // Whether a chip from Claude's text may send it: never a shell command (a leading ! runs it in

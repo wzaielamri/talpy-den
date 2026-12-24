@@ -41,7 +41,7 @@ export const SIDE_UNFOLD_TIP = "Unfold: the answer too";
 
 // A folded one's line: its question on one line (a quote's > marks left out: Explain this' quote reads on)
 export function foldedLine(q) {
-    return String(q || "").replace(/^\s*>\s?/gm, "").replace(/\s+/g, " ").trim();
+    return String(q || "").split("\n").map((l) => l.replace(/^\s*>\s?/, "")).join(" ").replace(/\s+/g, " ").trim();
 }
 export const SIDE_PICK_TIP = "The model your next side question goes to: the chat's own, or a smaller one (less of your usage limit)";
 // An answer's actions on hover, in this order in both front ends

@@ -254,7 +254,7 @@ function peekOf(st: State, working: boolean): Peek | null {
 
   function peek(prompt: string): Peek {
     // (only the reply's start is read: a long one is drawn whole in Talpy Chat alone)
-    const plain = said ? showUnseen(plainOf(whole(said.text, 4 * REPLY_CHARS))).replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim() : "";
+    const plain = said ? showUnseen(plainOf(whole(said.text, 4 * REPLY_CHARS))).split("\n").map((l) => l.trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim() : "";
     const reply = plain.length > REPLY_CHARS || (said && said.text.length > 4 * REPLY_CHARS) ? whole(plain, REPLY_CHARS - 1).trimEnd() + "…" : plain;
     return { activity, prompt, reply, replyLine: firstLine(reply), at: said?.at ?? null };
   }

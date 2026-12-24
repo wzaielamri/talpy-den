@@ -11,6 +11,7 @@ import { madeTip } from "../components/MadeLine";
 // the same), a line's number after it or not; the reply's own line first, else the nearest above, else the nearest
 // below. undefined: none
 export function madeNamed(items: readonly PaneItem[], key: string, word: string): PaneItem | undefined {
+  if (word.length > 8192) return undefined;
   const said = word.trim().replace(/(:\d+([:-]\d+)*)$/, "").replace(/^\.\//, "");
   if (said.length > 4096 || !/\.\w{2,8}$/.test(said)) return undefined;
   const named = (it: PaneItem | undefined) => it?.kind === "made" && !!it.made && (it.made.path === said || !!it.made.short?.includes(said));

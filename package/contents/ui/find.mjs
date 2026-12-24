@@ -129,7 +129,7 @@ export function plainOf(md, fence = "", depth = 0) {
         table = table && row;
         if (row || heading) {
             close();
-            out.push(wordsOf(row ? line.trim().replace(/^\||\|$/g, "").trim().replace(/\s*\|\s*/g, " ") : line.slice(heading[0].length)));
+            out.push(wordsOf(row ? line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()).join(" ") : line.slice(heading[0].length)));
             continue;
         }
         if (block !== null && !mark && (!item || /^\s{2}/.test(line)) && block.length < JOINED_MAX)
