@@ -58,6 +58,26 @@ function liveSession(configDir: string, env: NodeJS.ProcessEnv, entry: Record<st
 
 const linux = process.platform === "linux";
 
+// (the view's question shows all of these: with none of them, it asked to move “undefined” and listed no projects)
+test("where a plan would go, with the projects to pick from", async () => {
+  const home = fakeHome();
+  const app = path.join(home, "work/app");
+  fs.mkdirSync(path.join(home, ".claude/plans"), { recursive: true });
+  fs.mkdirSync(path.join(app, ".claude"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".claude/plans/calm-owl.md"), "# Calm plan\n");
+  fs.mkdirSync(path.join(home, ".claude/projects/-work-app"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".claude/projects/-work-app/11111111-1111-4111-8111-111111111111.jsonl"),
+                   JSON.stringify({ type: "user", cwd: app, timestamp: new Date().toISOString(), message: { role: "user", content: "hello" } }) + "\n");
+  const backend = new Backend(CODE, () => "python3");
+  const { answer, message } = await backend.describeMove("jump.py", ["--move-plan", "calm-owl", "--profile", ".claude", "--describe"]);
+  assert.equal(message, "");
+  assert.deepEqual([answer!.title, answer!.back, answer!.choices], ["Calm plan", false, [{ path: app, short: "~/work/app" }]]);
+  const into = await backend.describeMove("jump.py", ["--move-plan", "calm-owl", "--profile", ".claude", "--into", app, "--describe"]);
+  assert.deepEqual([into.answer!.projectShort, into.answer!.targetShort, into.answer!.settingsFile, into.answer!.exists],
+                   ["~/work/app", "~/work/app/.claude/plans/calm-owl.md", "~/work/app/.claude/settings.local.json", false]);
+  assert.deepEqual(await backend.describeMove("jump.py", ["--move-plan", "no-such-plan", "--describe"]), { answer: null, message: "That plan isn't there anymore" });
+});
+
 test("a stock ~/.claude is all it takes", { skip: !linux && "sessions are detected through /proc" }, async () => {
   const home = fakeHome();
   fs.writeFileSync(

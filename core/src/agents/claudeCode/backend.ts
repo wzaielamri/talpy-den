@@ -11,7 +11,7 @@ import { absolutePath, onPath } from "../../platform/linux/searchPath";
 import { applePython, NO_PYTHON_ON_MAC } from "../../platform/mac/tools";
 import { hostLabel, onHour12, shellQuote } from "../../shared/model";
 import type { ProjectFolder } from "../../shared/projects";
-import type { ContainerInfo, ContainerNote, FoundChat, FoundMemory, FoundPlan, FoundProject, HostProjects, LimitHistory, PermsData, ProjectRow, ProjectsData, Status, WeekRecap } from "../../shared/types";
+import type { ContainerInfo, ContainerNote, FoundChat, FoundMemory, FoundPlan, FoundProject, HostProjects, LimitHistory, MoveAnswer, PermsData, ProjectRow, ProjectsData, Status, WeekRecap } from "../../shared/types";
 import type { WorkerPool } from "./worker";
 
 export const REMOTE_MARK = "@@talpy-den@@";
@@ -528,6 +528,18 @@ export class Backend {
       ...(Array.isArray(r.devices) ? { devices: phoneDevices(r.devices) } : {}),
       ...(Array.isArray(r.on) ? { on: holders(r.on) } : {}),
     };
+  }
+
+  // Where a plan would go (--move-plan … --describe): what the question before it moves is made of
+  async describeMove(scriptName: "jump.py" | "remote.py", args: string[]): Promise<{ answer: MoveAnswer | null; message: string }> {
+    const r = await this.json([scriptName, ...args], 90000);
+    if (!r?.ok) return { answer: null, message: String(r?.message ?? "the helper gave no answer") };
+    const text = (v: unknown): string => (typeof v === "string" ? v : "");
+    const choices = (Array.isArray(r.choices) ? r.choices : []).map((c) => ({ path: text(c?.path), short: text(c?.short) })).filter((c) => c.path);
+    return { message: "", answer: {
+      title: text(r.title), slug: text(r.slug), back: r.back === true, project: text(r.project), projectShort: text(r.projectShort), target: text(r.target),
+      targetShort: text(r.targetShort), setting: text(r.setting), settingsFile: text(r.settingsFile), git: typeof r.git === "boolean" ? r.git : null,
+      exists: r.exists === true, free: text(r.free), account: text(r.account), lost: r.lost === true, choices, default: text(r.default) } };
   }
 
   // accounts.py (the accounts on this computer, or host's through remote.py
