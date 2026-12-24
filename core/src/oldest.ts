@@ -46,6 +46,6 @@ export async function answerOldest(ask: OldestAsk, decision: "allow" | "deny", o
     o.open(chatRef(s, host));
     return { ok: false, message: `${s.name} has waited longest, but ${agentNameOf(s)} offers no single choice to ${decision} it once: pick one in its chat` };
   }
-  const said = o.agents?.answer(p.request, choices[0].id) ?? { ok: false, message: "This chat isn't open anymore." };
+  const said = o.agents?.answer(p.request, choices[0].id, undefined, chatRef(s, host)) ?? { ok: false, message: "This chat isn't open anymore." };
   return said.ok ? { ok: true, message: `${s.name}: ${choices[0].label} · ${p.line}` } : said;
 }

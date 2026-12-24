@@ -37,7 +37,7 @@ export function agentAsk(o: AgentAskPorts, text: string, show: Shower, chat: Cha
     if (!item) return;
     if (item.option === null) o.openChat(chat);
     else if (item.no) await o.noWithNote(chat, s, p, { id: item.option, label: item.label ?? item.title });
-    else o.told(chat, answerAgent(o, p, item.option));
+    else o.told(chat, answerAgent(o, chat, p, item.option));
   });
 }
 
@@ -70,13 +70,13 @@ function agentQuestions(o: AgentAskPorts, text: string, show: Shower, chat: Chat
   void show(text, ...items).then(async (item) => {
     const answer = item ? await item.run() : null;
     if (answer === "open") o.openChat(chat);
-    else if (answer) o.told(chat, answerAgent(o, p, "accept", answer));
+    else if (answer) o.told(chat, answerAgent(o, chat, p, "accept", answer));
   });
 }
 
 // An agent's ask answered through the agents' host (by its id: p.request); none there: the chat isn't open any more
-function answerAgent(o: AgentAskPorts, p: PermissionAsk, option: string, answers?: Answers): { ok: boolean; message: string } {
+function answerAgent(o: AgentAskPorts, chat: ChatRef, p: PermissionAsk, option: string, answers?: Answers): { ok: boolean; message: string } {
   const host = o.agents();
   if (!host || !p.request) return { ok: false, message: "This chat isn't open anymore." };
-  return host.answer(p.request, option, answers);
+  return host.answer(p.request, option, answers, chat);
 }

@@ -217,6 +217,10 @@ test("an ask: the agent's options; the first answer wins, a second is told it's 
   assert.equal(h.busy(), true);
 
   assert.deepEqual(h.answer(ask.id, "nope"), { ok: false, message: "That isn't one of this prompt's choices." });
+  // (from a row that isn't its chat's: another machine's, another chat's)
+  const own = h.chats().find((c) => c.key === ask.chatKey)!;
+  for (const row of [{ host: "lab", chatId: own.chatId }, { chatId: "another" }])
+    assert.deepEqual(h.answer(ask.id, "allow", undefined, row), { ok: false, message: "Already answered" });
   assert.deepEqual(h.answer(ask.id, "allow"), { ok: true, message: "" });
   assert.deepEqual(h.answer(ask.id, "reject"), { ok: false, message: "Already answered" });
   assert.ok(events.some((e) => e.type === "askGone" && e.askId === ask.id && e.why === "answered"));

@@ -56,7 +56,7 @@ import { Emitter, type Disposable, type Event } from "../../events";
 import { hostLabel, hostWhere, shortLine, UNSEEN_CHARS, wordList } from "../../shared/model";
 import type { FileLink, Picture } from "../../chatDriver";
 import { OPTION_KINDS, type OptionKind, type StartsWith } from "../../shared/agentOptions";
-import type { Answers } from "../../shared/types";
+import type { Answers, ChatRef } from "../../shared/types";
 import type { ClientKind } from "../../protocol/hello";
 import { agentInfo, nameServerAgents } from "../info";
 import { authActions, authStateOf, keyNamesOf, UNKNOWN_AUTH, type AuthAction, type AuthState, type SignInLink } from "./auth";
@@ -764,10 +764,11 @@ export class AcpHost implements Disposable {
   /** Answers an ask: optionId one of its options (a form's: "accept", with answers, or "decline"), null to cancel it.
    * The first answer wins: one to an ask answered or gone is refused, "Already answered". An ask of no turn: cancelled,
    * it's a Stop of that ask (what was queued is handed back); the last one answered, a message sent while it waited
-   * goes once the answer is written (an agent may take a new prompt as an interrupt of what it asked) */
-  answer(askId: string, optionId: string | null, answers?: Answers): { ok: boolean; message: string } {
+   * goes once the answer is written (an agent may take a new prompt as an interrupt of what it asked). of: the row it's
+   * answered from, where that names the ask itself: only an ask of that chat, on its machine */
+  answer(askId: string, optionId: string | null, answers?: Answers, of?: Pick<ChatRef, "host" | "chatId">): { ok: boolean; message: string } {
     const open = this.asks.get(askId);
-    if (!open) return { ok: false, message: ANSWERED };
+    if (!open || (of && (machineKey(open.chat.machine) !== (of.host ?? "") || open.chat.chatId !== of.chatId))) return { ok: false, message: ANSWERED };
     const refused = open.settle(optionId, answers);
     if (refused) return { ok: false, message: refused };
     const chat = open.chat;

@@ -35,7 +35,7 @@ import { agentInfo } from "../info";
 import { awayOf, lastReplyOf, lookedAway } from "./away";
 import { modelOption, shownOptions, type AcpChatState } from "./chat";
 import type { AcpAsk, AcpChatView, AcpHost } from "./host";
-import { chatKeyOf, profileDirOf } from "./ids";
+import { chatKeyOf, ownKeyOf, profileDirOf } from "./ids";
 import { moreChanges, reviewOf, toPaneItems, type ReviewedFile } from "./items";
 import { machineKey, machineOf } from "./machine";
 import { AcpMade } from "./made";
@@ -461,9 +461,9 @@ export class AcpRead implements ChatReader {
 export function acpReadOf(host: AcpHost | undefined, place: { host: string; profileDir: string; chatIdNow: string; chatKey: string } & Pick<AcpReadDeps, "title" | "suggest" | "asks" | "named">): ChatReader {
   if (!host) return new NoAgents();
   const agent = place.profileDir as AcpAgentId;
-  const key = place.chatKey.startsWith("acp|") ? place.chatKey
-    : host.chats().find((c) => c.agent === agent && c.chatId === place.chatIdNow && machineKey(c.machine) === place.host)?.key
-      ?? chatKeyOf(machineOf(place.host), agent, place.chatIdNow);
+  const key = ownKeyOf(place.chatKey, place.host, agent)
+    || (host.chats().find((c) => c.agent === agent && c.chatId === place.chatIdNow && machineKey(c.machine) === place.host)?.key
+      ?? chatKeyOf(machineOf(place.host), agent, place.chatIdNow));
   const info = agentInfo(agent);
   return new AcpRead(host, key, { agentName: info.name, agentIcon: info.icon, capabilities: info.capabilities, ...(place.title ? { title: place.title } : {}),
                                    ...(place.suggest ? { suggest: place.suggest } : {}), ...(place.asks ? { asks: place.asks } : {}), ...(place.named ? { named: place.named } : {}) });

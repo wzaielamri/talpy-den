@@ -6,7 +6,7 @@
 
 import { createHash } from "node:crypto";
 import type { AcpAgentId } from "../../agents";
-import { machineKey, type Machine } from "./machine";
+import { machineKey, machineOf, type Machine } from "./machine";
 
 // dashboardPages.ts's CHAT_ID, which checks the chat ids pages send (a test keeps the two equal: importing that file
 // here would bring the dashboard into every module of the ACP host). Never "-" first: a chat id goes on helpers'
@@ -27,6 +27,12 @@ export function profileDirOf(agent: AcpAgentId): string {
 /** `acp|${machineKey}|${agent}|${sessionId}`: a chat's Session.key */
 export function chatKeyOf(machine: Machine, agent: AcpAgentId, sessionId: string): string {
   return `acp|${machineKey(machine)}|${agent}|${sessionId}`;
+}
+
+/** A row's key, where it's a chat's of the machine (host: "" this computer) and the agent the row is of, else "": a key
+ * another machine's answer names is no reason to act on, or to show, a chat that isn't its own */
+export function ownKeyOf(key: string, host: string | undefined, agent: string): string {
+  return key.startsWith(chatKeyOf(machineOf(host ?? ""), agent as AcpAgentId, "")) ? key : "";
 }
 
 /** A step's item key (items.ts) and its asks' PermissionAsk.toolUse: its toolCallId, apart from the keys of the chat's

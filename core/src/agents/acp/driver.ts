@@ -26,6 +26,7 @@ import { ACP_OPTION, type Answers, type AskShown, type ChatRef, type Decision } 
 import { agentInfo } from "../info";
 import type { AcpAsk, AcpAskOption, AcpChatView, AcpHost, OpenHow } from "./host";
 import { MODE_OPTION, shownOptions } from "./chat";
+import { ownKeyOf } from "./ids";
 import { machineKey } from "./machine";
 
 const GONE = "This chat isn't open anymore.";
@@ -148,18 +149,19 @@ export class AcpDriver implements ChatDriver {
   handedBack(chat: ChatRef): string[] {
     const v = this.viewOf(chat);
     if (v) return v.handedBack ? this.host.takeBack(v.key) : [];
-    return chat.key.startsWith("acp|") ? this.host.takeBack(chat.key) : [];
+    const key = ownKeyOf(chat.key, chat.host, chat.profileDir);
+    return key ? this.host.takeBack(key) : [];
   }
 
   // (a chat closed since: by its row's key)
   keepBack(chat: ChatRef, draft: string): void {
-    this.host.keep(this.viewOf(chat)?.key ?? chat.key, draft);
+    this.host.keep(this.viewOf(chat)?.key ?? ownKeyOf(chat.key, chat.host, chat.profileDir), draft);
   }
 
   // (as the host says the chat changed: fn only when what waits, or what was handed back, did)
   onQueue(chat: ChatRef, fn: () => void): Disposable {
     const first = this.viewOf(chat);
-    const key = first?.key ?? chat.key;
+    const key = first?.key ?? ownKeyOf(chat.key, chat.host, chat.profileDir);
     let was = queueOf(first);
     return this.host.events((e) => {
       if (e.type !== "changed" || e.chatKey !== key) return;
@@ -170,12 +172,11 @@ export class AcpDriver implements ChatDriver {
     });
   }
 
-  // The host's chat of a chat Talpy Chat has: by its row's key, else by its agent, machine and id
+  // The host's chat of a chat Talpy Chat has: by its row's key, else by its agent, machine and id; on the row's own
+  // machine alone (another machine's row can have any key it likes)
   private viewOf(chat: ChatRef): AcpChatView | undefined {
-    if (chat.key.startsWith("acp|")) {
-      const v = this.host.chat(chat.key);
-      if (v) return v;
-    }
+    const key = ownKeyOf(chat.key, chat.host, chat.profileDir), v = key ? this.host.chat(key) : undefined;
+    if (v) return v;
     const agent = chat.profileDir as AcpAgentId, id = chat.chatId || chat.sessionId, machine = chat.host ?? "";
     return this.host.chats().find((c) => c.agent === agent && c.chatId === id && machineKey(c.machine) === machine);
   }

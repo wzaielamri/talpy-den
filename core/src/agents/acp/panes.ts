@@ -14,7 +14,7 @@ import type { Answers, AskShown, ChatRef, Decision } from "../../shared/types";
 import { agentInfo } from "../info";
 import { adapterMissing, adapterText, foundKept } from "./find";
 import type { AcpHost, SharedQuestion } from "./host";
-import { chatIdOf, chatKeyOf } from "./ids";
+import { chatIdOf, chatKeyOf, ownKeyOf } from "./ids";
 import { fileLinks } from "./links";
 import { machineKey, machineOf } from "./machine";
 import { registryAgent } from "./registry";
@@ -44,11 +44,8 @@ export class AgentOpens {
   // kept tile's id is route-safe, ids.ts chatIdOf, not always its session id). None: not one Talpy Den knows
   chatOf(chat: Pick<ChatRef, "key" | "host" | "profileDir" | "cwd"> & { chatId: string }, host: AcpHost | undefined): AgentChat | null {
     const agent = chat.profileDir as AcpAgentId, machine = chat.host ?? "", id = chat.chatId;
-    const prefix = chatKeyOf(machineOf(machine), agent, "");
-    if (chat.key.startsWith(prefix)) {
-      const sessionId = chat.key.slice(prefix.length);
-      if (sessionId && chatIdOf(sessionId) === id) return { key: chat.key, machine, agent, sessionId, cwd: chat.cwd ?? "" };
-    }
+    const sessionId = ownKeyOf(chat.key, machine, agent).slice(chatKeyOf(machineOf(machine), agent, "").length);
+    if (sessionId && chatIdOf(sessionId) === id) return { key: chat.key, machine, agent, sessionId, cwd: chat.cwd ?? "" };
     const open = host?.chats().find((c) => c.agent === agent && c.chatId === id && machineKey(c.machine) === machine);
     if (open) return { key: open.key, machine, agent, sessionId: open.state.sessionId, cwd: open.state.cwd };
     const known = this.p.dash.agentChatOf(machine, agent, id);

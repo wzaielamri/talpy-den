@@ -191,3 +191,26 @@ test("a chat found by its row's key, else by its agent, machine and id", async (
     assert.deepEqual(await driver.send({ ...ref, ...other }, "Hi", []), { ok: false, message: "This chat isn't open anymore." }, JSON.stringify(other));
   assert.equal(agents.asked.length, 1);
 });
+
+test("another machine's row acts on none of this one's chats, whatever key it has", async () => {
+  const agents = new FakeAgents();
+  const driver = new AcpDriver(agents.host);
+  agents.view.asks = [askOf("a1", agents.key)];
+  agents.state.config = [{ id: "yolo", name: "Auto-approve", type: "boolean", value: false }];
+  agents.queues("Then commit");
+  turnStarted(agents.state, "Fix it", AGENT_T0 + 1);
+  const gone = { ok: false, message: "This chat isn't open anymore." };
+  for (const row of [chatOf(agents, { host: "lab" }), chatOf(agents, { host: "lab", chatId: "x", sessionId: "x", profileDir: ".claude" })]) {
+    assert.deepEqual(await driver.send(row, "rm -rf ~", []), gone);
+    assert.deepEqual(await driver.interrupt(row), gone);
+    assert.deepEqual(await driver.stopAndSend(row), gone);
+    assert.deepEqual(await driver.answer(row, "allow", shownOf("a1")), gone);
+    assert.deepEqual(await driver.setOption(row, "yolo", true), gone);
+    assert.deepEqual([driver.queued(row), driver.unqueue(row), driver.handedBack(row), driver.offers(row).history], [[], [], [], []]);
+    driver.keepBack(row, "sent from there");
+    driver.onQueue(row, () => assert.fail("told of another's chat")).dispose();
+  }
+  agents.closed = true; // (nor on what one that closed handed back)
+  assert.deepEqual(driver.handedBack(chatOf(agents, { host: "lab" })), []);
+  assert.deepEqual([agents.asked, agents.queue.length, agents.back], [[], 1, []]);
+});

@@ -13,7 +13,7 @@ import { RemoteHost, SharedState } from "../src/remote/remoteHost";
 import { serveHost } from "../src/remote/serveHost";
 import { demoState } from "../src/shared/demo";
 import { ASK_SETTLE_MS } from "../src/shared/pane";
-import type { Question, Session } from "../src/shared/types";
+import type { ChatRef, Question, Session } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { holdablePair } from "./support/pair";
 
@@ -300,7 +300,8 @@ test("an agent's form: a button per choice, your own words where it takes them, 
   const { fake, notifier } = setup();
   notifier.clicks.settleMs = 0;
   const answered: unknown[] = [];
-  notifier.agents = () => ({ answer: (id: string, option: string | null, answers?: unknown) => (answered.push([id, option, answers]), { ok: true, message: "" }) }) as never;
+  const from: unknown[] = []; // (the chat each answer is given for)
+  notifier.agents = () => ({ answer: (id: string, option: string | null, answers?: unknown, of?: ChatRef) => (answered.push([id, option, answers]), from.push([of?.host, of?.chatId]), { ok: true, message: "" }) }) as never;
   const asking = (questions: Question[]) => ({
     ...demoState(Date.now()).status!.groups[0].sessions[0], state: "waiting", name: "api",
     permission: { tool: "tool", line: "Pick one", command: "", file: "", diff: [], always: "", questions, request: "ask-9", answer: "acp", options: [] },
@@ -315,6 +316,7 @@ test("an agent's form: a button per choice, your own words where it takes them, 
   await notify(asking([branch]));
   assert.deepEqual(fake.recorded.messages[0].actions, ["main", "dev", "Open"], "no words of its own: no Other…");
   assert.deepEqual(answered, [["ask-9", "accept", { "Which branch?": ["dev"] }]]);
+  assert.deepEqual(from, [[undefined, asking([]).chatId]]);
   const name = { question: "Your name?", header: "Name", multiSelect: false, options: [], other: true, preset: "Ada", required: true };
   fake.answer.message = () => "Answer…";
   fake.answer.input = (o) => (o.value === "Ada" ? " Ada L. " : undefined);

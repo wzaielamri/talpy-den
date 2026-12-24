@@ -18,8 +18,8 @@ const asks = (name: string, ago: number, more: object = {}, choices = options) =
 const HOLD = { kind: "snooze", at: NOW, until: null, said: "00000001", ask: null };
 
 function run(ask: ReturnType<typeof oldestAsk>, decision: "allow" | "deny", claude: Record<string, unknown> = { ok: false, none: true, message: "No chat waits for a permission" }) {
-  const args: string[][] = [], answered: [string, string | null][] = [], opened: ChatRef[] = [];
-  const agents = { answer: (id: string, option: string | null) => (answered.push([id, option]), { ok: true, message: "" }) };
+  const args: string[][] = [], answered: [string, string | null, string?][] = [], opened: ChatRef[] = [];
+  const agents = { answer: (id: string, option: string | null, _answers: unknown, of: ChatRef) => (answered.push([id, option, `${of.host}/${of.chatId}`]), { ok: true, message: "" }) };
   const done = answerOldest(ask, decision, { pane: async (a) => (args.push(a), claude), agents: agents as never, open: (c) => void opened.push(c) });
   return done.then((said) => ({ said, args, answered, opened }));
 }
@@ -29,8 +29,8 @@ test("the chat that has waited longest is answered, whatever its agent, with its
   const ask = oldestAsk([group({ held: HOLD, permission: { request: "r-held" } }, { permission: { request: "r-2" } })], agents, NOW);
   const allow = await run(ask, "allow");
   assert.deepEqual(allow.args, [["--oldest", "allow", "--before", String(NOW - 90_000), "--skip", "r-held"]], "Claude's only where it has waited longer, none put aside");
-  assert.deepEqual([allow.answered, allow.said, allow.opened], [[["ask-b", "y"]], { ok: true, message: "b: Yes, run it · Run b" }, []]);
-  assert.deepEqual((await run(ask, "deny")).answered, [["ask-b", "n"]]);
+  assert.deepEqual([allow.answered, allow.said, allow.opened], [[["ask-b", "y", "lab/b"]], { ok: true, message: "b: Yes, run it · Run b" }, []]);
+  assert.deepEqual((await run(ask, "deny")).answered, [["ask-b", "n", "lab/b"]]);
   // Claude's has waited longer: answered there, the agent's left (one that failed to go, too)
   for (const claude of [{ ok: true, message: "fix: Allowed" }, { ok: false, message: "It asks something else now" }]) {
     const r = await run(ask, "allow", claude);
@@ -53,8 +53,8 @@ test("a prompt that just came and a question are said, not answered", async () =
   // (it waited behind another of its chat's prompts, answered a moment ago: its row shows it only since)
   const behind = (ago: number) => asks("b", 90_000, { permission: { ...asks("b", 0).permission, frontAt: NOW - ago } });
   assert.deepEqual((await run(of(behind(500)), "allow")).said, { ok: false, message: "A prompt just came: look at it first" });
-  assert.deepEqual((await run(of(behind(5000)), "allow")).answered, [["ask-b", "y"]]);
+  assert.deepEqual((await run(of(behind(5000)), "allow")).answered, [["ask-b", "y", "undefined/b"]]);
   assert.deepEqual((await run(of(question), "allow")).said, { ok: false, message: "A question waits: answer it in its chat" });
   assert.deepEqual((await run(of(), "allow")).said, { ok: false, message: "No chat waits for a permission" });
-  assert.deepEqual((await run(of(question, asks("a", 5000)), "allow")).answered, [["ask-a", "y"]]);
+  assert.deepEqual((await run(of(question, asks("a", 5000)), "allow")).answered, [["ask-a", "y", "undefined/a"]]);
 });

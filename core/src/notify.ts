@@ -593,7 +593,7 @@ export class Notifier implements Disposable {
     const answers = { [ACP_OPTION]: [option.id] };
     if (this.panes) return this.told(chat, await this.panes.answer(chat, "pick", shownAsk(p), note.trim(), answers));
     const host = this.agents?.();
-    this.told(chat, host && p.request ? host.answer(p.request, option.id) : { ok: false, message: "This chat isn't open anymore." });
+    this.told(chat, host && p.request ? host.answer(p.request, option.id, undefined, chat) : { ok: false, message: "This chat isn't open anymore." });
   }
 
   // A question answered in your own words (null: you closed the box); an agent's form's: its default in the box

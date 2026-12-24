@@ -667,6 +667,10 @@ test("an agent chat's read by its row's key, or found by its id; without the age
     assert.equal(read.chatKey, view.key);
     read.dispose();
   }
+  // (a row of another machine with that key: never this computer's chat)
+  const there = acpReadOf(fake.host, { host: "lab", profileDir: GEMINI, chatIdNow: view.chatId, chatKey: view.key });
+  assert.ok(there instanceof AcpRead && there.chatKey !== view.key);
+  there.dispose();
   const none = acpReadOf(undefined, { host: "", profileDir: GEMINI, chatIdNow: view.chatId, chatKey: view.key });
   none.join(place);
   assert.deepEqual(place.last, { ok: false, message: "Coding agents aren't available here." });
