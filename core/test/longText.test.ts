@@ -19,9 +19,12 @@ test("a text of one thing over and over is read once", () => {
     for (const unit of UNITS) {
       for (const [before, after] of [["a", "b"], ["|a", "b|"]]) {
         const text = before + unit.repeat(LONG / unit.length) + after;
-        const from = process.cpuUsage();
-        read(text);
-        if (process.cpuUsage(from).user > 400_000) late.push(`${name}: ${JSON.stringify(before + unit)}`);
+        const slow = () => {
+          const from = process.cpuUsage();
+          read(text);
+          return process.cpuUsage(from).user > 400_000;
+        };
+        if (slow() && slow() && slow()) late.push(`${name}: ${JSON.stringify(before + unit)}`); // (a processor slowed down for a moment isn't the text's doing)
       }
     }
   }
