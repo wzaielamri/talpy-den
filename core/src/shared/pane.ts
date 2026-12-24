@@ -656,6 +656,7 @@ export type PaneMessage =
   | { type: "moveToClaudeCode" } // Claude quits in its terminal, the chat reopens in a Claude Code panel (asks first)
   | { type: "chatAct"; act: ChatAct; id?: number } // an item of the chat's menu, the ⋯ in its header (shared/chatMenu.ts): for this chat (id: answered with chatActDone)
   | { type: "copy"; text: string } // a code block of a reply, to the clipboard
+  | { type: "closeChat" } // Close Chat, in the ⋯ of the chat in VS Code's side bar view: New Chat in its place (its surface's own, chatPane.ts)
   | { type: "paste" } // the right-click menu's Paste in the reply box: VS Code's paste, as Ctrl+V (a picture too)
   // Copy on a message, or Ctrl+Shift+C: its text (copyText), all of it: one shown cut (copyCut) is
   // read whole from the transcript first; answered with copied once it's on the clipboard

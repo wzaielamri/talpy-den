@@ -15,7 +15,7 @@ import type { HostServices } from "../../core/src/host";
 import type { ChatPage, ChatPlace, ChatWhere, PaneSurface, PaneSurfaces } from "../../core/src/ports";
 import { type Settings, settingsOf } from "../../core/src/settings";
 import { type PageKept, type PaneHostMessage, type PaneMessage, pageKeptOf } from "../../core/src/shared/pane";
-import { CHAT_OPEN, CHAT_TO_SIDE, CHAT_TO_TAB, CHAT_VIEW, CHAT_VIEW_CONTEXT, CHAT_VIEW_HAS_CHAT, sideBarSupported, ViewSurface } from "./chatSurface";
+import { CHAT_OPEN, CHAT_TO_SIDE, CHAT_TO_TAB, CHAT_VIEW, CHAT_VIEW_CONTEXT, CHAT_VIEW_HAS_CHAT, CHAT_VIEW_NEW, sideBarSupported, ViewSurface } from "./chatSurface";
 import { NewChatPage, showNotHere } from "./newChatPage";
 import { PageDialogs } from "./pageDialogs";
 
@@ -64,7 +64,7 @@ export class ChatSurfaces implements PaneSurfaces {
   }
 
   // The view's provider, the context keys it and its title bar show by (package.json: their "when"), and the title bars'
-  // Open in Editor Tab (the view's chat to a tab) and Move to Side Bar (the tab in front to the view), and Open Talpy Chat
+  // New Chat (the view's chat closed), Open in Editor Tab (the view's chat to a tab) and Move to Side Bar (the tab in front to the view), and Open Talpy Chat
   sideBar(): vscode.Disposable {
     const context = () => void vscode.commands.executeCommand("setContext", CHAT_VIEW_CONTEXT, this.hasSide());
     context();
@@ -99,6 +99,7 @@ export class ChatSurfaces implements PaneSurfaces {
       vscode.commands.registerCommand(CHAT_TO_TAB, () => {
         if (this.side) this.move(this.side, "tab");
       }),
+      vscode.commands.registerCommand(CHAT_VIEW_NEW, () => this.closeSide()),
       vscode.commands.registerCommand(CHAT_TO_SIDE, () => {
         const tab = this.tabInFront();
         if (tab) this.move(tab, "sideBar");
@@ -128,7 +129,15 @@ export class ChatSurfaces implements PaneSurfaces {
     this.newChat?.hold(on);
   }
 
-  // The view's chat (none: its empty view), and the context key its title bar's Open in Editor Tab shows by
+  // New Chat in the view's title bar, Close Chat in its chat's ⋯: its chat closes, as when another opens there (it isn't
+  // stopped, and a message it held still goes), and New Chat, in its place, has the keyboard
+  private closeSide(): void {
+    if (!this.side) return;
+    this.side.dispose();
+    this.sideView?.show(false);
+  }
+
+  // The view's chat (none: its empty view), and the context key its title bar's New Chat and Open in Editor Tab show by
   private setSide(surface: ChatSurface | undefined, tell = false): void {
     if (surface === this.side && !tell) return;
     const had = !!this.side;
@@ -162,7 +171,7 @@ export class ChatSurfaces implements PaneSurfaces {
   open(key: string, title: string, page: ChatPage, where?: ChatWhere, dropped?: string): PaneSurface {
     const view = this.sideFor(where) ? this.sideView : undefined;
     const surface = new ChatSurface(key, view ? this.viewPanel(view) : this.tabPanel(title, dropped ?? key), page, this.extensionUri, this.host,
-                                    () => !!this.side?.active, (s, to, d) => this.move(s, to, d));
+                                    () => !!this.side?.active, (s, to, d) => this.move(s, to, d), () => this.closeSide());
     surface.title = title; // (the view's too: the chat's name after its own)
     if (view) this.setSide(surface);
     else this.inTab(surface);
@@ -285,8 +294,9 @@ function chatWebviewOptions(uri: vscode.Uri, env: Readonly<NodeJS.ProcessEnv>): 
 }
 
 // A chat's page in its panel (an editor tab, or the side bar's view as one), as the core's ChatPanes uses it.
-// Three things the page says are VS Code's alone, done here once (whoever listens) and not passed on: "paste", "keep"
-// (where the page is: kept for the page a move loads), and its answers to a dialog it draws (dialogs). onDidReceive
+// Four things the page says are VS Code's alone, done here once (whoever listens) and not passed on: "paste", "keep"
+// (where the page is: kept for the page a move loads), "closeChat" (the side bar's), and its answers to a dialog it draws
+// (dialogs). onDidReceive
 // passes on the rest, until it closes: "focus" too, which also tells the side bar's view whether its keys are this
 // chat's (VS Code doesn't say which view has the focus). A move (moveInto) puts its page in another panel: the surface
 // stays, its listeners with it
@@ -309,10 +319,11 @@ class ChatSurface implements PaneSurface {
 
   // key: its chat's "<host>|<chat id>" as it opened (a tab VS Code made for it: ChatSurfaces.adopt); page: what its page
   // starts with (loaded again on a move); sideFocused: the side bar's chat has the focus, so a tab's keys aren't its own
-  // though it's the editor in front; mover: its surfaces' move (moveTo)
+  // though it's the editor in front; mover: its surfaces' move (moveTo); closeSide: the side bar's chat closed (Close Chat)
   constructor(readonly key: string, panel: vscode.WebviewPanel, private page: ChatPage, private extensionUri: vscode.Uri,
               private host: HostServices,
-              private sideFocused: () => boolean, private mover: (surface: ChatSurface, where: ChatWhere, dropped?: string) => void) {
+              private sideFocused: () => boolean, private mover: (surface: ChatSurface, where: ChatWhere, dropped?: string) => void,
+              private closeSide: () => void) {
     this.bind(panel);
     this.load();
   }
@@ -354,8 +365,8 @@ class ChatSurface implements PaneSurface {
 
   private load(): void {
     // (its chat's key, and this loading: the page takes the place its webview's state kept only when it's this chat's,
-    // and before kept only when it's this same page loaded anew, webview/util/keptPlace.ts)
-    const page = { ...this.page, chat: this.key, load: crypto.randomUUID(), ...(this.kept ? { kept: this.kept } : {}) };
+    // and before kept only when it's this same page loaded anew, webview/util/keptPlace.ts; inView: it's in the side bar)
+    const page = { ...this.page, chat: this.key, load: crypto.randomUUID(), ...(this.kept ? { kept: this.kept } : {}), ...(this.inSideBar ? { inView: true } : {}) };
     this.panel.webview.html = chatHtml(this.panel.webview, this.extensionUri, page, this.host.environment.variables);
   }
 
@@ -407,6 +418,8 @@ class ChatSurface implements PaneSurface {
       // clipboard comes in as a pasted one)
       Promise.resolve(vscode.commands.executeCommand("editor.action.clipboardPasteAction"))
         .catch((e) => this.host.log.warn(`Talpy Chat's request failed: ${e instanceof Error ? e.message : String(e)}`));
+    } else if (type === "closeChat") {
+      if (this.inSideBar) this.closeSide();
     } else if (type === "keep") {
       this.kept = pageKeptOf((m as { place?: unknown }).place) ?? this.kept;
     } else this.received.fire(m as PaneMessage);
@@ -426,7 +439,7 @@ function videoSource(webview: vscode.Webview, env: Readonly<NodeJS.ProcessEnv>):
 
 // A chat's page: its script and style from the extension's dist/, what it starts with (page, as
 // window.CLAUDE_CHAT), nothing loaded from anywhere else
-function chatHtml(webview: vscode.Webview, root: vscode.Uri, page: ChatPage & { chat: string; load: string },
+function chatHtml(webview: vscode.Webview, root: vscode.Uri, page: ChatPage & { chat: string; load: string; inView?: boolean },
                   env: Readonly<NodeJS.ProcessEnv>): string {
   const nonce = crypto.randomBytes(16).toString("base64");
   const asset = (...p: string[]) => webview.asWebviewUri(vscode.Uri.joinPath(root, ...p)).toString();

@@ -2029,7 +2029,7 @@ class Pane implements Disposable, ReadPlace {
     const { host: services, backend, actions } = this.owner.ext;
     const where = this.host ? ["--host", this.host] : this.settings.configDirArgs();
     const profile = this.chat.profileDir ? ["--profile", this.chat.profileDir] : [];
-    // ("paste" is its surface's own: the host's paste, VS Code's chatPane.ts)
+    // ("paste" and "closeChat" are its surface's own: the host's paste, its view's Close Chat, VS Code's chatPane.ts)
     switch (m.type) {
       case "focus":
         if (m.on === true) this.owner.gotKeyboard(this);

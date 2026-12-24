@@ -22,6 +22,9 @@ import { AGENT_ICON, Icon, TalpyChatLogo } from "../util/icons";
 export const BAR_TOOLS = "chat-bar-tools";
 export const BAR_KEYS = { items: ":scope > button, :scope > .chat-bar-tools button", watch: { hides: ".chat-bar-tools, .chat-bar-optional" } };
 
+// Its ⋯'s last item in VS Code's side bar view, which has no tab to close
+export const CLOSE_CHAT = "Close Chat";
+export const CLOSE_CHAT_TIP = "Close Chat\nNew Chat takes its place here. The chat isn't stopped: open it again from the dashboard.";
 // Its ⋯'s switch of the conversation's width (talpyDen.chatWidth), for every chat: checked, a column of a reading width
 // in the middle; else the whole width
 export const READABLE_COLUMN = "Readable Column";

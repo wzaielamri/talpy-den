@@ -498,6 +498,12 @@
         "icon": "$(link-external)"
       },
       {
+        "command": "talpyDen.chatViewNewChat",
+        "title": "New Chat",
+        "category": "Talpy Chat",
+        "icon": "$(add)"
+      },
+      {
         "command": "talpyDen.chatMoveToSideBar",
         "title": "Move to Side Bar",
         "category": "Talpy Chat",
@@ -706,9 +712,14 @@
     "menus": {
       "view/title": [
         {
+          "command": "talpyDen.chatViewNewChat",
+          "when": "view == talpyDen.chatView && talpyDen.chatViewHasChat",
+          "group": "navigation@1"
+        },
+        {
           "command": "talpyDen.chatOpenInEditor",
           "when": "view == talpyDen.chatView && talpyDen.chatViewHasChat",
-          "group": "navigation"
+          "group": "navigation@2"
         },
         {
           "command": "talpyDen.findChat",
@@ -930,6 +941,10 @@
         },
         {
           "command": "talpyDen.chatOpenInEditor",
+          "when": "talpyDen.chatViewHasChat"
+        },
+        {
+          "command": "talpyDen.chatViewNewChat",
           "when": "talpyDen.chatViewHasChat"
         },
         {

@@ -11,10 +11,12 @@ import * as vscode from "vscode";
 export const CHAT_VIEW = "talpyDen.chatView";
 // (the view shows only while this is set: an older VS Code, which has no such bar, would list it under Explorer)
 export const CHAT_VIEW_CONTEXT = "talpyDen.chatSideBar";
-// (set while the view shows a chat: its title bar's Open in Editor Tab)
+// (set while the view shows a chat: its title bar's New Chat and Open in Editor Tab)
 export const CHAT_VIEW_HAS_CHAT = "talpyDen.chatViewHasChat";
 // The view opened, with the chat it shows or New Chat: Talpy's button in every editor's title bar
 export const CHAT_OPEN = "talpyDen.openTalpyChat";
+// The view's title bar's New Chat (and the chat's ⋯, Close Chat): the chat it shows closes, New Chat in its place
+export const CHAT_VIEW_NEW = "talpyDen.chatViewNewChat";
 // The title bars' commands: the view's chat to a tab of its own (Open in Editor Tab), the chat tab in front to the
 // view (Move to Side Bar)
 export const CHAT_TO_TAB = "talpyDen.chatOpenInEditor";

@@ -43,7 +43,7 @@ import type { MenuEntry } from "../components/ContextMenu";
 import { onWindowMenu, openBarMenu, WindowControls, windowItems } from "../components/WindowControls";
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
 import { useActionBar } from "../util/actionBar";
-import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, hostTip, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
+import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, CLOSE_CHAT, CLOSE_CHAT_TIP, hiddenTools, hostTip, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
 import { Diff, Listing } from "../components/CodeView";
 import type { AgentUsage, Answers, Decision, PermissionAsk, Session } from "../../../core/src/shared/types";
 import { agentsNow, agentStatusText, agentUsageTitle, clockText, costLine, formatTokens, hostLabel, hostWhere, modeTagTitle, modeText, ranFor, setClock, showControls, usageLevel, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
@@ -75,9 +75,10 @@ import { reuseItems } from "./sameItems";
 declare global {
   interface Window {
     // (side: the side questions panel's pick, whether it was open and its width beside the chat, kept; fresh: a new chat, which has none)
-    // (kept: where its page was, a chat moved to another place, checked; chat: its chat's key: both util/keptPlace.ts's)
+    // (kept: where its page was, a chat moved to another place, checked; chat: its chat's key: both util/keptPlace.ts's;
+    // inView: VS Code's, it's in the side bar's view, whose ⋯ has Close Chat: a tab has its own)
     CLAUDE_CHAT: { tab: "chat" | "review"; local: boolean; scale?: number; split?: boolean; font?: string; suggest?: boolean;
-                   side?: { open: boolean; pick: string; width?: number }; askHeight?: number; fresh?: boolean; column?: boolean; still?: boolean; hour12?: boolean; kept?: unknown; chat?: string;
+                   side?: { open: boolean; pick: string; width?: number }; askHeight?: number; fresh?: boolean; column?: boolean; still?: boolean; hour12?: boolean; kept?: unknown; chat?: string; inView?: boolean;
                    agent?: PageAgent };
     // (the app's: where a file you drop is, "" for one that's no file on this computer; VS Code gives its pages none)
     TALPY_FILES?: { pathOf(file: File): string };
@@ -3867,11 +3868,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // (the chat page's bar: VS Code's action bar to the keys, its tools' too)
   const pageBar = useActionBar(BAR_KEYS);
   // What its ⋯ adds after the chat's own items (read as the menu opens): the tools its bar's width hides, and Readable
-  // column (talpyDen.chatWidth), for every chat
+  // column (talpyDen.chatWidth), for every chat; in VS Code's side bar, Close Chat
   const viewItemsNow = useRef<() => MenuEntry[][]>(() => []);
   viewItemsNow.current = () => {
     const tools = place === "page" ? pageBar.ref.current : root.current?.closest(".area-tile-in")?.querySelector(`:scope > .area-frame .${BAR_TOOLS}`) ?? null;
-    return [[...hiddenTools(tools), { id: "view:column", label: READABLE_COLUMN, checked: column, title: READABLE_COLUMN_TIP, run: () => readable(!column) }]];
+    return [[...hiddenTools(tools), { id: "view:column", label: READABLE_COLUMN, checked: column, title: READABLE_COLUMN_TIP, run: () => readable(!column) }],
+            ...(config.inView ? [[{ id: "view:close", label: CLOSE_CHAT, title: CLOSE_CHAT_TIP, run: () => post({ type: "closeChat" }) }]] : [])];
   };
   const viewItems = useMemo(() => () => viewItemsNow.current(), []);
   // (the chat page's bar's menu: its ⋯'s and a right-click's on it)

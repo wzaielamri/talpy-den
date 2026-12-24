@@ -60,6 +60,7 @@ test("every command VS Code's palette shows is in the app, with its title and ca
     "talpyDen.planComment.add": "plan comments stay VS Code's (spec)",
     "talpyDen.planComment.delete": "plan comments stay VS Code's (spec)",
     "talpyDen.chatOpenInEditor": "the app's chats have windows of their own and tiles of the chat area",
+    "talpyDen.chatViewNewChat": "the app's chats have windows of their own and tiles of the chat area",
     "talpyDen.openTalpyChat": "the app's chats are in its own window, not beside an editor",
     "talpyDen.chatMoveToSideBar": "the app's chats have windows of their own and tiles of the chat area",
   });

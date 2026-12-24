@@ -371,6 +371,25 @@ test("Open in Editor Tab and Move to Side Bar move a chat between the view and a
     assert.equal(recorded.panels.length, before + 3, "several chats in tabs");
     assert.match(made.view.webview.html, /newChat\.js/, "the view left as it was");
 
+    // New Chat in the view's title bar, and Close Chat in the ⋯ of the chat there: it closes (a message it held still
+    // goes), New Chat in its place, with the keyboard; a tab's page can't ask for it
+    for (const close of [() => command("talpyDen.chatViewNewChat"), () => made.page({ type: "closeChat" })]) {
+      panes.openInSideBar(chatRefOf(rows[2]));
+      assert.deepEqual([made.view.description, hasChat(), configOf(made.view.webview.html).inView], [rows[2].name, true, true]);
+      made.page({ type: "ready" });
+      made.page({ type: "hold", id: 2, text: "one more", how: "auto" });
+      const shows = made.view.shown;
+      await close();
+      await settle();
+      assert.match(made.view.webview.html, /newChat\.js/);
+      assert.deepEqual([made.view.description, hasChat(), made.view.shown, handed.pop()], [undefined, false, shows + 1, "one more"]);
+    }
+    const inTab = recorded.panels.at(-1)! as unknown as { webview: { html: string }; disposed: boolean; receive(m: unknown): void };
+    assert.equal(configOf(inTab.webview.html).inView, undefined);
+    inTab.receive({ type: "closeChat" });
+    await command("talpyDen.chatViewNewChat"); // (no chat in the view: nothing)
+    assert.equal(inTab.disposed, false);
+
     // Move to Side Bar with the view gone: VS Code makes it first, then the chat moves there
     const focusing = () => calls.filter((c) => c.method === "executeCommand" && c.args[0] === "talpyDen.chatView.focus").length;
     const shown = focusing();
