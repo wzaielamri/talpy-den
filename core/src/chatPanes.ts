@@ -1472,10 +1472,10 @@ class Pane implements Disposable, ReadPlace {
 
   // Its page loaded again, the pane the same (VS Code moves a tab into another window by loading its page anew; Open in
   // Editor Tab and Move to Side Bar load it in the other place): a message the old page held a moment goes once its moment
-  // is up, as when a tab closes (its undo went with that page); a PDF it was given isn't read on; the new page is told how it shows and the settings it
-  // follows as they are now (it starts as the chat's first page did); in sight, its box gets the cursor (focusReply's
-  // rule: not while the chat asks you something). The rest comes as for any ready page: the chat, its last conversation
-  // (its read's, not read again: chatRead.ts placeReady)
+  // is up, as when a tab closes (its undo went with that page); a PDF it was given isn't read on; the new page is told
+  // how it shows and the settings it follows as they are now (it starts as the chat's first page did); in sight, its box
+  // gets the cursor (focusReply's rule: not while the chat asks you something). The rest comes as for any ready page: the
+  // chat, its last conversation (its read's, not read again: chatRead.ts placeReady)
   private pageAgain(): void {
     this.pdfs.clear();   // (what the page before asked for)
     for (const h of this.held.values()) this.owner.sendHeld(this.chat, h.text, h.how, h.until);

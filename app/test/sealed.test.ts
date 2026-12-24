@@ -391,17 +391,17 @@ test("a frame that doesn't answer any more is gone", skip, async () => {
   await fold("moves.svg");
 });
 
+// How often the app looks at what they take, in 2 seconds (each look goes through the app's windows)
+const looks = () => app.evaluate(async ({ BrowserWindow }) => {
+  const all = BrowserWindow.getAllWindows;
+  let n = 0;
+  BrowserWindow.getAllWindows = () => (n++, all.call(BrowserWindow));
+  await new Promise((r) => setTimeout(r, 2000));
+  BrowserWindow.getAllWindows = all;
+  return n;
+});
 test("the app looks what a frame takes five times a second, one with nothing to draw too, and at nothing once there's none", skip, async () => {
   await instead({});
-  // (each look goes through the app's windows)
-  const looks = () => app.evaluate(async ({ BrowserWindow }) => {
-    const all = BrowserWindow.getAllWindows;
-    let n = 0;
-    BrowserWindow.getAllWindows = () => (n++, all.call(BrowserWindow));
-    await new Promise((r) => setTimeout(r, 2000));
-    BrowserWindow.getAllWindows = all;
-    return n;
-  });
   await unfold("plain.svg");
   await chat.waitForTimeout(500);
   const drawn = await looks();
@@ -448,4 +448,14 @@ test("the process that draws them gone, as when it crashes: a line in their plac
   assert.deepEqual(await notes(), [CANT, CANT]);
   await page('for (let i = 0; i < 2; i++) setTimeout(() => document.querySelector(".pane-made-line").click(), i * 300)');
   assert.ok(await until(() => page<boolean>('!!document.querySelector(".pane-made-svg:not(.waiting)")'), 10000), "there again");
+  // (another window's page crashed, so often that it isn't loaded again: what they take is still looked at)
+  await app.evaluate(async ({ BrowserWindow }) => {
+    const { webContents: other } = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes("/dashboard.html"))!;
+    for (let i = 0; i < 4; i++) {
+      other.forcefullyCrashRenderer();
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  });
+  const crashed = await looks();
+  assert.ok(crashed >= 5, `${crashed} in 2 s`);
 });

@@ -453,7 +453,6 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
   // A document began in the window (its preload asked for its config): a page of its own
   private load(contents: WebContents): void {
     this.unload();
-    this.frames.draws(false);
     if (!this.documentSeen) this.viewed({ documentSeen: true }); // (a new document: seen till it says)
     const page = this.o.load(contents);
     this.current = page;
@@ -464,6 +463,7 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
   unload(): void {
     const page = this.current;
     this.current = undefined;
+    this.frames.draws(false);
     page?.close();
   }
 

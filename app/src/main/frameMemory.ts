@@ -8,7 +8,7 @@
 // - Between two looks it can take more: made to take all it can, some 0.5 GB.
 
 import { readFileSync } from "node:fs";
-import { app, BrowserWindow, type WebContents } from "electron";
+import { app, BrowserWindow, type WebContents, type WebFrameMain } from "electron";
 
 export const MEMORY_MAX = 3 << 29;
 const LINUX = process.platform === "linux";
@@ -24,6 +24,16 @@ function mayBeOver(pid: number): boolean {
     return false;   // (gone)
   }
 }
+
+// (asked of a page that crashed, or of a window that's closed, Electron throws: a look goes on past it, or it'd be the last)
+function there<T>(of: () => T): T | undefined {
+  try {
+    return of();
+  } catch {
+    return undefined;
+  }
+}
+const processOf = (frame: WebFrameMain | undefined): number => there(() => frame?.osProcessId) ?? 0;
 
 export class FrameMemory {
   private atWork = false;
@@ -49,10 +59,9 @@ export class FrameMemory {
 
   // (the processes of its frames that aren't any page's own)
   private processes(): Set<number> {
-    const pids = new Set<number>();
-    if (this.contents.isDestroyed()) return pids;
-    for (const frame of this.contents.mainFrame.framesInSubtree) pids.add(frame.osProcessId);
-    for (const { webContents: page } of BrowserWindow.getAllWindows()) if (!page.isDestroyed()) pids.delete(page.mainFrame.osProcessId);
+    const pids = new Set((there(() => this.contents.mainFrame.framesInSubtree) ?? []).map(processOf));
+    for (const { webContents: page } of BrowserWindow.getAllWindows()) pids.delete(processOf(there(() => page.mainFrame)));
+    pids.delete(0);
     return pids;
   }
 
