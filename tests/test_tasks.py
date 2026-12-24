@@ -4273,6 +4273,20 @@ class MarkdownTests(Fixture):
         self.assertEqual(mp.body("1. Run:\n   ```bash\n   npm test\n     --watch\n   ```\n2. Next"),
                          '<ol><li>Run:<pre><code class="language-bash">npm test\n  --watch</code></pre></li><li>Next</li></ol>')
 
+    def test_no_page_of_a_pipe_or_of_a_file_too_big(self):
+        plans = self.home / "plans"
+        plans.mkdir()
+        os.mkfifo(plans / "pipe.md")
+        with open(plans / "big.md", "wb") as f:
+            f.truncate(jump.MARKDOWN_PAGE_MAX + 1)
+        opened = []
+        with mock.patch.object(jump, "open_file", opened.append), \
+                mock.patch.object(jump.shutil, "which", lambda name, **kw: "/usr/bin/xdg-open" if name == "xdg-open" else None):
+            for name, why in (("pipe.md", "it isn't a file"), ("big.md", "it's more than 8 MB")):
+                self.assertEqual(jump.open_markdown(plans / name, self.home, "browser"),
+                                 (False, f"Couldn't make a page of {plans / name}: {why}"))
+        self.assertEqual(opened, [])
+
     def test_the_page_reads_as_markdown_means(self):
         import markdown_page as mp
         # bold and italics never reach into a link's address
@@ -4287,6 +4301,10 @@ class MarkdownTests(Fixture):
         self.assertIn('<pre><code class="language-python">print(1)</code></pre>', page)
         self.assertIn("<h2>Next step</h2>", page)
         self.assertIn("<pre><code>```py\nx\n</code></pre>", mp.body("````\n```py\nx\n\n````"))
+        # code in more backticks than it holds; marks that never close, and a quote in more quotes than are drawn: words
+        self.assertEqual(mp.body("Say `` a`b `` and ``` or *this"), "<p>Say <code>a`b</code> and ``` or *this</p>")
+        self.assertEqual(mp.body(">" * 1000 + " deep").count("<blockquote>"), mp.QUOTES_MAX)
+        self.assertEqual(mp.body("|a|b|\n|:--|--:|\n|1|2|").count("<th>"), 2)
         # C# and F# keep their #; a closing run goes
         self.assertEqual(mp.body("## Port the parser to C#"), "<h2>Port the parser to C#</h2>")
         self.assertEqual(mp.body("## Done ##"), "<h2>Done</h2>")

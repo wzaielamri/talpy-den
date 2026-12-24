@@ -3366,7 +3366,7 @@ PEEK_ADDED = ("recap", "mode", "slug", "stopped", "ultracode", "model", "usage",
               "stopRule", "recapRule")
 RECAP_RULE = 2  # the peek's "recapRule": 2, its recap read without either note (RECAP_NOTE); a cached peek of a lower one is read again
 STOP_RULE = 2  # the peek's "stopRule": the stops stopped_by knows (2: the network block, Claude Code too old); a cached peek of a lower one is read again
-RECAP_NOTE = re.compile(r"\s*\((?:disable|turn off) recaps in /config\)\s*$")   # (2.1.326 on: "turn off")
+RECAP_NOTE = re.compile(r"\((?:disable|turn off) recaps in /config\)\s*$")   # (2.1.326 on: "turn off")
 # Claude's names for the plan windows in "You've hit your … limit" (its
 # rate-limit types: five_hour is the session limit, the 5-hour limit since
 # Claude Code 2.1.312)
@@ -5060,7 +5060,7 @@ SCRIPT_RUNNER = re.compile(r"(?:python|pypy)[\d.]*|nodejs|node|gjs|bash|sh|zsh|d
 SOURCE_FILE = re.compile(r"\.(?:py|[cm]?js|[cm]?ts|sh|bash|rb|pl|php)$")
 INFO_ONLY = frozenset(("--version", "-V", "--help", "-h"))
 SHELL_SPLIT = re.compile(r"&&|\|\||\$\(|[;|&()`]")
-REDIRECT = re.compile(r"\d*[<>]&\d*-?")
+REDIRECT = re.compile(r"\d{0,9}[<>]&\d*-?")
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 BASH_LINE = re.compile(rb'"name":\s*"Bash"')
 
@@ -5098,7 +5098,8 @@ def new_tests():
     return {"editAt": None, "run": None, "pending": {}}
 
 
-QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\\\]|\\\\.)*\"")
+# (one left open: to the line's end, so a line of many is still read once)
+QUOTED = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*(?:"|\\?$)""")
 
 
 def is_test_run(command):

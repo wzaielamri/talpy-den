@@ -96,6 +96,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -3008,6 +3009,7 @@ def open_file(path):
 MARKDOWN_APPS = ("auto", "okular", "browser", "vscode", "default")
 MARKDOWN_LINK = "vscode://wzaielamri.talpy-den/markdown"
 STATUS_EXTENSION_MARKDOWN = (1, 13)  # its first version that opens MARKDOWN_LINK
+MARKDOWN_PAGE_MAX = 8 * 1000 * 1000  # the most of a file as a page (a host's comes in at most this long)
 
 
 def markdown_app(home):
@@ -3019,9 +3021,16 @@ def markdown_app(home):
 
 def markdown_page(home, path):
     """A Markdown file as an HTML page in the cache (runs_folder: removed
-    after a day), to read in a browser."""
+    after a day), to read in a browser. OSError for one that's too big, or
+    no file (a pipe in its place would never end)."""
     import markdown_page as mp
-    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC), "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise OSError("it isn't a file")
+        data = f.read(MARKDOWN_PAGE_MAX + 1)
+    if len(data) > MARKDOWN_PAGE_MAX:
+        raise OSError("it's more than %d MB" % (MARKDOWN_PAGE_MAX // 10 ** 6))
+    text = data.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
     page = runs_folder(home) / (re.sub(r"[^A-Za-z0-9_.-]", "_", Path(path).stem)[:80] + ".html")
     td.write_atomic(page, mp.page(text).encode("utf-8", "replace"), 0o600)
     return page

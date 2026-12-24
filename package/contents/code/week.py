@@ -837,10 +837,13 @@ def edit_lines(name, inp):
 # the command gave, else (nothing printed) that message, when the command
 # didn't fail. An amend makes none (it replaces one), nor a commit whose
 # message isn't in the command (a merge's --no-edit) unless git printed its line.
-GIT_COMMIT = re.compile(r"\bgit(?:\s+-[Cc]\s+\S+|\s+--?[A-Za-z][\w-]*(?:=\S+)?)*\s+commit\b(?!-)")
+# (git's options before it; -c and -C with the word after them, and read no other way: with two ways, a command of
+# thirty -c in a row took minutes)
+GIT_COMMIT = re.compile(r"\bgit(?:\s+-[Cc]\s+\S+|\s+(?!-[Cc]\s)--?[A-Za-z][\w-]*(?:=\S+)?)*\s+commit\b(?!-)")
 MESSAGE_ARG = re.compile(r"""(?<![\w-])-[a-zA-Z]*m\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')"""
                          r"""|--message=(?:"((?:[^"\\]|\\.)*)"|'([^']*)')""")
-HEREDOC = re.compile(r"<<-?[ \t]*['\"]?([A-Za-z_]\w*)['\"]?[^\n]*\n(.*?)\n[ \t]*\1[ \t]*(?=\n|$|\))", re.S)
+HEREDOC = re.compile(r"<<-?[ \t]*['\"]?([A-Za-z_]\w*)")
+HEREDOC_END = re.compile(r"[ \t]*([A-Za-z_]\w*)[ \t]*(?:$|\))")
 COMMIT_LINE = re.compile(r"^\[[^\]\n]{1,200}? ([0-9a-f]{7,40})\] (.+)$", re.M)
 HASH_LINE = re.compile(r"^([0-9a-f]{7,40})(?: \([^)\n]*\))? (.+)$", re.M)
 COMMIT_FAILED = re.compile(r"nothing to commit|nothing added to commit|no changes added to commit|^(?:fatal|error): ", re.M)
@@ -849,6 +852,30 @@ SUBJECT_CHARS = 120
 
 def first_line(text):
     return " ".join(text.strip().split("\n", 1)[0].split())
+
+
+def heredocs(command):
+    """The texts a command writes out itself (cat <<EOF … EOF), in order: [(its line up to the <<, where in the command
+    the text starts, the text)]. Its lines are read once, however many begin one that never ends."""
+    lines, starts, ends, at = command.split("\n"), [], {}, 0
+    for i, line in enumerate(lines):
+        starts.append(at)
+        at += len(line) + 1
+        end = HEREDOC_END.match(line)
+        if end:
+            ends.setdefault(end.group(1), []).append(i)
+    found, i = [], 0
+    while i < len(lines):
+        for m in HEREDOC.finditer(lines[i]):
+            its = ends.get(m.group(1), [])
+            k = bisect.bisect_right(its, i)
+            if k < len(its):
+                found.append((lines[i][:m.start()], starts[i + 1], "\n".join(lines[i + 1:its[k]])))
+                i = its[k]
+                break
+        else:
+            i += 1
+    return found
 
 
 def commit_messages(command):
@@ -865,16 +892,15 @@ def commit_messages(command):
         text = next((g for g in m.groups() if g is not None), "")
         if text.strip() and not text.startswith("$"):
             given.append((m.start(), first_line(text.replace('\\"', '"')), False))
-    for m in HEREDOC.finditer(command):
-        head, body = command[command.rfind("\n", 0, m.start()) + 1:m.start()], m.group(2)  # (head: its line before <<)
+    for head, start, body in heredocs(command):
         if body.strip() and ("cat" in head or GIT_COMMIT.search(head)):
-            given.append((m.start(2), first_line(body), True))
+            given.append((start, first_line(body), True))
     given.sort()
+    docs = [g for g in given if g[2]]
     out = []
     for at in calls:  # (its message: the next given after it, else a heredoc read before it: msg=$(cat <<EOF …))
-        after = [s for p, s, _ in given if p > at]
-        before = [s for p, s, doc in given if p < at and doc]
-        out.append(after[0] if after else before[-1] if before else "")
+        after, before = bisect.bisect_right(given, (at + 1,)), bisect.bisect_left(docs, (at,))
+        out.append(given[after][1] if after < len(given) else docs[before - 1][1] if before else "")
     return out
 
 

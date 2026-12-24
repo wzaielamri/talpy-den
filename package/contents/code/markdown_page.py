@@ -9,6 +9,9 @@ escaped; links only go out when they're http(s), and images aren't loaded
 (their text shows instead), so opening the page fetches nothing. The page
 carries a Content-Security-Policy that blocks scripts and any loading.
 
+An agent wrote the text, and may write any: each part of it is read once,
+however long a line is or how many marks it opens and never closes.
+
     python3 -I markdown_page.py FILE.md > FILE.html
 """
 
@@ -16,13 +19,23 @@ import html
 import re
 import sys
 
-# (a fence's info string: its language, and maybe more after a space)
-FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})\s*([^\s`]*)[^`]*$")
-HEADING = re.compile(r"^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")  # (C#: a closing run has a space before it)
+FENCE = re.compile(r"\s*(`{3,}|~{3,})")
 LIST_ITEM = re.compile(r"^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$")
 RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
-TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+TABLE_SEP = re.compile(r":?-{2,}:?")
 QUOTE = re.compile(r"^\s*>\s?(.*)$")
+QUOTES_MAX = 20   # quotes in quotes; deeper ones as they're written
+TICKS = re.compile(r"`+")
+# ![alt](src) and [text](url), in escaped text; neither runs on into the next one's brackets
+IMAGE = re.compile(r"!\[([^\[\]]*)\]\((?:(?!\]\()[^)\s])*(?:\s+&quot;[^&]*&quot;)?\)")
+LINK = re.compile(r"\[([^\[\]]+)\]\(((?:(?!\]\()[^)\s])+)\)")
+# **Bold**, *italics* and ~~struck~~ text: what opens it, what closes it, its tag
+MARKS = tuple((re.compile(a), re.compile(b), tag) for a, b, tag in (
+    (r"(?<![\w*])\*\*(?=\S)", r"(?<=\S)\*\*(?![\w*])", "strong"),
+    (r"(?<![\w*])__(?=\S)", r"(?<=\S)__(?![\w*])", "strong"),
+    (r"(?<![\w*])\*(?=\S)", r"(?<=\S)\*(?![\w*])", "em"),
+    (r"(?<![\w_])_(?=\S)", r"(?<=\S)_(?![\w_])", "em"),
+    (r"~~(?=\S)", r"(?<=\S)~~", "del")))
 
 STYLE = """
 :root { color-scheme: light dark; --fg: #1f2328; --bg: #ffffff; --muted: #59636e; --line: #d1d9e0; --code: #f6f8fa; --link: #0969da; }
@@ -51,26 +64,58 @@ a { color: var(--link); }
 CSP = "default-src 'none'; style-src 'unsafe-inline'"
 
 
+def heading(line):
+    """(level, text) of a heading, or None."""
+    n = len(line) - len(line.lstrip("#"))
+    if not 1 <= n <= 6 or not line[n:n + 1].isspace():
+        return None
+    text = line[n:].strip()
+    bare = text.rstrip("#")
+    return n, bare.rstrip() if not bare or bare[-1].isspace() else text   # (C#: a closing run has a space before it)
+
+
+def fence_of(line):
+    """(its indent, its mark, its language: more may follow after a space) of a line that opens a code block, or None."""
+    m = FENCE.match(line)
+    if m is None or "`" in line[m.end():]:
+        return None
+    return m.start(1), m.group(1), "".join(line[m.end():].split(None, 1)[:1])
+
+
+def table_sep(line):
+    """Is it the line under a table's head: |---|:---:|?"""
+    line = line.strip()
+    line = line[1:] if line.startswith("|") else line
+    line = line[:-1] if line.endswith("|") else line
+    return all(TABLE_SEP.fullmatch(c.strip()) for c in line.split("|"))
+
+
 def inline(text):
     """A line's inline markup as HTML: code spans first (nothing inside them
     counts), then images (their text only), links, bold and italics."""
-    out, rest = [], text
-    while rest:
-        m = re.search(r"(`+)(.+?)\1", rest)
-        if not m:
-            out.append(spans(rest))
-            break
-        out.append(spans(rest[:m.start()]))
-        out.append(f"<code>{html.escape(m.group(2).strip())}</code>")
-        rest = rest[m.end():]
+    # (code ends at the next run of as many backticks as it starts with; with none, they're words)
+    runs = [m.span() for m in TICKS.finditer(text)]
+    ends, later = [None] * len(runs), {}
+    for i in range(len(runs) - 1, -1, -1):
+        long = runs[i][1] - runs[i][0]
+        ends[i], later[long] = later.get(long), i
+    out, at, i = [], 0, 0
+    while i < len(runs):
+        if ends[i] is None:
+            i += 1
+            continue
+        close = runs[ends[i]]
+        out.append(spans(text[at:runs[i][0]]))
+        out.append(f"<code>{html.escape(text[runs[i][1]:close[0]].strip())}</code>")
+        at, i = close[1], ends[i] + 1
+    out.append(spans(text[at:]))
     return "".join(out)
 
 
 def spans(text):
     t = html.escape(text.replace("\0", ""), quote=True)
     # ![alt](src): not loaded
-    t = re.sub(r"!\[([^\]]*)\]\([^)\s]*(?:\s+&quot;[^&]*&quot;)?\)",
-               lambda m: f'<span class="image">[image: {m.group(1) or "untitled"}]</span>', t)
+    t = IMAGE.sub(lambda m: f'<span class="image">[image: {m.group(1) or "untitled"}]</span>', t)
     # [text](url): a link only to http(s). Links are set aside while bold
     # and italics are found, which never reach into an address (__init__.py)
     links = []
@@ -82,16 +127,23 @@ def spans(text):
         else:
             links.append(f"{label} ({url})" if url and url != m.group(1) else label)
         return f"\0{len(links) - 1}\0"
-    t = emphasis(re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", link, t))
+    t = emphasis(LINK.sub(link, t))
     return re.sub(r"\0(\d+)\0", lambda m: links[int(m.group(1))], t)
 
 
 def emphasis(t):
     """**Bold**, *italics* and ~~struck~~ text of escaped text."""
-    t = re.sub(r"(?<![\w*])(\*\*|__)(?=\S)(.+?)(?<=\S)\1(?![\w*])", r"<strong>\2</strong>", t)
-    t = re.sub(r"(?<![\w*])\*(?=\S)(.+?)(?<=\S)\*(?![\w*])", r"<em>\1</em>", t)
-    t = re.sub(r"(?<![\w_])_(?=\S)(.+?)(?<=\S)_(?![\w_])", r"<em>\1</em>", t)
-    t = re.sub(r"~~(?=\S)(.+?)(?<=\S)~~", r"<del>\1</del>", t)
+    for opens, closes, tag in MARKS:
+        out, at = [], 0
+        a = opens.search(t)
+        while a:
+            b = closes.search(t, a.end() + 1)
+            if b is None:   # (nor for one that opens later)
+                break
+            out += [t[at:a.start()], f"<{tag}>", t[a.end():b.start()], f"</{tag}>"]
+            at = b.end()
+            a = opens.search(t, at)
+        t = "".join(out) + t[at:]
     return t
 
 
@@ -134,8 +186,7 @@ def render_list(items):
 def fenced(lines, i):
     """(HTML of the fenced code block that starts at lines[i], the line after
     it). A fence indented under a list item drops that much of each line."""
-    fence = FENCE.match(lines[i])
-    indent, mark, lang, code = len(fence.group(1)), fence.group(2), fence.group(3), []
+    (indent, mark, lang), code = fence_of(lines[i]), []
     i += 1
     # (it ends at a line of its own mark alone: ```py inside a ``` block doesn't)
     while i < len(lines) and not re.fullmatch(re.escape(mark[0]) + "{%d,}" % len(mark), lines[i].strip()):
@@ -146,8 +197,8 @@ def fenced(lines, i):
     return f"<pre><code{cls}>{html.escape(chr(10).join(code))}</code></pre>", i + 1
 
 
-def body(markdown):
-    """The HTML body of a Markdown text."""
+def body(markdown, depth=0):
+    """The HTML body of a Markdown text (depth: the quotes it's in)."""
     lines = markdown.replace("\r\n", "\n").replace("\t", "    ").split("\n")
     out, i, para = [], 0, []
 
@@ -158,7 +209,7 @@ def body(markdown):
 
     while i < len(lines):
         line = lines[i]
-        if FENCE.match(line):
+        if fence_of(line):
             flush()
             block, i = fenced(lines, i)
             out.append(block)
@@ -167,11 +218,10 @@ def body(markdown):
             flush()
             i += 1
             continue
-        heading = HEADING.match(line)
-        if heading:
+        head = heading(line)
+        if head:
             flush()
-            n = len(heading.group(1))
-            out.append(f"<h{n}>{inline(heading.group(2))}</h{n}>")
+            out.append(f"<h{head[0]}>{inline(head[1])}</h{head[0]}>")
             i += 1
             continue
         if RULE.match(line):
@@ -179,7 +229,7 @@ def body(markdown):
             out.append("<hr>")
             i += 1
             continue
-        if "|" in line and i + 1 < len(lines) and TABLE_SEP.match(lines[i + 1]):
+        if "|" in line and i + 1 < len(lines) and table_sep(lines[i + 1]):
             flush()
             head = cells(line)
             rows = []
@@ -191,13 +241,13 @@ def body(markdown):
                        + "".join("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in r) + "</tr>" for r in rows)
                        + "</tbody></table>")
             continue
-        if QUOTE.match(line):
+        if depth < QUOTES_MAX and QUOTE.match(line):
             flush()
             quoted = []
             while i < len(lines) and QUOTE.match(lines[i]):
                 quoted.append(QUOTE.match(lines[i]).group(1))
                 i += 1
-            out.append(f"<blockquote>{body(chr(10).join(quoted))}</blockquote>")
+            out.append(f"<blockquote>{body(chr(10).join(quoted), depth + 1)}</blockquote>")
             continue
         item = LIST_ITEM.match(line)
         # (a numbered list breaks into a paragraph only when it starts at 1, as in CommonMark)
@@ -207,17 +257,17 @@ def body(markdown):
             while i < len(lines):
                 m = LIST_ITEM.match(lines[i])
                 if m:
-                    items.append([len(m.group(1)), m.group(2), m.group(3), []])
-                elif items and lines[i].startswith(" ") and FENCE.match(lines[i]):  # code under the item
+                    items.append((len(m.group(1)), m.group(2), [m.group(3)], []))
+                elif items and lines[i].startswith(" ") and fence_of(lines[i]):  # code under the item
                     block, i = fenced(lines, i)
                     items[-1][3].append(block)
                     continue
                 elif lines[i].strip() and items and lines[i].startswith(" "):
-                    items[-1][2] += " " + lines[i].strip()  # the item goes on
+                    items[-1][2].append(lines[i].strip())  # the item goes on
                 else:
                     break
                 i += 1
-            out.append(render_list(items))
+            out.append(render_list([(indent, marker, " ".join(text), blocks) for indent, marker, text, blocks in items]))
             continue
         para.append(line.strip())
         i += 1
@@ -228,8 +278,7 @@ def body(markdown):
 def page(markdown, title=""):
     """A whole HTML page of a Markdown text."""
     if not title:
-        first = next((HEADING.match(l) for l in markdown.splitlines() if HEADING.match(l)), None)
-        title = first.group(2) if first else "Markdown"
+        title = next((h[1] for h in map(heading, markdown.splitlines()) if h), "Markdown")
     return (f'<!DOCTYPE html>\n<html><head><meta charset="utf-8">\n'
             f'<meta http-equiv="Content-Security-Policy" content="{CSP}">\n'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">\n'
