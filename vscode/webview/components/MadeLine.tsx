@@ -22,9 +22,10 @@ import { words } from "../util/words";
 type Shown = Extract<PaneHostMessage, { type: "made" }>;
 
 // The answers the extension sends ("made", by id: one count for every chat view on the page), to the line that
-// asked: each view hands on those its channel brings (ChatView.tsx)
+// asked: each view hands on those its channel brings (ChatView.tsx). The count begins somewhere else each time the page
+// is loaded: an answer to the page that was there before is no line's of this one
 const waiting = new Map<number, (m: Shown) => void>();
-let lastId = 0;
+let lastId = Math.floor(Math.random() * 2 ** 48);
 export function madeTold(m: Shown): void {
   const cb = waiting.get(m.id);
   waiting.delete(m.id);

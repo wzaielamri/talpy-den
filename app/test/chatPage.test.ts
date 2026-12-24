@@ -833,6 +833,33 @@ describe("an agent's chat with files", () => {
     assert.equal(await row("m2/made/1").locator(".pane-made-note").textContent(), `On lab: ${pdf}`);
     assert.deepEqual([await asked(), await row("m2/made/1").getByRole("button").count()], [[], 1]);
   });
+
+  test("an answer to the page as it was before it was loaded again is no file's here; a name with characters nobody sees shows them", skip, async () => {
+    const line = row("m2/made/0").locator(".pane-made-line");
+    const asks = async () => {
+      await show("theme=dark&agent=acp:gemini&ask=none&made=1");
+      // (the one before had asked as often: its first answer, late, comes before this one's own)
+      await page.evaluate((id) => addEventListener("harness-post", (e) => {
+        const m = (e as CustomEvent<{ type: string; id: number }>).detail;
+        if (m.type !== "made") return;
+        (window as unknown as { id: number }).id = m.id;
+        if (id !== null) window.postMessage({ type: "made", id, ok: true, text: "Another file, asked for before" }, "*");
+      }), before);
+      await line.click();
+      await row("m2/made/0").locator(".pane-made-text").waitFor({ timeout: 3000 });
+      return page.evaluate(() => (window as unknown as { id: number }).id);
+    };
+    let before: number | null = null;
+    before = await asks();
+    await asks();
+    assert.match(await row("m2/made/0").locator(".pane-made-text").innerText(), /isoWeek counted 52 weeks/);
+    await page.evaluate(() => {
+      const c = (window as unknown as { told: { conversation: { answer: { items: { key: string; text: string; made?: object }[] } } } }).told.conversation;
+      const items = c.answer.items.map((it) => (it.key === "m2/made/2" ? { ...it, text: "weeks\u202elmth.exe", made: { ...it.made, name: "weeks\u202elmth.exe" } } : it));
+      window.postMessage({ ...c, answer: { ...c.answer, items, stamp: "2" } }, "*");
+    });
+    assert.ok(await until(async () => /^weeks\\u202elmth\.exe/.test(await row("m2/made/2").locator(".pane-made-name").innerText()), 3000), await row("m2/made/2").innerText());
+  });
 });
 
 // A click on a file's path in a reply, the last thing in the chat: its line unfolds and its start is in view, there still
