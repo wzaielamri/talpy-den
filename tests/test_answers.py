@@ -203,6 +203,14 @@ class StatusTests(FakeSSH):
         with says({"ok": True, "items": [], "permission": {"line": "Run", "command": 5, "request": "r1"}}):
             self.assertEqual(ran(pane, "--conversation", CHAT, "--host", "lab")["permission"]["line"], answers.CANT_SHOW)
 
+    def test_a_command_that_asks_to_run_outside_the_sandbox_says_so_on_a_host_too(self):
+        # (its prompt showed the command alone, as any other)
+        for asked, args in ((True, ["dangerouslyDisableSandbox: true"]), (False, []), ("true", [])):
+            view = td.permission_view("Bash", {"command": "npm publish", "description": "Publish", "dangerouslyDisableSandbox": asked}, "/tmp")
+            out = self.told(self.account([self.chat(state="waiting", permission=dict(view, request="r1", answer="hook"))]))
+            for p in (view, out["result"]["groups"][0]["sessions"][0]["permission"]):
+                self.assertEqual((p["command"], p["args"]), ("npm publish", args))
+
     def test_what_goes_on_as_a_word_of_command_lines_is_a_name_or_left_out(self):
         # (and into paths and patterns: "--screenshot" was taken for that flag, a chat "*" was this computer's newest)
         odd = [{k: v} for k, words in (("sessionId", ("*", "a?c", "--screenshot", "a/../b")), ("chatId", ("[a-f]", "--pick-files")),

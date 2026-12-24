@@ -1899,7 +1899,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   only if a string shows up), and the suggestions' shapes are
   `{type: setMode|addRules|addDirectories, mode, behavior:'allow', rules:[{toolName, ruleContent}], directories:[…], destination: session|cliArg|localSettings|projectSettings|userSettings}`.
   Always Allow sends these back unchanged as `updatedPermissions`. For a file edit Claude suggests only
-  `setMode` `acceptEdits`, so the button reads "Allow All Edits" (ALWAYS_LABELS).
+  `setMode` `acceptEdits`, so the button reads "Allow All Edits" (ALWAYS_LABELS). A Bash call that asks to run
+  outside the sandbox has `dangerouslyDisableSandbox` `true` in its `tool_input` (NO_SANDBOX).
   - Used in: permission_hook.py main; talpy_den.py always_allow, always_label, ALWAYS_LABELS, ALWAYS_MODES,
     ALWAYS_WHERE, request_view, permission_view; pane.py decision_of.
   - Check:
@@ -1911,9 +1912,11 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     Ask it to 'run touch x', then 'edit a.txt', and answer No in its dialog. Then
     `jq -c '{k:keys, s:.permission_suggestions}' /tmp/pr.jsonl`.
   - Breaks: if `session_id` is renamed, requests are dropped, so no Allow or Deny shows anywhere. A new
-    suggestion type or destination is dropped, so Always Allow has no words and becomes a one-time Allow.
+    suggestion type or destination is dropped, so Always Allow has no words and becomes a one-time Allow. If
+    `dangerouslyDisableSandbox` is renamed, a command that leaves the sandbox looks like any other.
   - Test: HookTests.test_the_widget_answers, test_the_tool_call_it_asks_about, PermissionViewTests,
-    PermissionViewTests.test_always_allow_says_all_it_does (test_pane.py).
+    PermissionViewTests.test_always_allow_says_all_it_does (test_pane.py);
+    StatusTests.test_a_command_that_asks_to_run_outside_the_sandbox_says_so_on_a_host_too (test_answers.py).
 - [ ] **The hook runs beside Claude's dialog.** Whichever answers first counts. A decision printed on stdout
   minutes or hours later (`{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{…}}}`) is
   still taken. A hook that exits 0 with no output leaves the dialog to decide. Claude doesn't wait for the

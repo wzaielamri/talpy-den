@@ -4371,6 +4371,7 @@ QUESTION_CHARS = 2000  # of a question, an option's label or its description
 PLAN_TOOL = "ExitPlanMode"
 PLAN_CHARS = 60000  # of a plan, in the row
 ARG_CHARS, ARG_KEYS = 1200, 24  # of what a prompt with no command or change asks with ("args"; the pane's tool details' caps)
+NO_SANDBOX = "dangerouslyDisableSandbox"  # (a command's input, true: it asks to run outside Claude Code's sandbox)
 
 
 def file_size(path):
@@ -4527,7 +4528,8 @@ def permission_view(tool, inp, cwd, suggestions=()):
     {"tool", "line" (one line), "key" (the exact call: ask_key), "command"
     (a Bash command), "file", "diff" (lines), "args" (the rest of what it
     asks with, "key: value", when there's no command or change to show: an
-    MCP tool's, a page's), "always" (what Always Allow lets through, or ""),
+    MCP tool's, a page's; beside a command, that it asks to run outside the
+    sandbox), "always" (what Always Allow lets through, or ""),
     "questions" (Claude's multiple-choice questions: question_view)}."""
     inp = inp if isinstance(inp, dict) else {}
     view = {"tool": tool or "", "line": describe_tool({"name": tool, "input": inp}), "key": ask_key(tool, inp), "command": "",
@@ -4543,6 +4545,8 @@ def permission_view(tool, inp, cwd, suggestions=()):
         return view
     if tool == "Bash" and isinstance(inp.get("command"), str):
         view["command"] = inp["command"]
+        if inp.get(NO_SANDBOX) is True:
+            view["args"] = tool_args({NO_SANDBOX: True})
     path = inp.get("file_path") or inp.get("notebook_path")
     if isinstance(path, str) and path:
         view["file"] = file_label(path, cwd or "", Path.home())

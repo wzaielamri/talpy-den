@@ -57,9 +57,9 @@ export function askLine(ask: PermissionAsk, who: string): string {
     : ask.command ? `${who} asks to run: ${ask.command}` : asksChange(ask) ? `${who} asks to change ${ask.file}` : `${who} asks: ${ask.line}`;
 }
 
-// The command it would run, and what it asks with when there's no command or change to show (args), what reorders or
-// hides their text framed (util/escapes.tsx: it's what you allow; one budget for them all, its note last); a link's
-// whole address under its "Opens <host>", the host set off in it (a row has the host only)
+// The command it would run, and what it asks with beside that, or when there's no command or change to show (args), what
+// reorders or hides their text framed (util/escapes.tsx: it's what you allow; one budget for them all, its note last); a
+// link's whole address under its "Opens <host>", the host set off in it (a row has the host only)
 export function AskWords({ ask, compact }: { ask: PermissionAsk; compact: boolean }) {
   const all = askArgs(ask);
   const args = (compact ? all.slice(0, ARG_ROWS) : all).map((a) => (compact ? a.replace(/\s+/g, " ") : a));

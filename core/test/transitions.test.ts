@@ -399,6 +399,15 @@ test("a notification offers a yes only to what it shows whole", () => {
   assert.deepEqual(["Bash(npm test:*) in this project", `Bash(${"x".repeat(119)}… in this project`, "x".repeat(201)].map((what) => offersYes(p(), what)), [true, false, false]);
 });
 
+// A command that asks to run outside the sandbox says so in its notification, Claude's as another agent's; where that
+// doesn't fit beside the command, there's no yes
+test("a notification says that a command asks to run outside the sandbox, or offers no yes to it", () => {
+  const g = demoState(NOW).status!.groups[0];
+  const asks = (command: string) => ({ ...g.sessions[0], permission: { answer: "hook", tool: "Bash", line: "Bash", command, file: "", args: ["dangerouslyDisableSandbox: true"] } }) as never as { permission: PermissionAsk };
+  assert.equal(askText(asks("npm publish") as never), "npm publish\ndangerouslyDisableSandbox: true");
+  assert.deepEqual(["npm publish", "a\nb\nc", "x".repeat(190)].map((c) => offersYes(asks(c).permission)), [true, false, false]);
+});
+
 // Claude's words in a notification: what reorders or hides their text written as escapes where the row frames it; a
 // joiner in an emoji or between a script's letters, a tab and a line break stay
 test("hidden characters are written out in what a prompt's notification says", () => {

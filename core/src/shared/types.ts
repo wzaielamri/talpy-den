@@ -429,7 +429,8 @@ export interface PermissionAsk {
   file: string; // the file it would change, or ""
   diff: string[]; // the change, as unified diff lines
   // what it asks with when there's no command or change to show (an MCP
-  // tool's, a page's): "key: value" lines; older backends leave it out
+  // tool's, a page's), and what a command asks for beside it (to run outside
+  // the sandbox): "key: value" lines; older backends leave it out
   args?: string[];
   // A link an agent asks to open: its whole address, as its chat's page shows it under args' "Opens <host>"
   // (shared/pane.ts linkShown); its notification and a row show the host only. Claude's and others leave it out

@@ -78,7 +78,7 @@ export function askText(s: Session): string {
 }
 
 // What a notification shows of a permission's command (or of an MCP tool's,
-// a page's arguments, a line each; another agent's tool may have both): all of it when that's at most 3 lines and
+// a page's arguments, a line each; a command's come after it): all of it when that's at most 3 lines and
 // 200 characters, else its start and "… N more lines: Open to read it all"
 // (cut: its buttons have no yes then, offersYes). A plan's: planHead
 export const READ_ALL = "Open to read it all"; // (its Open button; the core's own notification has none: agentNotices.ts)
