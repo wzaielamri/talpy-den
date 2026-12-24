@@ -11,7 +11,7 @@ action), field by field, each of its type and no longer than such a thing is:
   to ask you. Nothing of those is ever a machine's to say;
 - a text too long is cut (…), a command or an id too long isn't taken;
 - a row that can't be used is left out, and what's past a list's cap too;
-  taken() says so in a sentence with the machine's name.
+  taken() says so, with the machine's name.
 
 The caps are well above what this folder's own reads give, so an honest answer
 comes out as it went in. A new field goes in here too, or it never arrives from
@@ -71,10 +71,15 @@ class Left:
     def cut(self):
         return [(noun, most, of) for noun, (most, of) in self.had.items() if of > most]
 
-    def lines(self, label):
-        """That in words, with the machine's name."""
-        return [f"{label}: {many(n, noun)} left out, as Talpy Den can't read {'it' if n == 1 else 'them'}." for noun, n in self.odd.items()] \
-            + [f"{label}: only {most:,} of {total:,} {noun} are shown." for noun, most, total in self.cut()]
+    def said(self, label):
+        """That in words, with the machine's name; "" for nothing."""
+        n, says = sum(self.odd.values()), []
+        if n:
+            are, them = ("is", "it") if n == 1 else ("are", "them")
+            says.append(f"{listed([many(k, noun) for noun, k in self.odd.items()])} {are} left out, as Talpy Den can't read {them}.")
+        if self.cut():
+            says.append(f"{'Only' if n else 'only'} {listed([f'{most:,} of {total:,} {noun}' for noun, most, total in self.cut()])} are shown.")
+        return f"{label}: {' '.join(says)}" if says else ""
 
 
 STEPS = "messages and steps"
@@ -82,7 +87,11 @@ STEPS = "messages and steps"
 
 def many(n, noun):
     one = "message or step" if noun == STEPS else noun[:-3] + "y" if noun.endswith("ies") else noun[:-1]
-    return f"1 {one} is" if n == 1 else f"{n:,} {noun} are"
+    return f"1 {one}" if n == 1 else f"{n:,} {noun}"
+
+
+def listed(words):
+    return ", ".join(words[:-1]) + " and " + words[-1] if len(words) > 1 else words[0]
 
 
 # ---------------------------------------------------------------- the kinds
@@ -546,8 +555,8 @@ ITS_OWN = ("cleanup.py",)   # (the cleanup of old chats takes its answers field 
 
 
 def taken(script, action, answer, name):
-    """What's taken of the answer a machine gave to script's action (as ANSWERS has it): ({field: value}, [what was left
-    out, in sentences with its name]); (None, []) when it has nothing that can be used. "ok" and its reasons ("message",
+    """What's taken of the answer a machine gave to script's action (as ANSWERS has it): ({field: value}, what was left
+    out, in words with its name, or ""); (None, "") when it has nothing that can be used. "ok" and its reasons ("message",
     "error") aren't its list's: remote.py says how those are taken."""
     kinds = ANSWERS[script].get(action, EVERY.get(script, {}))
     out, left, ok = {}, Left(), bool(answer.get("ok"))
@@ -556,7 +565,7 @@ def taken(script, action, answer, name):
         if got is not NO:
             out[field] = got
         elif ok and kind.how == "need":
-            return None, []
+            return None, ""
     if left.cut() and "more" in kinds:
         out["more"] = True
-    return out, left.lines(name)
+    return out, left.said(name)

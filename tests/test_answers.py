@@ -158,8 +158,7 @@ class StatusTests(FakeSSH):
         (group,) = out["result"]["groups"]
         (row,) = group["sessions"]
         self.assertEqual((len(row["name"]), row["since"], row["pid"], row["peek"], group["projects"], group["recent"]), (300, None, None, None, [], []))
-        self.assertEqual(out["result"]["leftOut"], "lab: 8 chats are left out, as Talpy Den can't read them. lab: 1 project is left out, as Talpy Den "
-                                                   "can't read it. lab: 1 account is left out, as Talpy Den can't read it.")
+        self.assertEqual(out["result"]["leftOut"], "lab: 8 chats, 1 project and 1 account are left out, as Talpy Den can't read them.")
         last = remote.last_answers(["lab"])["lab"]["answer"]["result"]   # (kept so for the next start)
         self.assertEqual((last["groups"], last["leftOut"]), (out["result"]["groups"], out["result"]["leftOut"]))
         out = self.told(self.account([self.chat(key=str(n)) for n in range(6000)]))
@@ -220,7 +219,7 @@ class ConversationTests(FakeSSH):
         self.assertEqual((len(got["items"]), got["items"][1]["key"], got["items"][-1]["key"], len(got["items"][-1]["text"]), got["more"]),
                          (2499, "k17502", "k19999", answers.ITEM_TEXT, True))
         self.assertEqual({k: got["items"][0][k] for k in ("kind", "text")}, {"kind": "note", "text": "lab: 2 messages and steps are left out, as Talpy Den can't "
-                                                                             "read them. lab: only 2,500 of 20,002 messages and steps are shown."})
+                                                                             "read them. Only 2,500 of 20,002 messages and steps are shown."})
 
 
 class OthersTests(FakeSSH):
@@ -237,7 +236,7 @@ class OthersTests(FakeSSH):
             got = ran(week, "--span", "week", "--host", "lab")
         self.assertTrue(got["ok"], got)
         self.assertEqual((got["sum"]["prompts"], got["sources"][1]), (1, {
-            "host": "lab", "ok": True, "error": "lab: %d chats are left out, as Talpy Den can't read them. lab: 1 account is left out, as Talpy Den can't read it." % len(odd)}))
+            "host": "lab", "ok": True, "error": "lab: %d chats and 1 account are left out, as Talpy Den can't read them." % len(odd)}))
 
     def test_a_hosts_odd_find_and_projects(self):
         found = {"key": "k", "sessionId": CHAT, "name": "Port", "cwd": "/srv/x", "profileDir": ".claude"}

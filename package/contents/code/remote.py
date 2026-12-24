@@ -307,7 +307,7 @@ def said_there(script, action, answer, name):
     of what that answer has), its reasons as reason() has them; "leftOut": what of it was left out, in words. None: nothing
     in it can be used."""
     if script in answers.ITS_OWN:
-        out, left = {k: v for k, v in answer.items() if k not in ("file", "manifest", "lost", "timedOut", "leftOut")}, []
+        out, left = {k: v for k, v in answer.items() if k not in ("file", "manifest", "lost", "timedOut", "leftOut")}, ""
     else:
         out, left = answers.taken(script, action, answer, name)
     if out is None:
@@ -315,7 +315,7 @@ def said_there(script, action, answer, name):
     ok = bool(answer.get("ok"))
     # (a review's message is the commit's it suggests: its list's)
     said = {k: reason(answer[k]) for k in ("message", "error") if k in answer and not (ok and script == "pane.py" and k in out)}
-    return {"ok": ok, **out, **said, **({"leftOut": " ".join(left)} if left else {})}
+    return {"ok": ok, **out, **said, **({"leftOut": left} if left else {})}
 
 
 def ssh(host, command, stdin=None, timeout=RUN_TIMEOUT, binary=False):

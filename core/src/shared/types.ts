@@ -753,7 +753,7 @@ export interface Status {
   canDefault?: boolean;
   // Not this computer's check's: its other agents' chats alone, listed before that check answers (or while it fails)
   agentsOnly?: boolean;
-  leftOut?: string; // an SSH host's or a container's: what of its answer was left out, in sentences with its name (answers.py)
+  leftOut?: string; // an SSH host's or a container's: what of its answer was left out, in words with its name (answers.py)
 }
 
 export interface Counts {

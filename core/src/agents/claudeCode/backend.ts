@@ -74,7 +74,7 @@ export interface FindAnswer {
   plans: FoundPlan[];
   memories: FoundMemory[];
   partial?: boolean; // (the search of Claude's replies: not every chat's replies read in its time; the next goes on)
-  leftOut?: string; // what of a machine's answer was left out, in sentences with its name (answers.py)
+  leftOut?: string; // what of a machine's answer was left out, in words with its name (answers.py)
 }
 
 export interface Answer {

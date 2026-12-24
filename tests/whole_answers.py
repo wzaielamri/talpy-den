@@ -56,7 +56,7 @@ def check(script, action, answer, out, left):
     given = {k: v for k, v in answer.items() if k not in ("ok", "message", "error")}
     gone = ["everything"] if out is None else sorted(set(lost(given, out)) - HERE.get(action, set()))
     if gone or left:
-        raise AssertionError(f"answers.py's list of {script} {action} loses {', '.join(gone)} {' '.join(left)}")
+        raise AssertionError(f"answers.py's list of {script} {action} loses {', '.join(gone)} {left}")
 
 
 def watch(test, *modules):
