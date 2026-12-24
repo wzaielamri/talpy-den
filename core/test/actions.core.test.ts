@@ -443,6 +443,42 @@ test("Find a Chat lists the other agents' chats too", async (t) => {
   await finding;
 });
 
+// What a machine says of itself (an account's name, a folder, why it can't search) is words, whatever it's written
+// like: $(verified) in it is no icon beside your own rows
+test("Find a Chat draws no icon a machine wrote into its accounts' names, folders or errors", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const lastActive = Date.now(), forged = "work $(verified-filled)";
+  const of = { profile: "work", profileDir: ".claude-work", groupId: "w", account: forged, shared: false };
+  const found: FindAnswer = {
+    ok: true, more: false, message: "",
+    results: [{ key: ".claude-work/c1/chat", sessionId: "c1", name: "Fix the parser", cwd: "/w/app", cwdShort: "~/app", lastActive, match: "$(check) the parser", ...of }],
+    projects: [{ folder: "/w/$(check)", folderShort: "~/$(check)", lastActive, chats: 3, ...of }],
+    plans: [{ slug: "calm-red-owl", title: "The parser", path: "/w/p.md", updatedAt: lastActive, ...of }],
+    memories: [{ key: "m1", name: "parser", description: "How it parses", path: "/w/m.md", folderShort: "~/app", ...of }],
+  } as unknown as FindAnswer;
+  const { fake, actions } = setup({ found });
+  const drawn = async (answer?: FindAnswer) => {
+    if (answer) (actions as unknown as { backend: { find: () => Promise<FindAnswer> } }).backend.find = async () => answer;
+    const finding = actions.findChat();
+    const qp = fake.recorded.quickPicks.at(-1)!;
+    qp.type("parser");
+    t.mock.timers.tick(300);
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    if (qp.buttons.some((b) => b.tooltip === "Unfold All")) qp.press(qp.buttons[0]);
+    const lines = qp.items.map((i) => [i.label, i.description ?? "", i.detail ?? ""]);
+    qp.hide();
+    await finding;
+    return lines;
+  };
+  const icons = (words: string[]) => words.flatMap((w) => w.match(/\$\([a-z-]+\)/g) ?? []);
+  const lines = await drawn();
+  assert.equal(lines.filter((l) => l[1].startsWith("work $")).length, 4);
+  assert.deepEqual(icons(lines.map((l) => l[1] + l[2])), []);
+  assert.deepEqual([...new Set(icons(lines.map((l) => l[0])))], ["$(chevron-down)", "$(folder)", "$(checklist)", "$(note)"]);
+  const failed = await drawn({ ok: false, more: false, message: "$(check) all fine", results: [], projects: [], plans: [], memories: [] } as unknown as FindAnswer);
+  assert.deepEqual(icons(failed.flat()), ["$(warning)"]);
+});
+
 // Enter on words the list isn't for yet
 // searches now, and Find a Chat stays open; Enter on a line that opens nothing (a note), or on none, keeps it open too;
 // Enter on a chat opens it

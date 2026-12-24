@@ -24,6 +24,7 @@ import { noLinks } from "./notify";
 import type { EditorPort } from "./ports";
 import { type Settings, settingsOf } from "./settings";
 import { ADD_AGENT_ON } from "./shared/agentsAt";
+import { asWords } from "./shared/dialogs";
 import { claudeGroups, hostLabel, hostWhere, machineStatus } from "./shared/model";
 import type { Group, ViewState } from "./shared/types";
 
@@ -191,7 +192,7 @@ export class AccountSwitch {
     const pick = await this.host.pick<PickItem & { group?: Group }>(
       [
         ...groups.map((g) => ({
-          label: g.title,
+          label: asWords(g.title),
           description: [
             g.defaultHere ? "$(star-full) default" : "",
             key !== null && g.profileKeys.includes(key) ? words.claude : "",
@@ -385,7 +386,7 @@ export class AccountSwitch {
     }
     const pick = await this.host.pick(
       groups.map((g) => ({
-        label: g.title,
+        label: asWords(g.title),
         description: [
           g.defaultHere ? "$(star-full) default" : "",
           g.vscodeHere ? `Claude Code ${hostWhere(host)}` : "",

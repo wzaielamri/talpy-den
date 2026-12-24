@@ -884,17 +884,17 @@ export class Actions {
     type Item = PickItem & { kind2?: "move" | "share" | "keeponly" | "join"; group?: Group };
     const items: Item[] = moveTargets(row ?? listed.recent, others).map(({ group: g, fullest }) => {
       const said = g.loggedOut ? "not signed in" : fullest ? `${fullest.label} limit ${Math.round(fullest.pct)}% used` : "";
-      return { label: `Move to ${g.title}`, ...(said ? { description: said } : {}), kind2: "move" as const, group: g };
+      return { label: `Move to ${asWords(g.title)}`, ...(said ? { description: said } : {}), kind2: "move" as const, group: g };
     });
     if (shareToo || apart.length) items.push({ label: "", separator: true });
-    if (apart.length) items.push({ label: `Join with the Copy on ${apart.join(", ")}`, description: "makes them one chat again", kind2: "join" });
+    if (apart.length) items.push({ label: `Join with the Copy on ${asWords(apart.join(", "))}`, description: "makes them one chat again", kind2: "join" });
     if (shareToo) {
       const on = chat.shared ? await this.whoHas(chat) : null;
       const has = (g: Group) => !on || on.some((h) => (g.profileKeys ?? []).includes(h.profile));
       const without = chat.shared ? accounts.filter((g) => !has(g)) : [];
       if (!chat.shared || without.length)
-        items.push({ label: "Share with All Accounts", ...(without.length ? { description: `adds ${without.map((g) => g.title).join(", ")}` } : {}), kind2: "share" });
-      if (chat.shared) for (const g of accounts.filter(has)) items.push({ label: `Keep Only on ${g.title}…`, kind2: "keeponly", group: g });
+        items.push({ label: "Share with All Accounts", ...(without.length ? { description: asWords(`adds ${without.map((g) => g.title).join(", ")}`) } : {}), kind2: "share" });
+      if (chat.shared) for (const g of accounts.filter(has)) items.push({ label: `Keep Only on ${asWords(g.title)}…`, kind2: "keeponly", group: g });
     }
     const where = host ? ` ${hostWhere(host)}` : "";
     const rc = row?.pid != null && row.remoteControl && row.remoteSwitch ? " (turns off Remote Control)" : "";
@@ -1126,11 +1126,11 @@ export class Actions {
     const here = accounts.find((g) => g.profileKeys.includes(plan.profileDir));
     type Item = PickItem & { to?: string; keep?: string };
     const items: Item[] = [];
-    for (const g of accounts) if (g !== here && g.shareProfile) items.push({ label: `Share with ${g.title}`, to: g.shareProfile });
+    for (const g of accounts) if (g !== here && g.shareProfile) items.push({ label: `Share with ${asWords(g.title)}`, to: g.shareProfile });
     if (accounts.length > 2) items.push({ label: "Share with All Accounts", to: "" });
     if (plan.shared) {
       items.push({ label: "", separator: true });
-      for (const g of accounts) if (g.shareProfile) items.push({ label: `Keep Only on ${g.title}`, keep: g.shareProfile });
+      for (const g of accounts) if (g.shareProfile) items.push({ label: `Keep Only on ${asWords(g.title)}`, keep: g.shareProfile });
     }
     const pick = await this.host.pick(items, { placeHolder: host ? `${plan.title} ${hostWhere(host)}` : plan.title });
     if (!pick || (pick.to === undefined && pick.keep === undefined)) return;
@@ -1209,14 +1209,17 @@ export class Actions {
     const render = (keep?: string, held?: string) => {
       const now = Date.now();
       const chatLine = (c: FoundChat) => ({ label: (c.shared ? "$(link) " : "") + asWords(c.name),
-                                            description: asWords(`${c.account} · ${c.cwdShort || "~"} · ${ago(now - c.lastActive)}`) });
+                                            description: `${c.account} · ${c.cwdShort || "~"} · ${ago(now - c.lastActive)}` });
+      // (what stands beside a line's name and under it is words, a machine's own among them: an account's name, why a
+      // search failed)
+      const inWords = (it: Item): Item => ({ ...it, ...(it.description ? { description: asWords(it.description) } : {}), ...(it.detail ? { detail: asWords(it.detail) } : {}) });
       const items = foundLines(answers, answerHosts, folds, replies, who()).flatMap((line, at): Item | Item[] => {
         const indent = line.depth || undefined;
-        if ("searching" in line) return { label: line.searching, alwaysShow: true, indent }; // (the box's busy bar moving meanwhile)
+        if ("searching" in line) return { label: asWords(line.searching), alwaysShow: true, indent }; // (the box's busy bar moving meanwhile)
         if ("fold" in line) {
           // (a machine's: its icon after the chevron, the dashboard's for it: this computer's, an SSH host's, a container's)
           const machine = line.level !== "source" ? "" : `$(${!line.fold.startsWith("/") ? (containerOf(line.fold.slice(0, -"/source".length)) ? "package" : "server") : "device-desktop"}) `;
-          const row: Item = { label: `$(${line.open ? "chevron-down" : "chevron-right"}) ${machine}${line.title}`, description: line.about, alwaysShow: true,
+          const row: Item = { label: `$(${line.open ? "chevron-down" : "chevron-right"}) ${machine}${asWords(line.title)}`, description: line.about, alwaysShow: true,
                               fold: line.fold, open: line.open, indent };
           if (line.level === "more") return row;
           // (a machine's heading and each kind's: a line over it, but the first (VS Code's quick pick draws an empty
@@ -1224,12 +1227,12 @@ export class Actions {
           // out from the rows)
           return [...(at ? [{ label: "", separator: true }] : []), { ...row, heading: line.level === "source" ? 1 : 2 }];
         }
-        if ("note" in line) return { label: line.warning ? `$(warning) ${line.note}` : line.note, detail: line.detail, alwaysShow: true, indent };
+        if ("note" in line) return { label: (line.warning ? "$(warning) " : "") + asWords(line.note), detail: line.detail, alwaysShow: true, indent };
         const host = line.source ? answerHosts[line.source - 1] : undefined;
         if (line.kind === "replies") {
           // (found in one of Claude's replies: its words there)
           const c = replies[line.source]!.results[line.index];
-          return { ...chatLine(c), detail: asWords(`Claude: ${c.match}`), alwaysShow: true, found: c, host, indent };
+          return { ...chatLine(c), detail: `Claude: ${c.match}`, alwaysShow: true, found: c, host, indent };
         }
         const answer = answers[line.source]!;
         if (line.kind === "projects") {
@@ -1253,20 +1256,20 @@ export class Actions {
           // (another machine's opens only from a VS Code window connected to it, as the view says: picking it does
           // nothing; the app's opens in VS Code connected to it, openMemory)
           const elsewhere = !!host && host !== this.dash.currentHost && !this.app;
-          return { label: `$(note) ${asWords(m.description || m.name)}`, description: asWords(`${m.account} · ${m.folderShort || "every folder"}`),
+          return { label: `$(note) ${asWords(m.description || m.name)}`, description: `${m.account} · ${m.folderShort || "every folder"}`,
                    detail: elsewhere ? `Open it from a ${wordsFor(this.host).name} window connected to ${hostLabel(host)}.` : undefined, alwaysShow: true, memory: m, host,
                    indent };
         }
         const c = answer.results[line.index];
         return {
           ...chatLine(c),
-          detail: c.match ? asWords(c.match) : undefined,
+          detail: c.match || undefined,
           alwaysShow: true,
           found: c,
           host,
           indent,
         };
-      });
+      }).map(inWords);
       const kept = held === undefined ? undefined : items.find((it) => foundId(it) === held);
       qp.keepScrollPosition = keep !== undefined || kept !== undefined;
       qp.items = items;

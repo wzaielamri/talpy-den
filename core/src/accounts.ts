@@ -22,6 +22,7 @@ import { noLinks } from "./notify";
 import type { Place, TerminalPort } from "./ports";
 import { type Settings, settingsOf } from "./settings";
 import { ADD_AGENT_ON } from "./shared/agentsAt";
+import { asWords } from "./shared/dialogs";
 import { accountCan, accountDetail, accountNameProblem, containerOf, hostLabel, hostWhere, machineStatus } from "./shared/model";
 import type { AccountAct, AccountAdd, AccountInfo, AccountsOn, Group, HostMessage, WebviewMessage } from "./shared/types";
 
@@ -209,9 +210,9 @@ export class Accounts {
       { label: "$(person-add) Add Account…", detail: "A ~/.claude-NAME folder, signed in with Claude's own login", run: () => this.add(accounts, host) },
       { label: `Accounts${host ? ` ${hostWhere(host)}` : " on this computer"}`, separator: true },
       ...accounts.map((a) => ({
-        label: `$(${a.loggedIn ? "account" : "circle-slash"}) ${a.label}`,
-        description: a.folder,
-        detail: accountDetail(a, this.host.environment.client),
+        label: `$(${a.loggedIn ? "account" : "circle-slash"}) ${asWords(a.label)}`,
+        description: asWords(a.folder),
+        detail: asWords(accountDetail(a, this.host.environment.client)),
         run: () => this.actionsFor(a, host, accounts),
       })),
     ];
@@ -262,7 +263,7 @@ export class Accounts {
         detail: `Out of ${wordsFor(this.host).hiddenFrom}; Talpy Den stops reading it, and it shows again while one of its chats runs`,
         run: () => this.hide(a, true, host),
       });
-    items.push({ label: "$(trash) Remove…", detail: a.notRemovable || "Signs out and moves the folder to the Trash", run: () => this.remove(a, host) });
+    items.push({ label: "$(trash) Remove…", detail: a.notRemovable ? asWords(a.notRemovable) : "Signs out and moves the folder to the Trash", run: () => this.remove(a, host) });
     const pick = await this.host.pick(items, { title: `${a.label} (${a.folder}${this.where(host)})`, placeHolder: accountDetail(a, this.host.environment.client) });
     if (pick?.run) await pick.run();
   }
@@ -383,7 +384,7 @@ export class Accounts {
     if (!name) return;
     const share = await this.host.pick(
       [
-        ...accounts.map((a) => ({ label: `Shared with ${a.label}`, description: a.folder, key: a.key })),
+        ...accounts.map((a) => ({ label: `Shared with ${asWords(a.label)}`, description: asWords(a.folder), key: a.key })),
         { label: "Claude's defaults, nothing shared", description: "a fresh folder", key: "" },
       ],
       {
