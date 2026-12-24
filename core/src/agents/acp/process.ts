@@ -91,6 +91,8 @@ export const NOISE_LINES = 200,
 // repeat of its own): how many till what it prints isn't read either, and how many end it
 const OWED_HOLD = 256 * 1024, OWED_MAX = 4 * 1024 * 1024, ANSWER_BYTES = 200;
 
+const PIECE_BYTES = 64 * 1024; // (what it's sent goes in pieces: whether it reads shows while a big one is still on its way)
+
 // What a client advertises: never fs or terminal (it doesn't read, write or run anything for an agent)
 const CLIENT_CAPABILITIES: acp.ClientCapabilities = {
   auth: { terminal: true },
@@ -194,6 +196,8 @@ export class AcpProcess implements Disposable {
   private readonly child: ChildProcess;
   private readonly group: boolean; // (it leads a process group of its own: here)
   private atExit: AtExit = { release: () => undefined };
+  private readonly toIt: Writable; // (its stdin, in pieces)
+  private pieces = 0;
   private spawnError?: string; // (why it couldn't start, when it couldn't: a message)
 
   private constructor(
@@ -224,7 +228,6 @@ export class AcpProcess implements Disposable {
     this.atExit = killAtExit(child, group); // (its SIGKILL timer goes with this process: then, SIGKILL as it exits)
     child.stderr!.resume(); // (drained, never read)
     child.stdin!.on("error", () => undefined); // (it may have exited)
-    child.stdin!.on("drain", () => this.owe(0));
     if (line.input) child.stdin!.write(line.input); // (the line's own, before any message: a key and a config there)
     // It couldn't start (no status, and "close" follows: cantRun said it could, but it went meanwhile), or a signal
     // couldn't be sent
@@ -260,7 +263,22 @@ export class AcpProcess implements Disposable {
         done();
       });
     });
-    const stream = acp.ndJsonStream(Writable.toWeb(child.stdin!) as WritableStream<Uint8Array>, Readable.toWeb(this.filter) as ReadableStream<Uint8Array>);
+    const toIt = (this.toIt = new Writable({
+      write: (bytes: Buffer, _encoding, done) => {
+        const next = (at: number): void => {
+          child.stdin!.write(bytes.subarray(at, at + PIECE_BYTES), (error) => {
+            if (!error) this.pieces++;
+            if (error || at + PIECE_BYTES >= bytes.length) done(error);
+            else next(at + PIECE_BYTES);
+          });
+        };
+        next(0);
+      },
+    }));
+    toIt.on("error", () => undefined);
+    toIt.on("drain", () => this.owe(0));
+    child.stdin!.on("close", () => toIt.destroy());
+    const stream = acp.ndJsonStream(Writable.toWeb(toIt) as WritableStream<Uint8Array>, Readable.toWeb(this.filter) as ReadableStream<Uint8Array>);
     // (what goes to it, in order, each request's id noted by its params as it goes)
     const noted = new TransformStream<acp.AnyMessage, acp.AnyMessage>({
       transform: (m, out) => {
@@ -316,7 +334,12 @@ export class AcpProcess implements Disposable {
 
   /** Whether what it was sent still waits, as it doesn't read it */
   get unread(): boolean {
-    return this.child.stdin!.writableLength > 0;
+    return this.toIt.writableLength > 0;
+  }
+
+  /** How many pieces of what it was sent it has read so far */
+  get taken(): number {
+    return this.pieces;
   }
 
   // Answers it's owed, more or fewer: while many wait and it reads none, what it prints isn't read either

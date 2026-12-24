@@ -2408,6 +2408,52 @@ test("a Stop the agent doesn't answer ends it, unless another chat's work is in 
   await until(() => recordOf(w.record).pids.length === 2 && stateOf(h, key) === "working");
 });
 
+// The fake behind a line that brings it 3 MB a second (ssh's), and nothing more once the file `cut` is there
+const overLine = (w: Written, cut: string): Launch => {
+  const fake = launchOf(w);
+  const line = `const { spawn } = require("child_process"), { existsSync } = require("fs"), to = spawn(process.argv[1], process.argv.slice(2), { stdio: ["pipe", "inherit", "inherit"] });
+    process.stdin.on("data", (d) => { process.stdin.pause(); to.stdin.write(d); setTimeout(() => existsSync(${JSON.stringify(cut)}) || process.stdin.resume(), d.length / 3000); });
+    process.stdin.on("end", () => to.stdin.end()); to.on("exit", (code) => process.exit(code ?? 1));`;
+  return { ...fake, argv: [process.execPath, "-e", line, ...(fake as { argv: string[] }).argv] } as Launch;
+};
+const picture = (mb: number) => [{ mime: "image/png", data: "A".repeat(mb * 1024 * 1024) }];
+
+test("a Stop held up by another chat's big message over a slow line ends no other chat's work", async () => {
+  const go = join(root, "go-slow");
+  const w = scenario({ loadSession: true, image: true, turns: [[{ untilFile: go }, { say: "done" }]] });
+  const { h } = hostOf({ stopTimeoutMs: 400 });
+  const launch = overLine(w, join(root, "never"));
+  const [one, two, three] = [await started(h, w, { launch }), await started(h, w, { launch }), await started(h, w, { launch })];
+  await h.send(one, "fix it");
+  await h.send(two, "a long job");
+  await until(() => prompts(w).length === 2);
+  void h.send(three, "look", picture(6));
+  await sleep(100);
+  await h.cancel(one);
+  await until(() => stateOf(h, one) === "idle");
+  assert.deepEqual([notes(h, one).at(-1), stateOf(h, two), stateOf(h, three)], ["Gemini CLI didn't answer the Stop.", "working", "working"]);
+  writeFileSync(go, "");
+  await until(() => replies(h, two).includes("done") && replies(h, three).includes("done"), 15_000);
+  assert.equal(recordOf(w.record).pids.length, 1);
+});
+
+// (its agent can't open a chat again: it's only ended if it's stuck)
+test("a chat that lives only in its agent: a Stop still on its way leaves the agent be, one that reads nothing more is ended", async () => {
+  for (const cut of [join(root, "never"), join(root, "cut")]) {
+    const w = scenario({ image: true, turns: [[{ say: "hello" }], [{ untilFile: join(root, "never") }]] });
+    const { h } = hostOf({ stopTimeoutMs: 400 });
+    const key = await started(h, w, { launch: overLine(w, cut) });
+    await h.send(key, "hi");
+    await until(() => replies(h, key).includes("hello") && stateOf(h, key) === "idle");
+    if (cut.endsWith("cut")) writeFileSync(cut, "");
+    void h.send(key, "look", picture(6));
+    await sleep(100);
+    await h.cancel(key);
+    await until(() => stateOf(h, key) === "idle");
+    assert.equal(notes(h, key).at(-1), `Gemini CLI didn't answer the Stop${cut.endsWith("cut") ? ", so it was ended" : ""}.`);
+  }
+});
+
 // An ask the agent sends while the chat opens (session/load): the chat waits for you once it's open, not idle
 test("an ask sent as a chat opens leaves it waiting", async () => {
   const w = scenario({ loadSession: true, loadAsk: { toolCallId: "t1", options: [ALLOW, REJECT] }, turns: [[]] });

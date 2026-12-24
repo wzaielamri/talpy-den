@@ -1419,9 +1419,11 @@ export class AcpHost implements Disposable {
   // answered cancelled and what was queued handed back (it doesn't go to an agent that didn't answer); its answer, when
   // it comes, is ignored (turns), and busy() leaves the chat out till its next turn starts. Its process is ended, so what
   // you stopped doesn't go on (your next message starts another, which opens the chat again), unless another chat's work
-  // or this chat's life is in it; one that doesn't read what it's sent, whatever is
+  // or life, a request of the host's or this chat's life is in it; one that has read nothing since the Stop, although
+  // something waits for it (not one a big message or a slow line still brings it to), only for another chat's
   private stopDeadline(chat: Chat, turn: number): void {
     if (chat.stopTimer) return;
+    const asked = chat.proc?.process, taken = asked?.taken;
     chat.stopTimer = setTimeout(() => {
       chat.stopTimer = undefined;
       if (this.disposed || chat.closed || chat.turns !== turn || !chat.prompting) return;
@@ -1433,7 +1435,8 @@ export class AcpHost implements Disposable {
       turnEnded(chat.state, "cancelled", null, now);
       this.settleAll(chat);
       const proc = chat.proc;
-      const ends = !!proc && proc.status === "running" && (!!proc.process?.unread || (!proc.users && !this.atWorkOn(proc) && !this.livesThere(proc)));
+      const stuck = !!asked && proc?.process === asked && asked.unread && asked.taken === taken;
+      const ends = !!proc && proc.status === "running" && !this.atWorkOn(proc) && (stuck ? !this.livesThere(proc, chat) : !proc.users && !this.livesThere(proc));
       addNote(chat.state, `${nameOf(chat.agent)} didn't answer the Stop${ends ? ", so it was ended" : ""}.`, false, now);
       this.logTurn(chat, "cancelled");
       this.record(chat, false);
@@ -1491,10 +1494,10 @@ export class AcpHost implements Disposable {
   }
 
   // Whether a chat with a turn lives only in the process: its agent can neither load nor resume one, so the chat would be
-  // over with it. Not one you hid
-  private livesThere(proc: Proc): boolean {
+  // over with it. Not one you hid, nor but
+  private livesThere(proc: Proc, but?: Chat): boolean {
     if (!proc.offers || proc.offers.load || proc.offers.resume) return false;
-    for (const c of this.chatList.values()) if (c.proc === proc && c.turns > 0 && !this.hidden.get(machineKey(c.machine))?.has(c.key)) return true;
+    for (const c of this.chatList.values()) if (c.proc === proc && c !== but && c.turns > 0 && !this.hidden.get(machineKey(c.machine))?.has(c.key)) return true;
     return false;
   }
 
