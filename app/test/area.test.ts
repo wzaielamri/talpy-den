@@ -1008,8 +1008,8 @@ describe("tiles", () => {
     await chat.waitForFunction(() => innerWidth === 760);
     await chat.locator(".pane-you").first().waitFor({ timeout: 60000 });
     assert.equal(await tile(LONG).count(), 1, "the tile stays");
-    // typed in the tile: in the window's box too, and back
-    await box(tile(LONG)).click();
+    // typed in the tile: in the window's box too, and back (not pressed: a permission's toast can lie over all of the box)
+    await box(tile(LONG)).focus();
     await box(tile(LONG)).pressSequentially("Check the parser");
     assert.ok(await until(async () => (await box(chat.locator("body")).inputValue()) === "Check the parser", 5000), await box(chat.locator("body")).inputValue());
     // (its box pressed at its left end: the chats' permission toasts, at the window's bottom right, can lie over its middle)

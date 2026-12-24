@@ -644,7 +644,8 @@ describe("where you read stays put", () => {
     const line = page.locator('.pane-list > [data-key="t7_3"] .pane-tool-line').first();
     const topOf = () => line.evaluate((e) => Math.round(e.getBoundingClientRect().top));
     const was = await topOf();
-    await line.click();
+    // (as Enter on it does; Playwright's click may scroll the list first, away from its end)
+    await line.evaluate((e) => ((e as HTMLElement).focus({ preventScroll: true }), (e as HTMLElement).click()));
     assert.ok(await until(() => page.evaluate(() => {
       const l = document.querySelector(".pane-list")!;
       return l.scrollHeight - l.scrollTop - l.clientHeight > 100;

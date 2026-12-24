@@ -427,6 +427,10 @@ test("a PDF whose worker never comes to an end takes nothing from another one un
 });
 
 test("a PDF's worker is gone a moment after its pages are drawn, whatever it's at, and at once while nobody sees the chat", skip, async () => {
+  // (what the PDF is read as, held back once it's asked for: heard before the page's own listener, which a later one isn't)
+  await chat.addInitScript(() => window.addEventListener("message", (e) => {
+    if ((window as unknown as { holds?: boolean }).holds && (e.data as { type?: string } | null)?.type === "made") e.stopImmediatePropagation();
+  }));
   await instead({ worker: "hostile-worker" });
   await unfold("hangs-after.pdf");
   await working(1, 1000, "drawn");
@@ -459,11 +463,10 @@ test("a PDF's worker is gone a moment after its pages are drawn, whatever it's a
   await fold("hangs-open.pdf");
   await working(0, STUCK_MS, "folded");
   // (hidden while the PDF is still read: the one that waits for it goes too)
-  await chat.evaluate(() => window.addEventListener("message", (e) => {
-    if ((e.data as { type?: string }).type === "made") e.stopImmediatePropagation();
-  }, true));
+  await chat.evaluate(() => void ((window as unknown as { holds?: boolean }).holds = true));
   await fold("hangs-open.pdf");
   await working(1, 3000, "it waits");
+  await chat.waitForTimeout(500);   // (a PDF that isn't held back is there by now)
   await front(false);
   await working(0, 1000, "hidden as it waits");
   await front(true);

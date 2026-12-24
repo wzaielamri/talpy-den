@@ -1536,6 +1536,7 @@ test("a modal message and a toast are VS Code 1.147's modern dialog and notifica
     // its source whole beside its buttons, on one line where both fit; with more buttons than fit beside it (a
     // permission's five), they go under it, right-aligned, none cut, never its source cut to "Source: Talpy D…"; in a
     // window too narrow for them on one line (about 380 px), on two, each label whole, inside the toast
+    let widths = 0;   // (its buttons' together, with what's between them)
     const sourceAndButtons = async (id: number, actions: string[]) => {
       await drawDialog({ kind: "message", id, level: "warning", modal: false, text: "fix-auth needs your input — Bash: npm test", actions });
       const shown = page.locator(".dialog-toast", { hasText: "fix-auth needs your input" });
@@ -1549,13 +1550,16 @@ test("a modal message and a toast are VS Code 1.147's modern dialog and notifica
                  lines: new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().top))).size,
                  inside: buttons.every((b) => b.getBoundingClientRect().right <= e.getBoundingClientRect().right && b.getBoundingClientRect().left >= e.getBoundingClientRect().left) };
       });
+      widths = await shown.locator(".dialog-toast-buttons button").evaluateAll((all) => all.reduce((sum, b) => sum + b.getBoundingClientRect().width + 4, 0));
       await shown.getByRole("button", { name: "Clear Notification" }).click();
       await shown.waitFor({ state: "detached", timeout: 5000 });
       return seen;
     };
     const five = ["Allow Once", "Always Allow", "Deny", "Deny with a Note…", "Open"];
     assert.deepEqual(await sourceAndButtons(900005, ["Allow Once", "Deny", "Open"]), { source: true, buttons: true, under: false, right: 3, lines: 1, inside: true });
-    assert.deepEqual(await sourceAndButtons(900006, five), { source: true, buttons: true, under: true, right: 3, lines: 1, inside: true });
+    // (five on one line where this computer's font lets them: the toast's 450 px without the 33 beside its source)
+    const shown5 = await sourceAndButtons(900006, five);
+    assert.deepEqual(shown5, { source: true, buttons: true, under: true, right: 3, lines: widths <= 417 ? 1 : 2, inside: true });
     await dashTo(380, 800);
     assert.deepEqual(await sourceAndButtons(900007, five), { source: true, buttons: true, under: true, right: 3, lines: 2, inside: true });
   } finally {
