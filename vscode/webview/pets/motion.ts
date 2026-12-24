@@ -36,6 +36,7 @@ export function onReducedMotionChange(fn: () => void): void {
 export class Clock {
   private base = 0; // clock time when last paused
   private since = -1; // performance.now() when resumed; -1 while paused
+  private frame = -1; // (the time of the frame being drawn: atFrame; -1 between frames)
   readonly timers = new Set<Timer>();
 
   get running(): boolean {
@@ -43,7 +44,19 @@ export class Clock {
   }
 
   now(): number {
-    return this.since < 0 ? this.base : this.base + performance.now() - this.since;
+    return this.since < 0 ? this.base : this.base + (this.frame < 0 ? performance.now() : this.frame) - this.since;
+  }
+
+  // fn draws a frame of the screen: it's the frame's own time meanwhile (requestAnimationFrame's), not when the page
+  // got to it. That's a little later each time, and much later when it was busy: by that, what moves would leap in one
+  // picture and hardly move in the next
+  atFrame(time: number, fn: () => void): void {
+    this.frame = Math.max(time, this.since); // (never before it was resumed)
+    try {
+      fn();
+    } finally {
+      this.frame = -1;
+    }
   }
 
   pause(): void {

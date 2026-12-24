@@ -177,12 +177,15 @@ function load() {
   vm.runInNewContext(bundle(), sandbox);
   const exports = (sandbox.module as { exports: Any }).exports;
   // The next frame of the screen comes, dt ms on (60 Hz: 16 ms), with what was asked for it (the page's beat,
-  // pets/beat.ts)
-  const frame = (dt = 16): void => {
-    time.ms += dt;
+  // pets/beat.ts); late: the page gets to it that many ms after (what it did before took so long)
+  let behind = 0; // (the last one's late)
+  const frame = (dt = 16, late = 0): void => {
+    const at = time.ms + dt - behind;
+    behind = late;
+    time.ms = at + late;
     const due = [...frames.pending.values()];
     frames.pending.clear();
-    for (const fn of due) fn(time.ms);
+    for (const fn of due) fn(at);
   };
   const advance = (ms: number): void => void (time.ms += ms);
   return {
@@ -678,6 +681,31 @@ test("Talpy's Run grows the stage while on, and a chat that needs you ends it, c
   stage.loop();
   assert.equal(hero.gameCanvas.hidden, true);
   stage.destroy();
+});
+
+// What goes by in a picture is as much as the time since the last one is worth, by the screen's frames: a page busy
+// with something else gets to a frame late, and counted from then, things leapt in one picture and hardly moved in the
+// next (seen double at full speed); with frames left out, the run went faster too
+test("Talpy's Run moves by the time between the screen's frames, however late the page gets to them", () => {
+  for (const hz of [60, 120, 144]) {
+    const t = load();
+    const stage: Any = new t.Stage(new FakeEl("div"), true, "hero", { open() {} });
+    t.resize[0]([{ contentRect: { width: 400, height: 176 } }]);
+    t.intersect[0]([{ isIntersecting: true }]);
+    stage.update(heroInput("idle"));
+    const hero = stage.pets[0], ms = 1000 / hz;
+    hero.startGame(false, "run");
+    for (let i = 0; i < 20; i++) t.frame(ms);
+    const cloud = hero.play.things.find((th: Any) => th.kind === "cloud"); // (one from the start, a third of the ground's pace)
+    // [how many of the screen's frames after the last picture, how late the page gets to it (of a frame)]
+    for (const [n, late] of [[1, 0.1], [1, 0.7], [1, 0.05], [2, 0.1], [1, 0.8], [2, 0], [1, 0.6], [2, 0.3], [1, 0.9], [2, 0.1], [1, 0]]) {
+      const x = cloud.x, now = hero.talpy.now, went = (0.35 * hero.play.speed * n * ms) / 1000;
+      t.frame(n * ms, late * ms);
+      assert.ok(Math.abs(x - cloud.x - went) < 0.01 * went, `${hz} Hz, ${n} on, ${late} late: ${x - cloud.x} px for ${went}`);
+      assert.ok(Math.abs(hero.talpy.now - now - n * ms) < 1e-6, "his jump and his moves go by it too");
+    }
+    stage.destroy();
+  }
 });
 
 // Deep Dig has him high up its tall stage: what he says as he bumps into something goes over his

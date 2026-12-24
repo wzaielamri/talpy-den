@@ -22,7 +22,8 @@
 //   changed(): what shows changed (on, the holes; a run: every tick it moves);
 //   the scored games' (scored.mjs): best(name): metres; saveBest(name, m): a new best; grow(on): the
 //   stage taller (game.stageGu grid units, the status faded) for the game, or back; runOk(): false
-//   where the Run and Deep Dig aren't offered }
+//   where the Run and Deep Dig aren't offered; frameTimes: true where tick's now is the time of the
+//   screen's frame it's drawn for, not when the tick ran }
 //
 // Plain ES2017 (see paths.mjs).
 
@@ -406,7 +407,7 @@ export class Run extends Scored {
             this.digging = false;
         this.setPose(this.jumpAt >= 0 ? 'jump' : this.digging ? 'dig' : 'run');
         // his feet go by the ground: the stride it takes him at this speed, in the game's own steps
-        // (whole ticks, as the ground's), so they keep pace with it at any frame rate
+        // (as the ground's), so they keep pace with it at any frame rate
         const t = this.talpy;
         t.walkMs = this.walkMs();
         t.walkPhase = (t.walkPhase + dt * 1000 / t.walkMs) % 1;

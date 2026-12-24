@@ -967,6 +967,7 @@ export class Pet {
       saveBest: (name, m) => world.saveBest(name, m),
       grow: (on) => this.stage.setRunning(on, this.play?.stageGu ?? 11),
       runOk: () => !reducedMotion(),
+      frameTimes: true, // (the stage's clock as it draws: motion.ts atFrame)
     }, name);
     this.play.start(s.clock.now(), wake);
   }

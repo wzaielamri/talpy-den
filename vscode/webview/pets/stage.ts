@@ -765,9 +765,9 @@ export class Stage implements PetStage, Animator {
   // One loop per live stage with pets (they're always up to something), on
   // the page's beat; every frame while you play with one of them (a pet in
   // your hand, a game, a cookie), its pets told how far apart the ticks come
-  // then (their films count them). With Talpy still, one tick for each change
-  // and no loop
-  private readonly loop = (): void => {
+  // then (their films count them). time: the frame's own, which everything in
+  // its picture goes by. With Talpy still, one tick for each change and no loop
+  private readonly loop = (time = performance.now()): void => {
     this.frame = 0;
     if (!this.live || this.destroyed) return;
     // (as measured: the beat is 40 ms on a 75 Hz screen, a frame 6.9 ms on a
@@ -779,9 +779,11 @@ export class Stage implements PetStage, Animator {
       this.pace = pace;
       for (const p of this.pets) p.paceChanged(pace);
     }
-    const now = this.clock.now();
-    for (const t of [...this.tweens]) t.step(now);
-    this.render();
+    this.clock.atFrame(time, () => {
+      const now = this.clock.now();
+      for (const t of [...this.tweens]) t.step(now);
+      this.render();
+    });
     if (!world.still && (this.tweens.size || this.pets.length || this.nightSince >= 0 || this.glowSince >= 0) && !this.frame) this.invalidate();
   };
 

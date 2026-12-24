@@ -25,6 +25,7 @@ export interface GameHost {
     saveBest?(name: ScoredName, meters: number): void;
     grow?(on: boolean): void;
     runOk?(): boolean;
+    frameTimes?: boolean;   // tick's now is the time of the screen's frame it's drawn for (requestAnimationFrame's)
     face?(left: boolean): void;   // he turns (the run: towards what comes)
 }
 

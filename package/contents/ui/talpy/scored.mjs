@@ -1,8 +1,8 @@
 // What the games with a score (Talpy's Run in games.mjs, Deep Dig in
 // dig.mjs) share: the stage taller while one is on (stageGu: its whole height
 // in grid units, host.grow), what's on his way as plain data a host keeps a
-// picture of (things, each with a slot of its own while it's there), a step a
-// whole number of the host's frames long, the score (metres, and BONUS more
+// picture of (things, each with a slot of its own while it's there), a step as
+// long as the host's frames say (step), the score (metres, and BONUS more
 // for each cookie grabbed), the end (a bump: how far, the best, a press runs
 // again; with none in RUN_END_MS the game's over) and the best (the host's,
 // by the game's name: host.best(name), host.saveBest(name, m)).
@@ -119,15 +119,17 @@ export class Scored {
         return this.on;            // (a click on him is the game's: no petting meanwhile)
     }
 
-    // Seconds since the last tick, a whole number of the host's ticks: what goes
-    // by steps the same each frame, not by when the frame's tick happened to
+    // Seconds since the last tick. A host whose times are the screen's frames' own
+    // (host.frameTimes): as they are, so what goes by is where it should be in every
+    // picture, after frames left out too. Else a whole number of the host's ticks: what
+    // goes by steps the same each frame, not by when the frame's tick happened to
     // run; one sooner than half a tick: as it came
     step(now) {
         const raw = Math.max(0, now - this.now), ticks = Math.round(raw / this.frameMs);
         if (raw > 4 && raw < 50)
             this.frameMs += (raw - this.frameMs) * 0.05;
         this.now = now;
-        return Math.min(0.1, (ticks >= 1 ? ticks * this.frameMs : raw) / 1000);
+        return Math.min(0.1, (ticks >= 1 && !this.host.frameTimes ? ticks * this.frameMs : raw) / 1000);
     }
 
     tick(now) {
