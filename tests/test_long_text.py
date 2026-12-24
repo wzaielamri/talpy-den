@@ -5,13 +5,16 @@ command it runs can hold any. Each reader has CPU_S of the processor's own time 
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import contextlib
 import signal
+import subprocess
 import sys
 import unittest
+from unittest import mock
 
 import test_pane
 
 sys.dont_write_bytecode = True
 import markdown_page  # noqa: E402  (test_pane has the code's folder on the path)
+import stores  # noqa: E402
 import week  # noqa: E402
 
 td, pane, text_reply, tool_result, tool_use = test_pane.td, test_pane.pane, test_pane.text_reply, test_pane.tool_result, test_pane.tool_use
@@ -85,7 +88,23 @@ class LongTextTests(test_pane.PaneFixture):
                   ("under a table's head", lambda long: markdown_page.page("|a|b|\n" + long + "b")),
                   ("a code block's first line", lambda long: markdown_page.page("```" + long + "`")))
 
+    def test_another_agents_settings_and_version(self):
+        file = self.home / "settings"
+        (self.home / ".vibe").mkdir()
 
+        def settings(long):
+            file.write_text('{"a": 1, // b\n' + long + "\\")
+            with self.assertRaises(stores.Unread):
+                stores.settings_of(str(file))
+
+        def folder(long):
+            (self.home / ".vibe/config.toml").write_text(long + "x\n[session_logging]\n" + long + "x\nsave_dir = '/srv/x'\n")
+            self.assertEqual(stores.vibe_dir(str(self.home), {}), "/srv/x")
+
+        def version(long):
+            with mock.patch.object(stores.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, long.encode(), b"")):
+                stores.codex_problem(["codex", {}])
+        self.each((" ", "\n", '"', '\\"', "/* ", "//", ",", "0", "0.", "save_dir"), ("settings", settings), ("its chats' folder", folder), ("a version", version))
 
 if __name__ == "__main__":
     unittest.main()

@@ -187,8 +187,12 @@ def head_of(path, limit=4096):
     return (td.read_plain(path, limit, head=True) or b"").decode("utf-8", "replace")
 
 
-STRING_OR_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.S)
-LAST_COMMA = re.compile(r'("(?:\\.|[^"\\])*")|,(\s*[}\]])')
+# (a string or a comment that never ends goes on to the file's end: read once, not once more from each quote in it)
+STRING = r'"(?:\\.|[^"\\])*(?:"|\\?\Z)'
+STRING_OR_COMMENT = re.compile(r'(%s|/\*(?!.*?\*/).*)|//[^\n]*|/\*.*?\*/' % STRING, re.S)
+LAST_COMMA = re.compile(r'(%s)|,(\s*[}\]])' % STRING, re.S)
+VIBE_SAVES = re.compile(r"""save_dir\s*=\s*(?:"([^"\\]+)"|'([^']+)')""")
+VERSION = re.compile(rb"(?<!\d)(\d{1,9})\.(\d{1,9})\.(\d{1,9})")
 
 
 def settings_of(path):
@@ -200,7 +204,7 @@ def settings_of(path):
     text = raw.decode("utf-8", "replace") if raw is not None else ""
     for plain in (True, False):
         if not plain:
-            text = STRING_OR_COMMENT.sub(lambda m: m.group() if m.group().startswith('"') else " ", text)
+            text = STRING_OR_COMMENT.sub(lambda m: m.group(1) or " ", text)
             text = LAST_COMMA.sub(lambda m: m.group(1) or m.group(2), text)
         try:
             data = json.loads(text) if raw is not None else None
@@ -288,9 +292,13 @@ def kimi_dir(home, env):
 
 def vibe_dir(home, env):
     base = config_dir(home, env, "VIBE_HOME", ".vibe")
-    own = re.search(r"(?ms)^\s*\[session_logging\]\s*$(?:(?!^\s*\[).)*?^\s*save_dir\s*=\s*(?:\"([^\"\\\n]+)\"|'([^'\n]+)')",
-                    head_of(os.path.join(base, "config.toml"), HEAD))
-    return under(own.group(1) or own.group(2), home) if own else os.path.join(base, "logs", "session")
+    table = ""
+    for line in map(str.strip, head_of(os.path.join(base, "config.toml"), HEAD).split("\n")):
+        own = VIBE_SAVES.match(line) if table == "[session_logging]" else None
+        if own:
+            return under(own.group(1) or own.group(2), home)
+        table = line if line.startswith("[") else table
+    return os.path.join(base, "logs", "session")
 
 
 def opencode_file(home, env):
@@ -908,7 +916,7 @@ def codex_problem(command):
                            stderr=subprocess.DEVNULL, timeout=CODEX_WAIT_S)
     except (OSError, subprocess.SubprocessError):
         return "missing"
-    m = re.search(rb"(\d+)\.(\d+)\.(\d+)", r.stdout)
+    m = VERSION.search(r.stdout)
     return "" if m and tuple(int(x) for x in m.groups()) >= CODEX_DELETES else "older"
 
 
