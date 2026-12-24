@@ -364,6 +364,16 @@
   an SSH host's.
 - A new chat's task, a queued message, a plan's comments and what goes to your phone no longer show on a helper's
   command line, which other users of the computer can read.
+- A chat of an SSH host or a container is always read on that machine: the machine could make Talpy Chat show another
+  chat of this computer in its place.
+- Save As… and Open on a picture or a video an SSH host's or a container's chat made take that file alone: the machine
+  could make them take a file of this computer instead.
+- A file you unfold, open or save in Talpy Chat is the one its line names, also when a link or another file takes its
+  name at that moment, and a file you unfolded stays unfolded, and it alone, as the agent hands you more.
+- A chat that names a file on a network drive that doesn't answer opens all the same, without that file's line.
+- Why something didn't work in a chat of an SSH host or a container says which machine gave the reason, such as *lab:
+  …*.
+- Talpy Den's views take messages from Talpy Den alone, no longer from other extensions' pages.
 - An SSH host or container that answers in a wrong shape has the error on its own row. It emptied the whole view, and
   kept chats elsewhere from going on. The last answer kept of a host goes once it's off your list.
 - A double click on *Allow Once* doesn't allow the chat's next prompt too.
