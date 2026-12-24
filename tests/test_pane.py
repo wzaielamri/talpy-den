@@ -544,7 +544,7 @@ class ConversationTests(PaneFixture):
         asked.assert_called_once_with("gpu", ["--conversation", SID, "--profile", ".claude-work", "--limit", "40"],
                                       name="pane.py", also=("reply_words.py", "replies.py", "commands.py", "turns.py", "chatpick.py", "made.py",
                                             "shells.py"),
-                                      timeout=60)
+                                      timeout=60, named=True)
 
 
 class AgentConversationTests(PaneFixture):
@@ -1511,7 +1511,7 @@ class ToolUseTests(PaneFixture):
         self.assertTrue(answer["changed"])
         self.assertEqual(asked.call_args[0][1], ["--keys", "tmuxed", "--decision", "allow", "--expect", "toolu_1"])
         # (none of the modules: --keys needs none of them, and each is more to send and compile there)
-        self.assertEqual(asked.call_args[1], {"name": "pane.py", "also": (), "timeout": 60})
+        self.assertEqual(asked.call_args[1], {"name": "pane.py", "also": (), "timeout": 60, "named": True})
 
 
 class HookTests(unittest.TestCase):
@@ -2712,7 +2712,7 @@ class SendTests(SendFixture):
             args = there.call_args[0][1]
             self.assertEqual(base64.b64decode(args[args.index("--hook-source") + 1]), (CODE / "permission_hook.py").read_bytes())
             self.assertIn("--suggest", args)
-            self.assertEqual(there.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT})
+            self.assertEqual(there.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT, "named": True})
             left = td.load_queue(self.cache)
             self.assertEqual(len(left), 0 if said is None else 1)
             for t in left:
@@ -3301,7 +3301,7 @@ class TalpyChatHookTests(SendFixture):
         self.assertEqual(args[:6], ["--start", ".claude-work", "--cwd", "~", "--text", "x"])
         self.assertEqual(base64.b64decode(args[args.index("--hook-source") + 1]), (CODE / "permission_hook.py").read_bytes())
         # (a start waits for claude's background service there: longer than other actions; none of the modules)
-        self.assertEqual(host.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT})
+        self.assertEqual(host.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT, "named": True})
         # it got there and took too long: it may have started, so it isn't sent again
         with mock.patch("remote.host_answer", return_value={"ok": False, "timedOut": True, "message": "lab didn't answer"}):
             answer = self.cli("--start", ".claude-work", "--cwd", "~", "--text", "x", "--host", "lab")
@@ -4253,6 +4253,22 @@ class QuickChatTests(PaneFixture):
         for args in (("--conversation", SID, "--host", ""), ("--undo", SID, "--host", ""), ("--conversation", SID, "--host")):
             with self.assertRaises(SystemExit):
                 self.cli(*args)
+
+    def test_a_reason_a_chats_window_shows_says_which_machine_gave_it(self):
+        # ("Couldn't save it: your session ended. Run …" read as Talpy Den's own words)
+        gave = lambda code, out, err="": mock.patch("remote.run_script", return_value=subprocess.CompletedProcess([], code, out, err))
+        answer = lambda said: gave(0, "\n" + td.REMOTE_MARK + " " + json.dumps(said) + "\n")
+        asked = lambda action: pane.forward("lab", [action, "abc12345"], action)["message"]
+        with answer({"ok": False, "message": "Your session ended"}):
+            self.assertEqual(asked("--made"), "lab: Your session ended")
+            self.assertEqual(asked("--relay"), "Your session ended")   # (its front end names each machine)
+        for said in ({"ok": True, "message": "Sent"}, {"ok": False}):
+            with answer(said):
+                self.assertEqual(asked("--send"), said.get("message", ""))
+        with gave(1, "", "Your session ended\n"):
+            self.assertEqual(asked("--made"), "lab: Your session ended")
+        with gave(255, "", "ssh: connect to host lab port 22: No route to host\n"):   # (Talpy Den's own words)
+            self.assertFalse(asked("--made").startswith("lab: "))
 
     def test_wait_isnt_sent_to_a_host(self):
         with mock.patch("remote.host_answer", return_value={"ok": True, "unchanged": True}) as asked:

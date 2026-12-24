@@ -3626,7 +3626,8 @@ def forward(host, args, action=None):
     long = action in ("--start", "--send")
     answer = remote.host_answer(host, args, name="pane.py", also=also,
                                 timeout=HOST_START_TIMEOUT if long else HOST_SIDE_TIMEOUT
-                                if action == "--side-question" else remote.RUN_TIMEOUT)
+                                if action == "--side-question" else remote.RUN_TIMEOUT,
+                                named=action not in ("--relay", "--live"))   # (of several machines at once: each is named beside its own)
     if long and not td.valid_id(answer.get("chat")):   # (it goes on as a word of command lines here: as in chats_with_ids)
         answer.pop("chat", None)
     if long and (answer.get("timedOut") or answer.get("lost")):

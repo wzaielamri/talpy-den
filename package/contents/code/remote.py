@@ -2011,15 +2011,22 @@ def last_line(text):
     return lines[-1] if lines else ""
 
 
-def outcome(host, r):
+def named_by(p, said):
+    """A machine's reason, its name before it: whose words they are."""
+    return said and f"{p.label}: {said}"
+
+
+def outcome(host, r, named=False):
     """(ok, message) of a command run on host: its last line of output, or
-    why it failed. Only stdout says how it went: the host's shell may print
-    warnings on stderr (e.g. about a missing locale) after it."""
+    why it failed (named: as host_answer's). Only stdout says how it went: the
+    host's shell may print warnings on stderr (e.g. about a missing locale)
+    after it."""
     if r.returncode != 0:
         p = place(host)
         if r.returncode == 255 or (p.container and container_problem(p, r.returncode, r.stderr)[0]):
             return False, explain(host, r.returncode, r.stderr)
-        return False, reason(last_line(r.stderr) or last_line(r.stdout)) or f"exit {r.returncode}"
+        said = reason(last_line(r.stderr) or last_line(r.stdout))
+        return False, (named_by(p, said) if named else said) or f"exit {r.returncode}"
     return True, reason(last_line(r.stdout)) or "Done"
 
 
@@ -2042,7 +2049,7 @@ NEVER_CONNECTED = re.compile(r"host key|permission denied|authentication failure
                              r"no route to host|network is unreachable|banner exchange|kex_exchange", re.I)
 
 
-def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT):
+def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT, named=False):
     """Run a script of this folder on host with args (it goes to python3's
     stdin, as for --status): its answer, {"ok", "message", ...}; "reached":
     False when the host (or the container) couldn't be reached, not when
@@ -2050,8 +2057,10 @@ def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT):
     a host it can't reach well before, ConnectTimeout and ServerAlive*), so
     it may have done it (a queued go-on starts again once it answers:
     jump.start_queued, talpy_den.requeue_reached); "lost": True when the
-    connection went while the script ran there. Your own text in args
-    (TEXT_ARGS) goes on the stdin too, not in ssh's command (run_script)."""
+    connection went while the script ran there. named: the reason it gives has
+    its name before it, where a front end shows it as why something didn't go.
+    Your own text in args (TEXT_ARGS) goes on the stdin too, not in ssh's
+    command (run_script)."""
     host = check_host(host)
     p = place(host)
     try:
@@ -2062,8 +2071,11 @@ def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT):
         return {"ok": False, "reached": False, "message": cant_run(p, exc)}
     answer = answer_after_mark(r.stdout)
     if answer is not None:
-        return {"message": "", **said_there(answer), "ok": bool(answer.get("ok"))}
-    ok, message = outcome(host, r)
+        answer = {"message": "", **said_there(answer), "ok": bool(answer.get("ok"))}
+        if named and not answer["ok"]:
+            answer["message"] = named_by(p, answer["message"])
+        return answer
+    ok, message = outcome(host, r, named)
     if ok:  # it ran, but didn't answer as the script does
         return {"ok": False, "message": f"{p.label} sent an answer Talpy Den can't read."}
     # (ssh couldn't connect, or the container isn't running: not what the script said)
