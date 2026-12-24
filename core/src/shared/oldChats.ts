@@ -149,7 +149,7 @@ export function byAgentText(by: StoredUnused["by"]): string {
 export function choiceText(choice: OldChatsChoice, days: number): string {
   if (choice === "notSet") return "Not set: each agent goes by its own rule. Claude Code and Gemini CLI delete chats after 30 days unless their settings say otherwise.";
   if (choice === "forever") return "All chats are kept until you delete them.";
-  return `Chats that haven't been used for ${daysText(cleanupOf(choice, days).days)} are deleted once a day. Starred, open and queued chats are kept.`;
+  return `Chats that haven't been used for ${daysText(cleanupOf(choice, days).days)} are deleted once a day. Starred, archived, open and queued chats are kept.`;
 }
 
 // The agents whose chats Talpy Den counts and deletes (cleanup.py's stores.NAMES), by registry id: how a chat of each is
@@ -186,7 +186,7 @@ export function keepsNotes(rows: readonly StoredRow[]): string[] {
     ...(kept.length ? [`${listText(kept)}: All chats are in one database. Deleting some makes room for new ones, but the file stays as large.`] : [])];
 }
 
-// Why some of an agent's old chats stayed, where it isn't what the page says anyway (starred, open, used since)
+// Why some of an agent's old chats stayed, where it isn't what the page says anyway (starred, archived, open, used since)
 const STAYED: Readonly<Record<string, (name: string, one: boolean) => string>> = {
   running: (name, one) => `${name} was running, and may have had ${one ? "it" : "them"} open`,
   unsure: (name) => `Talpy Den couldn't tell whether ${name} was running`,

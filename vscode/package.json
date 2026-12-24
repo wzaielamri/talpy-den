@@ -1276,7 +1276,7 @@
               "default": "notSet",
               "scope": "application",
               "ignoreSync": true,
-              "markdownDescription": "How long chats you haven't used are kept, for every agent, on this computer and on the SSH hosts and containers shown. Older ones are deleted once a day and can't be restored; old plans go to the Trash. Starred, open and queued chats are always kept. GitHub Copilot's chats are counted, but only Copilot can delete them. Chats of an agent Talpy Den doesn't know the chats of are neither counted nor deleted. Choosing a limit first shows what it deletes and asks. **Talpy Den: Old Chats** shows how many chats each agent has stored, their size, and what each limit would delete. One choice for every copy of Talpy Den on this computer.",
+              "markdownDescription": "How long chats you haven't used are kept, for every agent, on this computer and on the SSH hosts and containers shown. Older ones are deleted once a day and can't be restored; old plans go to the Trash. Starred, archived, open and queued chats are always kept. GitHub Copilot's chats are counted, but only Copilot can delete them. Chats of an agent Talpy Den doesn't know the chats of are neither counted nor deleted. Choosing a limit first shows what it deletes and asks. **Talpy Den: Old Chats** shows how many chats each agent has stored, their size, and what each limit would delete. One choice for every copy of Talpy Den on this computer.",
               "order": 11
             },
             "talpyDen.oldChatsDays": {

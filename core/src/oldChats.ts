@@ -190,7 +190,7 @@ export class OldChats {
     return go === await host.message("warning", title, {
       modal: true,
       detail: `${deletesText(there, "this computer", " now")} From then on, Talpy Den checks once a day, for every agent, also on the SSH hosts and ` +
-        `containers shown. Deleted chats can't be restored. Starred, open and queued chats are kept.${worktreesText(there)}` +
+        `containers shown. Deleted chats can't be restored. Starred, archived, open and queued chats are kept.${worktreesText(there)}` +
         (there?.longer ? ` ${longerText(there.longer, "this computer")}` : "") +
         (first?.overrides.length ? `\n\n${overridesNote(first.overrides)}` : ""),
     }, go);
@@ -381,7 +381,7 @@ export class OldChats {
     const pick = await this.p.host.message("warning", `Delete chats that haven't been used for ${daysText(ask.days)}?`, {
       modal: true,
       detail: `${deletesText(there, ask.host === null ? "this computer" : hostLabel(ask.host))} ` +
-        `Deleted chats can't be restored. Starred, open and queued chats are kept, and so are the chats of hidden accounts.${worktreesText(there)}`,
+        `Deleted chats can't be restored. Starred, archived, open and queued chats are kept, and so are the chats of hidden accounts.${worktreesText(there)}`,
     }, "Delete");
     return pick === "Delete";
   }

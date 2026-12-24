@@ -39,7 +39,8 @@ that's a single account's goes back to that account.
 The other agents' chats (stores.py) go by the same days once the choice is for
 every agent ("every", --every: the setting's own; an older copy's, and the
 widget's, is for Claude's chats alone, and nothing of another agent is read,
-changed or deleted for it then). They're for good, no Trash. Talpy Den's core
+changed or deleted for it then). One archived at its agent stays, as a starred
+one does. They're for good, no Trash. Talpy Den's core
 deletes them, once a day (--others-due), as it can ask the agents: Gemini CLI's
 and pi's files and Codex's (codex delete) with --delete-chats, the rest by
 asking the agent itself, between --free's looks at what may go. Gemini CLI also
@@ -790,6 +791,7 @@ class Guard:
     - that was used within the days kept, by the latest time of its files (stores.later), or put there since the last daily
       run, with the folder it's in (since);
     - of a chat that stays;
+    - that's archived at its agent, unless you picked it;
     - that its agent has open, or keeps for a reason of its own.
     What stays is read again once it changed (kept_stamp), and when the last look is LOOK_AGAIN_S old.
 
@@ -895,6 +897,8 @@ class Guard:
                 return "used"
             if keys & self.kept or name in (self.plans if what == "plan" else self.jobs if what == "job" else ()):
                 return "kept"
+            if chat and chat.archived:
+                return "archived"
             if what in ("chat", "other"):
                 at = max(at, self.since(root_of(store) if store else root, stores.chat_id_of(chat.id) if chat else ids[0], at))
             if at >= self.cutoff:

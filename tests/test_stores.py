@@ -83,11 +83,26 @@ class Agents(Home):
     def opencode(self, rows, table="session_v2"):
         path = self.home / ".local/share/opencode/opencode.db"
         path.parent.mkdir(parents=True, exist_ok=True)
-        more = ", time_viewed integer, time_busy integer, time_idle integer" if table == "session_v2" else ""
+        names = ["id", "parent_id", "directory", "time_updated"] + (["time_viewed", "time_busy", "time_idle", "time_archived"] if table == "session_v2" else [])
         with contextlib.closing(sqlite3.connect(str(path))) as db:
-            db.execute("create table %s (id text, parent_id text, directory text, time_updated integer%s)" % (table, more))
+            db.execute("create table %s (%s)" % (table, ", ".join(n + (" integer" if "time" in n else " text") for n in names)))
             for r in rows:
-                db.execute("insert into %s values (%s)" % (table, ",".join("?" * len(r))), r)
+                db.execute("insert into %s (%s) values (%s)" % (table, ",".join(names[:len(r)]), ",".join("?" * len(r))), r)
+            db.commit()
+        return path
+
+    def goose(self, *rows, archived_at=", archived_at timestamp"):
+        """rows: (when its last message was, s, its kind, when it was archived) of each chat, named by its number."""
+        path = self.home / ".local/share/goose/sessions/sessions.db"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.unlink() if path.exists() else None
+        with contextlib.closing(sqlite3.connect(str(path))) as db:
+            db.execute("create table sessions (id text, session_type text%s)" % archived_at)
+            db.execute("create table messages (session_id text, created_timestamp)")
+            for i, (at, kind, *archived) in enumerate(rows):
+                db.execute("insert into sessions values (%s)" % ",".join("?" * (2 + bool(archived_at))), (str(i), kind, *(archived or [None]))[:2 + bool(archived_at)])
+                if at != "none":
+                    db.execute("insert into messages values (?, ?)", (str(i), at))
             db.commit()
         return path
 
@@ -187,17 +202,9 @@ class CountTests(Agents):
                               ("ses_seen", None, "/w", t, self.ago(NEW), t, t), ("ses_busy", None, "/w", t, None, t + 5, t)])
         self.assertEqual(self.old("opencode"), (["ses_a"], {"ses_busy": "work"}))
         self.assertEqual((len(self.store("opencode").chats), self.store("opencode").size), (3, path.stat().st_size))
-        sessions = self.home / ".local/share/goose/sessions"
-        sessions.mkdir(parents=True)
-        with contextlib.closing(sqlite3.connect(str(sessions / "sessions.db"))) as db:
-            db.execute("create table sessions (id text, session_type text)")
-            db.execute("create table messages (session_id text, created_timestamp integer)")
-            for chat, kind, days in (("1", "user", OLD), ("2", "acp", NEW), ("3", "sub_agent", OLD), ("4", "user", None)):
-                db.execute("insert into sessions values (?, ?)", (chat, kind))
-                if days:
-                    db.execute("insert into messages values (?, ?)", (chat, int(self.now - days * DAY)))
-            db.commit()
-        self.assertEqual((self.ids("goose"), self.old("goose")), (["1", "2"], (["1"], {})))
+        old = int(self.now - OLD * DAY)
+        sessions = self.goose((old, "user"), (int(self.now - NEW * DAY), "acp"), (old, "sub_agent"), ("none", "user")).parent
+        self.assertEqual((self.ids("goose"), self.old("goose")), (["0", "1"], (["0"], {})))
         self.assertEqual(sorted(os.listdir(str(sessions))) + sorted(os.listdir(str(path.parent))), ["sessions.db", "opencode.db"])
 
     def test_an_opencode_chat_is_as_new_as_its_subagents(self):
@@ -264,21 +271,9 @@ class CountTests(Agents):
 class OldTests(Agents):
     """What makes a chat old, whichever agent's."""
 
-    def goose(self, *at):
-        path = self.home / ".local/share/goose/sessions/sessions.db"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.unlink() if path.exists() else None
-        with contextlib.closing(sqlite3.connect(str(path))) as db:
-            db.execute("create table sessions (id text, session_type text)")
-            db.execute("create table messages (session_id text, created_timestamp)")
-            for i, t in enumerate(at):
-                db.execute("insert into sessions values (?, 'user')", (str(i),))
-                db.execute("insert into messages values (?, ?)", (str(i), t))
-            db.commit()
-
     def test_a_time_that_isnt_understood_makes_none_old(self):
         unread = [None, 0, "", str(int(self.now)), "Mon, 01 Dec 2025 10:00:00 GMT", int(self.now / 60)]
-        self.goose(self.now - OLD * DAY, *unread)
+        self.goose(*((t, "user") for t in [self.now - OLD * DAY] + unread))
         self.assertEqual(self.old("goose"), (["0"], {str(i): "undated" for i in range(1, 7)}))
         self.opencode([("ses_a", None, "/w", None, None, None, None), ("ses_b", None, "/w", "today", None, 5, 1)])
         self.assertEqual(self.old("opencode"), ([], {"ses_a": "undated", "ses_b": "undated"}))
@@ -333,6 +328,74 @@ class OldTests(Agents):
         os.unlink(one.files[0])
         self.assertEqual(self.command("--free", "qwen-code", "--chats", uid(1))["gone"], [])
         self.assertEqual((self.command("--delete-chats", "pi-acp", "--days", "30")["gone"], new.exists()), ([uid(1)], False))
+
+
+class ArchivedTests(Agents):
+    """One archived at its agent never goes for its age. It's counted, and goes when you pick it."""
+
+    def stays(self, agent, goes, archived):
+        self.assertEqual(self.old(agent), ([goes], {archived: "archived"}))
+        r = self.command("--stored", "--days", "30")
+        self.assertEqual([x["chats"] for x in r["rows"] if x["agent"] == agent], [2])
+        self.assertEqual([(o["chats"], o["kept"]) for o in r["unused"][0]["others"] if o["agent"] == agent], [(1, 1)])
+        r = self.command("--free", agent, "--days", "30", "--chats", goes + "," + archived)
+        self.assertEqual((r["free"], r["why"]), ([goes], {archived: "archived"}))
+        self.assertEqual(self.command("--free", agent, "--chats", archived)["free"], [archived])
+
+    def test_in_a_folder(self):
+        self.codex(1), self.codex(2, top="archived_sessions")
+        self.stays("codex-acp", uid(1), uid(2))
+        self.qwen(1), self.qwen(2, place="chats/archive")
+        self.stays("qwen-code", uid(1), uid(2))
+
+    def test_in_its_own_file(self):
+        self.kimi(1, archived=False), self.kimi(2, archived=True)
+        self.stays("kimi-code", "session_" + uid(1), "session_" + uid(2))
+        self.vibe(1, archived_at=None), self.vibe(2, archived_at=self.iso(OLD))
+        self.stays("mistral-vibe", uid(1), uid(2))
+
+    def test_in_a_database(self):
+        old = self.ago(OLD)
+        path = self.opencode([("ses_a", None, "/w", old, None, None, None, None), ("ses_b", None, "/w", old, None, None, None, old)])
+        self.stays("opencode", "ses_a", "ses_b")
+        with contextlib.closing(sqlite3.connect(str(path))) as db:  # (one that doesn't say who's archived: it can't be read)
+            db.execute("alter table session_v2 rename column time_archived to archived")
+            db.commit()
+        self.assertTrue(self.store("opencode").unread)
+        self.goose((old // 1000, "user"), (old // 1000, "user", "2026-01-01 10:00:00"))
+        self.stays("goose", "0", "1")
+        self.goose((old // 1000, "user"), archived_at="")  # (an older goose's)
+        self.assertEqual(self.old("goose"), ([], {"0": "archived"}))
+
+    def test_beside_a_current_copy(self):
+        self.codex(1, top="archived_sessions"), self.codex(1, days=OLD - 1, second="_" + uid(9))
+        self.qwen(1, days=OLD - 1), self.qwen(1, place="chats/archive")
+        self.kimi(1), self.vibe(1)
+        self.put(".kimi-code/sessions/wd_zoo/session_%s/state.json" % uid(1), {"archived": True}, OLD + 1)
+        self.vibe(1, days=OLD + 1, folder="session_20260101_100000_0a000000", archived_at=self.iso(OLD + 1))
+        self.assertEqual([self.old(a) for a in ("codex-acp", "qwen-code", "mistral-vibe")], [([], {uid(1): "archived"})] * 3)
+        self.assertEqual(self.old("kimi-code"), ([], {"session_" + uid(1): "archived"}))
+
+    def test_archived_since_the_look(self):
+        """What the core asks the agent for goes by another look; Codex's go one by one after one look at all."""
+        path = self.opencode([("ses_a", None, "/w", self.ago(OLD))])
+        ask = ("--free", "opencode", "--days", "30", "--chats", "ses_a")
+        look = self.command(*ask)
+        self.assertEqual(look["free"], ["ses_a"])
+        with contextlib.closing(sqlite3.connect(str(path))) as db:
+            db.execute("update session_v2 set time_archived = 1")
+            db.commit()
+        self.assertNotEqual(look["files"]["ses_a"][str(path)], stores.mtime_ns(path))  # (it no longer holds, and is asked anew)
+        self.assertEqual(self.command(*ask)["why"], {"ses_a": "archived"})
+        self.codex(1), self.codex(2)
+        guard = cleanup.Guard(self.home, self.cache, 30)
+        s, found = cleanup.chosen(guard, "codex-acp", None)
+        (self.home / ".codex/archived_sessions").mkdir()
+        os.rename(found[0].files[0], str(self.home / ".codex/archived_sessions" / os.path.basename(found[0].files[0])))
+        with mock.patch.object(stores, "by_command", return_value="") as command:
+            self.assertEqual([bool(guard.delete("other", [c.id], c.files, chat=c, store=s, command="codex")) for c in found], [True, False])
+        self.assertEqual(command.call_count, 1)
+        self.assertEqual(self.old("codex-acp")[1], {found[0].id: "archived"})
 
 
 class RunsTests(Agents):

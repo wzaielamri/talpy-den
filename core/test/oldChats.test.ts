@@ -45,7 +45,7 @@ test("what a run deletes, in a sentence", () => {
     "Deletes 3 chats, 1 background chat and 12 other files (432.0 MB), and moves 1 plan to the Trash.");
   assert.equal(cleanupText({ plans: 2 }, true), "moved 2 plans to the Trash");
   assert.deepEqual([sizeText(500), sizeText(3 * 1024 ** 3)], ["0 KB", "3.0 GB"]);
-  assert.equal(choiceText("custom", 1), "Chats that haven't been used for 1 day are deleted once a day. Starred, open and queued chats are kept.");
+  assert.equal(choiceText("custom", 1), "Chats that haven't been used for 1 day are deleted once a day. Starred, archived, open and queued chats are kept.");
   assert.equal(overridesNote([]), "");
   assert.match(overridesNote([{ path: "~/repo/.claude/settings.json", days: 7 }]), /because of ~\/repo\/\.claude\/settings\.json \(7 days\)\. To keep them, raise or remove cleanupPeriodDays there\.$/);
 });
@@ -122,7 +122,7 @@ test("a limit is asked first with what it deletes of each agent's; not confirmed
   w.chats.changed(["oldChats"]);
   await settle();
   assert.equal(w.host.recorded.messages[0].text, "Delete chats that haven't been used for 90 days?");
-  assert.match(w.host.recorded.messages[0].options!.detail!, /^On this computer, this deletes 7 chats \(2\.0 MB\) now: Claude Code 5, Codex 2\. .* for every agent, .* Deleted chats can't be restored\. Starred, open and queued chats are kept\. Chats on this computer are kept for 1 year, as the Old chats setting on another computer says\.$/);
+  assert.match(w.host.recorded.messages[0].options!.detail!, /^On this computer, this deletes 7 chats \(2\.0 MB\) now: Claude Code 5, Codex 2\. .* for every agent, .* Deleted chats can't be restored\. Starred, archived, open and queued chats are kept\. Chats on this computer are kept for 1 year, as the Old chats setting on another computer says\.$/);
   assert.equal(w.host.values.get("oldChats"), "notSet");
   assert.ok(!w.asked.some((a) => a[0] === "--set"));
 

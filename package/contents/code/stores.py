@@ -62,8 +62,9 @@ CODEX_WAIT_S = 60
 
 # id: as the agent names it. at: last used, or put there, s. size: bytes, 0 in a database. files: what it's told by, the
 # ones whose dates count first. rest: what else goes with it. stays: why it's never deleted, "" if it may be ("?": closer
-# says; "undated": when it was last used isn't understood, so it isn't old). date: last used, by its own date.
-Chat = collections.namedtuple("Chat", "id at size files rest stays date")
+# says; "undated": when it was last used isn't understood, so it isn't old). date: last used, by its own date. archived: at
+# the agent, as its store says (Kimi Code's and Mistral Vibe's: closer); such a chat never goes for being old.
+Chat = collections.namedtuple("Chat", "id at size files rest stays date archived", defaults=(False,))
 
 
 class Unread(Exception):
@@ -334,12 +335,14 @@ WHERE = {"codex-acp": codex_dir, "gemini": gemini_dir, "github-copilot-cli": cop
 # ---------------------------------------------------------------- each agent's chats
 
 def codex(store, home, env):
-    files = collections.defaultdict(list)
+    files, archived = collections.defaultdict(list), set()
     for top in ("sessions", "archived_sessions"):
         for e in deep(os.path.join(store.root, top), 3):
             m = ROLLOUT.match(e.name)
             if m:
                 files[m.group(1)].append((e.path, e.stat(follow_symlinks=False)))
+                if top == "archived_sessions":
+                    archived.add(m.group(1))
     subagents, used = codex_rows(store.root, home, env) if files else (set(), {})
     for chat, found in files.items():
         size = sum(st.st_size for _p, st in found)
@@ -347,7 +350,8 @@ def codex(store, home, env):
         if chat not in subagents:  # (a subagent's goes with the chat that started it)
             at, date = (max(times + [used.get(chat, 0)]) for times in ([later(st) for _p, st in found], [st.st_mtime for _p, st in found]))
             # (one its database doesn't have is looked at closely: codex_near)
-            store.chats.append(Chat(chat, at, size, [p for p, _st in found], [], "?" if chat not in used else "" if used[chat] else "undated", date))
+            store.chats.append(Chat(chat, at, size, [p for p, _st in found], [], "?" if chat not in used else "" if used[chat] else "undated", date,
+                                    chat in archived))
 
 
 def deep(folder, depth):
@@ -461,9 +465,11 @@ def copilot(store, home, env):
 def goose(store, home, env):
     path = os.path.join(store.root, "sessions.db")
     measured(store, path)
-    rows = database(path, "select s.id, max(m.created_timestamp) from sessions s join messages m on m.session_id = s.id "
-                          "where s.session_type in ('user', 'scheduled', 'acp') group by s.id")[1]
-    store.chats = [in_database(r[0], r[1]) for r in rows]
+    ask = "select s.id, max(m.created_timestamp), %s from sessions s join messages m on m.session_id = s.id " \
+          "where s.session_type in ('user', 'scheduled', 'acp') group by s.id"
+    # (a goose without the column can't delete chats when asked either: its chats are counted, and taken for archived)
+    rows = database(path, ask % "s.archived_at is not null", ask % "1")[1]
+    store.chats = [in_database(r[0], r[1], archived=r[2]) for r in rows]
 
 
 def measured(store, path):
@@ -472,9 +478,9 @@ def measured(store, path):
     store.size, store.times = sum(size_of(p) for p in both), {p: mtime_ns(p) for p in both}
 
 
-def in_database(chat, value, stays=""):
+def in_database(chat, value, stays="", archived=False):
     at = seconds(value)
-    return Chat(str(chat), at, 0, [], [], stays if at else "undated", at)
+    return Chat(str(chat), at, 0, [], [], stays if at else "undated", at, bool(archived))
 
 
 def kimi(store, home, env):
@@ -506,13 +512,13 @@ def opencode(store, home, env):
     if not os.path.isfile(store.root):
         return
     columns = "select id, max(time_updated, coalesce(time_viewed, 0), coalesce(time_busy, 0), coalesce(time_idle, 0)), " \
-              "coalesce(time_busy, 0) > coalesce(time_idle, 0), parent_id from session_v2"
-    which, rows = database(store.root, columns, "select id, time_updated, 0, parent_id from session_v2",
-                           "select id, time_updated, 0, parent_id from session")
+              "coalesce(time_busy, 0) > coalesce(time_idle, 0), parent_id, time_archived is not null from session_v2"
+    which, rows = database(store.root, columns, "select id, time_updated, 0, parent_id, time_archived is not null from session_v2",
+                           "select id, time_updated, 0, parent_id, 0 from session")
     store.old = which == 2
     parents, found = {r[0]: r[3] for r in rows}, {r[0]: [r[1]] for r in rows if r[3] is None}
-    work = set()
-    for chat, at, busy, _parent in rows:  # (a subagent's use is the use of the chat that started it, which it goes with)
+    work, archived = set(), {r[0] for r in rows if r[4]}
+    for chat, at, busy, _parent, _archived in rows:  # (a subagent's use is the use of the chat that started it, which it goes with)
         for _level in range(len(rows)):
             if parents.get(chat) is None:
                 break
@@ -520,8 +526,8 @@ def opencode(store, home, env):
         if chat in found:
             found[chat].append(at)
             work |= {chat} if busy else set()
-    store.chats = [in_database(chat, 0 if any(not seconds(at) for at in used) else max(used, key=seconds), "work" if chat in work else "")
-                   for chat, used in found.items()]
+    store.chats = [in_database(chat, 0 if any(not seconds(at) for at in used) else max(used, key=seconds), "work" if chat in work else "",
+                               chat in archived) for chat, used in found.items()]
 
 
 def pi(store, home, env):
@@ -538,7 +544,7 @@ def qwen(store, home, env):
     undo = {e.name for e in listed(kept)}
     for project in folders(os.path.join(store.root, "projects")):
         subagents = {e.name for e in listed(os.path.join(project.path, "subagents"))}
-        for place in (os.path.join(project.path, "chats"), os.path.join(project.path, "chats", "archive")):
+        for place, archived in ((os.path.join(project.path, "chats"), False), (os.path.join(project.path, "chats", "archive"), True)):
             beside = collections.defaultdict(list)
             for e in listed(place):
                 beside[e.name.partition(".")[0]].append(e)
@@ -551,7 +557,7 @@ def qwen(store, home, env):
                 size = sum(e.stat(follow_symlinks=False).st_size for e in found) + sum(size_of(p) for p in rest)
                 store.size += size
                 st = log.stat(follow_symlinks=False)
-                store.chats.append(Chat(chat, later(st), size, [log.path], [e.path for e in found if e is not log] + rest, "", st.st_mtime))
+                store.chats.append(Chat(chat, later(st), size, [log.path], [e.path for e in found if e is not log] + rest, "", st.st_mtime, archived))
 
 
 READ = {"codex-acp": codex, "gemini": gemini, "github-copilot-cli": copilot, "goose": goose, "kimi-code": kimi,
@@ -581,7 +587,8 @@ def store_of(agent, home, env=None):
 
 def one_each(store):
     """The chats, those with one id as one: a chat in a project's folder and in another's, or beside its archived copy, is
-    as new as the newest of them, and gone once none of them is left. Its files: the newest's first."""
+    as new as the newest of them, archived if one of them is, and gone once none of them is left. Its files: the newest's
+    first."""
     by = collections.OrderedDict()
     for chat in store.chats:
         by.setdefault(chat.id.rpartition("_")[2][:8] if store.agent == "mistral-vibe" else chat.id, []).append(chat)
@@ -595,7 +602,7 @@ def one_each(store):
         found.sort(key=lambda c: -c.at)
         out.append(found[0] if len(found) == 1 else found[0]._replace(
             size=sum(c.size for c in found), files=[p for c in found for p in c.files], rest=[p for c in found for p in c.rest],
-            stays=next((c.stays for c in found if c.stays), ""), date=max(c.date for c in found)))
+            stays=next((c.stays for c in found if c.stays), ""), date=max(c.date for c in found), archived=any(c.archived for c in found)))
     return out
 
 
@@ -606,22 +613,22 @@ def stores(home, env=None):
 # ---------------------------------------------------------------- which are old, and stay
 
 def closer(store, chat):
-    """The chat, looked at closely as it's old by its file's date: the agent's own word on when it was last used, and
-    what keeps it (read once for each: Store.near)."""
+    """The chat, looked at closely as it's old by its file's date: the agent's own word on when it was last used, what
+    keeps it, and whether it's archived (read once for each: Store.near)."""
     if store.agent not in LOOK:
         return chat
     if chat.id not in store.near:
         store.near[chat.id] = LOOK[store.agent](store, chat)
-    at, stays = store.near[chat.id]
-    return chat if at <= chat.date and stays == chat.stays else chat._replace(at=max(at, chat.at), stays=stays, date=max(at, chat.date))
+    at, stays, archived = store.near[chat.id]
+    return chat._replace(at=max(at, chat.at), stays=stays, date=max(at, chat.date), archived=archived)
 
 
 def codex_near(store, chat):
     if chat.stays == "undated":
-        return 0, chat.stays
+        return 0, chat.stays, chat.archived
     # (its database may not have it, or couldn't be read: its first line says too whether it's a subagent's)
     said = codex_first(chat) if chat.stays else {}
-    return 0, "unread" if "subagent" in json.dumps([said.get("source"), said.get("thread_source")]) else ""
+    return 0, "unread" if "subagent" in json.dumps([said.get("source"), said.get("thread_source")]) else "", chat.archived
 
 
 def codex_first(chat):
@@ -635,10 +642,16 @@ def kimi_near(store, chat):
     for path, folder in zip(chat.files, chat.rest):
         state = json_file(path)
         if not state:
-            return 0, "unread"
+            return 0, "unread", False
         at, stays = times(state, "updatedAt")
-        found.append((at, stays or ("schedule" if any(files for _d, _n, files in os.walk(os.path.join(folder, "cron"))) else "")))
-    return max(at for at, _stays in found), next((stays for _at, stays in found if stays), "")
+        found.append((at, stays or ("schedule" if any(files for _d, _n, files in os.walk(os.path.join(folder, "cron"))) else ""),
+                      bool(state.get("archived"))))
+    return together(found)
+
+
+def together(found):
+    """What's said of a chat's copies, (last used, what keeps it, whether it's archived) each, as of one chat."""
+    return max(at for at, _stays, _archived in found), next((stays for _at, stays, _archived in found if stays), ""), any(a for _at, _stays, a in found)
 
 
 def vibe_near(store, chat):
@@ -646,17 +659,17 @@ def vibe_near(store, chat):
     for path in chat.files:
         meta = json_file(path)
         if not isinstance(meta.get("session_id"), str):
-            return 0, "unread"
+            return 0, "unread", False
         if meta.get("created_worktree"):
             store.worktrees.add(chat.id)  # (Mistral Vibe made one for it, and may remove it with the chat)
         at, stays = times(meta, "bumped_at", "end_time", "seen_at")
-        found.append((at, stays or ("pinned" if meta.get("pinned_at") else "schedule" if meta.get("loops") else "")))
-    return max(at for at, _stays in found), next((stays for _at, stays in found if stays), "")
+        found.append((at, stays or ("pinned" if meta.get("pinned_at") else "schedule" if meta.get("loops") else ""), meta.get("archived_at") is not None))
+    return together(found)
 
 
 def undated(store):
     """How many chats stay as when they were last used isn't understood (of the old ones where that takes a closer look)."""
-    return len({c.id for c in store.chats if c.stays == "undated"} | {i for i, (_at, stays) in store.near.items() if stays == "undated"})
+    return len({c.id for c in store.chats if c.stays == "undated"} | {i for i, (_at, stays, _a) in store.near.items() if stays == "undated"})
 
 
 LOOK = {"codex-acp": codex_near, "kimi-code": kimi_near, "mistral-vibe": vibe_near}
