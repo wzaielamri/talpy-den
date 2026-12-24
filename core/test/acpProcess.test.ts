@@ -389,6 +389,65 @@ test("a connection the SDK closes (a message past its limit, stdout closed): the
   }
 });
 
+// An agent that asks what Talpy Den doesn't have (each answered with an error), after session/new, and reads nothing
+// meanwhile. ASKS: how many; ID: how long each one's id is; READS: it reads again after so long (ms), and answers
+// session/new with how many answers came. What it wrote so far, in FILE
+const ASKING = `
+  const fs = require("fs"), n = Number(process.env.ASKS), pad = "x".repeat(Number(process.env.ID || 0));
+  const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\\n");
+  let rest = "", of = null, answers = 0, wrote = 0;
+  const ask = () => {
+    while (wrote < n) if (!send({ id: pad + ++wrote, method: "fs/read_text_file", params: {} })) break;
+    fs.writeFileSync(process.env.FILE, String(wrote));
+    if (wrote < n) process.stdout.once("drain", ask);
+  };
+  process.stdin.on("data", (d) => {
+    const lines = (rest + d).split("\\n");
+    rest = lines.pop();
+    for (const m of lines.map((l) => JSON.parse(l))) {
+      if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+      else if (m.method === "session/new") {
+        of = m.id;
+        process.stdin.pause();
+        ask();
+        if (process.env.READS) setTimeout(() => process.stdin.resume(), Number(process.env.READS));
+      } else if (m.error && ++answers === n) send({ id: of, result: { sessionId: String(answers) } });
+    }
+  });
+`;
+const asking = (env: Record<string, string>) => {
+  const file = join(root, `asked-${++made}`);
+  return { file, wrote: () => (existsSync(file) ? Number(readFileSync(file, "utf8")) : 0),
+           spec: { machine: HERE, agentId: "fake", argv: [process.execPath, "-e", ASKING], env: { FILE: file, ...env } } as ProcessSpec };
+};
+
+test("an agent that asks on and on and reads no answer isn't read either; every answer reaches one that reads again", async () => {
+  const endless = asking({ ASKS: "10000000" });
+  const p = await start(endless.spec, handlers(), deps([]));
+  void p.agent.request("session/new", { cwd: root, mcpServers: [] }).catch(() => undefined);
+  let wrote = -1;
+  while (wrote !== endless.wrote()) {
+    wrote = endless.wrote();
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  assert.ok(wrote > 0 && wrote < 60_000, `stopped at ${wrote}`);
+  assert.equal(p.unread, true);
+  p.dispose();
+  await new Promise<void>((done) => p.onExit(() => done()));
+  const later = asking({ ASKS: "20000", READS: "500" });
+  const q = await start(later.spec, handlers(), deps([]));
+  assert.deepEqual(await q.agent.request("session/new", { cwd: root, mcpServers: [] }), { sessionId: "20000" });
+  assert.equal(q.unread, false);
+});
+
+test("an agent whose unread answer takes too much all the same (it repeats the id) is ended: its connection broke", async () => {
+  const big = asking({ ASKS: "1", ID: "5000000" });
+  const p = await start(big.spec, handlers(), deps([]));
+  const why = new Promise((done) => p.onExit(done));
+  await assert.rejects(p.agent.request("session/new", { cwd: root, mcpServers: [] }));
+  assert.equal(await why, "broken");
+});
+
 test("lines on stdout that aren't JSON after its first message are dropped, and counted in the log at its end", async () => {
   for (const n of [1, 2]) {
     const raw = Array.from({ length: n }, (_, i) => ({ raw: `debug: step ${i}` }));

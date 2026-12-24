@@ -29,9 +29,12 @@
 //   first; one that ended with the remote's own status goes, and a start that worked forgets those it ended. A line
 //   there that says why it can't start (AGENT_MARK) fails with that; one that says it keeps no record there
 //   (AGENT_NOTE) is logged.
+// - One that goes on asking and never reads its answers isn't read meanwhile: those waiting stay few (OWED_HOLD); past
+//   OWED_MAX all the same (they repeat its ids and what it sent), it's ended.
 // - It ended: "ended" (exit 0, or disposed), "lost" (the ssh of a host exited 255: the connection went), "broken" (the
 //   SDK closed the connection while it ran: a message past its size limit, its stdout closed; nothing reads it then, so
-//   one that doesn't end within a moment is ended), else "crashed"; requests still waiting for an answer reject.
+//   one that doesn't end within a moment is ended; or OWED_MAX), else "crashed"; requests still waiting for an answer
+//   reject.
 // - Each request's JSON-RPC id is noted as it goes, by its params (idOf): an ask the agent sends for one of them names
 //   it so (an elicitation's requestId).
 // - It runs in the home folder, never the core's own working folder: one process serves its agent's chats in every
@@ -83,6 +86,10 @@ export const INIT_TIMEOUT_MS = 20000,
   KILL_AFTER_MS = 3000;
 export const NOISE_LINES = 200,
   NOISE_BYTES = 256 * 1024;
+
+// Answers to an agent's requests that wait for it to read them, in bytes, about (ANSWER_BYTES each, besides what they
+// repeat of its own): how many till what it prints isn't read either, and how many end it
+const OWED_HOLD = 256 * 1024, OWED_MAX = 4 * 1024 * 1024, ANSWER_BYTES = 200;
 
 // What a client advertises: never fs or terminal (it doesn't read, write or run anything for an agent)
 const CLIENT_CAPABILITIES: acp.ClientCapabilities = {
@@ -145,6 +152,8 @@ export class AcpProcess implements Disposable {
   private grace?: NodeJS.Timeout;
   private readonly gone: Promise<void>; // it exited and its output was read (or PIPE_GRACE_MS passed)
   private readonly sentIds = new WeakMap<object, acp.JsonRpcId>(); // a request's params -> the id it went with
+  private readonly owing: number[] = []; // (its requests read, not answered yet: each answer's bytes, about, the oldest first)
+  private owed = 0; // (their sum)
 
   /** The agent's process, started and initialized; else an AcpStartError once it's gone. signal: cancels the start
    * ("ended"), not the process once it has started (dispose ends that) */
@@ -215,6 +224,7 @@ export class AcpProcess implements Disposable {
     this.atExit = killAtExit(child, group); // (its SIGKILL timer goes with this process: then, SIGKILL as it exits)
     child.stderr!.resume(); // (drained, never read)
     child.stdin!.on("error", () => undefined); // (it may have exited)
+    child.stdin!.on("drain", () => this.owe(0));
     if (line.input) child.stdin!.write(line.input); // (the line's own, before any message: a key and a config there)
     // It couldn't start (no status, and "close" follows: cantRun said it could, but it went meanwhile), or a signal
     // couldn't be sent
@@ -230,6 +240,7 @@ export class AcpProcess implements Disposable {
     this.gone = new Promise((done) => {
       child.on("exit", (code, signal) => {
         this.status = { code, signal };
+        this.filter.hold(false); // (what it still printed is read)
         clearTimeout(this.killer);
         if (group) this.endGroup();
         // (its end there not seen: the next start there ends it first; else it ended there)
@@ -255,9 +266,25 @@ export class AcpProcess implements Disposable {
       transform: (m, out) => {
         const r = m as { id?: acp.JsonRpcId; method?: unknown; params?: unknown };
         if (typeof r.method === "string" && r.id !== undefined && r.params !== null && typeof r.params === "object") this.sentIds.set(r.params, r.id);
+        if (r.method === undefined) this.owe(-(this.owing.shift() ?? 0)); // (an answer, on its way)
         out.enqueue(m);
       },
     });
+    // (what comes from it, one at a time, each that gets an answer noted)
+    const read = stream.readable.getReader();
+    const heard = new ReadableStream<acp.AnyMessage>({
+      pull: async (out) => {
+        const { value, done } = await read.read();
+        if (done) return out.close();
+        const bytes = answerBytes(value);
+        if (bytes) {
+          this.owing.push(bytes);
+          this.owe(bytes);
+        }
+        out.enqueue(value);
+      },
+      cancel: (why) => read.cancel(why),
+    }, { highWaterMark: 0 });
     void noted.readable.pipeTo(stream.writable).catch(() => undefined);
     this.connection = acp
       .client({ name: "talpy-den" })
@@ -265,7 +292,7 @@ export class AcpProcess implements Disposable {
       .onRequest(acp.methods.client.elicitation.create, ({ params, signal }) => handlers.elicitation(params, signal))
       .onNotification(acp.methods.client.session.update, ({ params }) => handlers.update(params))
       .onNotification(acp.methods.client.auth.statusUpdate, ({ params }) => handlers.authStatus?.(params))
-      .connect({ readable: stream.readable, writable: noted.writable });
+      .connect({ readable: heard, writable: noted.writable });
     this.agent = this.connection.agent;
     // (once it's gone, the SDK reads what it printed to its end, which its handlers get, before it's closed)
     void this.gone.then(() => within(this.connection.closed, PIPE_GRACE_MS)).then(() => this.exited(ssh));
@@ -285,6 +312,18 @@ export class AcpProcess implements Disposable {
    * went; else undefined */
   idOf(params: object): acp.JsonRpcId | undefined {
     return this.sentIds.get(params);
+  }
+
+  /** Whether what it was sent still waits, as it doesn't read it */
+  get unread(): boolean {
+    return this.child.stdin!.writableLength > 0;
+  }
+
+  // Answers it's owed, more or fewer: while many wait and it reads none, what it prints isn't read either
+  private owe(bytes: number): void {
+    this.owed += bytes;
+    if (this.owed > OWED_MAX) this.broke();
+    else this.filter.hold(this.owed > OWED_HOLD && this.unread && !this.disposed && !this.status && !this.why);
   }
 
   /** What names this process on its machine to a helper there (week.py --own): here its pid, which leads its group; on a
@@ -370,6 +409,7 @@ export class AcpProcess implements Disposable {
   private broke(): void {
     if (this.disposed || this.status || this.why) return;
     this.broken = true;
+    this.filter.hold(false);
     if (this.starting) this.failStart?.("broken");
     else this.stop();
   }
@@ -406,6 +446,7 @@ export class AcpProcess implements Disposable {
   // whole group here
   private stop(): void {
     this.connection.close(new Error("The agent ended."));
+    this.filter.hold(false);
     if (this.status || this.child.pid === undefined || this.killer) return;
     this.child.stdin!.end();
     this.signal("SIGTERM");
@@ -435,6 +476,15 @@ export class AcpProcess implements Disposable {
       this.atExit.release();
     }, KILL_AFTER_MS);
   }
+}
+
+// How long the answer to a message of the agent's is, about (jsonrpc.js: one to a request repeats its id, one to what
+// isn't a message all of it); 0: it gets none
+function answerBytes(m: acp.AnyMessage): number {
+  const r = m as { jsonrpc?: unknown; id?: unknown; method?: unknown };
+  if (!("method" in r) && ("id" in r || "result" in r || "error" in r)) return 0; // (an answer of its own)
+  if (r.jsonrpc !== "2.0" || typeof r.method !== "string") return ANSWER_BYTES + JSON.stringify(m).length;
+  return "id" in r ? ANSWER_BYTES + (typeof r.id === "string" ? r.id.length : 0) + r.method.length : 0;
 }
 
 // Whether any process of the group pgid runs
@@ -527,9 +577,20 @@ export class LineFilter extends Transform {
   private saidBytes = 0;
   private head: Buffer[] = []; // (the text line's start, up to MARKED_BYTES, while none was marked)
   private headBytes = 0;
+  private holding = false;
+  private held?: TransformCallback; // (the piece read last, not done with while it holds)
 
   constructor(private readonly tooNoisy: () => void) {
     super();
+  }
+
+  /** Reads no more of it (on), till told to go on */
+  hold(on: boolean): void {
+    this.holding = on;
+    if (on) return;
+    const go = this.held;
+    this.held = undefined;
+    go?.();
   }
 
   /** The first non-empty line it printed that wasn't a message (≤ SAID_CHARS, escapes and control characters left
@@ -560,7 +621,8 @@ export class LineFilter extends Transform {
       if (nl >= 0 && !this.failed) this.lineEnd();
       i = end;
     }
-    done();
+    if (this.holding) this.held = done;
+    else done();
   }
 
   override _flush(done: TransformCallback): void {

@@ -1417,7 +1417,9 @@ export class AcpHost implements Disposable {
 
   // A Stop the agent doesn't answer (the turn not ended STOP_TIMEOUT_MS on): the turn ends here, stopped, its asks
   // answered cancelled and what was queued handed back (it doesn't go to an agent that didn't answer); its answer, when
-  // it comes, is ignored (turns), and busy() leaves the chat out till its next turn starts
+  // it comes, is ignored (turns), and busy() leaves the chat out till its next turn starts. Its process is ended, so what
+  // you stopped doesn't go on (your next message starts another, which opens the chat again), unless another chat's work
+  // or this chat's life is in it; one that doesn't read what it's sent, whatever is
   private stopDeadline(chat: Chat, turn: number): void {
     if (chat.stopTimer) return;
     chat.stopTimer = setTimeout(() => {
@@ -1429,13 +1431,16 @@ export class AcpHost implements Disposable {
       chat.turns++;
       chat.unanswered = true;
       turnEnded(chat.state, "cancelled", null, now);
-      addNote(chat.state, `${nameOf(chat.agent)} didn't answer the Stop.`, false, now);
       this.settleAll(chat);
+      const proc = chat.proc;
+      const ends = !!proc && proc.status === "running" && (!!proc.process?.unread || (!proc.users && !this.atWorkOn(proc) && !this.livesThere(proc)));
+      addNote(chat.state, `${nameOf(chat.agent)} didn't answer the Stop${ends ? ", so it was ended" : ""}.`, false, now);
       this.logTurn(chat, "cancelled");
       this.record(chat, false);
       this.handBack(chat);
       this.changed(chat);
-      this.idleCheck(chat.proc);
+      if (ends) this.endNow(proc!);
+      else this.idleCheck(proc);
     }, this.deps.stopTimeoutMs ?? STOP_TIMEOUT_MS);
     chat.stopTimer.unref?.();
   }

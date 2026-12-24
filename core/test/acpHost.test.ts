@@ -2388,6 +2388,26 @@ test("a Stop the agent doesn't answer ends the turn here after its time; its lat
   assert.deepEqual(told.map((n) => n.title), ["fix it was stopped", "fix it finished"]);
 });
 
+// (one whose chats can be opened again: what you stopped doesn't go on out of sight)
+test("a Stop the agent doesn't answer ends it, unless another chat's work is in it; your next message opens the chat again", async () => {
+  const w = scenario({ loadSession: true, turns: [[{ untilFile: join(root, "never") }], [{ say: "two" }]] });
+  const { h } = hostOf({ stopTimeoutMs: 300 });
+  const key = await started(h, w), other = await started(h, w);
+  await h.send(key, "fix it");
+  await h.send(other, "and this");
+  await until(() => stateOf(h, key) === "working" && stateOf(h, other) === "working");
+  const [pid] = recordOf(w.record).pids;
+  await h.cancel(key);
+  await until(() => stateOf(h, key) === "idle");
+  assert.deepEqual([notes(h, key).at(-1), stateOf(h, other), alive(pid)], ["Gemini CLI didn't answer the Stop.", "working", true]);
+  await h.cancel(other);
+  await until(() => stateOf(h, other) === "idle");
+  assert.equal(notes(h, other).at(-1), "Gemini CLI didn't answer the Stop, so it was ended.");
+  await until(() => !alive(pid));
+  await h.send(key, "again");
+  await until(() => recordOf(w.record).pids.length === 2 && stateOf(h, key) === "working");
+});
+
 // An ask the agent sends while the chat opens (session/load): the chat waits for you once it's open, not idle
 test("an ask sent as a chat opens leaves it waiting", async () => {
   const w = scenario({ loadSession: true, loadAsk: { toolCallId: "t1", options: [ALLOW, REJECT] }, turns: [[]] });
