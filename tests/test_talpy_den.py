@@ -539,6 +539,13 @@ class ParkedJobTests(unittest.TestCase):
         fresh = {**job, "createdAt": self.iso(1000)}
         self.assertEqual(self.parked(fresh), ("working", ""))  # just dispatched
 
+    def test_started_again_before_its_process_is_there(self):
+        # a chat that failed, started again: at work, not failed once more; one that never came up is
+        job = {"state": "starting", "tempo": "active", "createdAt": self.iso(600_000), "updatedAt": self.iso(3000)}
+        self.assertEqual(self.parked(job), ("working", ""))
+        self.assertEqual(self.parked({**job, "tempo": "idle"}), ("working", ""))
+        self.assertEqual(self.parked({**job, "updatedAt": self.iso(300_000)}), ("done", "failed"))
+
     def test_answered_then_died(self):
         # state "blocked" is stale once you answered (tempo "active" again)
         job = {"state": "blocked", "tempo": "active", "needs": "Which database?",
@@ -4751,8 +4758,8 @@ class NewClaudeValuesTests(Fixture):
     def test_what_claude_writes_today_says_nothing(self):
         # (the fixture holds every status, kind and job state the widget knows)
         w = self.home / ".claude-work"
-        for i, (state, tempo) in enumerate([("working", "active"), ("running", "idle"), ("failed", "idle"),
-                                            ("stopped", "idle"), ("blocked", "blocked")]):
+        for i, (state, tempo) in enumerate([("starting", "active"), ("working", "active"), ("running", "idle"),
+                                            ("failed", "idle"), ("stopped", "idle"), ("blocked", "blocked")]):
             write(w / f"jobs/today{i}/state.json", {"state": state, "tempo": tempo, "updatedAt": iso(self.now - 60)})
         write(w / "sessions/42.json", session("bg-shell", kind="bg", status="shell"))
         write(w / "sessions/43.json", session("worker", kind="daemon-worker"))

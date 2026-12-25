@@ -348,13 +348,14 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     loses the mode and effort. Talpy Chat treats the chat as having no job, and `movedFrom.at` goes missing.
   - Test: ContinueAfterResetTests.test_it_goes_on_in_its_own_permission_mode,
     MovedChatTests.test_its_row_says_it_moved_and_a_hide_follows_it (test_tasks.py).
-- [ ] **Job lifecycle.** `state` is one of `working`, `running`, `blocked`, `done`, `failed`, `stopped`;
-  `tempo` one of `active`, `blocked`, `idle`. The tempo is written at every turn's end; the state only for a
-  turn that ended by itself, so a stopped turn keeps `working`. `blocked` stays after you answer, with tempo
-  `active` again. A worker that dies mid-turn keeps tempo `active`, and the idle service retires workers, so a
-  blocked job can have no process. `needs` and `detail` are one-line texts. These rules mirror
-  `claude agents --all`. The front ends key color, pose, sound and notification text on `failed` and
-  `stopped`.
+- [ ] **Job lifecycle.** `state` is one of `starting`, `working`, `running`, `blocked`, `done`, `failed`,
+  `stopped`; `tempo` one of `active`, `blocked`, `idle`. `starting` is there for a moment while a chat that
+  failed or was stopped is started again (seen on 2.1.358), maybe before its process is. The tempo is written at
+  every turn's end; the state only for a turn that ended by itself, so a stopped turn keeps `working`. `blocked`
+  stays after you answer, with tempo `active` again. A worker that dies mid-turn keeps tempo `active`, and the
+  idle service retires workers, so a blocked job can have no process. `needs` and `detail` are one-line texts.
+  These rules mirror `claude agents --all`. The front ends key color, pose, sound and notification text on
+  `failed` and `stopped`.
   - Used in: talpy_den.py session_state, parked_job_state, job_finished, FINISHED_JOB_STATES, KNOWN_VALUES,
     live_row, parked_row, finish_row; core/src/away.ts; FocusLine.qml, Pet.qml, SessionRow.qml,
     SearchResults.qml, main.qml; gnome/extension/logic.js, notifier.js, ui/pets.js, ui/sessionRow.js.

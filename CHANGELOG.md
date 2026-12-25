@@ -220,6 +220,7 @@
 - **Undo leaves a file alone when only git's last commit has an earlier version of it and you changed it too,** and says so. It put that commit over your changes.
 - **Commit makes none in another repository that a folder's `.git` leads to,** and says which one it is.
 - **Commit in Review waits while a merge or a cherry-pick is under way, or a file has a conflict,** and says so: it marked the conflict as resolved, so your next commit could have had `<<<<<<<` in it. A commit that a hook refuses or that takes too long leaves what you had staged as it was, and a file you replaced with a folder is left alone.
+- **Starting a background chat again after it failed no longer shows a red line** about a job state *starting* that Talpy Den doesn't know; the chat counts as at work at once, not as failed once more, while Claude Code starts it.
 - **Save As… and the Recap's picture replace a file of the same name** instead of writing into it, and don't follow a link an agent could have put on the way.
 - **Review shows the first 1,000 files of a chat that changed more,** and says how many more there are. Undo All and Commit act on the files shown.
 - **A prompt of a chat on an SSH host or in a container that can't be shown is said,** and a changed line that's cut says how much more there was.

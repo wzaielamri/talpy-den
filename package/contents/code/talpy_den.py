@@ -92,11 +92,12 @@ SESSION_KINDS = ("interactive", "bg")  # not the daemon's own processes
 KNOWN_VALUES = {
     "chat kind": ("interactive", "bg", "daemon", "daemon-worker"),
     "chat status": ("busy", "shell", "idle", "waiting"),
-    "job state": ("working", "running", "blocked") + FINISHED_JOB_STATES,
+    "job state": ("starting", "working", "running", "blocked") + FINISHED_JOB_STATES,
     "job tempo": ("active", "blocked", "idle"),
 }
 NOT_STARTED = "send a prompt to start"  # needs of a background session given no prompt yet
 RECENT_JOB_MS = 5000
+STARTING_JOB_MS = 60000  # a job started again whose process isn't there after this never came up
 KEEP_DONE_HOURS = 24  # finished background jobs stay listed this long
 SETTINGS_MAX = 4 << 20  # bytes of a settings file read at most (a project's is its repository's: a bigger one is skipped)
 
@@ -1117,6 +1118,8 @@ def parked_job_state(job, present, now_ms, keep_done_ms=0):
         # A recurring job between two runs isn't done (`claude agents` too)
         return ("waiting" if job.get("tempo") == "blocked" else "working"), ""
     created = to_ms(job.get("createdAt"))
+    if job.get("state") == "starting" and updated is not None and now_ms - updated < STARTING_JOB_MS:
+        return "working", ""  # (started again, after it failed say: its process is on its way)
     if not present and not (created is not None and now_ms - created < RECENT_JOB_MS):
         exec_job = job.get("template") == "exec" and not job.get("respawnFlags")
         # (state "blocked" stays after you answer: with tempo "active" again,
