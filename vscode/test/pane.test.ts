@@ -633,9 +633,12 @@ test("Claude's Markdown: a 20,000-character line takes a few milliseconds, whate
   const N = 20000;
   const timed = (f: () => unknown): number => {
     f(); // (warm)
-    const at = performance.now();
-    f();
-    return performance.now() - at;
+    // (the quickest of three: a busy test machine takes the processor away for longer than all of this)
+    return Math.min(...[1, 2, 3].map(() => {
+      const at = performance.now();
+      f();
+      return performance.now() - at;
+    }));
   };
   const lines: [string, string][] = [
     ["a heading's spaces", "# a" + " ".repeat(N) + "x"],
