@@ -539,6 +539,15 @@ class ParkedJobTests(unittest.TestCase):
         fresh = {**job, "createdAt": self.iso(1000)}
         self.assertEqual(self.parked(fresh), ("working", ""))  # just dispatched
 
+    def test_killed(self):
+        # Claude's service starts it again by itself, some 10 s later: one that was at rest is done all along, one in
+        # the middle of a turn at work, or failed when it never came up again
+        for state, tempo in (("crashed", "idle"), ("resuming", "active")):
+            job = {"state": state, "tempo": tempo, "createdAt": self.iso(600_000), "updatedAt": self.iso(9000)}
+            old = {**job, "updatedAt": self.iso(300_000)}
+            said = [td.parked_job_state(j, False, self.NOW, self.DAY, lambda: cut) for j in (job, old) for cut in (False, True)]
+            self.assertEqual(said, [("done", ""), ("working", ""), ("done", ""), ("done", "failed")])
+
     def test_started_again_before_its_process_is_there(self):
         # a chat that failed, started again: at work, not failed once more; one that never came up is
         job = {"state": "starting", "tempo": "active", "createdAt": self.iso(600_000), "updatedAt": self.iso(3000)}
@@ -4738,6 +4747,23 @@ class OlderCopiesTests(Fixture):
         self.assertEqual(next(s for s in work["sessions"] if s["sessionId"] == "busy")["stats"]["prompts"], 1)
 
 
+class KilledChatTests(Fixture):
+    def test_one_cut_off_in_a_turn_is_at_work_while_claude_starts_it_again(self):
+        w = self.home / ".claude-work"
+        for sid, stop, ago in (("resting1", "end_turn", 5), ("cutoff01", "tool_use", 5), ("cutoff02", "tool_use", 300)):
+            line = json.loads(assistant("m1", self.now - 30, 1))
+            line["message"]["stop_reason"] = stop
+            write(w / f"projects/-w-proj/{sid}.jsonl", json.dumps(line) + "\n")
+            write(w / f"jobs/{sid}/state.json", {"state": "crashed", "tempo": "idle", "sessionId": sid,
+                                                 "detail": "SIGKILL (137); respawning",
+                                                 "createdAt": iso(self.now - 600), "updatedAt": iso(self.now - ago)})
+        r = self.collect(with_tokens=False)
+        rows = {s["sessionId"]: (s["state"], s["reason"], s["detail"]) for s in self.group(r, "work")["sessions"]}
+        self.assertEqual([rows[sid] for sid in ("resting1", "cutoff01", "cutoff02")], [
+            ("done", "", ""), ("working", "", ""), ("done", "failed", "its process ended in the middle of a turn")])
+        self.assertEqual(r["errors"], [])
+
+
 class NewClaudeValuesTests(Fixture):
     """The widget reads files Claude Code doesn't document. A status it
     doesn't know counted as idle and a new kind of session wasn't listed, with
@@ -4759,7 +4785,8 @@ class NewClaudeValuesTests(Fixture):
         # (the fixture holds every status, kind and job state the widget knows)
         w = self.home / ".claude-work"
         for i, (state, tempo) in enumerate([("starting", "active"), ("working", "active"), ("running", "idle"),
-                                            ("failed", "idle"), ("stopped", "idle"), ("blocked", "blocked")]):
+                                            ("failed", "idle"), ("crashed", "idle"), ("resuming", "active"),
+                                            ("stopped", "idle"), ("blocked", "blocked")]):
             write(w / f"jobs/today{i}/state.json", {"state": state, "tempo": tempo, "updatedAt": iso(self.now - 60)})
         write(w / "sessions/42.json", session("bg-shell", kind="bg", status="shell"))
         write(w / "sessions/43.json", session("worker", kind="daemon-worker"))

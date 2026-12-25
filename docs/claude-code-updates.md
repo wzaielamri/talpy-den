@@ -349,23 +349,26 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Test: ContinueAfterResetTests.test_it_goes_on_in_its_own_permission_mode,
     MovedChatTests.test_its_row_says_it_moved_and_a_hide_follows_it (test_tasks.py).
 - [ ] **Job lifecycle.** `state` is one of `starting`, `working`, `running`, `blocked`, `done`, `failed`,
-  `stopped`; `tempo` one of `active`, `blocked`, `idle`. `starting` is there for a moment while a chat that
-  failed or was stopped is started again (seen on 2.1.358), maybe before its process is. The tempo is written at
-  every turn's end; the state only for a turn that ended by itself, so a stopped turn keeps `working`. `blocked`
-  stays after you answer, with tempo `active` again. A worker that dies mid-turn keeps tempo `active`, and the
-  idle service retires workers, so a blocked job can have no process. `needs` and `detail` are one-line texts.
-  These rules mirror `claude agents --all`. The front ends key color, pose, sound and notification text on
-  `failed` and `stopped`.
-  - Used in: talpy_den.py session_state, parked_job_state, job_finished, FINISHED_JOB_STATES, KNOWN_VALUES,
-    live_row, parked_row, finish_row; core/src/away.ts; FocusLine.qml, Pet.qml, SessionRow.qml,
+  `crashed`, `stopped`; `tempo` one of `active`, `blocked`, `idle`. `starting` is there for a moment while a chat
+  that failed or was stopped is started again, maybe before its process is. One whose process was killed is
+  `crashed`, tempo `idle`, for about 10 s, then `resuming`, tempo `active`, for 1 to 2 s, as the service starts it
+  again by itself and it goes on with its turn; the job says the same of one at rest, only the transcript tells
+  them apart (all seen on 2.1.358; earlier a worker that died mid-turn kept `working` and tempo `active`). The
+  tempo is written at every turn's end; the state only for a turn that ended by itself, so a stopped turn keeps
+  `working`. `blocked` stays after you answer, with tempo `active` again. The idle service retires workers, so a
+  blocked job can have no process. `needs` and `detail` are one-line texts. These rules mirror
+  `claude agents --all`. The front ends key color, pose, sound and notification text on `failed` and `stopped`.
+  - Used in: talpy_den.py session_state, parked_job_state, job_finished, FINISHED_JOB_STATES, KILLED_JOB_STATES,
+    KNOWN_VALUES, live_row, parked_row, finish_row; core/src/away.ts; FocusLine.qml, Pet.qml, SessionRow.qml,
     SearchResults.qml, main.qml; gnome/extension/logic.js, notifier.js, ui/pets.js, ui/sessionRow.js.
   - Check: start a throwaway background chat with 'run sleep 5, then say done'. Run
     `watch -n0.5 "jq -c '{state,tempo,needs,detail,updatedAt}' $C/jobs/$SHORT/state.json"` and compare with
     `claude agents --json --all` at each step. After `claude stop $SHORT` the state should be `stopped`; one started
-    with `--model no-such-model` should end `failed`. Then `python3 -I $TD/talpy_den.py | jq .errors`.
+    with `--model no-such-model` should end `failed`; one whose process you kill in a turn goes by `crashed` and
+    `resuming` back to `running`. Then `python3 -I $TD/talpy_den.py | jq .errors`.
   - Breaks: background chats show as working forever, done while waiting for you, failed when settled, or
     hidden. Failed and stopped ones show as plain Done: no red dot, sad pose, sound or notification.
-  - Test: StateMappingTests, ParkedJobTests, NewClaudeValuesTests (test_talpy_den.py);
+  - Test: StateMappingTests, ParkedJobTests, KilledChatTests, NewClaudeValuesTests (test_talpy_den.py);
     vscode/test/away.test.ts "coming back after a while sums up what happened".
 - [ ] **needs `send a prompt to start`.** This exact text marks a background session dispatched or woken
   without a prompt (`idle — send a prompt to start`). It counts as idle and isn't listed when parked.

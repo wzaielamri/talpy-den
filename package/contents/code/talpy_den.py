@@ -83,6 +83,7 @@ WAITING_REASONS = {
     "input needed": "question",
 }
 FINISHED_JOB_STATES = ("done", "failed", "stopped")
+KILLED_JOB_STATES = ("crashed", "resuming")  # its process was killed; Claude's service starts it again some 10 s later
 SESSION_KINDS = ("interactive", "bg")  # not the daemon's own processes
 # Everything Claude Code writes into these fields of its session and job files
 # (read from the 2.1.304 binary). A value outside them is new: an unknown
@@ -92,7 +93,7 @@ SESSION_KINDS = ("interactive", "bg")  # not the daemon's own processes
 KNOWN_VALUES = {
     "chat kind": ("interactive", "bg", "daemon", "daemon-worker"),
     "chat status": ("busy", "shell", "idle", "waiting"),
-    "job state": ("starting", "working", "running", "blocked") + FINISHED_JOB_STATES,
+    "job state": ("starting", "working", "running", "blocked") + KILLED_JOB_STATES + FINISHED_JOB_STATES,
     "job tempo": ("active", "blocked", "idle"),
 }
 NOT_STARTED = "send a prompt to start"  # needs of a background session given no prompt yet
@@ -1101,12 +1102,14 @@ def live_job(profiles, entry):
     return job
 
 
-def parked_job_state(job, present, now_ms, keep_done_ms=0):
+def parked_job_state(job, present, now_ms, keep_done_ms=0, cut_off=lambda: False):
     """(state, reason) of a job record whose session process is gone, or None to hide it.
 
     Mirrors `claude agents --all`: the daemon retires idle workers, including
     jobs blocked on you, so a job can need input with no process running.
     Finished jobs (and jobs whose process died) stay listed for keep_done_ms.
+    cut_off(): whether the chat's last turn hasn't ended, asked only of one
+    whose process was killed (its job says the same of one at rest).
     """
     if job.get("needs") == NOT_STARTED:
         return None
@@ -1118,8 +1121,16 @@ def parked_job_state(job, present, now_ms, keep_done_ms=0):
         # A recurring job between two runs isn't done (`claude agents` too)
         return ("waiting" if job.get("tempo") == "blocked" else "working"), ""
     created = to_ms(job.get("createdAt"))
-    if job.get("state") == "starting" and updated is not None and now_ms - updated < STARTING_JOB_MS:
-        return "working", ""  # (started again, after it failed say: its process is on its way)
+    comes = updated is not None and now_ms - updated < STARTING_JOB_MS  # (its process may be on its way)
+    if comes and job.get("state") == "starting":  # (started again, after it failed say)
+        return "working", ""
+    if job.get("state") in KILLED_JOB_STATES:
+        if not comes and not recent_end:
+            return None
+        cut = cut_off()
+        if cut and comes:
+            return "working", ""
+        return ("done", "failed" if cut else "") if recent_end else None
     if not present and not (created is not None and now_ms - created < RECENT_JOB_MS):
         exec_job = job.get("template") == "exec" and not job.get("respawnFlags")
         # (state "blocked" stays after you answer: with tempo "active" again,
@@ -1771,17 +1782,22 @@ def parked_rows(profile, home, live_jobs, ctx, newest=None):
 
 def parked_row(profile, home, ctx, d, job, roster):
     """The row of one background job with no session process, or None."""
-    parked = parked_job_state(job, worker_running(roster, d.name), ctx.now_ms, ctx.keep_done_ms)
+    sid = job["sessionId"] if valid_id(job.get("sessionId")) else d.name
+    parked = parked_job_state(job, worker_running(roster, d.name), ctx.now_ms, ctx.keep_done_ms,
+                              lambda: (last_turn(transcript_path(profile, sid)) or {"ended": True})["ended"] is False)
     if parked is None:
         return None
     state, reason = parked
     name = next((job[k] for k in ("name", "displayIntent", "intent")
                  if isinstance(job.get(k), str) and job[k].strip()), "")
+    detail = job.get("needs") if state == "waiting" else job.get("detail") if state == "done" else ""
+    if job.get("state") in KILLED_JOB_STATES:  # (its detail: "SIGKILL (137); respawning")
+        detail = "its process ended in the middle of a turn" if reason else ""
     row = make_session(
-        profile, home, sid=job["sessionId"] if valid_id(job.get("sessionId")) else d.name,
+        profile, home, sid=sid,
         pid=None, name=clean_text(name, 80), cwd=job.get("cwd") if isinstance(job.get("cwd"), str) else "",
         kind="bg", entrypoint="", state=state, reason=reason, waiting_for="",
-        detail=clean_text(job.get("needs") if state == "waiting" else job.get("detail") if state == "done" else ""),
+        detail=clean_text(detail),
         since=to_ms(job.get("updatedAt")), started_at=to_ms(job.get("createdAt")))
     row = finish_row(row, job, d.name, profile, ctx, alive=False)
     if state == "done" and job.get("linkScanPath") and not any(
@@ -16240,7 +16256,7 @@ def account_in_use(profile, now_ms):
     roster = service_workers(profile)
     for d in job_dirs(profile):
         job = read_json(d / "state.json")
-        state = parked_job_state(job, worker_running(roster, d.name), now_ms) if isinstance(job, dict) else None
+        state = parked_job_state(job, worker_running(roster, d.name), now_ms, 0, lambda: True) if isinstance(job, dict) else None
         if state is not None and state[0] != "done":
             return True
     return False
