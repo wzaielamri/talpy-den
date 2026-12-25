@@ -1237,7 +1237,8 @@ class DueTests(Home):
         self.assertFalse(old.exists())
 
     def test_a_host_whose_clock_is_off_deletes_nothing(self):
-        self.assertEqual([cleanup.clock_off({"now": (self.now - h * 3600) * 1000}, self.now)[:32] for h in (0, 0.9, -0.9, 1.1, -23, 49)],
+        now = round(self.now)   # (whole seconds, so 23 hours are 23 hours)
+        self.assertEqual([cleanup.clock_off({"now": (now - h * 3600) * 1000}, now)[:32] for h in (0, 0.9, -0.9, 1.1, -23, 49)],
                          ["", "", "", "The clock there is 1 hour ahead ", "The clock there is 23 hours behi", "The clock there is 2 days ahead "])
         old, note = self.chat(A, 40), td.state_dir(self.cache) / td.KEPT_NOTES_DIR / ("a" * 32 + ".json")
         note.parent.mkdir(parents=True)
