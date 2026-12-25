@@ -658,7 +658,9 @@ describe("a message nobody knows the end of", () => {
 
   test("chats side by side, narrow: the box stays level with the others, whatever is said over it", skip, async () => {
     const long = "The connection to workstation-12 broke: your message may have been sent there, so look at the chat before you send it again";
-    const box = () => page.evaluate(() => {
+    const box = () => page.evaluate(async () => {
+      // (the page grows into its place as it opens: measured once that's over)
+      await Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished));
       const reply = document.querySelector(".pane-reply")!.getBoundingClientRect(), said = document.querySelector(".pane-info");
       return { under: Math.round(innerHeight - reply.bottom), over: said && reply.top - said.getBoundingClientRect().bottom, cut: !!said && said.scrollWidth > said.clientWidth };
     });
