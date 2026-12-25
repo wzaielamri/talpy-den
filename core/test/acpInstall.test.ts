@@ -4,7 +4,7 @@
 // stand-in ssh); the real download's rules (https, GitHub's hosts, size, time) against a fetch of the test's own.
 
 import * as assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -267,6 +267,19 @@ test("an archive's members: plain files and folders under it alone; a link, a de
   assert.deepEqual([...await read(tar([{ name: "././@LongLink", type: "L", data: long }, { name: "short", data: "x" }]), null)], [long]);
   // (a pax header that names a link: refused)
   await assert.rejects(read(tar([{ name: "PaxHeader", type: "x", data: "19 linkpath=/etc/a\n" }, { name: "opencode", data: "x" }]), null), /link/);
+});
+
+// (far longer than what's read ahead: the unpacking stops while the archive is still being read)
+test("an archive the unpacking stops in early: it says why; one that came damaged says that instead", async () => {
+  const more = { name: "./more", data: randomBytes(4 << 20) };
+  const linked = depsOf("early-link", archive([{ name: "opencode", type: "2", link: "/bin/sh" }, more]));
+  assert.match((await installOpenCode(HERE, linked) as { message: string }).message, /link/);
+  const whole = archive([{ name: "./opencode", data: OPENCODE, mode: 0o755 }, more]);
+  const damaged = Buffer.from(whole);
+  damaged.fill(0xff, 10, 200);
+  const d = depsOf("early-damaged", damaged, sha(whole));
+  assert.deepEqual(await installOpenCode(HERE, d), { ok: false, message: "The download didn't match its checksum." });
+  for (const each of [linked, d]) assert.deepEqual([readdirSync(each.downloads), existsSync(copyPath(each.home))], [[], false]);
 });
 
 test("an archive whose reading fails midway: the reader stops at its next step, nothing written once it has settled", async () => {

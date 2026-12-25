@@ -26,10 +26,9 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { chmod, lstat, mkdir, open, readdir, rename, rm, type FileHandle } from "node:fs/promises";
-import type { Readable } from "node:stream";
 import { machine as osMachine } from "node:os";
 import { join } from "node:path";
-import { Writable } from "node:stream";
+import { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { absolutePath } from "../../platform/linux/searchPath";
@@ -102,7 +101,7 @@ export async function installOpenCode(m: Machine, deps: InstallDeps): Promise<{ 
     archive = await open(file, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
     if (!(await archive.stat()).isFile()) throw new Error("The download isn't a file.");
     const opened = archive;
-    const read = () => opened.createReadStream({ start: 0, autoClose: false, emitClose: false });
+    const read = () => Readable.from(partsOf(opened), { objectMode: false });
     const sum = entry.sha256.toLowerCase();
     const path = m.kind === "here" ? await unpackHere(read, sum, homeOf(deps.env)) : await unpackThere(m.ident, read, sum, deps);
     forgetFound(m);
@@ -131,6 +130,17 @@ async function sweepLeft(downloads: string, now: number): Promise<void> {
 
 // The archive read from its start, from the one handle it was opened with
 type ArchiveRead = () => Readable;
+
+// (not the handle's own createReadStream: ended early, as when a member is refused, that closes the handle whatever its
+// autoClose says, and the archive couldn't be read again)
+async function* partsOf(archive: FileHandle): AsyncGenerator<Buffer> {
+  for (let at = 0; ; ) {
+    const { buffer, bytesRead } = await archive.read(Buffer.allocUnsafe(64 * 1024), 0, 64 * 1024, at);
+    if (!bytesRead) return;
+    at += bytesRead;
+    yield buffer.subarray(0, bytesRead);
+  }
+}
 
 // This computer's platform: its machine, and musl where Node's C library isn't glibc and a /lib/ld-musl-* is there;
 // none but on Linux (VS Code runs on macOS and Windows too, and the copy is one of OpenCode's Linux builds)
