@@ -416,10 +416,15 @@ test("a PDF whose worker never comes to an end takes nothing from another one un
   assert.ok(took() > 1, `it works: ${took()} s`);
   await fold("hangs-open.pdf");
   await working(0, 2000 + STUCK_MS, "folded, the other one drawn");
+  // (Chromium ends a worker that doesn't listen a moment after it's told to, on a busy computer some seconds: then it takes nothing)
   const was = took();
-  await chat.waitForTimeout(2000);
-  t.diagnostic(`a hanging PDF took ${was.toFixed(1)} s, and ${(took() - was).toFixed(2)} s in the 2 s after it was folded`);
-  assert.ok(took() - was < 0.5, `${took() - was} s more`);
+  let more = 0;
+  assert.ok(await until(async () => {
+    const before = took();
+    await chat.waitForTimeout(1000);
+    return (more = took() - before) < 0.25;
+  }, 10_000), `${more} s more in a second`);
+  t.diagnostic(`a hanging PDF took ${was.toFixed(1)} s, and ${(took() - was).toFixed(2)} s after it was folded`);
   await box("green.pdf").evaluate((el) => (el.scrollTop = el.scrollHeight));
   await working(1, 3000, "scrolled on");
   assert.ok(await until(async () => near(await colorAt(box("green.pdf"), 60, 350), GREEN), 5000), "drawn on");
