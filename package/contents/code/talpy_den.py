@@ -10500,11 +10500,23 @@ def git(top, *args, data=None, timeout=20, reading=True, literal=True):
     if not shutil.which("git"):
         return None, b"", b"git isn't installed"
     try:
-        r = subprocess.run(command, input=data or b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
-                           env=dict(os.environ, **GIT_READING) if reading else None)
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              env=dict(os.environ, **GIT_READING) if reading else None) as run:
+            try:
+                out, err = run.communicate(data or b"", timeout=timeout)
+            except subprocess.TimeoutExpired:   # (asked to end first: killed at once, it leaves its index.lock, and no git works there)
+                run.terminate()
+                try:
+                    run.wait(5)
+                except subprocess.TimeoutExpired:
+                    run.kill()
+                return None, b"", b"it took longer than %d seconds, so it was stopped" % timeout
+            except BaseException:
+                run.kill()
+                raise
     except (OSError, ValueError, subprocess.SubprocessError) as exc:   # (ValueError: a NUL in a path)
         return None, b"", os.fsencode(str(exc))
-    return r.returncode, r.stdout, r.stderr
+    return run.returncode, out, err
 
 
 def git_top(folder):

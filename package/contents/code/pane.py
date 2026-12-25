@@ -3729,8 +3729,8 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=(), show
                                     alone.said("commit", "If they're yours, commit by hand."))))
     if not by_repo:
         return False, f"Nothing committed. {alone}" if alone else "None of its files is in a git repository"
-    for root, paths in sorted(by_repo.items()):
-        why = unfinished(root, paths)
+    for root in sorted(by_repo):
+        why = unfinished(root)
         if why:
             return False, f"Nothing committed: {why} in {td.short_path(root, home)}. Finish that first, then commit"
     done, ignored = [], 0
@@ -3753,6 +3753,11 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=(), show
         # staged stays as it was)
         new = [p for p in paths if p not in taken_out]
         new = sorted(set(new) - listed(root, "ls-files", new)) if new else []
+
+        def not_made(why):
+            if new:
+                git(root, "update-index", "--force-remove", "--", *new, reading=False)
+            return False, f"{made}git commit in {td.short_path(root, home)}: {why}"
         with td.your_umask():   # (a hook of the repository's may write files)
             ok, _, err = git(root, "add", "-N", "--", *new, reading=False) if new else (True, "", "")
             if not ok:
@@ -3760,13 +3765,11 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=(), show
             try:   # (again, as an agent at work can swap it meanwhile)
                 td.own_repository(root, home)
             except OSError as exc:
-                return False, f"{made}git commit in {td.short_path(root, home)}: {exc.strerror}"
+                return not_made(exc.strerror)
             ok, out, err = git(root, "commit", "-q", "-F", "-", "--only", "--", *paths, data=message.encode(), timeout=120,
                                reading=False)
         if not ok:
-            if new:
-                git(root, "reset", "-q", "--", *new, reading=False)
-            return False, f"{made}git commit in {td.short_path(root, home)}: {last_line(err or out)}"
+            return not_made(last_line(err or out))
         ok, head, _ = git(root, "rev-parse", "--short", "HEAD")
         done.append(f"{td.short_path(root, home)} ({head.strip()})" if ok else td.short_path(root, home))
     alone = f". {alone}" if alone else ""
@@ -3779,18 +3782,22 @@ def commit(home, extra_dirs, chat_id, message, profile_key=None, wanted=(), show
     return True, f"Committed {n} file{'s' if n != 1 else ''} in " + ", ".join(done) + left + alone
 
 
-UNFINISHED = (("rebase-merge", "rebase"), ("rebase-apply", "rebase"), ("MERGE_HEAD", "merge"), ("CHERRY_PICK_HEAD", "cherry-pick"),
-              ("REVERT_HEAD", "revert"))
+UNFINISHED = (("rebase-merge", "a rebase"), ("rebase-apply/applying", "git am"), ("rebase-apply", "a rebase"), ("MERGE_HEAD", "a merge"),
+              ("CHERRY_PICK_HEAD", "a cherry-pick"), ("REVERT_HEAD", "a revert"))
 
 
-def unfinished(root, paths):
-    """What git has begun in a repository and not ended ("a merge is under way"), or a conflict in one of paths; else "". A
-    commit would go into it, and a file with its <<<<<<< in it would count as resolved."""
+def unfinished(root):
+    """Why there's no commit to make in a repository now ("a merge is under way", "a.py has a conflict"), else "": one of its files
+    has a conflict (with its <<<<<<< in it, it would count as resolved), or it's in the middle of a merge or a cherry-pick, where
+    git makes none of some files alone. A rebase you stopped yourself to commit something is none of these."""
     code, out, _ = td.git(root, "rev-parse", "--git-dir")
     at = os.path.join(root, os.fsdecode(out).rstrip("\n")) if code == 0 else ""
-    what = next((what for name, what in UNFINISHED if at and os.path.lexists(os.path.join(at, name))), "")
-    conflicts = sorted(p.split("\t", 1)[1] for p in listed(root, "ls-files", paths, "-u") if "\t" in p)
-    return f"a {what} is under way" if what else f"{td.show_controls(conflicts[0])} has a conflict" if conflicts else ""
+    there = {name for name, _ in UNFINISHED if at and os.path.lexists(os.path.join(at, name))}
+    conflicts = sorted(line.split("\t", 1)[1] for line in git(root, "ls-files", "-u", "-z")[1].split("\0") if "\t" in line)
+    if not conflicts and not there & {"MERGE_HEAD", "CHERRY_PICK_HEAD"}:
+        return ""
+    what = next((what for name, what in UNFINISHED if name in there), "")
+    return f"{what} is under way" if what else f"{td.show_controls(conflicts[0])} has a conflict"
 
 
 def listed(root, command, paths, *options):
