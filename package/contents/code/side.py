@@ -424,7 +424,7 @@ def ask(home, extra_dirs, profile_key, chat_id, question, pick="", history=(), c
     except OSError as exc:
         if part_path is not None:
             gone(part_path)
-        return {"ok": False, "message": f"Couldn't run claude: {exc}"}
+        return {"ok": False, "message": f"Couldn't run claude: {td.not_run(exc)}"}
     try:
         try:
             proc.stdin.write((json.dumps(request(question, same_part(history, part))) + "\n").encode("utf-8"))

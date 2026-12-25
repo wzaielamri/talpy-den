@@ -8076,6 +8076,10 @@ class SideQuestionTests(SideFixture):
     def test_without_a_claude_command_it_says_so(self):
         with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}), mock.patch.object(td, "find_claude", return_value="claude"):
             self.assertEqual(side.ask(self.home, [], "work", SID, "why?"), {"ok": False, "message": td.no_claude()})
+        # (one that can't run: why, without its path)
+        with mock.patch.object(side.subprocess, "Popen", side_effect=FileNotFoundError(2, "No such file or directory", "/opt/claude")):
+            self.assertEqual(side.ask(self.home, [], "work", SID, "why?", claude=str(self.bin / "claude")),
+                             {"ok": False, "message": "Couldn't run claude: No such file or directory"})
 
     def test_a_question_goes_to_a_copy_of_the_chat_and_is_kept(self):
         got = self.ask("why that file?")

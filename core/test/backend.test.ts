@@ -230,9 +230,39 @@ test("a message, a new chat or an answer whose helper took too long, or gave no 
   // (a queued task: what it is, a reply, a chat's go-on or a new chat)
   for (const [as, may] of [["--send", message], ["--continue-chat", "it may have gone on, so look at the chat before you start it again"], ["--start", started]] as const)
     assert.deepEqual(await backend.action("jump.py", ["--start-queued", "slow"], 300, undefined, as), { ok: false, maybe: true, message: `It took too long: ${may}` });
+  // (a folder's trust, as a chat's message needs it and as New Chat… does)
+  const trusted = { ok: false, maybe: true, message: "It took too long: the folder may be trusted now, so look at it again before you start a chat in it" };
+  assert.deepEqual([await backend.pane(["--trust-folder", "slow"], 300), await backend.action("jump.py", ["--trust-folder", "slow"], 300)], [trusted, trusted]);
   assert.deepEqual([await backend.pane(["--undo", "slow"], 300), await backend.pane(["--undo", "full"], 10000)], [{ ok: false, message: "timed out" }, { ok: false, message: "No space left" }]);
   const none = await new Backend(code, () => "/not/there/python3").pane(["--send", "c"], 10000);
   assert.deepEqual([none.ok, none.maybe], [false, undefined]);
+});
+
+// What ended before the helper itself ran did nothing: told as that, not as "it may have gone". Its last words name a file,
+// never where it is, however far it came
+test("a helper that never ran did nothing; what it says last holds no path", async () => {
+  const code = tempDir("talpy-den code "), backend = new Backend(code, () => "python3");
+  const run = async (script: string | null) => {
+    if (script === null) fs.rmSync(path.join(code, "pane.py"), { force: true });
+    else fs.writeFileSync(path.join(code, "pane.py"), script);
+    return backend.pane(["--send", "c"], 10000);
+  };
+  const may = "your message may have been sent, so look at the chat before you send it again";
+  assert.deepEqual(await run(null), { ok: false, message: "python3: can't open file 'pane.py': [Errno 2] No such file or directory" });
+  // (half an update: the file cut off, or one it needs not there)
+  const cut = await run("def main(:\n");
+  assert.deepEqual([cut.ok, cut.maybe], [false, undefined]);
+  assert.match(cut.message, /^SyntaxError: /);
+  assert.deepEqual(await run("import not_there_at_all\n"), { ok: false, message: "ModuleNotFoundError: No module named 'not_there_at_all'" });
+  // (it ran: nobody knows how far it came)
+  assert.deepEqual(await run("def main():\n    open('/no/such folder/of mine/queue.json')\nmain()\n"),
+    { ok: false, maybe: true, message: `FileNotFoundError: [Errno 2] No such file or directory: 'queue.json': ${may}` });
+  assert.deepEqual(await run("import sys\nsys.exit('No room in /var/lib/talpy: see https://example.com/a/b')\n"),
+    { ok: false, maybe: true, message: `No room in talpy: see https://example.com/a/b: ${may}` });
+  assert.deepEqual(await new Backend(code, () => "/not/there/python3").pane(["--send", "c"], 10000), { ok: false, message: "spawn python3 ENOENT" });
+  // (a search says what went wrong with it, too)
+  assert.equal((await backend.find("words")).message, "python3: can't open file 'talpy_den.py': [Errno 2] No such file or directory");
+  assert.equal((await new Backend(code, () => "/not/there/python3").find("words")).message, "spawn python3 ENOENT");
 });
 
 test("an action's answer keeps a folder's trust, what to ask first, and a go-on that waits", async () => {

@@ -62,6 +62,7 @@ const MAY_HAVE: ReadonlyMap<string, string> = new Map([
   ["--send", "your message may have been sent, so look at the chat before you send it again"],
   ["--answer", ANSWER_MAY_HAVE], ["--keys", ANSWER_MAY_HAVE], ["--oldest", ANSWER_MAY_HAVE],
   ["--continue-chat", "it may have gone on, so look at the chat before you start it again"],
+  ["--trust-folder", "the folder may be trusted now, so look at it again before you start a chat in it"],
 ]);
 /** What a queued task does (--start-queued): a reply, a chat's go-on or a new chat */
 export type QueuedAs = "--send" | "--continue-chat" | "--start";
@@ -76,7 +77,7 @@ function afterMark(run: RunResult): Record<string, any> {
   } catch {
     // (below)
   }
-  return { ok: false, message: run.timedOut ? "timed out" : run.spawnError?.message ?? (lastLine(run.stderr) || "no answer") };
+  return { ok: false, message: run.timedOut ? "timed out" : noPaths(run.spawnError?.message ?? lastLine(run.stderr)) || "no answer" };
 }
 
 // What the search found: chats, and the project folders, plans and memories with the words
@@ -249,6 +250,17 @@ function lastLine(text: string): string {
   const lines = text.trim().split("\n");
   return lines[lines.length - 1] || "";
 }
+
+// Whether a helper that ended without an answer ended before anything of its own ran, by Python's words: its file isn't
+// there, or it or one it needs can't be read as Python (no call of a function on the way there)
+function neverRan(r: RunResult): boolean {
+  const calls = r.stderr.match(/^ +File "(?!<frozen)[^\n]*/gm);
+  return (r.code === 2 && r.stderr.includes("can't open file")) || (!!calls && calls.every((line) => !/, in (?!<module>)/.test(line)));
+}
+
+// words with each path in them (in quotes, or up to a blank) as its last part alone
+const noPaths = (words: string): string => words.replace(/(['"])(?:~|\w:)?[\\/][^'"]*[\\/]([^'"\\/]*)\1/g, "$1$2$1")
+  .replace(/(?<![\w.:/])(?:~|\w:)?[\\/](?:[^\s'":,\\/]+[\\/])+([^\s'":,\\/]*)/g, "$1");
 
 // A terminal's command line for a command in a container (remote.py --attach), run by python with the backend
 // in codeDir; forwarding false (an agent's sign-in): --attach-agent, its ssh to the container's host forwards nothing
@@ -655,14 +667,14 @@ export class Backend {
     // (the Clock setting's 12-hour clock: the times in a helper's words, "it starts at 2:30 PM")
     const env = onHour12() ? { ...this.env, TALPY_DEN_CLOCK: "12h" } : this.env;
     const r = await this.run(["-I", this.script(name), ...args], { timeoutMs, input, env, signal });
-    if (r.spawnError) return { ok: false, message: r.spawnError.message };
+    if (r.spawnError) return { ok: false, message: noPaths(r.spawnError.message) };
     const may = mayHave(as ? [as] : args);
     if (r.timedOut) return may ? { ok: false, maybe: true, message: `It took too long: ${may}` } : { ok: false, message: "timed out" };
     try {
       return JSON.parse(r.stdout.trim().split("\n").pop() || "");
     } catch {
-      const why = lastLine(r.stderr);
-      return may ? { ok: false, maybe: true, message: `${why || "Talpy Den's helper gave no answer"}: ${may}` } : { ok: false, message: why || "the helper gave no answer" };
+      const why = noPaths(lastLine(r.stderr));
+      return may && !neverRan(r) ? { ok: false, maybe: true, message: `${why || "Talpy Den's helper gave no answer"}: ${may}` } : { ok: false, message: why || "the helper gave no answer" };
     }
   }
 }

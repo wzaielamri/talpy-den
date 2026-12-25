@@ -486,6 +486,9 @@
 - An answer a chat didn't take in time isn't given later all the same: Talpy Den said that the chat didn't take it, and
   a moment later an Allow went through. It's taken back now, and where it may have arrived, or a key or a note in tmux
   may, Talpy Den says so, from a notification, a shortcut and Talpy Chat alike.
+- What Talpy Den says when something didn't run is shorter and true: no command line and no folders in it where Claude
+  or one of its own helpers couldn't be started or stopped, no *may have been sent* for a helper that never ran, and no
+  *Couldn't trust* for a folder that may be trusted by now.
 - A question's text in the box Other… opens is plain text: a link the chat put in it could run a VS Code command.
 - A chat opened in the side bar after another no longer starts with the other chat's unsent words in its box.
 - Show Changes of the plan usage bars shows the change asked about, also while an earlier diff is open.

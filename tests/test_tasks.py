@@ -1141,6 +1141,21 @@ class TaskTests(TaskFixture):
             self.assertEqual(self.new_chat("--prompt", "go", "--bg"), {"ok": False, "maybe": True, "message": self.MAY_HAVE_STARTED})
         self.assertEqual(self.new_chat("--plan", "gone", "--bg"), {"ok": False, "message": "That plan isn't there anymore"})
 
+    def test_what_kept_claude_from_running_names_no_command_and_no_path(self):
+        claude = str(self.bin / "claude")
+        write(self.bin / "claude", "#!/nowhere/at/all/python3\n")
+        why = os.strerror(2)
+        self.assertEqual(td.start_background(self.profile, str(self.folder), "go", self.home, claude), (False, f"Couldn't run claude: {why}", None))
+        self.assertEqual(td.stop_background(self.profile, "1a2b3c4d", None, self.home, claude), (False, f"claude stop didn't finish: {why}"))
+        with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired([claude, "stop", "1a2b3c4d"], 60)):
+            self.assertEqual(td.stop_background(self.profile, "1a2b3c4d", None, self.home, claude), (False, "claude stop didn't finish: it took longer than 60 s"))
+        # (nor its name, looked up as a helper of the core's does)
+        with mock.patch.dict(os.environ, {td.USER_PATH: "/nonexistent"}), mock.patch.object(td, "claude_missing", return_value=False):
+            self.assertEqual(td.start_background(self.profile, str(self.folder), "go", self.home, "no-such-claude")[1], f"Couldn't run claude: {why}")
+            self.assertEqual(td.stop_background(self.profile, "1a2b3c4d", None, self.home, "no-such-claude")[1], f"claude stop didn't finish: {why}")
+        # (up to Python 3.7 the words of a program that isn't there hold its path)
+        self.assertEqual(td.not_run(FileNotFoundError(2, f"{why}: {claude!r}", claude)), why)
+
     MAY_HAVE_STARTED = "Claude didn't answer in time: the chat may have started, so look for it in the list before you send it again"
 
     def new_chat(self, *args):

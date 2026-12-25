@@ -819,7 +819,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (choice !== yes) return false;
     const done = await this.backend.pane(["--trust-folder", ask.folder, ...(profile ? ["--profile", profile] : []), ...this.settings.configDirArgs()]);
     if (done.ok) return true;
-    void this.host.message("error", noLinks(`Couldn't trust ${short}: ${String(done.message ?? "")}`));
+    void this.host.message("error", noLinks(`${done.maybe ? "" : `Couldn't trust ${short}: `}${String(done.message ?? "")}`));
     return false;
   }
 

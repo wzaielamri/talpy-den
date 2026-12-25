@@ -11175,7 +11175,7 @@ def start_background(profile, folder, prompt, home=None, claude="claude", wait=B
     try:
         claude = program_for_you(claude)
     except OSError as exc:
-        return False, f"Couldn't run claude: {exc}", None
+        return False, f"Couldn't run claude: {not_run(exc)}", None
     env = {k: v for k, v in user_environ().items() if k not in SESSION_ENV and k != NO_AGENT_VIEW}
     value = config_dir_value(profile, home, for_job=True)  # through the service's own name
     if value is None:
@@ -11193,7 +11193,7 @@ def start_background(profile, folder, prompt, home=None, claude="claude", wait=B
             r = subprocess.run(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, timeout=wait)
     except OSError as exc:
-        return False, f"Couldn't run claude: {exc}", None
+        return False, f"Couldn't run claude: {not_run(exc)}", None
     except subprocess.TimeoutExpired:
         return None, NO_BG_ANSWER, None
     out = (r.stdout or b"").decode("utf-8", "replace")
@@ -13170,7 +13170,7 @@ def stop_background(profile, job_id, job=None, home=None, claude=None):
     try:
         claude = program_for_you(claude)
     except OSError as exc:
-        return False, f"claude stop didn't finish: {exc}"
+        return False, f"claude stop didn't finish: {not_run(exc)}"
     env = {k: v for k, v in user_environ().items() if k != NO_AGENT_VIEW}
     value = config_dir_value(profile, home, job, for_job=True)
     if value is None:
@@ -13185,7 +13185,7 @@ def stop_background(profile, job_id, job=None, home=None, claude=None):
             r = subprocess.run([claude, "stop", job_id], env=env, cwd=str(home), stdin=subprocess.DEVNULL,
                                capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return False, f"claude stop didn't finish: {exc}"
+        return False, f"claude stop didn't finish: {not_run(exc)}"
     lines = [l.strip() for l in (r.stdout + "\n" + r.stderr).splitlines() if l.strip()]
     if r.returncode != 0:
         lost = lost_background(profile, job_id)

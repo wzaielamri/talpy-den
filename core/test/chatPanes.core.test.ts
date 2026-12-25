@@ -94,6 +94,20 @@ test("the header's account: the one the chat goes on with, running or not, as it
   }
 });
 
+test("Trust It and Send: a folder that may be trusted by now isn't said not to be", async () => {
+  const may = "It took too long: the folder may be trusted now, so look at it again before you start a chat in it";
+  for (const [answer, said] of [[{ ok: false, maybe: true, message: may }, may], [{ ok: false, message: "No room" }, "Couldn't trust ~/pay: No room"]] as const) {
+    const { fake, panes } = setup([], () => answer);
+    fake.answer.message = () => "Trust It and Send";
+    try {
+      assert.equal(await panes.trustFirst({ ok: false, trustAsk: { folder: "/w/pay", short: "~/pay", question: "Is this a project you trust?" } }, ".claude-work", ""), false);
+      assert.deepEqual(fake.recorded.messages.map((m) => m.text).slice(1), [said]);
+    } finally {
+      panes.dispose();
+    }
+  }
+});
+
 test("a bookmark's message only the original has: that chat opens as it is, not its copy, at the message", async () => {
   const { surfaces, panes, state } = setup();
   const OLD = "11111111-2222-4333-8444-555555555555", NEW = "66666666-7777-4888-9999-000000000000";
