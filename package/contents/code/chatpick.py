@@ -117,15 +117,15 @@ def ran_elsewhere(home, profiles, chat_id, profile):
 def let_go(profiles, runs_on, chat_id, job_id, wait):
     """Wait till no process has the chat open and Claude's background
     service no longer holds its job (claude --bg --resume would start a copy
-    meanwhile): whether it let go."""
+    meanwhile): whether it let go. One that never says counts as one that did."""
     held = lambda: any(e.get("sessionId") == chat_id for e, _, _ in td.live_entries_all(profiles, unsure=True)) \
         or td.daemon_holds([runs_on], sorted({job_id, chat_id[:8]}))
     deadline = time.time() + wait
-    while held():
-        if time.time() >= deadline:
-            return False
+    while True:
+        holding = held()
+        if holding is False or time.time() >= deadline:
+            return not holding
         time.sleep(0.1)
-    return True
 
 
 def set_options(home, extra_dirs, profile_key, chat_id, model=None, effort=None, claude=None, prefix=(),

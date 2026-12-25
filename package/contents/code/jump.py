@@ -2299,8 +2299,6 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
                 out.update(refused=why)
                 return True, ""
             ok, message = bool(answer.get("ok")) and answer.get("how") != "ask", answer.get("message") or ""
-            if answer.get("maybe") and not ok:  # (its chat may still take it: the front ends say so)
-                out.update(maybe=True)
             if ok and isinstance(answer.get("chat"), str):  # (it went on as a copy: those queued behind it go there)
                 td.replies_follow_copy(cache_root, entry["chat"], answer["chat"], entry.get("host") or "")
             if ok and answer.get("how") == "vscode":
@@ -2358,6 +2356,8 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
         td.change_queue(cache_root, put_back=dict({k: v for k, v in entry.items() if k not in td.REFUSED_KEYS},
                                                   error=ENDED_SENDING if entry.get("afterTurn") else ENDED_STARTING), after=at)
         raise
+    if not ok and answer.get("maybe"):  # (nobody knows whether it went: the front ends say so, and it waits for you)
+        out.update(maybe=True)
     if not ok and entry.get("host") and answer.get("reached") is False:
         # (the host or the container couldn't be reached: it starts by itself once that answers again,
         # td.requeue_reached; anything else waits for you to start it again or cancel it)

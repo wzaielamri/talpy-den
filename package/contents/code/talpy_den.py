@@ -11591,10 +11591,12 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     live = live_background(profiles, chat_id, profile)
     if live is not None and (session_state(live[0]) == "idle" or limited and session_state(live[0]) == "working"):
         entry, runs_on = live
-        ok, _ = reply_to_background(runs_on, entry["jobId"], prompt)
+        ok, why = reply_to_background(runs_on, entry["jobId"], prompt)
         if ok:
             return {"ok": True, "message": f"Went on in its background chat on {runs_on.label} ({entry['jobId']})",
                     "id": entry["jobId"]}
+        if ok is None:   # (never ended and started again with it, which would send it twice)
+            return may_have_gone_on(why, text)
     # (branch: open in VS Code's Claude panel, which keeps it; Claude goes on with a copy)
     in_panel = branch and any(e.get("entrypoint") == "claude-vscode" for e, _ in open_chats(profiles, chat_id, profile))
     twice = None if in_panel else open_twice(profiles, chat_id)
@@ -11627,7 +11629,7 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     held = lambda: bool(open_chats(profiles, chat_id, unsure=True)) or daemon_holds(services, sorted(shorts))
     deadline = time.time() + (0 if in_panel else END_WAIT if wait is None else wait)   # (the panel never lets go)
     holding = held()
-    while holding and time.time() < deadline:
+    while holding is not False and time.time() < deadline:   # (None: its service doesn't say; asked again)
         time.sleep(0.2)
         holding = held()
     settled = not holding
@@ -12256,9 +12258,10 @@ def interrupt_live(entry, runs_on):
 #   commands, and a terminal that shows it (claude attach) stays on it, where
 #   claude stop would end that terminal's attach. A reply shows the
 #   service's key, daemon/control.key in the Claude folder.
-# Neither is documented: a service that doesn't answer as these expect
-# leaves Talpy Den doing what it did before (claude stop, then claude --bg
-# --resume).
+# Neither is documented: a service that can't be asked, or answers otherwise
+# than these expect, leaves Talpy Den doing what it did before (claude stop,
+# then claude --bg --resume). One that has a message and gives no answer may
+# have put it in: that's said, and nothing is stopped or started again for it.
 
 DAEMON_TMP = Path("/tmp")
 DAEMON_PROTO = 1
@@ -12269,6 +12272,7 @@ DAEMON_KEY_MAX = 4096
 DAEMON_RETRY_CODES = ("ESTARTING", "ENOREPLY", "ERESPAWNING")
 DAEMON_RETRIES = 10
 DAEMON_RETRY_GAP = 0.2
+LATE_SERVICE = "Claude's background service didn't answer in time"
 
 
 def daemon_socket(profile):
@@ -12293,49 +12297,56 @@ def peer_uid(sock):
         return None
 
 
-def daemon_ask(profile, request, wait=DAEMON_WAIT):
-    """The answer (a dict) of this profile's background service to request,
-    or None when no service answers. Only a service of yours is asked: the
-    socket's folder is in the shared /tmp, where another user could have
-    made it first (your message and the service's key go in the request)."""
+def daemon_ask(profile, request):
+    """The answer (a dict) of this profile's background service to request;
+    {} when it was asked and gave none within DAEMON_WAIT, or none that can
+    be read: it may do it all the same; None when it wasn't asked. Only a
+    service of yours is: the socket's folder is in the shared /tmp, where
+    another user could have made it first (your message and the service's
+    key go in the request)."""
     import socket
     path = daemon_socket(profile)
     if path is None:
         return None
-    data = b""
+    data, asked = b"", False
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(wait)
+            s.settimeout(DAEMON_WAIT)
             s.connect(str(path))
             uid = peer_uid(s)
             if (os.lstat(str(path)).st_uid if uid is None else uid) != os.getuid():
                 return None
             s.sendall((json.dumps(dict(request, proto=DAEMON_PROTO)) + "\n").encode())
+            asked = True   # (it has the whole line: one cut off says nothing to it)
             while b"\n" not in data and len(data) < DAEMON_ANSWER_MAX:
                 chunk = s.recv(65536)
                 if not chunk:
                     break
                 data += chunk
     except OSError:
-        return None
+        return {} if asked else None
     try:
         answer = json.loads(data.split(b"\n", 1)[0].decode("utf-8", "replace"))
     except ValueError:
-        return None
-    return answer if isinstance(answer, dict) else None
+        return {}
+    return answer if isinstance(answer, dict) else {}
 
 
 def daemon_holds(profiles, shorts):
     """Does the background service of one of profiles still hold a session
     of one of these short ids (its "has": there, or restarting)? False
-    when none answers."""
+    when there's none, None when one gives no answer: ask it again."""
+    held = False
     for profile in profiles:
         for short in shorts:
             answer = daemon_ask(profile, {"op": "has", "short": short})
+            if answer == {}:
+                held = None
+                break
             if answer and answer.get("ok") and answer.get("op") == "has" \
                     and (answer.get("present") or answer.get("alive")):
                 return True
-    return False
+    return held
 
 
 def daemon_key(profile):
@@ -12354,8 +12365,8 @@ def daemon_key(profile):
 def reply_to_background(profile, job_id, text):
     """Your message into a live background session (job_id: its short id),
     through its service's reply: (ok, message). Not ok when the service
-    isn't there, doesn't answer within DAEMON_WAIT or won't take it (it
-    says why)."""
+    isn't there or won't take it (it says why); ok None when it has it and
+    didn't answer in time: it may have gone."""
     key = daemon_key(profile)
     if key is None:
         return False, "Claude's background service has a key Talpy Den doesn't know"
@@ -12366,8 +12377,8 @@ def reply_to_background(profile, job_id, text):
         if attempt:
             time.sleep(DAEMON_RETRY_GAP)
         answer = daemon_ask(profile, {"op": "reply", "short": job_id, "text": text, "auth": key})
-        if answer is None:
-            return False, "Claude's background service didn't answer"
+        if not answer:
+            return (False, "Claude's background service didn't answer") if answer is None else (None, LATE_SERVICE)
         if answer.get("ok") and answer.get("op") == "reply":
             return True, "Sent"
         if answer.get("code") not in DAEMON_RETRY_CODES:

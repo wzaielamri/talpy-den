@@ -2972,6 +2972,8 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
         took, why = td.reply_to_background(runs_on, job_id, text)
         if took:
             return {"ok": True, "how": "typed", "message": "Sent (typed into the background chat)"}
+        if took is None:   # (never stopped and woken with it, nor tried again later: it has it, or it may)
+            return {"ok": False, "maybe": True, "how": "typed", "message": MAY_HAVE["--send"].format(what=why, there="")}
         # (its service didn't take it: stopped and woken with it only when that ends nothing it runs in the
         # background, the commands and subagents it left running after its turn, a watch loop for hours say;
         # "busy" with its turn ended is a delegated task at work. One for when the turn ends got here as its

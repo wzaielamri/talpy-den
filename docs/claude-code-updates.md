@@ -620,8 +620,9 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Used in: talpy_den.py DAEMON_PROTO, daemon_ask, peer_uid, esc_through_attach.
   - Check: `has cc-daemon- control.sock`. Live, with a running throwaway background chat:
     `td 't.daemon_ask(p, {"op": "has", "short": a[0]})' $SHORT` should print a dict with `ok` true.
-  - Breaks: every service op returns None. Go-ons then stop the session and resume it (an attached terminal
-    says the session exited), and background Stop fails.
+  - Breaks: every service op returns None, or {} when it's asked and says nothing. After None, go-ons stop the
+    session and resume it (an attached terminal says the session exited); after {}, each says that it may have
+    gone on. Background Stop fails.
   - Test: BackgroundServiceTests (test_tasks.py), BackgroundStopTests (test_talpy_den.py): fakes only, never
     the real service.
 - [ ] **op `has`.** `{op:'has', short}` answers `{ok:true, op:'has', present, alive}`. Talpy Den asks because
@@ -645,7 +646,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     `claude attach $SHORT`: `td 't.reply_to_background(p, a[0], "say hi")' $SHORT`. The prompt should show up
     in the attached terminal.
   - Breaks: replies and go-ons to background chats fall back to `claude stop` plus `--bg --resume`: the
-    attached terminal ends ("Session … has exited"), and the chat may be copied.
+    attached terminal ends ("Session … has exited"), and the chat may be copied. With no answer at all, every one
+    of them says "didn't answer in time: your message may have been sent".
   - Test: BackgroundServiceTests.test_its_session_takes_the_go_on_in_and_isnt_stopped,
     test_a_reply_starting_or_restarting_is_tried_again_as_claude_does (test_tasks.py),
     SendTests.test_a_background_session_takes_it_in_where_it_is (test_pane.py).

@@ -2382,6 +2382,7 @@ class FakeService:
     requests are kept. Its key is daemon/control.key in the profile."""
 
     KEY = "0123456789abcdef0123456789abcdef"
+    LATE = object()  # (an answer Talpy Den doesn't wait for: DAEMON_WAIT)
 
     def __init__(self, test, profile, answer):
         import socket
@@ -2430,7 +2431,11 @@ class FakeService:
                     continue  # (a connection that said nothing: a check that the service is there)
                 request = json.loads(data.split(b"\n", 1)[0])
                 self.requests.append(request)
-                conn.sendall((json.dumps(self.answer(request)) + "\n").encode())
+                answer = self.answer(request)
+                if answer is self.LATE:
+                    conn.recv(1)  # (till whoever asked waits no longer)
+                else:
+                    conn.sendall((json.dumps(answer) + "\n").encode())
 
     def ops(self, op):
         return [r for r in self.requests if r.get("op") == op]
@@ -2562,6 +2567,53 @@ class BackgroundServiceTests(TaskFixture):
         self.assertEqual([r["short"] for r in service.ops("has")], ["e5e5e5e5"] * 3)
         self.assertEqual(self.calls()[-1]["argv"], ["--bg", "--resume", self.SID, td.CONTINUE_PROMPT])
 
+    def test_one_whose_service_answers_late_may_have_gone_on(self):
+        # (the service has it: the chat isn't stopped, nor started again with it, now or by the queue)
+        service = FakeService(self, self.profile, lambda r: FakeService.LATE)
+        td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder))
+        self.queue("--queue-continue", self.SID, "--profile", ".claude-work", "--at", str(int(time.time() * 1000) - 1000), "--name", "Fix it")
+        (task,) = td.load_queue(self.cache_root())
+        said = "Claude's background service didn't answer in time: it may have gone on, so look at the chat before you start it again"
+        with mock.patch.object(td, "DAEMON_WAIT", 0.2), mock.patch.object(td, "stop_background") as stopped:
+            self.assertEqual(self.queue("--start-queued", task["id"]), {"ok": False, "maybe": True, "message": said})
+            mine = "Claude's background service didn't answer in time: your message may have been sent, so look at the chat before you send it again"
+            self.assertEqual(self.go_on(text="step 2"), {"ok": False, "maybe": True, "message": mine})
+        self.assertEqual((stopped.call_count, self.calls()), (0, []))
+        self.assertEqual([r["text"] for r in service.ops("reply")], [td.CONTINUE_PROMPT, "step 2"])
+        (back,) = td.queued_tasks(self.cache_root(), int(time.time() * 1000) + 3_600_000)
+        self.assertEqual((back["error"], back["due"]), (said, False), "it waits for you")
+        self.assertIsNotNone(td.kept_chats(self.cache_root())[0]["wentOnAt"])
+
+    def test_an_answer_nobody_can_read_or_none_at_all_may_have_gone(self):
+        may = (None, "Claude's background service didn't answer in time")
+        for answer in ("no", None, ["ok"]):
+            FakeService(self, self.profile, lambda r: answer)
+            self.assertEqual(td.reply_to_background(self.profile, "e5e5e5e5", "hi"), may)
+        service = FakeService(self, self.profile, lambda r: sys.exit())   # (it ended as it was asked)
+        self.assertEqual(td.reply_to_background(self.profile, "e5e5e5e5", "hi"), may)
+        self.assertEqual(len(service.ops("reply")), 1)
+
+    def test_a_service_that_doesnt_say_whether_it_holds_the_session_is_asked_again(self):
+        # (woken while it does, the chat would go on as a copy; one that never says is waited for no longer than one that does)
+        def then(*answers):
+            left = list(answers)
+
+            def answer(request):
+                if request["op"] == "reply":
+                    return {"ok": False, "code": "EAUTH"}
+                held = left.pop(0) if len(left) > 1 else left[0]
+                return "?" if held is None else {"ok": True, "op": "has", "present": held}
+            return answer
+        for answers, asked in (((None, True, None, False), 4), ((None,), None)):
+            self.live("idle")
+            service = FakeService(self, self.profile, then(*answers))
+            with mock.patch.object(td, "stop_background", side_effect=lambda *a, **k: (self.session_file.unlink(), (True, "Stopped"))[1]):
+                answer = self.go_on(wait=2 if asked else 0.5)
+            self.assertEqual(answer["message"], "Went on in the background on work (1a2b3c4d)", answers)
+            self.assertEqual(self.calls()[-1]["argv"], ["--bg", "--resume", self.SID, td.CONTINUE_PROMPT], "woken, not copied")
+            self.assertTrue(len(service.ops("has")) == asked if asked else len(service.ops("has")) > 1, service.ops("has"))
+            self.assertIs(td.daemon_holds([self.profile], ["e5e5e5e5"]), None if asked is None else False)
+
     def test_no_service_no_key_or_no_answer_is_as_before(self):
         self.assertEqual(td.reply_to_background(self.profile, "e5e5e5e5", "hi"),
                          (False, "Claude's background service can't be asked"))  # (no key)
@@ -2583,6 +2635,10 @@ class BackgroundServiceTests(TaskFixture):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.connect(str(service.path))
             self.assertEqual(td.peer_uid(s), os.getuid())
+        service.stop()   # (gone, its socket's file left behind: nothing was asked)
+        self.assertEqual(td.reply_to_background(self.profile, "e5e5e5e5", "hi"),
+                         (False, "Claude's background service didn't answer"))
+        self.assertIs(td.daemon_holds([self.profile], ["e5e5e5e5"]), False)
         # (where Claude puts it: /tmp/cc-daemon-<uid>/<sha256 of the CLAUDE_CONFIG_DIR it runs with>[:8])
         with mock.patch.object(td, "service_config_dir", return_value="/home/u/.claude-work"), \
                 mock.patch.object(td, "DAEMON_TMP", Path("/tmp")):

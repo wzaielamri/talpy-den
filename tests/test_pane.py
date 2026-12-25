@@ -3460,6 +3460,27 @@ class SendTests(SendFixture):
             answer = self.queued()
         self.assertEqual((answer.get("refused"), stopped.call_count), (True, 0))
 
+    def test_a_background_chat_whose_service_answers_late_may_have_it(self):
+        # (never stopped, nor woken with it again, nor told to send it again, nor sent again by the queue)
+        from test_tasks import FakeService
+        profile = next(p for p in td.discover_profiles(self.home) if p.key == ".claude-work")
+        service = FakeService(self, profile, lambda r: FakeService.LATE)
+        said = {"ok": False, "maybe": True, "how": "typed", "message": "Claude's background service didn't answer in time: your message may "
+                                                                      "have been sent, so look at the chat before you send it again"}
+        for record in ({}, {"state": "working", "tempo": "idle", "inFlight": {"tasks": 3, "kinds": ["local_bash", "local_agent"]}}):
+            write(self.home / ".claude-work/jobs/bgjob1/state.json", dict(record, sessionId=SID))
+            self.live(kind="bg", status="idle", jobId="bgjob1")
+            with mock.patch.object(td, "DAEMON_WAIT", 0.2), mock.patch.object(td, "stop_background") as stopped:
+                self.assertEqual((self.send(), self.queued()), (said, said), record)
+                td.change_queue(self.cache, add=dict(td.queue_entry(".claude-work", str(self.folder), "last", 5), chat=SID, afterTurn=True))
+                (task,), out = td.load_queue(self.cache), {}
+                with mock.patch.object(jump.td, "cache_dir", return_value=self.cache), mock.patch.object(jump, "claude_path", return_value="claude"):
+                    self.assertEqual(jump.start_queued(self.home, [], task["id"], out), (False, said["message"]))
+            back = td.change_queue(self.cache, take=task["id"])
+            self.assertEqual((out, back["error"], back.get("refused")), ({"maybe": True}, said["message"], None))
+            self.assertEqual((stopped.call_count, self.calls()), (0, []))
+        self.assertEqual([r["text"] for r in service.ops("reply")], ["and the docs", "/compact", "last"] * 2)
+
     def test_a_background_session_stops_first(self):
         # (one whose service doesn't take it in: there's none here), at work on its turn
         self.chat(prompt("fix it", self.now - 100, cwd=str(self.folder)),
@@ -4859,6 +4880,16 @@ class ChatPickTests(SendFixture):
             answer = self.set(model="haiku")
         self.assertEqual(answer, {"ok": True, "how": "now", "model": "haiku", "effort": None,
                                   "message": "Haiku for this chat from now on"})
+
+    def test_a_service_that_doesnt_say_whether_it_holds_the_job_is_asked_again(self):
+        # (one that never says is waited for as long as one that holds it; then the pick is kept all the same)
+        for said, model in (([None, True, None, False], "sonnet"), ([None], "opus"), ([True], None)):
+            write(self.state, {"sessionId": SID, "respawnFlags": ["--model", "haiku"]})
+            asked = []
+            with mock.patch.object(td, "daemon_holds", side_effect=lambda *a: asked.append(1) or said[min(len(asked), len(said)) - 1]):
+                answer = self.set(model=model or "opus", wait=0.5)
+            self.assertEqual((answer["ok"], self.flags()), (model is not None, ["--model", model or "haiku"]), said)
+            self.assertGreaterEqual(len(asked), len(said) if len(said) > 1 else 3)
 
     def test_not_now_and_not_from_here(self):
         write(self.state, {"sessionId": SID, "respawnFlags": ["--model", "haiku"]})
