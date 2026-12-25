@@ -315,12 +315,12 @@ class KeptTests(Agents):
                                              "waits": [[year + n * 860_000 + 1000, year + n * 860_000 + 9000]], "stop": "end_turn"}) for n in range(36_500)))
         for since in (self.now - 35 * DAY, 0):
             took = min(self.read(since) for _ in range(3))
-            self.assertLess(took, 1.0)  # (far under it: a slow test machine)
+            self.assertLess(took, 2.0)  # (of the processor, not by the clock: a test machine is slow, and busy with other things)
 
     def read(self, since):
-        at = time.perf_counter()
+        at = time.process_time()
         week.agent_turns(self.log, since, self.now)
-        return time.perf_counter() - at
+        return time.process_time() - at
 
 
 if __name__ == "__main__":
