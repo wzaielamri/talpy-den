@@ -241,6 +241,10 @@ test("an ask as a row's permission: the agent's choices, answered through the ho
   // no kind, no step, an empty or odd label: its kind's words
   const bare = permissionOf(askOf({ kind: null, toolCallId: null, options: [{ id: "y", label: " \u200b", kind: "allow_once" }, { id: "n", label: "No\nway", kind: "reject_always" }] }));
   assert.deepEqual([bare.tool, bare.toolUse, bare.options], ["tool", null, [{ id: "y", label: "Allow Once", kind: "allow_once" }, { id: "n", label: "No way", kind: "reject_always" }]]);
+  // the kinds' own names (goose's), and one that says more
+  const named = ["allow_always", "allow_once", "reject_once", "always_deny", "allow_for_session"].map((label, i) =>
+    ({ id: label, label, kind: (["allow_always", "allow_once", "reject_once", "reject_always", "allow_always"] as const)[i] }));
+  assert.deepEqual(permissionOf(askOf({ options: named })).options!.map((o) => o.label), ["Always Allow", "Allow Once", "Deny", "Always Deny", "allow_for_session"]);
   // a form's questions as they are (your answers go back keyed by their words); a link's host shown on its own (the
   // whole address can lead with a familiar name), as the URL parser writes it
   const questions = [{ question: "Which branch?", header: "Branch", multiSelect: false, options: [{ label: "main", description: "" }], other: false, preset: "main", required: true }];

@@ -65,7 +65,8 @@ function choicesOf(ask: AcpAsk): AskChoice[] {
     const long = o.label.length > LABEL_CHARS && label !== rowText(o.label, WHOLE_CHARS);
     return { id: o.id, label, kind: o.kind, ...(long ? { whole: shortLine(showControls(o.label), WHOLE_CHARS) } : {}) };
   });
-  const said = own.map((o) => (PLAIN[o.kind].test(o.label) ? CHOICE_WORDS[o.kind] : o.label));
+  // (goose's words are the kinds' own names: allow_once)
+  const said = own.map((o) => (PLAIN[o.kind].test(o.label.replace(/_/g, " ")) ? CHOICE_WORDS[o.kind] : o.label));
   return own.map((o, i) => ({ ...o, label: said.indexOf(said[i]) === said.lastIndexOf(said[i]) ? said[i] : o.label || said[i] }));
 }
 
