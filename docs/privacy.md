@@ -116,7 +116,7 @@ The folders are `$XDG_CACHE_HOME`, `$XDG_STATE_HOME`, `$XDG_DATA_HOME` and `$XDG
 | `dictation/` | A recording while you dictate, and which process records it | Until it's written down, an hour at most |
 | `packed/`, `claude.json` | Talpy Den's code packed for the hosts, and which have no `lzma`; where the `claude` command is, when it isn't on the desktop's PATH | A week unused; looked up again now and then |
 | `marks.json` | Chats' colors, *Notify Me*, and those you marked done or snoozed: each chat's id, with its SSH host's or container's name; for one put aside, when, until when, a hash of what it had said and the id of the tool use it asked about, never the words | Until you take the mark off |
-| `typed/` | What Talpy Den typed into a chat's prompt in tmux and didn't send, up to 2,000 characters, so that no message is sent behind it | Until it's sent, an hour at most |
+| `typed/` | What Talpy Den typed into a chat's prompt in tmux and didn't send, up to 2,000 characters, so that no message is sent behind it. For the last message it did send there, the time and a fingerprint (a SHA-256 hash, not its words), to know it again when Claude puts it back into its prompt | Unsent text until it's sent, an hour at most; the fingerprint until that chat's Claude has ended |
 | `permissions/` | The permission hook's requests and your answers | Until answered, a day at most |
 | `chat-options.json` | A model, effort or permission mode you picked for a chat that isn't open (above) | Until its next message |
 | `moved-chats.json` | The account you moved a shared chat to | The newest 500 |

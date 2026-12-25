@@ -449,6 +449,18 @@
 - On a Mac without a Python, the view says how to install one, instead of macOS opening a window at each check.
 - On Windows, **New Chat…** and the agents aren't offered: they can't run there yet. The view says so; it said it was
   looking for your chats, for good.
+- A message for a chat in one of your terminals never goes to its shell: while Claude was suspended there (Ctrl+Z), the
+  shell got it and ran it line by line. Nothing is typed then, nor, on Linux, into your draft while Claude's prompt is
+  open in an editor (Ctrl+G), and Talpy Chat says why.
+- In tmux a message goes only into an empty prompt, and counts as sent only once it has left it. With something typed
+  there already, in shell mode, or with a search or the transcript open, nothing is typed; words you type there at that
+  very moment no longer go along; and Talpy Chat says why, or that Claude hasn't read it yet and it may still go.
+- In tmux a message from Talpy Chat that was stopped before Claude's first word makes room for the next one: Claude puts
+  it back into its prompt, and the two went as one.
+- Allow and Deny no longer type a number behind words that stand in Claude's prompt in tmux: Talpy Den said *Allowed*,
+  and nothing was. It says to send or clear those words first.
+- A command Claude doesn't know no longer runs as another one with a similar name (`/log` opened the sign-in), and a
+  message that ends in a backslash is sent, in tmux and in VS Code's terminals.
 - A question's text in the box Other… opens is plain text: a link the chat put in it could run a VS Code command.
 - A chat opened in the side bar after another no longer starts with the other chat's unsent words in its box.
 - Show Changes of the plan usage bars shows the change asked about, also while an earlier diff is open.
