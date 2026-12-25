@@ -477,9 +477,10 @@
   before you send it again.
 - A message to a background chat isn't sent twice when Claude's background service answers late: the chat was stopped
   and started again with the same message, and a queued one went once more by itself. Talpy Den now says that it may
-  have been sent, and sends nothing again without you.
-- A queued new chat or go-on on an SSH host whose connection breaks as it starts isn't started a second time by itself
-  once the host answers again: it may be at work there already. It says so and waits for you.
+  have been sent, and sends nothing again without you. Only Keep Going tries again by itself, here and on an SSH host:
+  once a few minutes have passed and nothing new came in the chat.
+- A new chat or go-on you queued on an SSH host whose connection breaks as it starts isn't started a second time by
+  itself once the host answers again: it may be at work there already. It says so and waits for you.
 - New Chat in the background and queued chats say when they may have started: where Claude or an SSH host gives no
   answer in time, they said that the chat couldn't be started. It's now said where to look first, and a host gets up to
   110 seconds to start one, as Claude alone may take a minute.

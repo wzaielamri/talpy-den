@@ -2640,11 +2640,12 @@ def put_image(host, path):
     return {"ok": False, "message": f"{label(host)} sent an answer Talpy Den can't read." if ok else message}
 
 
-def continue_chat(host, profile, chat_id, folder="", text="", ends_at=None, force=False):
+def continue_chat(host, profile, chat_id, folder="", text="", ends_at=None, force=False, newest=None):
     """Go on with host's chat a usage limit stopped, in the background there
     (talpy_den.continue_chat; ends_at: how long it waits for the chat's
     background commands; force: whatever its newest turn, a chat that keeps
-    going whose turn broke off): {"ok", "message", "id"} (or "waits", "ended",
+    going whose turn broke off; newest: only while that's the turn of then,
+    by the host's clock): {"ok", "message", "id"} (or "waits", "ended",
     "maybe": nobody knows whether it went on there)."""
     args = ["--continue-chat", chat_id, "--profile", profile]
     if force:
@@ -2655,6 +2656,8 @@ def continue_chat(host, profile, chat_id, folder="", text="", ends_at=None, forc
         args += ["--prompt", text]
     if ends_at is not None:
         args += ["--ends-at", str(int(ends_at))]
+    if newest is not None:
+        args += ["--newest", str(int(newest))]
     answer = host_answer(host, args, named=True, timeout=td.HOST_BACKGROUND_WAIT)
     what = not_known(host, answer)
     return td.may_have_gone_on(what, text, " there") if what else answer

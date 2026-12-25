@@ -390,7 +390,7 @@ STATUS = {
         # (window, resets: when it goes on again after a usage limit, talpy_den.kept_step)
         "turn": opt(maybe(record({"kind": need(word(40)), "at": maybe(time), "text": opt(text(1000)), "ended": opt(flag),
                                   "window": opt(maybe(word(100))), "resets": opt(maybe(time))}))),
-        "gone": opt(flag), "away": opt(flag)}), 1000))}
+        "starting": opt(flag), "gone": opt(flag), "away": opt(flag)}), 1000))}
 
 # ---------------------------------------------------------------- a chat's conversation (pane.py)
 

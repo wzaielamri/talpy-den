@@ -6325,8 +6325,9 @@ def list_kept(groups, ctx, kept):
 def kept_turns(home, extra_dirs, kept, moves):
     """How each chat here that keeps going from the computer that asks
     stands (an SSH host's or a container's run, --kept-chats): {its id (as
-    it goes on now, moves): {"turn": last_turn}, {"gone": True} or, with its
-    account not found here now, {"away": True}}."""
+    it goes on now, moves): {"turn": last_turn} (with "starting": True,
+    job_starting), {"gone": True} or, with its account not found here now,
+    {"away": True}}."""
     profiles = discover_profiles(home, extra_dirs)
     out = {}
     for k in kept:
@@ -6334,6 +6335,8 @@ def kept_turns(home, extra_dirs, kept, moves):
         mine = [p for p in profiles if matches_profile(p, k["profile"])]
         path = next((t for t in (transcript_path(p, chat) for p in mine + profiles) if t is not None), None)
         out[chat] = {"turn": last_turn(path)} if path is not None else {"gone" if mine else "away": True}
+        if path is not None and job_starting(profiles, chat, time.time() * 1000):
+            out[chat]["starting"] = True
     return out
 
 
@@ -7361,6 +7364,48 @@ def note_went_on(cache_root, chat_id, now_ms=None, host=""):
     return was[0] if was else None
 
 
+def note_not_known(cache_root, chat_id, host="", now_ms=None):
+    """Nobody knows whether the go-on Keep Going started for this chat (of
+    host's) arrived: its "maybeAt", when that was said. The chat is looked at
+    once it can't arrive any more (kept_step), and goes on again only if
+    nothing new came of it."""
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+
+    def change(data):
+        k = next((k for k in data["chats"] if k["chat"] == chat_id and k["host"] == (host or "")), None)
+        if k is not None:
+            k["maybeAt"] = now_ms
+        return k is not None
+    change_keep(cache_root, change)
+
+
+def not_known(k):
+    """When it was said that nobody knows whether the last go-on of the chat
+    that keeps going k arrived (note_not_known), or 0: not of an earlier one."""
+    at = number(k.get("maybeAt")) or 0
+    return at if at >= (k.get("wentOnAt") or 0) else 0
+
+
+def own_go_on(entry, k, turn):
+    """A go-on (queue_entry) that Keep Going queues itself: "byKeep", so one
+    that may have arrived isn't put back for you (jump.py --start-queued).
+    One that tries again after such a one goes on only while the chat's
+    newest turn is the one looked at now (turn, by its machine's clock):
+    "newest", continue_chat's."""
+    entry["byKeep"] = True
+    if entry["why"] == "retry" and not_known(k):
+        entry["newest"] = int(number(turn.get("at")) or 0)
+    return entry
+
+
+def job_starting(profiles, chat_id, now_ms):
+    """Is Claude just starting this chat's background job? Its state is
+    "starting" for a moment then, maybe before its process is there. Not one
+    that has said so for KEEP_TAKE_MS: it never came up."""
+    job = read_job(profiles, chat_id[:8])
+    return job is not None and job.get("state") == "starting" and now_ms - (to_ms(job.get("updatedAt")) or 0) < KEEP_TAKE_MS
+
+
 def went_on_undone(cache_root, chat_id, noted, was, host=""):
     """A go-on noted at noted (note_went_on) didn't go on after all: it waits
     for the chat's background commands, or the chat went on by itself. Its
@@ -7661,12 +7706,17 @@ def kept_step(k, turn, row, queued, limits, now_ms, margin=0):
     going until you switch it off (see above). A stop of yours ("stoppedAt",
     note_user_stop) is you taking over: nothing before it goes on again
     (margin: how far after the stop a step still counts as before it, a
-    host's, whose times are put on this computer's clock)."""
+    host's, whose times are put on this computer's clock). After a go-on
+    that nobody knows of (not_known) nothing is decided on how the chat
+    stood before that one can't arrive any more: KEEP_TAKE_MS after it was
+    given up, longer than one here or on a host takes."""
     k["note"] = ""
     if queued:
         return None  # its go-on waits (or couldn't start, and says why)
     if row is not None and row.get("state") in ("working", "waiting"):
         return None  # at work, or waiting for you
+    if not_known(k) and now_ms - not_known(k) <= KEEP_TAKE_MS:
+        return None  # its last go-on may arrive yet
     live = row is not None and row.get("pid") is not None
     in_tab = live and held_elsewhere(row)
 
@@ -7916,6 +7966,8 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
             path = transcript_path(profile, k["chat"]) if profile is not None else None
             g = next((g for g in groups if k["profile"] in (g.get("profileKeys") or [])), None)
             turn, row, task = last_turn(path) if path is not None else None, rows.get(k["chat"]), queued.get(("", k["chat"]))
+            if job_starting(profiles, k["chat"], now_ms):
+                row = dict(row or {}, state="working")  # (at work, though no process says so yet)
             step = None if path is None else kept_step(
                 k, turn, row, task is not None, (g.get("limits") or g.get("accountLimits")) if g else None, now_ms)
             if profile is None:  # (not mounted now, or a folder only another front end has in its settings)
@@ -7925,9 +7977,9 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
                 changed = True
             elif step is not None:
                 _, start, why, prompt = step
-                adds.append(queue_entry(k["profile"], k.get("folder") or "", prompt, int(start), chat=k["chat"],
-                                        account=(g.get("title") or "") if g else "", name=k.get("name") or "",
-                                        why=why, now_ms=now_ms))
+                adds.append(own_go_on(queue_entry(k["profile"], k.get("folder") or "", prompt, int(start), chat=k["chat"],
+                                                  account=(g.get("title") or "") if g else "", name=k.get("name") or "",
+                                                  why=why, now_ms=now_ms), k, turn or {}))
                 k["cappedUntil"] = None
             elif task is not None:
                 # (what a copy with a lower usage cap holds: its window's reset, keep.json's "capped")
@@ -8217,12 +8269,14 @@ def look_after_host_kept(data, k, seen, queued, adds, now_ms, sooner=None, follo
     turn = shifted(turns[chat].get("turn"), offset)
     # (its go-on queued under the id it had counts too, until remote.py's check follows it: follow_host_moves)
     task = queued.get((k["host"], chat)) or queued.get((k["host"], old))
+    if turns[chat].get("starting"):
+        rows[chat] = dict(rows.get(chat) or {}, state="working")  # (at work, though no process says so yet)
     step = kept_step(k, turn, rows.get(chat), task is not None, shifted(limits, offset), seen["at"], KEEP_HOST_CLOCK_MS)
     if step is not None:
         _, start, why, prompt = step
-        adds.append(queue_entry(k["profile"], k.get("folder") or "", prompt, int(start), host=k["host"],
-                                account=(g.get("title") or "") if g else "", chat=chat, name=k.get("name") or "",
-                                why=why, now_ms=now_ms))
+        adds.append(own_go_on(queue_entry(k["profile"], k.get("folder") or "", prompt, int(start), host=k["host"],
+                                          account=(g.get("title") or "") if g else "", chat=chat, name=k.get("name") or "",
+                                          why=why, now_ms=now_ms), k, turns[chat].get("turn") or {}))
     elif task is not None and sooner is not None:
         when = sooner_go_on(k, task, turn, rows.get(chat), g, now_ms, offset)
         if when is not None:
@@ -11517,7 +11571,7 @@ def wake_settle(home, extra_dirs, chat_id, wait=WAKE_WAIT):
 
 
 def continue_chat(home, extra_dirs, profile_key, chat_id, folder=None, text="", claude=None, prefix=(),
-                  wait=None, force=False, ends_at=None, settings=None, branch=False):
+                  wait=None, force=False, ends_at=None, settings=None, branch=False, newest=None):
     """Go on with a chat a usage limit stopped, now that the limit has reset
     (a queued one: jump.py --start-queued; here or on an SSH host,
     --continue-chat): in the background on its account, with text (else
@@ -11532,7 +11586,10 @@ def continue_chat(home, extra_dirs, profile_key, chat_id, folder=None, text="", 
     already (its newest turn isn't the limit's any more): nothing to do;
     "maybe": nobody knows whether it went on, so it isn't tried again here.
     force: go on whatever its newest turn (a chat that keeps going whose turn
-    broke off, or that the usage cap stopped).
+    broke off, or that the usage cap stopped). newest (ms, by this
+    machine's clock): only while nothing newer than its turn of that time
+    came and it isn't starting: else there's nothing to do (one tried
+    again after a go-on nobody knows of, own_go_on).
     ends_at (ms): a session whose turn the limit ended but that's at work on
     its background commands (background_work) is waited for until then:
     {"ok": False, "waits": True, "commands", "endsAt"}; from then on they're
@@ -11554,11 +11611,11 @@ def continue_chat(home, extra_dirs, profile_key, chat_id, folder=None, text="", 
         if waited:
             wake_settle(home, extra_dirs, chat_id)
         return go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, prefix, wait, force,
-                          ends_at, settings, branch)
+                          ends_at, settings, branch, newest)
 
 
 def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, prefix, wait, force, ends_at,
-               settings, branch=False):
+               settings, branch=False, newest=None):
     """continue_chat's go-on, under its lock."""
     profiles = discover_profiles(home, extra_dirs)
     profile = next((p for p in profiles if matches_profile(p, profile_key)), None)
@@ -11578,6 +11635,9 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     limited = (peek.get("stopped") or {}).get("kind") == "limit"
     if not force and not limited:
         return {"ok": True, "message": ""}
+    if newest is not None and (((last_turn(path) or {}).get("at") or 0) > newest
+                               or job_starting(profiles, chat_id, time.time() * 1000)):
+        return {"ok": True, "message": ""}  # (something came since, or is about to: nothing to do)
     if moved and not limited and any(
             e.get("sessionId") == chat_id and session_state(e) in ("working", "waiting")
             for e, _, _ in live_entries_all(profiles, unsure=True)):
@@ -17988,6 +18048,7 @@ USAGE = """usage: talpy_den.py [--config-dir DIR]... [--done-hours H] [--recent 
   --ends-at MS      with --continue-chat: wait for the chat's background commands until MS, then end them
   --force           with --continue-chat: go on whatever its newest turn (a chat that keeps going: its
                     turn broke off)
+  --newest MS       with --continue-chat: only while its newest turn is the one of MS (this machine's clock)
   --cleanup-note JSON  (an SSH host's status) what the computer that asks keeps of the chats there (note_kept)
   --cleanup-noted WORD (an SSH host's status) whether that computer's note is still there ("cleanupNoted")
   --kept-chats C/P,…  (an SSH host's status, asked from the computer that keeps them) these chats (id/
@@ -18066,7 +18127,7 @@ def main(argv=None):
     find_in_replies = None
     memories = MEMORIES_LISTED
     task_folder, task_action, prompt, plan_slug, plan_profile, plan_text = None, None, "", None, None, None
-    continue_id, continue_folder, continue_ends_at = None, None, None
+    continue_id, continue_folder, continue_ends_at, continue_newest = None, None, None, None
     vscode_account, vscode_server = None, VSCODE_SERVERS["Code"]
     keep_going, usage_cap, model, effort, mode = False, 0, None, None, None
     keeper = ""
@@ -18111,6 +18172,11 @@ def main(argv=None):
         elif arg == "--ends-at" and args:
             try:
                 continue_ends_at = int(args.pop(0))
+            except ValueError:
+                sys.exit(USAGE)
+        elif arg == "--newest" and args:
+            try:
+                continue_newest = int(args.pop(0))
             except ValueError:
                 sys.exit(USAGE)
         elif arg == "--prompt" and args:
@@ -18245,7 +18311,7 @@ def main(argv=None):
     elif continue_id is not None:
         try:
             result = continue_chat(home, config_dirs, profile_key, continue_id, continue_folder, prompt,
-                                   force=continue_force, ends_at=continue_ends_at)
+                                   force=continue_force, ends_at=continue_ends_at, newest=continue_newest)
         except Exception as exc:
             result = {"ok": False, "message": f"{type(exc).__name__}: {exc}"}
     elif task_action is not None:

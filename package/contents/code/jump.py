@@ -2217,6 +2217,7 @@ def to_panel(home, extra_dirs, cache_root, entry, answer, now):
     return (answer.get("message") or "") + (" Then cancel it here." if opened else f" (Couldn't open the chat: {why})")
 
 
+KEEP_LOOKS = ". Keep Going looks at it too, and tries again only if nothing new came of it"
 ENDED_SENDING = "It was interrupted as it was sent, so it may have gone all the same: look at the chat before you send it again"
 ENDED_STARTING = "It was interrupted as it started, so it may have started all the same: look for it in the list before you start it again"
 
@@ -2240,7 +2241,9 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
     background ("refused": why, in it and in out) is tried again a minute
     later by the same rule, and from REFUSALS_BEFORE_LATER refusals on every
     REFUSED_LATER_MS; one put back with an error waits for you, not for
-    that. A task put back keeps its
+    that. A go-on that Keep Going queued itself ("byKeep") and that nobody
+    knows of isn't put back: Keep Going looks at the chat (td.kept_step).
+    A task put back keeps its
     place (a chat's replies go in their order: change_queue). now: it goes
     as it is."""
     out = {} if out is None else out
@@ -2311,7 +2314,8 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
             # (before it starts: a status meanwhile mustn't queue it again, see keep_going)
             was = td.note_went_on(cache_root, entry["chat"], now_ms, entry["host"])
             answer = remote.continue_chat(entry["host"], entry["profile"], entry["chat"], entry.get("folder") or "",
-                                          task.text, ends_at=ends_at, force=entry.get("why") in ("retry", "cap"))
+                                          task.text, ends_at=ends_at, force=entry.get("why") in ("retry", "cap"),
+                                          newest=entry.get("newest"))
             ok, message = bool(answer.get("ok")), answer.get("message") or ""
             if answer.get("waits") or not (ok or answer.get("maybe")) or not message:  # (it didn't go on: see this computer's, below)
                 td.went_on_undone(cache_root, entry["chat"], now_ms, was, entry["host"])
@@ -2330,7 +2334,7 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
                 was = was if noted == now_ms else noted
             answer = (td.continue_chat(home, extra_dirs, entry["profile"], entry["chat"], entry.get("folder"), task.text,
                                        claude, prefix=scope_prefix("claude"), force=entry.get("why") in ("retry", "cap"),
-                                       ends_at=ends_at)
+                                       ends_at=ends_at, newest=entry.get("newest"))
                       if claude else {"ok": False, "message": NO_CLAUDE})
             ok, message = bool(answer.get("ok")), answer.get("message") or ""
             if answer.get("waits") or (ok and not message):
@@ -2362,6 +2366,10 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
         raise
     if not ok and answer.get("maybe"):  # (nobody knows whether it went: the front ends say so, and it waits for you)
         out.update(maybe=True)
+        if entry.get("byKeep") and td.keeps_going(cache_root, entry["chat"], entry.get("host")):
+            # (left in the queue, it'd hold up every later go-on of the chat, though this one may have arrived)
+            td.note_not_known(cache_root, entry["chat"], entry.get("host") or "")
+            return False, message + KEEP_LOOKS
     if not ok and entry.get("host") and answer.get("reached") is False:
         # (the host or the container couldn't be reached: it starts by itself once that answers again,
         # td.requeue_reached; anything else waits for you to start it again or cancel it)

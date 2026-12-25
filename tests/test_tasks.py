@@ -2634,21 +2634,28 @@ class BackgroundServiceTests(TaskFixture):
         self.assertEqual(self.calls()[-1]["argv"], ["--bg", "--resume", self.SID, td.CONTINUE_PROMPT])
 
     def test_one_whose_service_answers_late_may_have_gone_on(self):
-        # (the service has it: the chat isn't stopped, nor started again with it, now or by the queue)
+        # (the service has it: the chat isn't stopped, nor started again with it, now or by the queue: what you queued
+        # waits for you, and one Keep Going queued itself isn't put back, as it looks at the chat: KeepGoingTests)
         service = FakeService(self, self.profile, lambda r: FakeService.LATE)
         td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder))
-        self.queue("--queue-continue", self.SID, "--profile", ".claude-work", "--at", str(int(time.time() * 1000) - 1000), "--name", "Fix it")
-        (task,) = td.load_queue(self.cache_root())
         said = "Claude's background service didn't answer in time: it may have gone on, so look at the chat before you start it again"
+        for own in (True, False):
+            if own:
+                td.look_after_kept(self.home, self.cache_root(), [], [], int(time.time() * 1000))
+            else:
+                self.queue("--queue-continue", self.SID, "--profile", ".claude-work", "--at", str(int(time.time() * 1000) - 1000), "--name", "Fix it")
+            (task,) = td.load_queue(self.cache_root())
+            with self.subTest(own=own), mock.patch.object(td, "DAEMON_WAIT", 0.2), mock.patch.object(td, "stop_background") as stopped:
+                self.assertEqual(self.queue("--start-queued", task["id"]), {"ok": False, "maybe": True, "message": said + (jump.KEEP_LOOKS if own else "")})
+                self.assertEqual((stopped.call_count, self.calls()), (0, []))
+                back = td.queued_tasks(self.cache_root(), int(time.time() * 1000) + 3_600_000)
+                self.assertEqual([(t["error"], t["due"]) for t in back], [] if own else [(said, False)])
+                self.assertIsNotNone(td.kept_chats(self.cache_root())[0]["wentOnAt"])
         with mock.patch.object(td, "DAEMON_WAIT", 0.2), mock.patch.object(td, "stop_background") as stopped:
-            self.assertEqual(self.queue("--start-queued", task["id"]), {"ok": False, "maybe": True, "message": said})
             mine = "Claude's background service didn't answer in time: your message may have been sent, so look at the chat before you send it again"
             self.assertEqual(self.go_on(text="step 2"), {"ok": False, "maybe": True, "message": mine})
         self.assertEqual((stopped.call_count, self.calls()), (0, []))
-        self.assertEqual([r["text"] for r in service.ops("reply")], [td.CONTINUE_PROMPT, "step 2"])
-        (back,) = td.queued_tasks(self.cache_root(), int(time.time() * 1000) + 3_600_000)
-        self.assertEqual((back["error"], back["due"]), (said, False), "it waits for you")
-        self.assertIsNotNone(td.kept_chats(self.cache_root())[0]["wentOnAt"])
+        self.assertEqual([r["text"] for r in service.ops("reply")], [td.CONTINUE_PROMPT, td.CONTINUE_PROMPT, "step 2"])
 
     def test_an_answer_nobody_can_read_or_none_at_all_may_have_gone(self):
         may = (None, "Claude's background service didn't answer in time")
@@ -2824,6 +2831,117 @@ class KeepGoingTests(TaskFixture):
                     jump.start_queued(self.home, [], td.load_queue(self.cache_root())[0]["id"])
             (back,) = td.load_queue(self.cache_root())
             self.assertEqual((back["prompt"], back["error"]), (words, jump.ENDED_STARTING), keeps)
+
+    def not_known(self, *a, **k):
+        """continue_chat's answer where nobody knows whether it went on."""
+        return td.may_have_gone_on(td.LATE_SERVICE, "")
+
+    def own_go_on_not_known(self):
+        """Keep Going's own go-on after a limit, started, and nobody knows whether it went on: when that was said."""
+        self.say(self.limit(self.now - 60))
+        self.queue("--keep-going", self.SID, "--profile", ".claude-work", "--name", "Fix it")
+        (task,) = self.look(self.now_ms)
+        with mock.patch.object(td, "continue_chat", side_effect=self.not_known):
+            answer = self.queue("--start-queued", task["id"])
+        self.assertEqual((answer["ok"], answer["maybe"], td.load_queue(self.cache_root())), (False, True, []))
+        self.assertTrue(answer["message"].endswith(jump.KEEP_LOOKS))
+        return td.load_keep(self.cache_root())["chats"][0]["maybeAt"]
+
+    def job(self, state, at_ms):
+        write(self.home / f".claude-work/jobs/{self.SID[:8]}/state.json",
+              {"state": state, "tempo": "active", "sessionId": self.SID, "cwd": str(self.folder), "createdAt": iso(self.now - 600), "updatedAt": iso(at_ms / 1000)})
+
+    def test_its_own_go_on_that_may_have_gone_is_tried_again_only_if_nothing_new_came(self):
+        # it isn't left waiting for you, and isn't sent twice: the chat is looked at once that try can't arrive any more
+        tried = self.own_go_on_not_known()
+        self.assertGreaterEqual(tried, self.kept()[0]["wentOnAt"])
+        sure = tried + td.KEEP_TAKE_MS + 1000
+        for at in (tried - 1000, tried + 1000, tried + td.KEEP_TAKE_MS):
+            self.assertEqual(self.look(at), [], "it may arrive yet")
+        row = {"sessionId": self.SID, "chatId": self.SID, "pid": 4242, "kind": "bg", "entrypoint": "cli"}
+        for state in ("working", "waiting"):
+            self.assertEqual(self.look(sure, [dict(row, state=state)]), [], state)
+        self.assertEqual((self.kept()[0]["tries"], self.kept()[0]["error"]), (0, ""))
+        (again,) = self.look(sure)
+        self.assertEqual((again["chat"], again["why"], again["error"], again["startAt"]), (self.SID, "retry", "", sure + 2 * 60_000))
+        self.assertTrue(self.queue("--start-queued", again["id"])["ok"])
+        self.assertEqual([c["argv"][:3] for c in self.calls()], [["--bg", "--resume", self.SID]])
+        # and one that Claude never answers is given up in the end, as any other
+        for i in range(1, len(td.KEEP_RETRY_MINUTES)):
+            (again,) = self.look(int(time.time() * 1000) + td.KEEP_TAKE_MS + 60_000)
+            self.assertEqual("newest" in again, i > 1)   # (the one before the first of these did start)
+            with mock.patch.object(td, "continue_chat", side_effect=self.not_known):
+                self.queue("--start-queued", again["id"])
+        self.assertEqual(self.look(int(time.time() * 1000) + td.KEEP_TAKE_MS + 60_000), [])
+        self.assertEqual(self.kept()[0]["error"], "Gave up after 5 tries: it didn't go on")
+
+    def test_its_own_go_on_that_did_arrive_isnt_sent_again_and_it_goes_on_after_the_next_limit(self):
+        tried = self.own_go_on_not_known()
+        went, sure = self.kept()[0]["wentOnAt"] / 1000, tried + td.KEEP_TAKE_MS + 1000
+        self.say(prompt(td.CONTINUE_PROMPT, went + 1), reply("On it.", went + 5, msg_id="m2"))
+        self.assertEqual(self.look(sure), [])
+        self.say(self.limit(went + 8))
+        self.assertEqual(self.look(tried + 60_000), [], "looked at once that try can't arrive any more")
+        self.reset = sure + 3600_000
+        (task,) = self.look(sure)
+        self.assertEqual((task["chat"], task["why"], task["startAt"], self.kept()[0]["tries"]), (self.SID, "", self.reset + 60_000, 0))
+
+    def test_one_whose_background_job_is_just_starting_is_at_work(self):
+        # (Claude Code writes the job's state "starting" for a moment, before its process is there: no row says it's
+        # at work, and nothing new is in the chat yet. One that never came up doesn't hold it up)
+        sure = self.own_go_on_not_known() + td.KEEP_TAKE_MS + 1000
+        row = {"sessionId": self.SID, "chatId": self.SID, "pid": None, "state": "done", "reason": "failed", "kind": "bg", "entrypoint": ""}
+        self.job("starting", sure - 1000)
+        for rows in ([], [row]):
+            self.assertEqual((self.look(sure, rows), self.kept()[0]["tries"]), ([], 0))
+        self.job("starting", sure - td.KEEP_TAKE_MS - 1000)
+        (again,) = self.look(sure, [row])
+        # starting as the try again starts: nothing is sent, and it's looked at again
+        self.job("starting", time.time() * 1000)
+        self.assertEqual(self.queue("--start-queued", again["id"]), {"ok": True, "message": ""})
+        self.assertEqual((self.calls(), td.load_queue(self.cache_root())), ([], []))
+        self.job("stopped", time.time() * 1000)
+        (again,) = self.look(sure + 60_000)
+        self.assertTrue(self.queue("--start-queued", again["id"])["message"])
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_a_try_again_after_it_isnt_sent_once_something_new_came(self):
+        # (nothing had come when it was looked at; before the try again starts, it did, late, or you wrote something)
+        sure = self.own_go_on_not_known() + td.KEEP_TAKE_MS + 1000
+        (again,) = self.look(sure)
+        went = self.kept()[0]["wentOnAt"]
+        self.say(prompt(td.CONTINUE_PROMPT, sure / 1000 + 5))
+        live = self.home / ".claude-work/sessions/77.json"
+        write(live, session(self.SID, cwd=str(self.folder), status="busy"))   # (at work on it: no error that waits for you)
+        self.assertEqual(self.queue("--start-queued", again["id"]), {"ok": True, "message": ""})
+        self.assertEqual((self.calls(), td.load_queue(self.cache_root()), self.kept()[0]["wentOnAt"]), ([], [], went))
+        live.unlink()
+        self.say(reply("Done.", sure / 1000 + 20, msg_id="m2"))
+        td.change_queue(self.cache_root(), add=again)
+        self.assertEqual(self.queue("--start-queued", again["id"]), {"ok": True, "message": ""})
+        self.assertEqual((self.calls(), self.look(sure + 3600_000)), ([], []))
+
+    def test_what_you_queued_or_stopped_keeping_waits_for_you_when_it_may_have_gone(self):
+        self.say(self.limit(self.now - 60))
+        at = str(self.now_ms - 1000)
+        yours = ("--queue-continue", self.SID, "--profile", ".claude-work", "--at", at, "--name", "Fix it")
+        for what, args in (("once", yours), ("your words", (*yours, "--prompt", "go on with the tests")), ("and kept", (*yours, "--keep"))):
+            td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder))
+            self.assertTrue(self.queue(*args)["ok"], what)
+            (task,) = td.load_queue(self.cache_root())
+            with mock.patch.object(td, "continue_chat", side_effect=self.not_known):
+                self.assertFalse(self.queue("--start-queued", task["id"])["message"].endswith(jump.KEEP_LOOKS), what)
+            (back,) = self.look(self.now_ms + 86400_000)
+            self.assertEqual((back["id"], back["error"][:len(td.LATE_SERVICE)]), (task["id"], td.LATE_SERVICE), what)
+            td.change_queue(self.cache_root(), take=task["id"])
+        # Keep Going's own, once you switched that off: nobody looks at it, so it waits for you
+        td.keep_chat(self.cache_root(), ".claude-work", self.SID, on=False)
+        td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder))
+        (task,) = self.look(self.now_ms)
+        self.queue("--keep-off", self.SID)
+        with mock.patch.object(td, "continue_chat", side_effect=self.not_known):
+            self.queue("--start-queued", task["id"])
+        self.assertEqual([t["id"] for t in td.load_queue(self.cache_root()) if t["error"]], [task["id"]])
 
     def test_a_message_that_failed_holds_up_no_go_on(self):
         self.say(self.limit(self.now - 60))
@@ -3362,7 +3480,7 @@ class KeepGoingOnHostsTests(TaskFixture):
         self.now_ms = int(self.now * 1000)
         self.reset = self.now_ms + 3600_000
 
-    def answer(self, turn=None, at=None, offset=0, rows=(), host=None, kept=True, gone=False, away=False, moved=None, chat=None):
+    def answer(self, turn=None, at=None, offset=0, rows=(), host=None, kept=True, gone=False, away=False, moved=None, chat=None, starting=False):
         """host's last answer, saved as remote.py saves it: its times on its
         own clock, offset ms behind this computer's."""
         at = self.now_ms if at is None else at
@@ -3370,7 +3488,8 @@ class KeepGoingOnHostsTests(TaskFixture):
                   "groups": [{"title": "lab · Max", "profileKeys": [".claude"], "sessions": list(rows),
                               "limits": {"windows": [{"key": "five_hour", "pct": 100, "resetsAt": self.reset - offset}]}}]}
         if kept:
-            result["keptTurns"] = {chat or self.SID: {"gone": True} if gone else {"away": True} if away else {"turn": turn}}
+            result["keptTurns"] = {chat or self.SID: {"gone": True} if gone else {"away": True} if away
+                                   else dict({"turn": turn}, **({"starting": True} if starting else {}))}
         write(td.host_answers(self.cache_root()) / f"{host or self.HOST}.json",
               {"at": at, "offset": offset, "answer": {"ok": True, "host": host or self.HOST, "result": result}})
 
@@ -3694,7 +3813,7 @@ class KeepGoingOnHostsTests(TaskFixture):
         self.look(self.now_ms + 3600_000)
         self.assertEqual(td.load_queue(self.cache_root())[0]["error"], "Claude doesn't trust /srv/app")
 
-    def test_one_whose_answer_got_lost_may_have_started_and_waits_for_you(self):
+    def test_one_you_queued_whose_answer_got_lost_may_have_started_and_waits_for_you(self):
         # (it ran there: started again by itself once the host answers, two chats would do the same work)
         import remote
         ran = lambda code, said: subprocess.CompletedProcess([], code, "", said)
@@ -3718,6 +3837,68 @@ class KeepGoingOnHostsTests(TaskFixture):
                     self.assertEqual((run.call_count, [k["wentOnAt"] is not None for k in self.kept()]), (1, [] if new else [True]))
                 td.change_queue(self.cache_root(), take=task["id"])
                 td.keep_chat(self.cache_root(), ".claude", self.SID, on=False, host="lab")
+
+    def test_its_own_go_on_that_may_have_gone_there_is_looked_at_in_an_answer_from_after_it(self):
+        import remote
+        self.keep()
+        off = 7200_000   # (its clock is 2 hours behind)
+        stop = self.limit(self.now_ms - 600_000, offset=off)
+        self.answer(stop, offset=off)
+        (task,) = self.look(self.now_ms)
+        lost = subprocess.CompletedProcess([], 255, "", "client_loop: send disconnect: Broken pipe\n")
+        with mock.patch.object(remote, "run_script", side_effect=[lost]):
+            self.assertEqual(self.queue("--start-queued", task["id"]), {"ok": False, "maybe": True, "message":
+                             "The connection to lab was lost: it may have gone on there, so look at the chat before you start it again" + jump.KEEP_LOOKS})
+        self.assertEqual(td.load_queue(self.cache_root()), [])
+        tried = td.load_keep(self.cache_root())["chats"][0]["maybeAt"]
+        self.assertGreater(td.KEEP_TAKE_MS, td.HOST_BACKGROUND_WAIT * 1000 + td.HOST_ANSWER_MS, "it can't arrive any more by then")
+        # (counted from when it was given up, not from its start)
+        td.change_keep(self.cache_root(), lambda data: data["chats"][0].update(wentOnAt=tried - td.HOST_BACKGROUND_WAIT * 1000) or True)
+        sure = tried + td.KEEP_TAKE_MS + 1000
+        # an answer from before the try, or one from while it may arrive yet, says nothing, however late it's read
+        for at in (tried - 1000, tried + 60_000, tried + td.KEEP_TAKE_MS):
+            self.answer(stop, at=at, offset=off)
+            self.assertEqual(self.look(tried + 2 * td.KEEP_TAKE_MS), [], at - tried)
+        # nor does a host that doesn't answer any more, nor a chat at work there, or just starting
+        self.answer(stop, at=sure, offset=off)
+        self.assertEqual(self.look(sure + td.KEEP_HOST_STALE_MS + 1000), [])
+        self.assertIn("hasn't heard from lab", self.kept()[0]["note"])
+        self.answer(stop, at=sure, offset=off, rows=[{"sessionId": self.SID, "chatId": self.SID, "pid": 7, "state": "working"}])
+        self.assertEqual(self.look(sure), [])
+        self.answer(stop, at=sure, offset=off, starting=True)
+        self.assertEqual(self.look(sure), [])
+        self.assertEqual(self.kept()[0]["tries"], 0)
+        # it arrived, and hit its next limit: on after that one
+        kept = td.state_dir(self.cache_root()) / "keep.json"
+        was = kept.read_text()
+        self.answer(self.limit(tried + 120_000, offset=off), at=sure, offset=off)
+        (task,) = self.look(sure)
+        self.assertEqual((task["host"], task["why"], self.kept()[0]["tries"]), ("lab", "", 0))
+        # nothing came of it: tried again, if that turn is still its newest one there then
+        td.change_queue(self.cache_root(), take=task["id"])
+        kept.write_text(was)
+        self.answer(stop, at=sure, offset=off)
+        (task,) = self.look(sure + 1000)
+        self.assertEqual((task["host"], task["why"], task["startAt"]), ("lab", "retry", sure + 2 * 60_000))
+        with mock.patch.object(remote, "host_answer", return_value={"ok": True, "message": "Went on"}) as ask:
+            self.queue("--start-queued", task["id"])
+        args = ask.call_args[0][1]
+        self.assertEqual(("--force" in args, args[args.index("--newest"):][:2]), (True, ["--newest", str(stop["at"])]))
+        with mock.patch.object(td, "continue_chat", return_value={"ok": True, "message": ""}) as go_on, \
+                mock.patch.object(td.Path, "home", return_value=self.home), contextlib.redirect_stdout(io.StringIO()):
+            td.main(args)
+        self.assertEqual((go_on.call_args[1]["force"], go_on.call_args[1]["newest"]), (True, stop["at"]))
+
+    def test_a_host_says_which_of_them_is_just_starting(self):
+        import answers
+        write(self.home / f".claude/projects/-srv-app/{self.SID}.jsonl", lines(prompt("fix it", self.now - 60)))
+        write(self.home / ".claude/.claude.json", {})
+        kept = [{"chat": self.SID, "profile": ".claude"}]
+        for state, updated, starting in (("starting", self.now - 5, True), ("starting", self.now - 3600, False), ("working", self.now - 5, False)):
+            write(self.home / f".claude/jobs/{self.SID[:8]}/state.json", {"state": state, "sessionId": self.SID, "updatedAt": iso(updated)})
+            told = td.kept_turns(self.home, [], kept, {})
+            self.assertEqual((told[self.SID]["turn"]["kind"], told[self.SID].get("starting", False)), ("prompt", starting), state)
+            self.assertEqual(answers.STATUS["keptTurns"].look(told, answers.Left()), told)
 
     def test_one_not_reached_first_and_lost_or_cut_off_when_started_by_hand_waits_for_you(self):
         # (its host couldn't be reached, so it'd start by itself once that answers; you start it before that, and
