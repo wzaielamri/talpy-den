@@ -14,7 +14,7 @@ import type { Event } from "../../core/src/events";
 import type { HostServices } from "../../core/src/host";
 import type { TerminalHandle, TerminalPort } from "../../core/src/ports";
 import { settingsOf } from "../../core/src/settings";
-import { type Place, terminalLine } from "../../core/src/terminal";
+import { type Place, spelled, terminalLine } from "../../core/src/terminal";
 
 const JUST_STARTED_MS = 10000; // a second click this soon shows the terminal the first one opened
 const UNLISTED_MS = 120000; // ... a chat's on the window's host at most this long while its checks fail
@@ -131,8 +131,11 @@ export class Terminals implements vscode.Disposable, TerminalPort {
       }
     }
     const line = terminalLine(place, command, settingsOf(this.host).python(), this.codeDir, this.host.environment.variables);
+    // VS Code fills in its variables in a terminal's arguments (${file}, ${selectedText}, ${env:X}, …), also between
+    // quotes: a folder or a message that names one would arrive changed, and a ' in its value would end the quotes
+    // and have sh run the rest. So it finds none in the line.
     // Ctrl+C belongs to Claude, not to the wrapper; the shell stays afterwards.
-    const script = `trap : INT; ${line}; exec "\${SHELL:-/bin/sh}"`;
+    const script = `trap : INT; ${line.includes("${") ? spelled(line) : line}; exec "\${SHELL:-/bin/sh}"`;
     const options: vscode.TerminalOptions = {
       name: `${opts.agent || "Claude"}: ${name}`.slice(0, 48),
       iconPath: new vscode.ThemeIcon("sparkle"),

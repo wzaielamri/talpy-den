@@ -29,16 +29,21 @@ export function sshCommand(host: string, command: string, env: Readonly<NodeJS.P
 // bash 3.2, makes two commands of the {a,b} in posixCommand's)
 const POSIX_PLAIN = /^[A-Za-z0-9 +,\-./:;=?@_^~#&|<>()[\]}*]$/;
 
+// command for sh, with none but those characters in it: sh's printf makes the
+// others from octal escapes
+export function spelled(command: string): string {
+  const bytes = [...Buffer.from(command, "utf8")];
+  const plain = (b: number, i: number) => POSIX_PLAIN.test(String.fromCharCode(b)) && (i > 0 || b !== 0x2d);
+  if (bytes.every(plain)) return command;
+  return `eval "$(printf "${bytes.map((b, i) => (plain(b, i) ? String.fromCharCode(b) : "\\" + b.toString(8).padStart(3, "0"))).join("")}")"`;
+}
+
 // command for the host's login shell, run by sh (remote.py's posix): fish
 // and csh read a single-quoted word their own way (fish: a backslash before
 // another or a '; csh: no newline, !history), so it goes as one word with
-// none of that in it: sh's printf makes the other characters from octal escapes
+// none of that in it (spelled)
 export function posixCommand(command: string): string {
-  const bytes = [...Buffer.from(command, "utf8")];
-  const plain = (b: number, i: number) => POSIX_PLAIN.test(String.fromCharCode(b)) && (i > 0 || b !== 0x2d);
-  if (bytes.every(plain)) return "sh -c " + shellQuote(command);
-  const escaped = bytes.map((b, i) => (plain(b, i) ? String.fromCharCode(b) : "\\" + b.toString(8).padStart(3, "0"))).join("");
-  return "sh -c " + shellQuote(`eval "$(printf "${escaped}")"`);
+  return "sh -c " + shellQuote(spelled(command));
 }
 
 // What a terminal runs for a command at place: the command itself (this

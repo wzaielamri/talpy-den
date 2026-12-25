@@ -4,6 +4,7 @@
 // resuming the chat again next to it.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -15,6 +16,7 @@ import type { Backend } from "../../core/src/agents/claudeCode/backend";
 import { Dashboard } from "../../core/src/dashboard";
 import type { Notifier } from "../../core/src/notify";
 import { demoState } from "../../core/src/shared/demo";
+import { shellQuote } from "../../core/src/shared/model";
 import { Terminals } from "../src/terminals";
 import { asPaste, keysElsewhere, localAncestors } from "../../core/src/terminal";
 import { VsCodeEditor } from "../src/vscodeEditor";
@@ -94,6 +96,27 @@ test("a host's terminal runs ssh in the window's environment, a container's the 
   await terminals.run("web|c2", "c2", "claude --resume c2", { kind: "ssh", host: "docker:web" });
   assert.match(made[0], new RegExp(`^trap : INT; ssh .*ControlPath=${runtime}/talpy-den-ssh/%C.* -t lab `));
   assert.match(made[1], /^trap : INT; \/opt\/py\/bin\/python3 -I \/ext\/vendor\/code\/remote\.py --attach docker:web 'claude --resume c2'; /);
+  terminals.dispose();
+});
+
+// VS Code fills in its variables in a terminal's arguments before it starts one, between quotes too: ${file} in a folder's
+// name, with a ' in the open file's, was a command of its own
+test("a terminal's line arrives as written, whatever VS Code's variables in it stand for", { skip: !process.getuid && "sh" }, async (t) => {
+  const window = stub.window as unknown as { createTerminal?: unknown };
+  let args: string[] = [];
+  window.createTerminal = (options: { shellArgs: string[] }) => {
+    const known: Record<string, string> = { fileBasename: "x'; echo ran; '", "env:HOME": "/home/me", workspaceFolder: "/w" };
+    args = options.shellArgs.map((a) => a.replace(/\$\{(.*?)\}/g, (all, name: string) => known[name] ?? all));
+    return { processId: Promise.resolve(700), exitStatus: undefined, show() {} };
+  };
+  t.after(() => void delete window.createTerminal);
+  const terminals = new Terminals(new FakeHost(), "/ext/vendor/code");
+  let n = 0;
+  for (const text of ["${fileBasename}", "-- ${workspaceFolder} and ${env:HOME}, not ${nope} ${SHELL:-x}\n{a,b} ü 100% \\n `id` $HOME \"q\" it's", "no variable: $HOME it's"]) {
+    await terminals.run(`|${++n}`, "c", `printf %s ${shellQuote(text)}`, { kind: "local" });
+    assert.equal(execFileSync("/bin/sh", args, { encoding: "utf8", env: { SHELL: "/usr/bin/true", PATH: "/usr/bin:/bin" } }), text);
+  }
+  assert.match(args[1], /^trap : INT; printf %s 'no variable: /, "one without stays readable in the list of processes");
   terminals.dispose();
 });
 
