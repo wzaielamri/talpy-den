@@ -192,6 +192,8 @@ function normalizer(clock: number, start: number, ends: number[]) {
       return `<id#${numbered.get(`id:${value}`)}>`;
     }
     if (typeof value === "number") return value >= 1e12 && value < 1e13 ? time(value) : value;
+    // (how long since a made-up chat was active, in words: the hours; its minutes go on from one leg to the next)
+    if (key === "ago" && typeof value === "string") return value.replace(/^(\d+h) \d+m$/, "$1 <and minutes>");
     if (typeof value === "string") {
       return value.replace(ISO_TIME, (iso) => time(Date.parse(iso))).replace(/nonce-[A-Za-z0-9+/=]+/g, "nonce-<nonce>")
         .replace(/nonce="[A-Za-z0-9+/=]+"/g, 'nonce="<nonce>"').replace(/"load":"[0-9a-f-]{36}"/g, '"load":"<load>"');
@@ -360,9 +362,11 @@ function recorder(clock: number, start: number, views: Record<string, ReturnType
     // they first came to the pages (wherever a step ended), then the steps
     done(): Recording {
       const normal = normalizer(clock, start, [...ends.slice(0, -1), Date.now()]); // (the last step's window: to the leg's end)
-      // (what a chat changed is read beside the rest: its answer, before or after the page is shown, goes last)
-      const isReview = (m: unknown) => (m as { type?: string }).type === "review";
-      const inOrder = (sent: unknown[]) => [...sent.filter((m) => !isReview(m)), ...sent.filter(isReview)];
+      // (what a chat changed, and what happened since you last looked, are read beside the rest: their answers, before
+      // or after the chat's own news, go last; what they show by each step's end is compared with the step)
+      const beside = ["away", "review"];
+      const typeOf = (m: unknown) => (m as { type?: string }).type ?? "";
+      const inOrder = (sent: unknown[]) => [...sent.filter((m) => !beside.includes(typeOf(m))), ...beside.flatMap((type) => sent.filter((m) => typeOf(m) === type))];
       const streams = Object.fromEntries(surfaces().map((s) => [s.name, (normal(inOrder(s.sent)) as unknown[])
         .filter((m, i, all) => i === 0 || !isDeepStrictEqual(m, all[i - 1]))]));
       const pages = Object.fromEntries(surfaces().map((s) => [s.name, normal(posted(s.page()))]));
