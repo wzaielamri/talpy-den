@@ -2716,8 +2716,9 @@ class ToolUseTests(PaneFixture):
             answer = self.cli("--keys", "tmuxed", "--decision", "allow", "--expect", "toolu_1", "--host", "gpu")
         self.assertTrue(answer["changed"])
         self.assertEqual(asked.call_args[0][1], ["--keys", "tmuxed", "--decision", "allow", "--expect", "toolu_1"])
-        # (none of the modules: --keys needs none of them, and each is more to send and compile there)
-        self.assertEqual(asked.call_args[1], {"name": "pane.py", "also": (), "timeout": 60, "kind": "--keys", "named": "both"})
+        # (none of the modules: --keys needs none of them, and each is more to send and compile there; a note with a No is
+        # typed there, which can take 45 s)
+        self.assertEqual(asked.call_args[1], {"name": "pane.py", "also": (), "timeout": 90, "kind": "--keys", "named": "both"})
 
 
 class HookTests(unittest.TestCase):

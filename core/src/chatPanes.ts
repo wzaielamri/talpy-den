@@ -655,7 +655,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const id = ++this.answers;
     for (const tab of tabs) tab.answering({ type: "answering", id, ask: p, decision, note, ...(given ? { answers: given } : {}) });
     // (your note and answers on its stdin, never in its command line: Backend.pane's texts)
-    const r = await this.backend.pane([...args, "--decision", decision, ...(host ? ["--host", host] : this.settings.configDirArgs())], 60000, undefined,
+    const r = await this.backend.pane([...args, "--decision", decision, ...(host ? ["--host", host] : this.settings.configDirArgs())], 90000, undefined,
                                       { ...(note.trim() ? { "--note": note.trim() } : {}), ...(given ? { "--answers": JSON.stringify(given) } : {}) })
       .catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }) as Record<string, unknown>);
     for (const tab of tabs) tab.answering({ type: "answered", id, ok: !!r.ok });
