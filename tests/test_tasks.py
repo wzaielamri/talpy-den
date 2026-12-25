@@ -1129,6 +1129,27 @@ class TaskTests(TaskFixture):
             self.assertIn("doesn't trust", message)
         self.assertEqual(self.calls(), [])
 
+    def test_a_claude_that_answers_late_may_have_started_it(self):
+        # (its service goes on after `claude --bg` was given up on: never "couldn't start", or it's started twice)
+        write(self.bin / "claude", f"#!{sys.executable}\nimport time\ntime.sleep(20)\n")
+        run = td.start_background
+        with mock.patch.object(td, "start_background", side_effect=lambda *a, **kw: run(*a, **dict(kw, wait=0.3))):
+            self.assertEqual(td.start_background(self.profile, str(self.folder), "go", self.home, str(self.bin / "claude")),
+                             (None, "Claude didn't answer in time", None))
+            answer = td.run_task(self.home, [], True, str(self.folder), ".claude-work", "go", claude=str(self.bin / "claude"))
+            self.assertEqual(answer, {"ok": False, "maybe": True, "message": self.MAY_HAVE_STARTED})
+            self.assertEqual(self.new_chat("--prompt", "go", "--bg"), {"ok": False, "maybe": True, "message": self.MAY_HAVE_STARTED})
+        self.assertEqual(self.new_chat("--plan", "gone", "--bg"), {"ok": False, "message": "That plan isn't there anymore"})
+
+    MAY_HAVE_STARTED = "Claude didn't answer in time: the chat may have started, so look for it in the list before you send it again"
+
+    def new_chat(self, *args):
+        out = io.StringIO()
+        with mock.patch.object(jump.Path, "home", return_value=self.home), mock.patch.object(jump, "scope_prefix", return_value=[]), \
+                mock.patch.object(jump, "claude_path", return_value=str(self.bin / "claude")), contextlib.redirect_stdout(out):
+            jump.main(["--new-chat", ".claude-work", "--cwd", str(self.folder), *args])
+        return json.loads(out.getvalue())
+
     def test_background_reports_claudes_refusal(self):
         write(self.bin / "claude", f"#!{sys.executable}\nimport sys\nprint('Workspace not trusted.', file=sys.stderr)\nsys.exit(1)\n")
         ok, message, _ = td.start_background(self.profile, str(self.folder), "go", self.home, str(self.bin / "claude"))
@@ -1403,6 +1424,18 @@ class QueueTests(TaskFixture):
         self.assertEqual(self.queue("--unqueue", task["id"]), {"ok": True, "message": "Canceled the queued task"})
         self.assertEqual(td.load_queue(self.cache_root()), [])
 
+    def test_a_task_whose_claude_answers_late_may_have_started_and_waits_for_you(self):
+        at = int(time.time() * 1000)
+        self.assertTrue(self.queue("--queue", ".claude-work", "--cwd", str(self.folder), "--at", str(at), "--prompt", "go")["ok"])
+        (task,) = td.load_queue(self.cache_root())
+        write(self.bin / "claude", f"#!{sys.executable}\nimport time\ntime.sleep(20)\n")
+        run = td.start_background
+        said = "Claude didn't answer in time: the chat may have started, so look for it in the list before you send it again"
+        with mock.patch.object(td, "start_background", side_effect=lambda *a, **kw: run(*a, **dict(kw, wait=0.3))):
+            self.assertEqual(self.queue("--start-queued", task["id"]), {"ok": False, "maybe": True, "message": said})
+        (back,) = td.queued_tasks(self.cache_root(), at + 1)
+        self.assertEqual((back["id"], back["error"], back["due"]), (task["id"], said, False))
+
     def test_a_queued_task_starts_with_its_model_and_effort(self):
         at = str(int(time.time() * 1000))
         self.assertTrue(self.queue("--queue", ".claude-work", "--cwd", str(self.folder), "--at", at, "--prompt", "do it later",
@@ -1420,7 +1453,8 @@ class QueueTests(TaskFixture):
         with mock.patch.object(remote, "host_answer", return_value={"ok": True, "message": "Started"}) as ask:
             self.queue("--start-queued", task["id"])
         ask.assert_called_once_with("lab", ["--start-task", "/srv/app", "--profile", ".claude", "--prompt", "x",
-                                            "--model", "sonnet", "--effort", "low", "--permission-mode", "plan"], named="both")
+                                            "--model", "sonnet", "--effort", "low", "--permission-mode", "plan"],
+                                    named="both", timeout=td.HOST_BACKGROUND_WAIT)
         self.assertFalse(self.queue("--queue", ".claude-work", "--cwd", str(self.folder), "--at", at, "--prompt", "x",
                                     "--effort", "ultra")["ok"])
 
@@ -1696,6 +1730,23 @@ class ContinueAfterResetTests(TaskFixture):
         self.assertEqual(call["cwd"], str(self.folder))
         self.assertEqual(td.load_queue(self.cache_root()), [])
         self.assertIsNotNone(td.kept_chats(self.cache_root())[0]["wentOnAt"])  # (when it went on: noted before it did)
+
+    def test_a_go_on_whose_claude_answers_late_may_have_gone_and_waits_for_you(self):
+        self.stopped_chat()
+        self.assertTrue(self.queue("--queue-continue", self.SID, "--profile", ".claude-work", "--at", str(int(time.time() * 1000)),
+                                   "--name", "Fix it", "--account", "work · Team", "--keep")["ok"])
+        (task,) = td.load_queue(self.cache_root())
+        write(self.bin / "claude", f"#!{sys.executable}\nimport time\ntime.sleep(20)\n")
+        run = td.start_background
+        said = "Claude didn't answer in time: it may have gone on, so look at the chat before you start it again"
+        with mock.patch.object(td, "start_background", side_effect=lambda *a, **kw: run(*a, **dict(kw, wait=0.3))):
+            self.assertEqual(self.queue("--start-queued", task["id"]), {"ok": False, "maybe": True, "message": said})
+            answer = td.continue_chat(self.home, [], ".claude-work", self.SID, None, "And the docs", str(self.bin / "claude"), force=True)
+        self.assertEqual((answer["ok"], answer.get("maybe")), (False, True))
+        self.assertEqual(answer["message"], "Claude didn't answer in time: your message may have been sent, so look at the chat before you send it again")
+        (back,) = td.load_queue(self.cache_root())
+        self.assertEqual((back["id"], back["error"], "unreachable" in back), (task["id"], said, False))
+        self.assertIsNotNone(td.kept_chats(self.cache_root())[0]["wentOnAt"])   # (it may have: not undone)
 
     def test_it_goes_on_in_its_own_permission_mode(self):
         t = self.now - 120
@@ -2328,7 +2379,7 @@ class GoOnWaitsTests(TaskFixture):
                 "ok": False, "message": "", "waits": True, "commands": ["npm run dev", "tail -f log"], "endsAt": ends}) as ask:
             answer = self.queue("--start-queued", task["id"])
         ask.assert_called_once_with("lab", ["--continue-chat", self.SID, "--profile", ".claude", "--folder", "/srv/app",
-                                            "--ends-at", str(ends)], named=True)
+                                            "--ends-at", str(ends)], named=True, timeout=td.HOST_BACKGROUND_WAIT)
         self.assertRegex(answer["message"], r"^“Lab chat” waits for its background commands “npm run dev” and “tail -f log” "
                                             r"to finish before it goes on; (tomorrow )?at \d\d:\d\d it ends them$")
         self.assertTrue(answer["notify"])

@@ -212,7 +212,7 @@ test("the helpers get your words on their stdin, never in their command lines", 
 test("a message, a new chat or an answer whose helper took too long, or gave no answer, isn't said to have failed", async () => {
   const code = tempDir("talpy-den-code-");
   const script = "import sys, time\nif 'slow' in sys.argv: time.sleep(30)\nif 'full' in sys.argv: sys.exit('No space left')\n";
-  fs.writeFileSync(path.join(code, "pane.py"), script);
+  for (const name of ["pane.py", "jump.py", "remote.py"]) fs.writeFileSync(path.join(code, name), script);
   const backend = new Backend(code, () => "python3");
   const message = "your message may have been sent, so look at the chat before you send it again", answer = "your answer may have arrived, so look at the chat before you answer again";
   for (const [flag, may] of [["--send", message], ["--start", "the chat may have started, so look for it in the list before you send it again"], ["--answer", answer], ["--keys", answer]]) {
@@ -220,6 +220,16 @@ test("a message, a new chat or an answer whose helper took too long, or gave no 
     assert.deepEqual(await backend.pane([flag, "full"], 10000), { ok: false, maybe: true, message: `No space left: ${may}` });
     assert.deepEqual(await backend.pane([flag, "x"], 10000), { ok: false, maybe: true, message: `Talpy Den's helper gave no answer: ${may}` });
   }
+  // (New Chat in the background, here and on a host; in a terminal it's as any other action)
+  const started = "the chat may have started, so look for it in the list before you send it again";
+  for (const [script, args] of [["jump.py", ["--new-chat", "w", "--cwd", "/w"]], ["remote.py", ["--task", "lab", "w", "/w"]]] as const) {
+    assert.deepEqual(await backend.action(script, [...args, "slow", "--bg"], 300), { ok: false, maybe: true, message: `It took too long: ${started}` });
+    assert.deepEqual(await backend.action(script, [...args, "x", "--bg"], 10000), { ok: false, maybe: true, message: `Talpy Den's helper gave no answer: ${started}` });
+    assert.deepEqual(await backend.action(script, [...args, "slow"], 300), { ok: false, message: "timed out" });
+  }
+  // (a queued task: what it is, a reply, a chat's go-on or a new chat)
+  for (const [as, may] of [["--send", message], ["--continue-chat", "it may have gone on, so look at the chat before you start it again"], ["--start", started]] as const)
+    assert.deepEqual(await backend.action("jump.py", ["--start-queued", "slow"], 300, undefined, as), { ok: false, maybe: true, message: `It took too long: ${may}` });
   assert.deepEqual([await backend.pane(["--undo", "slow"], 300), await backend.pane(["--undo", "full"], 10000)], [{ ok: false, message: "timed out" }, { ok: false, message: "No space left" }]);
   const none = await new Backend(code, () => "/not/there/python3").pane(["--send", "c"], 10000);
   assert.deepEqual([none.ok, none.maybe], [false, undefined]);

@@ -4349,9 +4349,6 @@ ACTION_MODULES = {
     "--relay": (),
     "--live": (), "--review": (), "--compare": (), "--undo": (), "--commit": (),
 }
-# A start or a wake there may wait for claude's background service (60 s),
-# after asking the login shell for claude: longer than other actions
-HOST_START_TIMEOUT = 110
 HOST_KEYS_TIMEOUT = 90   # (an answer by keys: a note with a No is typed there as a message, which takes up to about 45 s)
 HOST_SIDE_TIMEOUT = td.SIDE_WAIT_S + 60   # (a side question there: its wait, and claude found there)
 MAY_HAVE = {   # (what's said when it isn't known whether it was done; there: on a host)
@@ -4397,10 +4394,10 @@ def forward(host, args, action=None, part=""):
     if action in ("--start", "--send"):
         args = [*args, *hook_code("relay")]
     also = ACTION_MODULES.get(action, ("reply_words.py", "replies.py", "commands.py", "turns.py", "chatpick.py", "made.py", "shells.py"))
-    long = action in ("--start", "--send")
-    answer = remote.host_answer(host, args, name="pane.py", also=also,
-                                timeout=HOST_START_TIMEOUT if long else HOST_KEYS_TIMEOUT if action == "--keys" else HOST_SIDE_TIMEOUT
-                                if action == "--side-question" else remote.RUN_TIMEOUT, kind=f"{action or args[0]} {part}".strip(),
+    timeout = td.HOST_BACKGROUND_WAIT if action in ("--start", "--send") else HOST_KEYS_TIMEOUT if action == "--keys" \
+        else HOST_SIDE_TIMEOUT if action == "--side-question" \
+        else remote.RUN_TIMEOUT
+    answer = remote.host_answer(host, args, name="pane.py", also=also, timeout=timeout, kind=f"{action or args[0]} {part}".strip(),
                                 # (what it says it did is shown, but a review's message is the commit's it suggests; the
                                 # last two are of several machines at once: each is named beside its own)
                                 named=action not in ("--relay", "--live") and (action == "--review" or "both"))

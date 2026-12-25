@@ -480,6 +480,9 @@
   have been sent, and sends nothing again without you.
 - A queued new chat or go-on on an SSH host whose connection breaks as it starts isn't started a second time by itself
   once the host answers again: it may be at work there already. It says so and waits for you.
+- New Chat in the background and queued chats say when they may have started: where Claude or an SSH host gives no
+  answer in time, they said that the chat couldn't be started. It's now said where to look first, and a host gets up to
+  110 seconds to start one, as Claude alone may take a minute.
 - A question's text in the box Other… opens is plain text: a link the chat put in it could run a VS Code command.
 - A chat opened in the side bar after another no longer starts with the other chat's unsent words in its box.
 - Show Changes of the plan usage bars shows the change asked about, also while an earlier diff is open.

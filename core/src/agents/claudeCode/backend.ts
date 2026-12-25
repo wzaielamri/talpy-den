@@ -56,11 +56,17 @@ const FIND_REPLIES_MS = 180000;
 // What's said when nobody knows whether a helper did it, as it took too long or ended without an answer: sent again, it
 // could go twice (pane.py says it of a host itself: MAY_HAVE)
 const ANSWER_MAY_HAVE = "your answer may have arrived, so look at the chat before you answer again";
+const START_MAY_HAVE = "the chat may have started, so look for it in the list before you send it again";
 const MAY_HAVE: ReadonlyMap<string, string> = new Map([
-  ["--start", "the chat may have started, so look for it in the list before you send it again"],
+  ["--start", START_MAY_HAVE], ["--new-chat", START_MAY_HAVE], ["--task", START_MAY_HAVE],
   ["--send", "your message may have been sent, so look at the chat before you send it again"],
   ["--answer", ANSWER_MAY_HAVE], ["--keys", ANSWER_MAY_HAVE],
+  ["--continue-chat", "it may have gone on, so look at the chat before you start it again"],
 ]);
+/** What a queued task does (--start-queued): a reply, a chat's go-on or a new chat */
+export type QueuedAs = "--send" | "--continue-chat" | "--start";
+// (a new chat's in the background alone: in a terminal, or VS Code, you see whether it opened)
+const mayHave = (args: string[]): string | undefined => ((args[0] === "--new-chat" || args[0] === "--task") && !args.includes("--bg") ? undefined : MAY_HAVE.get(args[0]));
 
 // (talpy_den.py --remote's answer: the JSON after its mark, or what went wrong)
 function afterMark(run: RunResult): Record<string, any> {
@@ -515,8 +521,9 @@ export class Backend {
   // jump.py / remote.py actions; they print {"ok": bool, "message": str}. texts: your own words (a new chat's task, comments
   // on a plan) and a chat's, on its stdin (--stdin-texts), never in its command line, which every user of the computer
   // can read
-  async action(scriptName: "jump.py" | "remote.py" | "talpy_den.py" | "week.py", args: string[], timeoutMs = 90000, texts?: ActionTexts): Promise<Answer> {
-    const r = await this.withTexts([scriptName, ...args], timeoutMs, texts);
+  async action(scriptName: "jump.py" | "remote.py" | "talpy_den.py" | "week.py", args: string[], timeoutMs = 90000, texts?: ActionTexts,
+               as?: QueuedAs): Promise<Answer> {
+    const r = await this.withTexts([scriptName, ...args], timeoutMs, texts, undefined, as);
     if (!r) return { ok: false, message: "the helper gave no answer" };
     return {
       ok: !!r.ok,
@@ -638,18 +645,18 @@ export class Backend {
   }
 
   // (talpy_den.py's stdin_texts)
-  private withTexts(argv: string[], timeoutMs: number, texts?: Readonly<Record<string, string>>, signal?: AbortSignal): Promise<Record<string, any> | null> {
+  private withTexts(argv: string[], timeoutMs: number, texts?: Readonly<Record<string, string>>, signal?: AbortSignal, as?: QueuedAs): Promise<Record<string, any> | null> {
     const given = texts && Object.keys(texts).length ? JSON.stringify(texts) : undefined;
-    return this.json(given ? [...argv, "--stdin-texts"] : argv, timeoutMs, given, signal);
+    return this.json(given ? [...argv, "--stdin-texts"] : argv, timeoutMs, given, signal, as);
   }
 
-  private async json(argv: string[], timeoutMs: number, input?: string, signal?: AbortSignal): Promise<Record<string, any> | null> {
+  private async json(argv: string[], timeoutMs: number, input?: string, signal?: AbortSignal, as?: QueuedAs): Promise<Record<string, any> | null> {
     const [name, ...args] = argv;
     // (the Clock setting's 12-hour clock: the times in a helper's words, "it starts at 2:30 PM")
     const env = onHour12() ? { ...this.env, TALPY_DEN_CLOCK: "12h" } : this.env;
     const r = await this.run(["-I", this.script(name), ...args], { timeoutMs, input, env, signal });
     if (r.spawnError) return { ok: false, message: r.spawnError.message };
-    const may = MAY_HAVE.get(args[0]);
+    const may = mayHave(as ? [as] : args);
     if (r.timedOut) return may ? { ok: false, maybe: true, message: `It took too long: ${may}` } : { ok: false, message: "timed out" };
     try {
       return JSON.parse(r.stdout.trim().split("\n").pop() || "");

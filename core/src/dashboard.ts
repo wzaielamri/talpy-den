@@ -1117,7 +1117,8 @@ export class Dashboard implements Disposable {
     if (chatKey) this.startingChats.add(chatKey);
     this.emit();
     try {
-      const answer = await this.backend.action("jump.py", ["--start-queued", t.id, ...(now ? ["--now"] : []), ...this.settings.configDirArgs()], 120000);
+      const answer = await this.backend.action("jump.py", ["--start-queued", t.id, ...(now ? ["--now"] : []), ...this.settings.configDirArgs()], 120000, undefined,
+        t.afterTurn ? "--send" : t.chat ? "--continue-chat" : "--start");
       if (t.afterTurn && t.host && answer.turnRuns) this.heldBack.set(t.id, Date.now());
       else this.heldBack.delete(t.id); // (sent, or whatever came of it: nothing of an earlier put-back kept)
       if (this.disposed) return; // (the window closed while it started: nothing to tell it)

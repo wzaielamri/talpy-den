@@ -970,6 +970,16 @@ test("the dialog's answer starts its chat, for each place, in the app and in VS 
   assert.deepEqual([panel.helpers, panel.fake.recorded.picks.length], [[["jump.py", ["--new-chat", ".claude-work", "--cwd", "/w/app", "--vscode"]]], 0]);
 });
 
+test("a chat started in the background that may have started isn't said not to have", async () => {
+  const may = "Claude didn't answer in time: the chat may have started, so look for it in the list before you send it again";
+  for (const [came, said] of [[{ ok: false, maybe: true, message: may }, may], [{ ok: false, message: "No Claude" }, "Couldn't start it in the background: No Claude"]] as const) {
+    const w = setup({ client: "app", groups: [withFolders()], answers: [came] });
+    w.fake.answer.newChat = (form) => answer(form, { when: "background", task: "Fix it" });
+    await w.actions.newChat("w");
+    assert.deepEqual([w.errors, w.infos, w.refreshed], [[said], [], [""]]);
+  }
+});
+
 // VS Code runs on Windows, Talpy Den doesn't yet: its menus don't offer these there, and a key of yours that runs one
 // is told why
 test("on Windows New Chat… and Add Agent… only say that Talpy Den doesn't run there yet", async () => {

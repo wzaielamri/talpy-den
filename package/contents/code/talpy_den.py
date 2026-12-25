@@ -10940,6 +10940,8 @@ TASK_PLAN_MAX = 100_000  # bytes of a plan that go into a prompt
 TASK_ARG_MAX = 120_000
 TASK_PLAN_CUT = "\n\n(The plan goes on in that file.)"
 BACKGROUND_WAIT = 60  # seconds `claude --bg` gets (it may start Claude's background service first)
+# (seconds a host gets for it: the login shell there is asked for claude too; the front ends give up after 120)
+HOST_BACKGROUND_WAIT = BACKGROUND_WAIT + 50
 NO_BG_ANSWER = "Claude didn't answer in time"   # (start_background: the chat may have started, or gone on, all the same)
 # Your own PATH, as it was, where the core runs the helpers on PATH's absolute
 # folders alone (its helperEnv: nothing a helper looks up by name comes from
@@ -11212,7 +11214,8 @@ def run_task(home, extra_dirs, background, folder, profile_key, text, plan_slug=
     --start-task / --task-command), with that model, effort and permission
     mode: started in
     the background, or the shell command that starts it in a terminal.
-    {"ok", "message", "id" | "command"}."""
+    {"ok", "message", "id" | "command"}; "maybe": nobody knows whether it
+    started."""
     profiles = discover_profiles(home, extra_dirs)
     profile = next((p for p in profiles if matches_profile(p, profile_key)), None)
     if profile is None:
@@ -11228,7 +11231,7 @@ def run_task(home, extra_dirs, background, folder, profile_key, text, plan_slug=
     claude = claude or find_claude(home, ask_shell=True)
     if background:
         ok, message, job = start_background(profile, folder, prompt, home, claude, options=options)
-        return {"ok": bool(ok), "message": message, "id": job}
+        return may_have_started(message) if ok is None else {"ok": ok, "message": message, "id": job}
     command = (task_command(profile, prompt, home, claude, options) if prompt
                else new_chat_command(profile, home, claude, options))
     return {"ok": True, "message": "", "command": in_folder(folder, command)}

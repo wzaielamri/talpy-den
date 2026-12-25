@@ -236,7 +236,8 @@ test("a queued reply that couldn't be sent is notified while the view is hidden"
   const shown: string[] = [];
   window.showErrorMessage = async (m: string) => (shown.push(m), undefined);
   let answer: Record<string, unknown> = { ok: false, message: "its terminal is gone" };
-  const backend = { action: async () => answer, status: async () => ({ status: null }) } as unknown as Backend;
+  const as: unknown[] = []; // (whose words say what may have been done)
+  const backend = { action: async (...args: unknown[]) => (as.push(args[4]), answer), status: async () => ({ status: null }) } as unknown as Backend;
   const dash = new Dashboard(host, editor, backend, { handle() {}, isLeader: () => true } as unknown as Notifier);
   const reply = { id: "q5", afterTurn: true, chat: "e5e5e5e5", name: "fix", host: "", profile: ".claude-work", account: "work", prompt: "then run the tests" };
   try {
@@ -253,6 +254,8 @@ test("a queued reply that couldn't be sent is notified while the view is hidden"
     await dash.startQueued({ ...reply, afterTurn: false, chat: "", id: "q6" } as never);
     assert.equal(dash.state().actionError, "The queued task may not have started: It took too long");
     assert.match(shown[2], /^Talpy Den: the queued task “.*” may not have started: It took too long$/);
+    await dash.startQueued({ ...reply, afterTurn: false, id: "q7" } as never); // (its chat goes on)
+    assert.deepEqual(as, ["--send", "--send", "--start", "--continue-chat"]);
   } finally {
     window.showErrorMessage = was;
     dash.dispose();

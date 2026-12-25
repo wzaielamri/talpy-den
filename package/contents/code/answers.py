@@ -529,8 +529,8 @@ TALPY_DEN = {
     "--status": STATUS, "--find": FOUND_CHATS, "--find-replies": FOUND_CHATS, "--list-containers": CONTAINERS,
     "--plan-text": {"title": text(1000), "markdown": text(4_000_000), "path": word(4096), "where": text(4096)},
     "--agent-run": {"title": text(1000), "markdown": text(8_000_000)},
-    "--start-task": {"id": ident, "command": command}, "--task-command": {"id": ident, "command": command},
-    "--continue-chat": {"id": ident, "chat": chat_id, "branched": flag, "waits": flag, "commands": rows(text(4000), 100), "endsAt": time,
+    "--start-task": {"id": ident, "command": command, "maybe": flag}, "--task-command": {"id": ident, "command": command},
+    "--continue-chat": {"id": ident, "maybe": flag, "chat": chat_id, "branched": flag, "waits": flag, "commands": rows(text(4000), 100), "endsAt": time,
                         "ended": rows(text(4000), 100)}}
 # (facts: the question before Delete or Move is made here of them, sharing.py's delete_question and move_question)
 SHARING = {

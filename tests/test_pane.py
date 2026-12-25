@@ -3975,7 +3975,7 @@ class SendTests(SendFixture):
             args = there.call_args[0][1]
             self.assertEqual(base64.b64decode(args[args.index("--hook-source") + 1]), (CODE / "permission_hook.py").read_bytes())
             self.assertIn("--suggest", args)
-            self.assertEqual(there.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT, "kind": "--send", "named": "both"})
+            self.assertEqual(there.call_args[1], {"name": "pane.py", "also": (), "timeout": td.HOST_BACKGROUND_WAIT, "kind": "--send", "named": "both"})
             left = td.load_queue(self.cache)
             self.assertEqual(len(left), 0 if said is None else 1)
             for t in left:
@@ -4575,7 +4575,7 @@ class TalpyChatHookTests(SendFixture):
         self.assertEqual(args[:6], ["--start", ".claude-work", "--cwd", "~", "--text", "x"])
         self.assertEqual(base64.b64decode(args[args.index("--hook-source") + 1]), (CODE / "permission_hook.py").read_bytes())
         # (a start waits for claude's background service there: longer than other actions; none of the modules)
-        self.assertEqual(host.call_args[1], {"name": "pane.py", "also": (), "timeout": pane.HOST_START_TIMEOUT, "kind": "--start", "named": "both"})
+        self.assertEqual(host.call_args[1], {"name": "pane.py", "also": (), "timeout": td.HOST_BACKGROUND_WAIT, "kind": "--start", "named": "both"})
         # it got there and took too long: it may have started, so it isn't sent again
         with mock.patch("remote.host_answer", return_value={"ok": False, "timedOut": True, "message": "lab didn't answer"}):
             answer = self.cli("--start", ".claude-work", "--cwd", "~", "--text", "x", "--host", "lab")

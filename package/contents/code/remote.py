@@ -2571,7 +2571,7 @@ def task(host, profile, folder, text="", plan=None, plan_profile=None, backgroun
         args += ["--effort", effort]
     if mode:
         args += ["--permission-mode", mode]
-    answer = host_answer(host, args, named="both")
+    answer = host_answer(host, args, named="both", **({"timeout": td.HOST_BACKGROUND_WAIT} if background else {}))
     what = background and not_known(host, answer)
     if what:
         return td.may_have_started(what, " there")
@@ -2655,7 +2655,7 @@ def continue_chat(host, profile, chat_id, folder="", text="", ends_at=None, forc
         args += ["--prompt", text]
     if ends_at is not None:
         args += ["--ends-at", str(int(ends_at))]
-    answer = host_answer(host, args, named=True)
+    answer = host_answer(host, args, named=True, timeout=td.HOST_BACKGROUND_WAIT)
     what = not_known(host, answer)
     return td.may_have_gone_on(what, text, " there") if what else answer
 

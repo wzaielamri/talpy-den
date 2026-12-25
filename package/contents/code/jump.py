@@ -1587,7 +1587,8 @@ def new_chat(home, extra_dirs, dirname, folder=None, task=NO_TASK):
 
 
 def new_chat_background(home, extra_dirs, dirname, folder=None, task=NO_TASK):
-    """Start a task as a background session on one profile, in folder."""
+    """Start a task as a background session on one profile, in folder: (ok, message), ok None where nobody knows whether
+    it started."""
     profiles = td.discover_profiles(home, extra_dirs)
     profile = next((p for p in profiles if td.matches_profile(p, dirname)), None)
     if profile is None:
@@ -1602,7 +1603,7 @@ def new_chat_background(home, extra_dirs, dirname, folder=None, task=NO_TASK):
     # with it, and must outlive a restart of the desktop shell (start_app)
     ok, message, _job = td.start_background(profile, folder, task.prompt(home, profiles), home, claude,
                                             prefix=scope_prefix("claude"), options=task.options(home))
-    return bool(ok), message
+    return ok, td.may_have_started(message)["message"] if ok is None else message
 
 
 def choose_folder(title, start):
@@ -2345,6 +2346,7 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
             ok, message = bool(answer.get("ok")), answer.get("message") or ""
         else:
             ok, message = new_chat_background(home, extra_dirs, entry["profile"], entry.get("folder"), task)
+            answer = {"maybe": ok is None}
     except Exception as exc:  # (it goes back to the queue, saying why)
         ok, message = False, f"{type(exc).__name__}: {exc}"
     except BaseException:  # (ended as it started: stop_on_term, as you log out or a front end gives up on it)
@@ -2379,7 +2381,7 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
         message = before + background_named(ended)[0] + after
         td.log_go_on(cache_root, before + background_counted(ended) + after + (f" · {entry['host']}" if entry.get("host") else ""))
         out.update(ended=ended, notify=True)
-    return ok, message or "Started"
+    return bool(ok), message or "Started"
 
 
 def new_chat_choosing_folder(home, extra_dirs, dirname, start=None, task=NO_TASK):
@@ -3892,6 +3894,8 @@ def main(argv=None):
             start = new_chat_vscode if vscode else new_chat_background if background else new_chat
             ok, message = (new_chat_choosing_folder(Path.home(), extra, session_id, start, task) if choose
                            else start(Path.home(), extra, session_id, folder, task))
+            if ok is None:  # (in the background: Claude gave no answer in time)
+                ok, extra_out = False, {"maybe": True}
         elif action in (jump, interrupt, resume, continue_on, share, unshare, join_copies):
             ok, message = action(Path.home(), extra, session_id, profile_dir)
             if ok and action is interrupt:   # (as a stop: you took over)

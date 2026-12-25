@@ -26,6 +26,7 @@ spec = importlib.util.spec_from_file_location("remote", CODE / "remote.py")
 remote = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(remote)
 td = remote.td
+import pane  # noqa: E402
 import whole_answers  # noqa: E402
 
 FAKE_SSH = r'''#!/bin/bash
@@ -1946,6 +1947,35 @@ class UnreachedTests(TwoAccountHost):
         with mock.patch.object(remote, "ssh", side_effect=subprocess.TimeoutExpired("ssh", remote.RUN_TIMEOUT)):
             self.assertEqual(remote.task("lab", ".claude", "~", "fix it", open_it=False),
                              {"ok": False, "timedOut": True, "message": "lab didn't answer within 60 s"})
+
+    def test_a_start_there_gets_longer_than_claude_may_take_for_it(self):
+        # (else the connection gives up on a chat that's just starting; the front ends give up after 120 s)
+        waits = []
+        def ssh(host, command, stdin=None, timeout=None, **kw):
+            waits.append(timeout)
+            raise subprocess.TimeoutExpired("ssh", timeout)
+        with mock.patch.object(remote, "ssh", side_effect=ssh), mock.patch.dict(sys.modules, remote=remote):
+            remote.task("lab", ".claude", "~", "fix it", background=True)
+            remote.continue_chat("lab", ".claude", self.CHAT)
+            pane.forward("lab", ["--start", ".claude"], "--start")
+            remote.task("lab", ".claude", "~", "fix it", open_it=False)
+        self.assertEqual(waits[3], remote.RUN_TIMEOUT)
+        for wait in waits[:3]:
+            self.assertTrue(td.BACKGROUND_WAIT + 30 <= wait <= 110, waits)
+
+    def test_a_claude_that_answers_late_there_may_have_started_it(self):
+        late = {"ok": False, "maybe": True, "message": "Claude didn't answer in time: the chat may have started, so look for it in the list before you send it again"}
+        said = subprocess.CompletedProcess([], 0, "\n" + td.REMOTE_MARK + " " + json.dumps(late) + "\n", "")
+        with mock.patch.object(remote, "run_script", return_value=said):
+            for answer in (remote.task("lab", ".claude", "~", "fix it", background=True), remote.continue_chat("lab", ".claude", self.CHAT)):
+                self.assertEqual((answer["ok"], answer.get("maybe"), answer["message"]), (False, True, "lab: " + late["message"]))
+        # (it ran there, whatever it is that it says)
+        said.stdout = "\n" + td.REMOTE_MARK + " [1]\n"
+        with mock.patch.object(remote, "run_script", return_value=said):
+            answers = remote.task("lab", ".claude", "~", "fix it", background=True), remote.continue_chat("lab", ".claude", self.CHAT)
+        self.assertEqual([(a["ok"], a.get("maybe"), a["message"]) for a in answers], [
+            (False, True, "lab sent an answer Talpy Den can't read: the chat may have started there, so look for it in the list before you send it again"),
+            (False, True, "lab sent an answer Talpy Den can't read: it may have gone on there, so look at the chat before you start it again")])
 
 
 class LoginTests(FakeSSH):

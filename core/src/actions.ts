@@ -329,14 +329,19 @@ export class Actions {
   }
 
   private report(answer: Answer, failurePrefix: string): boolean {
-    if (!answer.ok) this.fail(`${failurePrefix}: ${answer.message}`);
+    if (!answer.ok) this.fail(this.failed(answer, failurePrefix));
     return answer.ok;
+  }
+
+  // (maybe: nobody knows whether it was done, as the answer's own words say: no "Couldn't" before them)
+  private failed(answer: Answer, failurePrefix: string): string {
+    return answer.maybe ? answer.message : `${failurePrefix}: ${answer.message}`;
   }
 
   // report's, for the page that asked (a chat menu's switch flips back when its action failed): ok, or the failure
   // as the error line says it
   private outcome(answer: Answer, failurePrefix: string): ActResult {
-    return this.report(answer, failurePrefix) ? DONE : { ok: false, message: `${failurePrefix}: ${answer.message}` };
+    return this.report(answer, failurePrefix) ? DONE : { ok: false, message: this.failed(answer, failurePrefix) };
   }
 
   // command in a terminal of the host's (TerminalPort.run); one that didn't open is said as any action that failed
