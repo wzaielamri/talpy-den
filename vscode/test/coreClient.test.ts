@@ -325,7 +325,8 @@ test("the core killed mid-session: the window reconnects and the view gets the s
   const first = core.kill();
   assert.ok(await until(() => tab.disposed, 10000), "the lost session's chat tab closed");
   assert.ok(await until(() => log.filter((l) => l === `Connected to Talpy Den's core (build ${BUILD})`).length === 2, 20000), log.join("\n"));
-  assert.ok(log.includes("Lost Talpy Den's core (the other end closed): connecting again"), log.join("\n"));
+  // (killed with something of ours unread, its end comes as ECONNRESET)
+  assert.ok(log.some((l) => /^Lost Talpy Den's core \(.+\): connecting again$/.test(l)), log.join("\n"));
   assert.ok(core.pid() !== undefined && core.pid() !== first, core.out.join("\n"));
   assert.ok(await until(() => listed(page.sent.slice(sentBefore)).length === 3, 30000), "the page got the whole state again");
   // and the window's commands reach the new core
