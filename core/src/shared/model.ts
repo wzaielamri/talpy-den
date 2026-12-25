@@ -703,6 +703,12 @@ export function hostWhere(id: string): string {
   return containerOf(id) ? `in ${hostLabel(id)}` : `on ${id}`;
 }
 
+// What's said before the reason why a reply to a chat (its name) wasn't sent; maybe: it isn't known whether it was
+export function notGone(name: string | undefined, maybe?: boolean): string {
+  const to = name || "the chat";
+  return maybe ? `Your reply to ${to} may not have gone` : `Couldn't send your reply to ${to}`;
+}
+
 // What a host's action said, without its name in front ("lab: No space left"), for a sentence that names it already
 export function unnamed(host: string | undefined, message: unknown): string {
   const text = String(message ?? "");

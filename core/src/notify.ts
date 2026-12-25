@@ -579,9 +579,10 @@ export class Notifier implements Disposable {
 
   // A reply from a notification that wasn't sent: said, and Open shows the
   // chat's tab with it as the unsent reply (the box it was typed in is gone)
-  private notSent(chat: ChatRef, text: string, answer: { ok: boolean; message: string }): void {
+  private notSent(chat: ChatRef, text: string, answer: { ok: boolean; message: string; maybe?: boolean }): void {
     if (answer.ok) return;
-    void this.host.message("warning", noLinks(`Talpy Den: couldn't send your message to ${chat.name}: ${answer.message}`), { open: 0 }, "Open").then((choice) => {
+    const what = answer.maybe ? `your message to ${chat.name} may not have gone` : `couldn't send your message to ${chat.name}`;
+    void this.host.message("warning", noLinks(`Talpy Den: ${what}: ${answer.message}`), { open: 0 }, "Open").then((choice) => {
       if (choice === "Open") this.panes?.draft(chat, text);
     });
   }

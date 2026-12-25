@@ -34,7 +34,7 @@ import type { Notifier } from "./notify";
 import { Phone, phoneTexts } from "./phone";
 import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort } from "./agents/claudeCode/remoteHost";
 import { withInstructions } from "./agents/instructions";
-import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, NOT_ON_WINDOWS, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unnamed, unseenHostItems, unseenQuiet, usageCameIn, withLive, wordList, type ChatSpot, type RecentMore } from "./shared/model";
+import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, NOT_ON_WINDOWS, notGone, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unnamed, unseenHostItems, unseenQuiet, usageCameIn, withLive, wordList, type ChatSpot, type RecentMore } from "./shared/model";
 import { foldersOf, withAgentChats, type ProjectChat } from "./shared/projects";
 import { chatRef, noLinks } from "./notify";
 import { oldestAsk, type OldestAsk } from "./oldest";
@@ -1129,9 +1129,9 @@ export class Dashboard implements Disposable {
         if (answer.ok && answer.message && this.settings.notifyDone() && this.notifier.isLeader() && !this.holdingBack() && !this.visible && !quiet)
           void this.host.message("info", noLinks(`Sent to ${t.name || "the chat"}: ${t.prompt} — ${answer.message}`));
         else if (!answer.ok) {
-          this.setActionError(`Couldn't send your reply to ${t.name || "the chat"}: ${answer.message}`);
-          if (this.notifier.isLeader() && !this.visible)
-            void this.host.message("error", noLinks(`Couldn't send your reply to ${t.name || "the chat"}: ${t.prompt} — ${answer.message}`));
+          const failed = notGone(t.name, answer.maybe);
+          this.setActionError(`${failed}: ${answer.message}`);
+          if (this.notifier.isLeader() && !this.visible) void this.host.message("error", noLinks(`${failed}: ${t.prompt} — ${answer.message}`));
         }
       } else if (answer.waits !== undefined) {
         // a chat's go-on waits for its background commands (the queue says

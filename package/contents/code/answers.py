@@ -473,7 +473,7 @@ SLICE = {"chatId": ident, "key": word(300), "found": flag, "items": items(5000),
 SIDE_FROM = maybe(record({"key": need(word(300)), "text": text(4000), "at": maybe(time), "tokens": num, "of": num}))
 SENT = {"how": word(40), "id": maybe(ident), "chat": chat_id, "chatId": ident, "profileDir": folder, "hooked": flag, "hookWhy": text(400), "panel": flag,
         "link": word(200_000), "paste": flag, "copied": flag, "text": text(200_000), "tell": flag, "branched": flag, "runsOn": flag, "turnRuns": flag,
-        "refused": flag, "untrusted": flag, "started": word(300), "trustAsk": record({"folder": need(word(4096)), "short": need(text(4096))})}
+        "refused": flag, "maybe": flag, "untrusted": flag, "started": word(300), "trustAsk": record({"folder": need(word(4096)), "short": need(text(4096))})}
 DIFF_FILE = record({
     "label": need(text(4096)), "path": need(word(4096)), "added": maybe(num), "removed": maybe(num), "diff": rows(text(70_000, tell=True), 1000),
     "created": flag, "deleted": flag, "binary": flag, "unknown": flag, "now": opt(rows(text(70_000), 1000))})

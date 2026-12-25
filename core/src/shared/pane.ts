@@ -35,6 +35,7 @@ export interface SendResult {
   ask?: boolean | "panel"; // (you choose how it goes: "panel", a chat that isn't open, last open in VS Code's Claude panel)
   went?: boolean;
   warn?: boolean;
+  maybe?: boolean; // (not ok, but Claude may still take it, once it reads its terminal again)
   tell?: boolean; // (it went, and the line under the box says how: a copy the tab follows now, a chat taken over from its panel)
 }
 
@@ -571,7 +572,7 @@ export type PaneHostMessage =
   | { type: "review"; answer: ReviewAnswer | null; error: string }
   // ask: its terminal takes no text: choose; id: the message it's for (send); went: it went into the chat
   // itself (typed in, or on in the background: not VS Code's input or the clipboard)
-  | { type: "result"; kind: string; ok: boolean; message: string; ask?: boolean | "panel"; id?: number; went?: boolean; how?: string; warn?: boolean; tell?: boolean } // how: an "options" result's (now, next), an "agentRelay"'s "later"
+  | { type: "result"; kind: string; ok: boolean; message: string; ask?: boolean | "panel"; id?: number; went?: boolean; how?: string; warn?: boolean; maybe?: boolean; tell?: boolean } // how: an "options" result's (now, next), an "agentRelay"'s "later"
   | { type: "textSize"; scale: number } // talpyDen.chatTextScale
   | { type: "font"; family: string } // talpyDen.chatFont, as a CSS font-family ("": VS Code's own)
   | { type: "diffLayout"; split: boolean } // talpyDen.diffSideBySide

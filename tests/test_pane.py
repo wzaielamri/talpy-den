@@ -1143,8 +1143,9 @@ class AgentViewTests(unittest.TestCase):
             return pane.tmux_type({"pid": 1, "tmux": "%3"}, "also update the changelog", enter), sent
 
     def test_not_typed(self):
-        self.assertEqual(self.typed([MAIN_SCREEN, MAIN_SCREEN, PromptTests.THERE]),
-                         ((True, ""), ["capture-pane", "load-buffer", "capture-pane", "paste-buffer", "display-message", "capture-pane", "send-keys"]))
+        self.assertEqual(self.typed([MAIN_SCREEN, MAIN_SCREEN, PromptTests.THERE, MAIN_SCREEN]),
+                         ((True, ""), ["capture-pane", "load-buffer", "capture-pane", "paste-buffer", "display-message", "capture-pane", "send-keys",
+                                       "capture-pane"]))
         self.assertEqual(self.typed([AGENT_SCREEN]), ((False, pane.AGENT_VIEW), ["capture-pane"]))
         # (gone to an agent as it was pasted: no Enter, it waits in the prompt)
         self.assertEqual(self.typed([MAIN_SCREEN, MAIN_SCREEN, AGENT_SCREEN]),
@@ -1313,20 +1314,20 @@ class PromptTests(unittest.TestCase):
             for name, screen in screens.items():
                 for enter in (True, False):
                     with self.subTest(screen=name, enter=enter):
-                        answer, sent, waits = self.typed([screen, screen, self.THERE] if why is None else [screen], enter=enter)
+                        answer, sent, waits = self.typed([screen, screen, self.THERE, PROMPT_EMPTY["empty"]] if why is None else [screen], enter=enter)
                         self.assertEqual(answer, (why is None, why or ""))
-                        if why is None:   # (one look more than it needs, and no wait but one before the Enter)
+                        if why is None:   # (two looks more than it needs, and no wait but one before the Enter and a moment behind it)
                             self.assertEqual(sent, ["capture-pane", "load-buffer", "capture-pane", "paste-buffer"]
-                                             + ["display-message", "capture-pane", "send-keys"][:3 if enter else 0])
-                            self.assertEqual(waits, [0.3] if enter else [])
+                                             + ["display-message", "capture-pane", "send-keys", "capture-pane"][:4 if enter else 0])
+                            self.assertEqual(waits, [0.3, 0.02][:2 if enter else 0])
                         else:
                             self.assertEqual(set(sent), {"capture-pane"})
 
     def test_one_sent_a_moment_ago_may_still_stand_there(self):
         # (Claude draws its prompt a moment after the Enter: looked at again before it's said that something is there)
         for before in (PROMPT_TYPED["two lines"], PROMPT_SHELL["a command begun"], PROMPT_COVERED["Ctrl+O"]):
-            answer, sent, waits = self.typed([before, before, PROMPT_EMPTY["empty"], PROMPT_EMPTY["empty"], self.THERE])
-            self.assertEqual((answer, sent[-1]), ((True, ""), "send-keys"))
+            answer, sent, waits = self.typed([before, before, PROMPT_EMPTY["empty"], PROMPT_EMPTY["empty"], self.THERE, PROMPT_EMPTY["empty"]])
+            self.assertEqual((answer, sent[-2:]), ((True, ""), ["send-keys", "capture-pane"]))
         answer, sent, waits = self.typed([before])
         self.assertLess(sum(waits), 2.5)
 
@@ -1366,8 +1367,8 @@ class PromptTests(unittest.TestCase):
             self.assertIn("Your message waits in its prompt, unsent", message)
         # (a command of yours brings it there itself)
         for text in ("!echo hi", "\u200b!echo hi"):
-            answer, sent, _ = self.typed([empty, empty, shell.replace("echo ", "echo hi")], text)
-            self.assertEqual((answer, sent[-1]), ((True, ""), "send-keys"))
+            answer, sent, _ = self.typed([empty, empty, shell.replace("echo ", "echo hi"), empty], text)
+            self.assertEqual((answer, sent[-2:]), ((True, ""), ["send-keys", "capture-pane"]))
 
 
 class CommandAloneTests(unittest.TestCase):
@@ -1403,7 +1404,7 @@ class CommandAloneTests(unittest.TestCase):
                 ran.append(self.runs(prompt[0]))
             elif args[0] == "capture-pane":
                 name, _, more = prompt[0].strip().partition("\n")
-                return True, PROMPT_EMPTY["empty"] if not prompt[0] else self.LISTED if self.listed(prompt[0]) else \
+                return True, PROMPT_EMPTY["empty"] if not prompt[0] or ran else self.LISTED if self.listed(prompt[0]) else \
                     self.SHELL % name[1:] if name[:1] == "!" else (self.KNOWN if "early" in name else self.CLOSED).replace("/early", name).replace("/dir", name) \
                     .replace("\n  \x1b[7m", "\n  " + more + "\x1b[7m")
             return True, ""
@@ -1454,10 +1455,12 @@ class ClaudePrompt:
         (self.claude / "projects/-work").mkdir(parents=True)
         self.entry = {"pid": self.PID, "tmux": "%3", "sessionId": SID, "kind": "interactive", "status": "idle"}
         self.text, self.at, self.buffer, self.pastes, self.sent, self.keys, self.past = "", 0, "", [], [], [], False
-        self.top_out = False
+        self.top_out, self.deaf, self.breaks, self.then = False, 0, 0, None
+        self.asks = self.ended = False
         self.mode, self.by_hand_then = "insert", ""   # (vim's; what somebody types right behind the paste, once tmux is done with it)
         # (seconds it stands still from a paste or a key on, what waits unread meanwhile; whether /proc says so)
         self.still, self.left, self.waiting, self.proc = {}, 0, [], True
+        self.elsewhere = None   # (why its terminal's keys don't reach it: pane.keys_elsewhere)
         self.stuck, self.undrawn = 0, ""   # (seconds it stands still once it read a paste, not drawn yet; its screen until then)
         self.lag, self.drawn = 0, []   # (how many looks on its screen come before it draws what a key did; the screens they see)
         # (shell commands sent before, which it completes; its colours for that and for its box: LOOKS; the lines of the
@@ -1467,7 +1470,7 @@ class ClaudePrompt:
         self.status("idle")
         for owner, name, value in ((pane, "tmux_base", lambda e: (["tmux"], e["tmux"])), (pane, "tmux_run", self.tmux),
                                    (pane.time, "sleep", self.wait), (pane.time, "time", lambda: self.now / 1000 + 0.5),
-                                   (pane, "unread", lambda pid: bool(self.waiting) if self.proc else None), (pane, "keys_elsewhere", lambda pid: None),
+                                   (pane, "unread", lambda pid: bool(self.waiting) if self.proc else None), (pane, "keys_elsewhere", lambda pid: self.elsewhere),
                                    (td, "process_config_dir", lambda pid: self.claude)):
             p = mock.patch.object(owner, name, side_effect=value)
             p.start()
@@ -1583,10 +1586,17 @@ class ClaudePrompt:
             start = lines[on][0] if self.at > lines[on][0] else max(0, self.at - 1)
             self.text, self.at = self.text[:start] + self.text[self.at:], start
         elif key == "Enter":
-            if self.text[:self.at].endswith("\\"):   # (it breaks the line there)
+            # (one that does nothing, or breaks the line: Claude Code up to 2.1.200, in one piece with its paste; behind a
+            # backslash each does)
+            if self.breaks or self.text[:self.at].endswith("\\"):
+                self.breaks -= self.breaks > 0
                 self.text, self.at = self.text.rstrip("\\") + "\n", len(self.text.rstrip("\\")) + 1
+            elif self.deaf:
+                self.deaf -= 1
             else:
                 self.enter()
+            if self.then:
+                self.then()
         else:
             raise AssertionError("no key of its: " + key)
 
@@ -1644,7 +1654,9 @@ class ClaudePrompt:
             for key in args[3:]:
                 self.reads(key, lambda key=key: self.key(key))
         elif args[0] == "capture-pane":
-            return True, self.drawn.pop() if self.drawn else self.undrawn if self.stuck and self.left > 0 else self.screen()
+            if self.asks:
+                return True, SCREEN
+            return (not self.ended), self.drawn.pop() if self.drawn else self.undrawn if self.stuck and self.left > 0 else self.screen()
         return True, ""
 
 
@@ -1842,8 +1854,8 @@ class StoppedMessageTests(unittest.TestCase):
 
 
 class EnterTakenTests(unittest.TestCase):
-    """A message's Enter comes once Claude's prompt holds that message and nothing else; a Claude that stands still for
-    seconds is waited for."""
+    """A message is said to be sent once it's gone from Claude's prompt. Its Enter comes once the prompt holds that message
+    and nothing else, and only once; a Claude that stands still for seconds is waited for."""
 
     WAITS = "Your message waits in its prompt, unsent"
     TEXTS = dict(StoppedMessageTests.STOPPED, command="/config", **{
@@ -1889,22 +1901,39 @@ class EnterTakenTests(unittest.TestCase):
                 self.assertEqual(([said.strip() for said in prompt.sent], prompt.keys), ([text.strip()], ["Enter"]))
                 self.assertLess(prompt.waited, 0.4)
 
+    def test_one_that_stays_there_isnt_said_to_be_sent(self):
+        # (its Enter did nothing, or broke the line; a second one could pick what a command's panel marks)
+        for name, text in self.TEXTS.items():
+            for how in ({"deaf": 1}, {"breaks": 1}):
+                with self.subTest(text=name, **how):
+                    prompt = self.prompt(**how)
+                    self.assertEqual(prompt.type(text), (False, pane.NOT_TAKEN))
+                    self.assertEqual((prompt.sent, prompt.keys), ([], ["Enter"]))
+                    self.assertLess(prompt.waited, 6)
+        self.assertTrue(pane.NOT_TAKEN.endswith(self.WAITS))
+        # (and the next one doesn't go behind it)
+        prompt = self.prompt(deaf=1)
+        prompt.type("run the tests")
+        self.assertEqual(prompt.type("and the docs"), (False, pane.LEFT_THERE % "run the tests"))
+
     def test_a_claude_that_stands_still_is_waited_for(self):
         for still in (0.5, 2.6, 4, 14):
-            for proc in (True, False)[:1 + (still < 5)]:   # (where nothing says that it hasn't read it, not as long)
-                with self.subTest(still=still, proc=proc):
-                    prompt = self.prompt(still={"paste": still}, proc=proc)
-                    self.assertEqual((prompt.type("run the tests"), prompt.sent, prompt.keys), ((True, ""), ["run the tests"], ["Enter"]))
-                    self.assertLess(prompt.waited, still + 1)
-        # (its paste unread for too long: there's no Enter behind it, so it stays)
-        prompt = self.prompt(still={"paste": 60})
-        self.assertEqual(prompt.type("run the tests"), (False, pane.NOT_READ))
-        self.assertTrue(pane.NOT_READ.endswith(self.WAITS))
-        self.assertLess(prompt.waited, 17)
-        prompt.wait(60)
-        self.assertEqual((prompt.sent, prompt.text), ([], "run the tests"))
+            for what in ("paste", "Enter"):
+                for proc in (True, False):
+                    with self.subTest(still=still, what=what, proc=proc):
+                        prompt = self.prompt(still={what: still}, proc=proc)
+                        answer = prompt.type("run the tests")
+                        if what == "paste" and not proc and still > 5:
+                            continue   # (nothing says that it hasn't read it)
+                        self.assertEqual((answer, prompt.sent, prompt.keys), ((True, ""), ["run the tests"], ["Enter"]))
+                        self.assertLess(prompt.waited, still + 1)
 
     def test_one_that_claude_draws_late_is_waited_for(self):
+        # (it has read the Enter, and its prompt is drawn empty 2 s later)
+        prompt = self.prompt(lag=22, turn=lambda said: None)   # (nor does its transcript say so yet)
+        self.assertEqual((prompt.type("run the tests"), prompt.keys), ((True, ""), ["Enter"]))
+        self.assertGreater(prompt.waited, 1.5)
+        self.assertLess(prompt.waited, 4)
         # (one picture's mark is there before the other's)
         prompt = self.prompt()
 
@@ -1913,6 +1942,66 @@ class EnterTakenTests(unittest.TestCase):
             prompt.drawn = [dark("\x1b[39m❯\xa0[Image #1] /tmp/b.png\x1b[7m \x1b[0m", (23, 0))] * 3
         prompt.put = put
         self.assertEqual((prompt.type("/tmp/a.png /tmp/b.png"), prompt.keys), ((True, ""), ["Enter"]))
+
+    def test_one_that_claude_may_still_take_is_told_so(self):
+        for proc in (True, False):
+            prompt = self.prompt(still={"Enter": 60}, proc=proc)
+            self.assertEqual(prompt.type("run the tests"), (False, pane.MAYBE_SENT))
+            self.assertEqual((prompt.sent, prompt.keys, pane.waits_there(pane.MAYBE_SENT)), ([], [], True))
+            self.assertLess(prompt.waited, 17)
+            prompt.wait(60)   # (and so it does)
+            self.assertEqual(prompt.sent, ["run the tests"])
+        # (its paste unread: there's no Enter behind it, so it stays)
+        prompt = self.prompt(still={"paste": 60})
+        self.assertEqual(prompt.type("run the tests"), (False, pane.NOT_READ))
+        self.assertTrue(pane.NOT_READ.endswith(self.WAITS))
+        self.assertLess(prompt.waited, 17)
+        prompt.wait(60)
+        self.assertEqual((prompt.sent, prompt.text), ([], "run the tests"))
+
+    def test_the_next_one_waits_till_claude_has_read_the_one_before(self):
+        # (nor drawn it; the End key, which tells, comes once for each)
+        for first in ("run the tests", "two\nlines", "/config", "漢字 " * 2000, "👍"):
+            for what in ("paste", "drawn", "Enter")[::1 + (first == "👍")]:   # (of that one the prompt shows nothing to go by)
+                with self.subTest(first=first[:20], what=what):
+                    prompt = self.prompt(**({"stuck": 60} if what == "drawn" else {"still": {what: 60}}))
+                    self.assertEqual(prompt.type(first), (False, pane.MAYBE_SENT if what == "Enter" else pane.NOT_READ))
+                    held, before = pane.UNREAD_THERE % td.short_text(pane.as_typed(first).strip(), 40), len(prompt.waiting)
+                    for n, enter in enumerate((True, False), 1):
+                        ok, message = prompt.type("and the docs", enter)
+                        self.assertEqual((ok, message.replace(" \n", ""), len(prompt.waiting)), (False, held, before + n * (what != "Enter")))
+                    self.assertFalse(pane.waits_there(message))
+                    prompt.still, prompt.stuck = {}, 0
+                    prompt.wait(60)   # (it reads: the first one stands there, or went)
+                    if what != "Enter":
+                        self.assertTrue(prompt.type("and the docs")[1].startswith(pane.LEFT_THERE.partition("%")[0]))
+                        prompt.text, prompt.at = "", 0   # (cleared at the computer)
+                    self.assertEqual((prompt.type("and the docs"), prompt.sent[-1]), ((True, ""), "and the docs"))
+        self.assertTrue(pane.then_paste(pane.UNREAD_THERE % "x").endswith("wait until it has, then paste it there"))
+        # (read, and drawn a moment later)
+        prompt = self.prompt()
+        pane.note_left(pane.left_file(prompt.home, prompt.entry), "run the tests")
+        seen = [prompt.screen()] * 2
+        prompt.put("run the tests")
+        with mock.patch.object(pane, "tmux_run", side_effect=lambda base, args, data=None: (True, seen.pop()) if seen and args[0] == "capture-pane" else prompt.tmux(base, args, data)):
+            self.assertEqual((prompt.type("and the docs"), prompt.keys), ((False, pane.LEFT_THERE % "run the tests"), ["End"]))
+
+    def test_a_note_of_one_before_doesnt_keep_the_next_one_away(self):
+        # (cleared or sent at the computer, or another Claude's with the same process number; keys of somebody's, unread for
+        # a moment; and where it can't be told what's unread)
+        for keys, proc in (([], True), ([lambda: None], True), ([], False)):
+            for enter in (True, False):
+                with self.subTest(keys=len(keys), proc=proc, enter=enter):
+                    prompt = self.prompt(proc=proc)
+                    pane.note_left(pane.left_file(prompt.home, prompt.entry), "run the tests")
+                    prompt.left, prompt.waiting = 0.9 * len(keys), [*keys]
+                    self.assertEqual((prompt.type("and the docs", enter), prompt.keys), ((True, ""), ["End", "Enter"][:1 + enter]))
+                    self.assertEqual(([*prompt.sent, prompt.text], prompt.waited < 0.7 + 2 * len(keys)), (["and the docs", ""] if enter else ["and the docs"], True))
+        # (and what somebody typed there since is said)
+        prompt = self.prompt()
+        pane.note_left(pane.left_file(prompt.home, prompt.entry), "run the tests")
+        prompt.put("my own")
+        self.assertEqual((prompt.type("and the docs"), prompt.keys), ((False, pane.TYPED_THERE), []))
 
     BEFORE = ["ls -la", "git status -s", "kubectl get pods", "echo 漢字 one"]   # (shell commands sent before)
 
@@ -1982,6 +2071,9 @@ class EnterTakenTests(unittest.TestCase):
                     self.assertEqual((prompt.type(text), [sent.rstrip("\n") for sent in prompt.sent], prompt.keys), ((True, ""), [text.strip() + " "], ["Enter"]))
                     self.assertIn("\n", prompt.sent[0])
         self.assertEqual((self.prompt(mode="normal").type("run the tests")), (True, ""))
+        # (an Enter does nothing in its visual modes)
+        prompt = self.prompt(mode="visual")
+        self.assertEqual((prompt.type("run the tests"), prompt.sent), ((False, pane.NOT_TAKEN), []))
 
     def test_a_command_without_its_new_line(self):
         # (its keys are bound to something else: an Enter would run what Claude's list marks)
@@ -2000,6 +2092,9 @@ class EnterTakenTests(unittest.TestCase):
                         prompt = self.prompt(low=low)
                         self.assertEqual((prompt.type(text), prompt.sent, prompt.keys), ((True, ""), [text], ["Enter"]))
                         self.assertLess(prompt.waited, 0.4)
+                        # (one whose Enter does nothing is still there)
+                        prompt = self.prompt(low=low, deaf=1)
+                        self.assertEqual(prompt.type(text), (False, pane.NOT_TAKEN))
                     # (words before it, or where the window shows them)
                     prompt = self.prompt(low=low)
                     prompt.put = lambda typed, put=prompt.put: put(typed[:1] * (text[0] == "!") + "mine " + typed)
@@ -2009,11 +2104,14 @@ class EnterTakenTests(unittest.TestCase):
             self.assertEqual((prompt.type("run the tests\nand the docs"), prompt.sent), ((True, ""), ["run the tests\nand the docs"]))
             prompt = self.prompt(low=low, stuck=60)   # (read, and not drawn)
             self.assertEqual((prompt.type(text), prompt.keys), ((False, pane.NOT_READ), []))
-        # (words in view, behind the place that the cursor out of view under it has there)
+        # (words in view, behind the place that the cursor out of view under it has there; typed before the Enter, or after it)
         text, mine = " ".join("word%02d" % i for i in range(20)) + " the-end", lambda prompt: setattr(prompt, "text", prompt.text.replace(" the", " mine the"))
         prompt = self.prompt(low=2)
         prompt.put = lambda typed: (prompt.put_at(typed), mine(prompt), setattr(prompt, "at", len(prompt.text)))
         self.assertEqual((prompt.type(text), "Enter" in prompt.keys), ((False, pane.BESIDE), False))
+        prompt = self.prompt(low=2, deaf=1)
+        prompt.then = lambda: mine(prompt)
+        self.assertEqual(prompt.type(text), (False, pane.NOT_TAKEN))
 
     def test_no_enter_with_other_words_beside_it(self):
         long = "\n".join("line %d" % i for i in range(20))
@@ -2043,6 +2141,51 @@ class EnterTakenTests(unittest.TestCase):
         prompt.screen = lambda: screen() if prompt.text else PROMPT_EMPTY["a reply it suggests"]
         self.assertEqual((prompt.type("run the tests"), prompt.sent), ((True, ""), ["run the tests"]))
         self.assertGreater(prompt.waited, 2)
+
+    def test_an_answer_to_the_one_before_isnt_a_sign_of_it(self):
+        prompt = self.prompt(deaf=1)
+        prompt.then = lambda: prompt.turn([{"type": "text", "text": "The tests are green."}], "assistant")
+        self.assertEqual(prompt.type("and the docs"), (False, pane.NOT_TAKEN))
+        # (nor is another message of yours, that waited its turn)
+        prompt = self.prompt(deaf=1)
+        prompt.then = lambda: prompt.turn("run the tests")
+        self.assertEqual(prompt.type("and the docs"), (False, pane.NOT_TAKEN))
+
+    def test_a_question_with_it_still_there(self):
+        prompt = self.prompt(deaf=1)
+        prompt.then = lambda: prompt.status("waiting")
+        self.assertEqual((prompt.type("run the tests"), prompt.keys), ((False, pane.ASKS_FIRST), ["Enter"]))
+        self.assertTrue(pane.waits_there(pane.ASKS_FIRST))
+
+    def test_suspended_as_its_enter_comes(self):
+        # (or its prompt opened in an editor: told at once, there's nothing to wait for)
+        for why in (pane.SUSPENDED, pane.IN_EDITOR):
+            prompt = self.prompt(deaf=1)
+            prompt.then = lambda: setattr(prompt, "elsewhere", why)
+            self.assertEqual((prompt.type("run the tests"), prompt.waited < 0.5), ((False, pane.UNSENT % why), True))
+
+    def test_a_question_at_once_means_it_went(self):
+        prompt = self.prompt()
+        prompt.then = lambda: setattr(prompt, "asks", True)
+        self.assertEqual((prompt.type("run the tests"), prompt.keys), ((True, ""), ["Enter"]))
+        # (/exit: its terminal is gone)
+        prompt = self.prompt()
+        prompt.then = lambda: setattr(prompt, "ended", True)
+        self.assertEqual((prompt.type("/exit"), prompt.keys), ((True, ""), ["Enter"]))
+
+    def test_one_stopped_at_once_stays_stopped(self):
+        for text in StoppedMessageTests.STOPPED.values():
+            prompt = self.prompt()
+            prompt.then = prompt.stop
+            self.assertEqual((prompt.type(text), prompt.keys), ((True, ""), ["Enter"]))
+            # (the same one again, whose Enter isn't taken: it's the last message in the transcript, but it was sent before)
+            prompt.deaf, prompt.then, prompt.now = 1, None, prompt.now + 60_000
+            self.assertEqual((prompt.type(text), prompt.sent), ((False, pane.NOT_TAKEN), [text]))
+
+    def test_other_words_there_after_it_went(self):
+        prompt = self.prompt()
+        prompt.then = lambda: prompt.put("next, the docs")
+        self.assertEqual((prompt.type("run the tests"), prompt.keys), ((True, ""), ["Enter"]))
 
     def test_a_lone_exclamation_mark(self):
         for text in ("!", " !\n", "\u200b!"):
@@ -3540,6 +3683,11 @@ class SendTests(SendFixture):
         with mock.patch.object(pane, "tmux_type", return_value=(True, "")) as typed:
             self.assertEqual(self.send()["how"], "typed")
         self.assertEqual(typed.call_args[0][1], "and the docs")
+        # (one Claude hasn't read by then may still go: said apart from one that surely waits)
+        for why, maybe in ((pane.MAYBE_SENT, True), (pane.NOT_TAKEN, None)):
+            with mock.patch.object(pane, "tmux_type", return_value=(False, why)):
+                answer = self.send()
+            self.assertEqual((answer["ok"], answer["message"], answer.get("maybe")), (False, why, maybe))
         self.live(tmux="main:1.%3", status="waiting", waitingFor="permission prompt")
         answer = self.send()
         self.assertFalse(answer["ok"])  # (it would land in its dialog)
@@ -3896,6 +4044,20 @@ class SendTests(SendFixture):
             self.assertEqual(jump.start_queued(self.home, [], task["id"], now=True), (False, "its terminal is gone"))
         (back,) = td.load_queue(self.cache)
         self.assertEqual((back["error"], "refused" in back, "refusals" in back), ("its terminal is gone", False, False))
+
+    def test_a_reply_after_the_turn_that_may_still_go_says_so(self):
+        import jump
+        self.cli("--send", SID, "--profile", ".claude-work", "--text", "and the docs", "--after-turn")
+        (task,) = td.load_queue(self.cache)
+        for answer, maybe in (({"ok": False, "maybe": True, "message": pane.NOT_READ}, True),
+                              ({"ok": False, "message": pane.NOT_TAKEN}, None),
+                              ({"ok": True, "maybe": True, "message": "Sent"}, None)):
+            with mock.patch.object(pane, "send", return_value=answer), \
+                    mock.patch.object(jump.td, "cache_dir", return_value=self.cache), \
+                    mock.patch.object(jump, "claude_path", return_value="claude"):
+                out = {}
+                self.assertEqual(jump.start_queued(self.home, [], task["id"], out), (answer["ok"], answer["message"]))
+            self.assertEqual(out.get("maybe"), maybe, answer)
 
     def test_replies_waiting_behind_one_that_goes_on_as_a_copy_go_to_that_copy(self):
         # A chat open in VS Code's Claude panel goes on here as a copy (or Claude made one as it woke it): the

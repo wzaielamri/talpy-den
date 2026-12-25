@@ -99,9 +99,10 @@ export interface Answer {
   notify?: boolean;
   // --start-queued: a reply for when its chat's turn ends, back in the queue where it was: its turn
   // ran after all (turnRuns), or its background service refused it while the chat ran something in
-  // the background (refused: why; it's tried again later, at its startAt)
+  // the background (refused: why; it's tried again later, at its startAt); or it isn't known whether it went (maybe)
   turnRuns?: boolean;
   refused?: string;
+  maybe?: boolean;
   devices?: PhoneDevice[]; // --phone-devices: the phones KDE Connect paired
   on?: Holder[]; // --who: the accounts that have a chat
 }
@@ -526,6 +527,7 @@ export class Backend {
       ...(typeof r.notify === "boolean" ? { notify: r.notify } : {}),
       ...(r.turnRuns === true ? { turnRuns: true } : {}),
       ...(typeof r.refused === "string" ? { refused: r.refused } : {}),
+      ...(r.maybe ? { maybe: true } : {}),
       ...(Array.isArray(r.devices) ? { devices: phoneDevices(r.devices) } : {}),
       ...(Array.isArray(r.on) ? { on: holders(r.on) } : {}),
     };

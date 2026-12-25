@@ -211,20 +211,21 @@ test("a refused reply says when it's tried again only while that's to come", () 
 
 // What jump.py --start-queued says of a reply it put back reaches the dashboard through Backend.action
 // (which builds its answer from the fields it knows): a stand-in jump.py answers as the real one does
-test("a reply put back says so through the backend: its turn ran, or its chat's service refused it", async () => {
+test("a reply put back says so through the backend: its turn ran, or its chat's service refused it, or it may have gone", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "td-backend-"));
   try {
     fs.mkdirSync(path.join(root, "vendor", "code"), { recursive: true });
     fs.writeFileSync(path.join(root, "vendor", "code", "jump.py"),
       "import json, sys\n" +
-      "said = {'q1': {'turnRuns': True}, 'q2': {'refused': 'its service said no'}}.get(sys.argv[2], {})\n" +
+      "said = {'q1': {'turnRuns': True}, 'q2': {'refused': 'its service said no'}, 'q3': {'ok': False, 'maybe': True}}.get(sys.argv[2], {})\n" +
       "print(json.dumps(dict({'ok': True, 'message': ''}, **said)))\n");
     const backend = new Backend(path.join(root, "vendor", "code"), () => "python3");
     const ran = await backend.action("jump.py", ["--start-queued", "q1"]);
     assert.equal(ran.turnRuns, true);
     const refused = await backend.action("jump.py", ["--start-queued", "q2"]);
     assert.equal(refused.refused, "its service said no");
-    assert.equal(refused.turnRuns, undefined);
+    assert.deepEqual([refused.turnRuns, refused.maybe], [undefined, undefined]);
+    assert.equal((await backend.action("jump.py", ["--start-queued", "q3"])).maybe, true);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

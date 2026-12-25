@@ -2306,6 +2306,7 @@ LEFT_MS = 3600_000
 LEFT_KEEP = 2000   # (characters of it)
 LEFT_COMPARED = 60   # (of them, looked for at the start of its prompt)
 LEFT_THERE = "Its prompt still has “%s”, unsent: press Enter there or clear it first"
+UNREAD_THERE = "Claude hasn't read “%s” yet, typed there before: wait until it has"
 PASTED_SHOWN = "[Pastedtext#"   # (how Claude's prompt shows a long paste, its spaces left out)
 PASTED_ALONE = re.compile(r"\[Pastedtext#\d+(?:\+\d+lines?)?\]")
 PICTURES_ALONE = re.compile(r"(?:\[Image#\d+\])+")   # (and pictures' paths, pasted without a word beside them)
@@ -2314,6 +2315,8 @@ SHELL_ALONE = "Write the command behind the !"   # (alone it brings the prompt t
 BESIDE = "Something else was typed into its prompt just now. Your message waits there with it, unsent: send or clear both at your computer"
 LISTED = UNSENT % "Claude's list of commands is still open, and an Enter would run what it marks"
 NOT_READ = UNSENT % "Claude isn't reading its terminal now"
+NOT_TAKEN = UNSENT % "Its Enter didn't send it"
+MAYBE_SENT = "Claude hasn't read it yet: it may still go. Look at the chat before you send it again"
 READ_WAIT, DRAWN_WAIT = 15, 5   # (seconds: a busy Claude has to read what's typed, then to draw what comes of it)
 BESIDE_WAIT = 1   # (seconds: a picture's path becomes its mark within 50 ms)
 
@@ -2338,14 +2341,22 @@ def note_left(file, text):
         pass
 
 
-def left_in_prompt(file, screen):
-    """What Talpy Den typed into a chat's prompt before (note_left), while the prompt still starts with it, else None.
-    Only the prompt's box is read (td.screen_foot), its line breaks and spaces left out (Claude wraps its lines); a long
-    or many-line paste is one placeholder there. (What you typed yourself: prompt_taken.)"""
+def left_noted(file):
+    """What Talpy Den typed into a chat's prompt before and didn't send, as noted (note_left), else None."""
     left = td.read_json(file) if file is not None and file.exists() else None
     text = left.get("text") if isinstance(left, dict) else None
     at = left.get("at") if isinstance(left, dict) else None
     if not isinstance(text, str) or not text.strip() or not isinstance(at, int) or time.time() * 1000 - at > LEFT_MS:
+        return None
+    return text
+
+
+def left_in_prompt(file, screen):
+    """That, while the prompt still starts with it, else None. Only the prompt's box is read (td.screen_foot), its line
+    breaks and spaces left out (Claude wraps its lines); a long or many-line paste is one placeholder there. (What you
+    typed yourself: prompt_taken.)"""
+    text = left_noted(file)
+    if text is None:
         return None
     box = unspaced("".join(td.screen_foot(screen)[0]))
     box = box[1:] if box[:1] in ("❯", ">") else box
@@ -2444,15 +2455,38 @@ def not_to_send(entry, base, target, typed):
     return LISTED if listed and has == "all" else BESIDE if beside else NOT_READ
 
 
+def not_sent(entry, base, target, typed, at):
+    """Why what was typed into a chat's prompt isn't said to be sent after its Enter (at: when that was pressed, epoch
+    ms), or None once it's gone from there: the prompt is empty, or something else is in it or in its place, or the
+    transcript has it (a stop put it back there). The Enter is never pressed again: what stands there by then gets it,
+    a choice of the panel a command opened."""
+    said, waited = fingerprint(typed), 0
+    for wait in looks(entry.get("pid")):
+        time.sleep(wait)
+        waited += wait
+        ok, screen, cursor = screen_of(base, target)
+        box = prompt_box(screen) if ok and prompt_taken(screen, cursor) in (TYPED_THERE, SHELL_MODE) else None
+        if box is None or not prompt_has(box, typed):
+            return None
+        away = keys_elsewhere(entry.get("pid"))
+        if away:   # (nothing changes there till that's over: said at once)
+            return why_unsent(away)
+        turn = turn_now(entry)[2] if waited > 1 else None
+        if turn is not None and (td.to_ms(turn.get("timestamp")) or 0) >= at and fingerprint(td.human_prompt(turn) or "") == said:
+            return None
+    why = not_typed_now(entry, base, target)[0]
+    return why_unsent(why) if why else NOT_TAKEN if unread(entry.get("pid")) is False else MAYBE_SENT
+
+
 def waits_there(message):
     """Whether a message that wasn't sent (tmux_type's answer) is in the chat's prompt all the same."""
-    return "your message waits" in message.lower()
+    return message == MAYBE_SENT or "your message waits" in message.lower()
 
 
 def then_paste(message):
     """What to do first, then to paste it there oneself, where tmux_type typed nothing for a reason of the prompt's; else ""."""
     first = message in (ASKING, TYPED_THERE, SHELL_MODE, COVERED, SUSPENDED, IN_EDITOR) \
-        or message.startswith(LEFT_THERE.partition("%")[0])
+        or message.startswith((LEFT_THERE.partition("%")[0], UNREAD_THERE.partition("%")[0]))
     return f"{message}, then paste it there" if first else ""
 
 
@@ -2465,12 +2499,14 @@ def tmux_type(entry, text, enter=True, home=None):
     Nor an Enter once any of that is so after the paste (the Enter would
     pick the Yes of a dialog that came up meanwhile), or with anything else
     in the prompt: the text waits there (not_to_send). Nor behind what Talpy
-    Den left in that prompt before (left_in_prompt) or you typed there: the
-    two would go as one; nor into a prompt in shell mode, or with a search or
-    a panel in its place (prompt_taken: looked at first, again for 2 s while
-    something is there, and right before the paste). Your message stopped
-    before Claude's first word, which Claude put back there, makes room for
-    the new one (clear_stopped)."""
+    Den left in that prompt before (left_in_prompt; UNREAD_THERE: Claude may
+    not have read or drawn it yet) or you typed there: the two would go as
+    one; nor into a prompt in shell mode, or with a search or a panel in its
+    place (prompt_taken: looked at first, again for 2 s while something is
+    there, and right before the paste). Your message stopped before Claude's
+    first word, which Claude put back there, makes room for the new one
+    (clear_stopped). Sent once it's gone from the prompt after its Enter
+    (not_sent; MAYBE_SENT: Claude may still take it)."""
     base, target = tmux_base(entry)
     if base is None:
         return False, "It doesn't run in tmux (or tmux isn't installed)"
@@ -2480,15 +2516,22 @@ def tmux_type(entry, text, enter=True, home=None):
     alone = COMMAND_ALONE.fullmatch(typed)
     if alone:
         typed = typed.rstrip() + " \n"
+    drawn = None   # (looks with nothing unread, once the End key was pressed: it does nothing in an empty prompt)
     for wait in (*LOOK_AGAIN, None):
         why, screen, cursor = not_typed_now(entry, base, target, enter)
         if why:
             return False, why
-        left = left_in_prompt(file, plain(screen))
-        if left is not None:
+        left, waits = left_in_prompt(file, plain(screen)), unread(entry.get("pid"))
+        if left is not None and not waits:
             there = not enter and left == typed[:LEFT_KEEP]   # (the same command again: it's there)
             return there, "" if there else LEFT_THERE % td.short_text(left, 40)
-        why = prompt_taken(screen, cursor)
+        why, noted = prompt_taken(screen, cursor), left_noted(file)
+        if why is None and left is None and noted is not None:
+            if drawn is None and td.leave_tmux_mode(lambda args: tmux_run(base, args), target)[0]:
+                tmux_run(base, ["send-keys", "-t", target, "End"])
+            drawn = 0 if drawn is None else drawn + (not waits)
+        if left is not None or why is None and noted is not None and drawn < 2:
+            why = UNREAD_THERE % td.short_text(noted, 40)
         if why is None:
             break
         if wait is None:
@@ -2530,6 +2573,9 @@ def tmux_type(entry, text, enter=True, home=None):
             note_left(file, typed)   # (from here on it's in the prompt, whatever comes of its Enter)
     if enter:
         td.note_typed(entry, home, said=fingerprint(typed), at=at)
+        why = not_sent(entry, base, target, typed, at)
+        if why:
+            return False, why
         note_left(file, None)
     return True, ""
 
@@ -2885,7 +2931,8 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
         if state == "waiting":
             return {"ok": False, "message": "It's asking you something: answer that first"}
         ok, message = tmux_type(entry, text, home=home)
-        return {"ok": ok, "how": "typed", "message": "Sent (typed into its tmux pane)" if ok else message}
+        return {"ok": ok, "how": "typed", "message": "Sent (typed into its tmux pane)" if ok else message,
+                **({"maybe": True} if message == MAYBE_SENT else {})}
     # (open in VS Code's Claude panel, which takes no message from outside: pasted there; with how background
     # Claude goes on with a copy of it here, the panel keeps the original, and it's never stopped for it; with how
     # takeover Claude there is stopped, as its Stop button stops it, and the chat itself goes on here. Either only

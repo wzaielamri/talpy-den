@@ -235,12 +235,19 @@ test("a queued reply that couldn't be sent is notified while the view is hidden"
   const was = window.showErrorMessage;
   const shown: string[] = [];
   window.showErrorMessage = async (m: string) => (shown.push(m), undefined);
-  const backend = { action: async () => ({ ok: false, message: "its terminal is gone" }), status: async () => ({ status: null }) } as unknown as Backend;
+  let answer: Record<string, unknown> = { ok: false, message: "its terminal is gone" };
+  const backend = { action: async () => answer, status: async () => ({ status: null }) } as unknown as Backend;
   const dash = new Dashboard(host, editor, backend, { handle() {}, isLeader: () => true } as unknown as Notifier);
+  const reply = { id: "q5", afterTurn: true, chat: "e5e5e5e5", name: "fix", host: "", profile: ".claude-work", account: "work", prompt: "then run the tests" };
   try {
-    await dash.startQueued({ id: "q5", afterTurn: true, chat: "e5e5e5e5", name: "fix", host: "", profile: ".claude-work", account: "work", prompt: "then run the tests" } as never);
+    await dash.startQueued(reply as never);
     assert.deepEqual(shown, ["Couldn't send your reply to fix: then run the tests — its terminal is gone"]);
     assert.equal(dash.state().actionError, "Couldn't send your reply to fix: its terminal is gone");
+    // (its chat may still take it: no "Couldn't send")
+    answer = { ok: false, maybe: true, message: "Claude hasn't read it yet" };
+    await dash.startQueued({ ...reply, name: "" } as never);
+    assert.equal(shown[1], "Your reply to the chat may not have gone: then run the tests — Claude hasn't read it yet");
+    assert.equal(dash.state().actionError, "Your reply to the chat may not have gone: Claude hasn't read it yet");
   } finally {
     window.showErrorMessage = was;
     dash.dispose();

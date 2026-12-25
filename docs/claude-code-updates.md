@@ -998,9 +998,17 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - In a window of 9 rows or less the prompt shows one or two of its at least three lines, the last ones under
     the window's end, no rule under them. There the Enter comes once what's in view is the start or a part of the
     message; words somebody types behind a longer one in the 0.3 s before it can't be seen.
-  - On a busy computer Claude can stand still for seconds: FIONREAD on its standard input (`/proc/<pid>/fd/0`)
-    says whether the paste is still unread. It's waited for 15 s, and there's no Enter behind one that isn't read.
-  - Used in: pane.py tmux_type, prompt_has, letters, not_to_send, unread, as_typed, COMMAND_ALONE,
+  - A message typed before that isn't in the prompt may not be read or drawn yet: the next one isn't typed
+    behind it. Talpy Den presses End, which does nothing in an empty prompt (tried with a suggested reply, messages
+    queued, in vim and in the classic renderer), and types once Claude has read that (FIONREAD, below) and the
+    prompt is still empty 0.2 s later.
+  - The message is sent once it's gone from the prompt (20 to 160 ms, 2.1.358). On a busy computer Claude can
+    stand still for seconds: FIONREAD on its standard input (`/proc/<pid>/fd/0`) says whether the Enter is still
+    unread. It's waited for 15 s; then Talpy Den says that the message may still go. One that stays there though
+    the Enter was read is said to wait there unsent (up to 2.1.200 an Enter in one piece with its paste is
+    swallowed, or breaks the line; in vim's visual modes it does nothing). The Enter is never pressed again: it
+    would go to what a command opened by then (`/theme`, `/model` ask something, their first choice marked).
+  - Used in: pane.py tmux_type, prompt_has, letters, not_to_send, not_sent, unread, as_typed, COMMAND_ALONE,
     send_now, type_in, answer_with_keys; jump.py tmux_paste; core/src/terminal.ts asPaste, typeInto, actions.ts
     sendPlanFeedback, chatPanes.ts sendNow, typeIn.
   - Check: in a throwaway chat in tmux,
@@ -1011,11 +1019,13 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     with `"editorMode": "vim"` in Claude's settings, in insert mode, after Esc, and after Esc and `v`. A message
     from Talpy Chat says "Sent (typed into its tmux pane)" at once, not after some seconds: a line, 20 lines, a
     picture's path, `👍`, `C:\temp\`, `/model`, and `!ls` after a `!ls -la`; in a window of 7 rows a line, 300
-    characters and `/context`.
+    characters and `/context`. With `kill -STOP <pid>` right before one and
+    `kill -CONT <pid>` 3 s later, it's sent once.
   - Breaks: multi-line replies and plan feedback go in as several prompts, stay unsent, or run their lines as
     keys; a command Claude doesn't know yet runs as another one (`/logou` signs out). Where the prompt shows a
     message otherwise than it was typed, it waits there unsent ("Something else was typed into its prompt just
-    now"), as it does where the End key goes to the end of what Claude completes.
+    now"), as it does where the End key goes to the end of what Claude completes; where a sent one isn't seen to
+    go, it's said to wait there though it went.
   - Test: SendTests.test_tmux, CommandAloneTests, EnterTakenTests, KeysTests.test_each_paste_has_its_own_buffer,
     TypeInTests.test_tmux_types_it_without_enter (test_pane.py); vscode/test/terminals.test.ts "text typed
     into a chat's terminal is one paste, whatever it holds", "a command's name alone gets a blank and a new
@@ -2737,7 +2747,7 @@ main="$ext/$(jq -r .main "$ext/package.json")"
   - Without `/proc` (macOS): `ps -o stat= -p <pid>` has a `+` while Claude is in its terminal's foreground group;
     without it Claude is suspended. Tried on Linux with `/proc` taken away from the code, not on a Mac. An
     editor isn't seen there: the terminal `ps` names for a process is that of Claude's commands too.
-  - Used in: pane.py keys_elsewhere, in_front, not_typed_now, answer_with_keys; core/src/terminal.ts
+  - Used in: pane.py keys_elsewhere, in_front, not_typed_now, not_sent, answer_with_keys; core/src/terminal.ts
     keysElsewhere, typeInto, chatPanes.ts typeIn.
   - Check: `has 'Claude Code is suspended'`. In a throwaway chat in tmux started from a shell, press Ctrl+Z and
     send it a message from Talpy Chat: nothing is typed, and Talpy Chat says to bring it back with fg. After

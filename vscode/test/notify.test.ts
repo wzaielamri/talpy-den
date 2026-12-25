@@ -296,7 +296,7 @@ test("an overlap or limit reset notice has Open only; a reply that isn't sent sa
   window.showInformationMessage = window.showWarningMessage;
   window.showInputBox = async () => "run the tests";
   const drafts: string[] = [];
-  let sent = { ok: false, message: "No such chat" };
+  let sent: { ok: boolean; message: string; maybe?: boolean } = { ok: false, message: "No such chat" };
   const notifier = new Notifier(host, { sound() {} } as never, () => undefined);
   notifier.panes = { reply: async () => sent, open: () => undefined, draft: (_c: unknown, text: string) => void drafts.push(text) } as never;
   const s = {
@@ -316,6 +316,10 @@ test("an overlap or limit reset notice has Open only; a reply that isn't sent sa
   await notify("done", "deploy finished");
   assert.deepEqual(shown.at(-1), ["Talpy Den: couldn't send your message to deploy: No such chat", ["Open"]]);
   assert.deepEqual(drafts, ["run the tests"]);
+  // (one Claude hasn't read yet may still go)
+  sent = { ok: false, maybe: true, message: "Claude hasn't read it yet: it may still go. Look at the chat before you send it again" };
+  await notify("done", "deploy finished");
+  assert.equal(shown.at(-1)![0], "Talpy Den: your message to deploy may not have gone: Claude hasn't read it yet: it may still go. Look at the chat before you send it again");
   sent = { ok: true, message: "Sent" };
   shown.length = 0;
   await notify("done", "deploy finished");

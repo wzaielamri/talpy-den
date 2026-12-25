@@ -43,7 +43,7 @@ import { asksNothing } from "./shared/agentOptions";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { agentChoices, rowTag } from "./shared/machine";
-import { agentUsageOf, chatRefOf, doingText, duration, findPaneRow, hostLabel, hostWhere, liveOf, machineStatus, modeSwitch, NOT_RUNNING, openRowOf, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText, unnamed } from "./shared/model";
+import { agentUsageOf, chatRefOf, doingText, duration, findPaneRow, hostLabel, hostWhere, liveOf, machineStatus, modeSwitch, NOT_RUNNING, notGone, openRowOf, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText, unnamed } from "./shared/model";
 import { AGENT_NOT_RUNNING, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
 import { answersOf, askHeightOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReplies, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PageAgent, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
@@ -686,7 +686,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
 
   // A reply from a notification: sent the way the chat takes one; a chat in a
   // terminal that takes no text opens in its tab with it, to choose there
-  async reply(chat: ChatRef, text: string): Promise<{ ok: boolean; message: string }> {
+  async reply(chat: ChatRef, text: string): Promise<SendResult> {
     const answer = await this.send(chat, text, "auto", false);
     if (answer.ask) this.draft(chat, text);
     else if (!answer.ok) this.dash.setActionError(answer.message);
@@ -705,8 +705,9 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       void this.send(chat, text, how, false).then((r) => {
         if (r.ask) return this.draft(chat, text);
         if (r.ok) return;
-        this.dash.setActionError(`Couldn't send your reply to ${chat.name || "the chat"}: ${r.message}`);
-        void this.host.message("error", noLinks(`Couldn't send your reply to ${chat.name || "the chat"}: ${text} — ${r.message}`));
+        const what = notGone(chat.name, r.maybe);
+        this.dash.setActionError(`${what}: ${r.message}`);
+        void this.host.message("error", noLinks(`${what}: ${text} — ${r.message}`));
       });
     }, Math.max(0, until - Date.now()));
     timer.unref?.();
@@ -877,7 +878,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (r.ok && r.hooked === false)
       return { ok: true, message: (said ? said + " " : "") + unhookedText(r.hookWhy), went: true, warn: true, ...(copiedTo ? { copiedTo } : {}) };
     return { ok: !!r.ok, message: String(r.message ?? ""), went: !!r.ok && (r.how === "typed" || r.how === "background"),
-             ...(tell ? { tell } : {}), ...(copiedTo ? { copiedTo } : {}) };
+             ...(tell ? { tell } : {}), ...(r.maybe ? { maybe: true } : {}), ...(copiedTo ? { copiedTo } : {}) };
   }
 
   // Your message to another agent's chat, through its driver, with your pictures in it (agents/acp/panes.ts sendThrough)
@@ -2016,7 +2017,7 @@ class Pane implements Disposable, ReadPlace {
 
   private result(kind: string, r: SendResult & { how?: string }, id?: number): void {
     this.post({ type: "result", kind, ok: r.ok, message: r.message, ...(r.ask ? { ask: r.ask } : {}), ...(r.went ? { went: true } : {}),
-                ...(r.warn ? { warn: true } : {}), ...(r.tell ? { tell: true } : {}), ...(r.how ? { how: r.how } : {}), ...(typeof id === "number" ? { id } : {}) });
+                ...(r.warn ? { warn: true } : {}), ...(r.maybe ? { maybe: true } : {}), ...(r.tell ? { tell: true } : {}), ...(r.how ? { how: r.how } : {}), ...(typeof id === "number" ? { id } : {}) });
   }
 
   private async receive(raw: unknown): Promise<void> {

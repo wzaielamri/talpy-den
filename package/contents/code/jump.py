@@ -2299,6 +2299,8 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
                 out.update(refused=why)
                 return True, ""
             ok, message = bool(answer.get("ok")) and answer.get("how") != "ask", answer.get("message") or ""
+            if answer.get("maybe") and not ok:  # (its chat may still take it: the front ends say so)
+                out.update(maybe=True)
             if ok and isinstance(answer.get("chat"), str):  # (it went on as a copy: those queued behind it go there)
                 td.replies_follow_copy(cache_root, entry["chat"], answer["chat"], entry.get("host") or "")
             if ok and answer.get("how") == "vscode":

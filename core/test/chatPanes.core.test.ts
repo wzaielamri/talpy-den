@@ -1002,6 +1002,16 @@ test("a message held a moment goes after its tab closes, not after its window's 
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(sent, ["after the tab"]);
   open.dispose();
+  // (one that didn't go is said with its text; one that Claude hasn't read yet may still go)
+  for (const [maybe, what] of [[false, "Couldn't send your reply to"], [true, "Your reply to"]] as const) {
+    const { panes, state, fake } = setup();
+    panes.send = async () => ({ ok: false, message: "Look at the chat", ...(maybe ? { maybe } : {}) });
+    const row = state.status!.groups.flatMap((g) => g.sessions)[0];
+    panes.sendHeld(chatRefOf(row), "and the docs", "auto", Date.now());
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(fake.recorded.messages.map((m) => m.text), [`${what} ${row.name}${maybe ? " may not have gone" : ""}: and the docs — Look at the chat`]);
+    panes.dispose();
+  }
 });
 
 // A chat pane's page and the core: the chat menu in its header (chatAct, PaneChat.menu) and Rename's read of the

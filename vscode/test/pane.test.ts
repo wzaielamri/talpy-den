@@ -1450,6 +1450,13 @@ test("messages to a chat go one at a time, in the order sent: one sent while the
     { type: "result", kind: "send", ok: true, message: "Sent (typed into the background chat)", went: true, id: 7 },
     { type: "result", kind: "send", ok: false, message: "Couldn't send it: the helper fell over", id: 8 },
   ]);
+  // (one that Claude hasn't read yet may still go: said with it)
+  fail = false;
+  panel.receive({ type: "send", text: "hello once more", how: "auto", afterTurn: false, id: 9 });
+  await tick();
+  release({ ok: false, maybe: true, how: "typed", message: "Claude hasn't read it yet" });
+  await tick();
+  assert.deepEqual(panel.sent.at(-1), { type: "result", kind: "send", ok: false, message: "Claude hasn't read it yet", maybe: true, id: 9 });
 });
 
 // A message sent while Claude works is held a moment in the tab, to be taken

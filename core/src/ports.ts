@@ -105,7 +105,7 @@ export interface ChatPanesPort {
   // else now (notify's handle and askQuestions: Allow, Deny, Approve, Keep planning, Claude's questions)
   answer(chat: ChatRef, decision: Decision, shown: AskShown | null, note?: string, answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean }>;
   // A reply, sent the way the chat takes one (notify's handle: Reply…)
-  reply(chat: ChatRef, text: string): Promise<{ ok: boolean; message: string }>;
+  reply(chat: ChatRef, text: string): Promise<{ ok: boolean; message: string; maybe?: boolean }>;
   // Another agent's chat that isn't open, opened with its agent as a click on its line opens it, no pane shown: done once
   // its messages are here (actions' continueWith)
   openToRead(chat: ChatRef): Promise<{ ok: boolean; message: string }>;
