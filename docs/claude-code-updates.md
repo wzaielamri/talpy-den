@@ -949,7 +949,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   `ESC[200~ … ESC[201~`, then `\r` about 300 ms later. Control characters are stripped and newlines kept.
   Claude's prompt takes the paste as one message and runs no keys; type-in leaves out the Enter. While a
   dialog shows, typed text would answer the dialog, so Talpy Den refuses then, and while Claude doesn't have
-  its terminal's keys ([Suspended, or in an editor](#wording)).
+  its terminal's keys ([Suspended, or in an editor](#wording)). In tmux it first looks at what
+  stands in the prompt already ([What stands in the prompt](#wording)).
   - Used in: pane.py tmux_type, as_typed, send_now, type_in, answer_with_keys; jump.py tmux_paste;
     core/src/terminal.ts asPaste, typeInto, actions.ts sendPlanFeedback, chatPanes.ts sendNow, typeIn.
   - Check: in a throwaway chat in tmux,
@@ -2636,6 +2637,34 @@ main="$ext/$(jq -r .main "$ext/package.json")"
   - Breaks: pasted text could count as a usual reply (low impact: usual replies must also be one line of 40
     characters or fewer); a message goes glued behind a command Talpy Den typed in for you to send.
   - Test: SuggestedRepliesTests.test_your_usual_replies, LeftInPromptTests (test_pane.py).
+- [ ] **What stands in the prompt.** Before it types into a chat in tmux, Talpy Den reads the prompt off the screen
+  (`tmux capture-pane -e` and the cursor's place) and types only into an empty one: behind words left there both
+  would go as one, in shell mode any message runs as a command, and a search or the transcript swallows it.
+  What it goes by, checked live on 1.0.128 to 2.1.358:
+  - The box: a rule that ends in `─`, at times with words in it (the chat's name, `History 2/5`, `↑ 9 more`),
+    right under it `❯` (`>` before 2.1; `!` in shell mode) and a no-break space, then a rule again, which a low
+    window leaves out. A prompt sent before stands in the chat with a plain space. Up to 2.1.200 the box grows
+    with what's typed: longer than the window, only its lines and the rule under them are in view.
+  - What Claude writes into an empty box itself (`Try "…"`, a reply it suggests, `Press up to edit queued
+    messages`, `Send a message to try again`) is dim, in the light theme only grey, all in one style but for the
+    letter under the cursor. What you type has the terminal's own colour, but for a word Claude colours
+    (`ultrathink`: a colour for each letter). The cursor is at the box's first letter while
+    it's empty (2.1.45 and older leave it under the screen). Without colours only that tells.
+  - In place of the box: a panel, with `▔` over it or `esc to cancel` or the like in its last lines, or
+    `Showing detailed transcript` (Ctrl+O). In the classic renderer Ctrl+R searches under the box
+    (`search prompts:`, `no matching prompt:`).
+  - A message stands there up to 0.2 s after its Enter, so one that seems taken is looked at again for 2 s.
+  - Used in: pane.py prompt_box, prompt_taken, screen_of, tmux_type, type_in.
+  - Check: `has 'search prompts:' 'no matching prompt:' 'Showing detailed transcript' 'esc to cancel'`. In a
+    throwaway chat in tmux, `tmux capture-pane -p -e -t <pane> | tail -4 | cat -v` at each of these: just
+    started, after two turns (a suggested reply), while it works with a message queued, with a word typed, with
+    `!` typed; the same in the light theme (`--settings '{"theme":"light"}'`). Then leave `!` there and send a
+    message from Talpy Chat: it isn't sent, and Talpy Chat says why.
+  - Breaks: a message runs as a shell command or goes joined to what stood there; or, if Claude's own hint looks
+    as typed, no message goes to a chat in tmux at all ("Something is typed there already"). Where the box
+    isn't found, messages go unchecked, as before.
+  - Test: PromptTests, PromptInTmuxTests (test_pane.py; screens of 2.1.358 and 2.0.14 kept there: they can't
+    tell you Claude changed).
 - [ ] **Suspended, or in an editor.** Two states of a terminal chat that its session file and its screen don't
   tell for sure, read from `/proc` before anything is typed or pressed there, checked live on 2.1.358:
   - Suspended (Ctrl+Z, "Claude Code is suspended. Run `fg` to bring it back"): state `T` in

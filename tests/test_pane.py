@@ -1142,25 +1142,213 @@ class AgentViewTests(unittest.TestCase):
             return pane.tmux_type({"pid": 1, "tmux": "%3"}, "also update the changelog", enter), sent
 
     def test_not_typed(self):
-        self.assertEqual(self.typed([MAIN_SCREEN]), ((True, ""), ["capture-pane", "load-buffer", "paste-buffer",
-                                                                 "display-message", "capture-pane", "send-keys"]))
+        self.assertEqual(self.typed([MAIN_SCREEN]),
+                         ((True, ""), ["capture-pane", "load-buffer", "capture-pane", "paste-buffer", "display-message", "capture-pane", "send-keys"]))
         self.assertEqual(self.typed([AGENT_SCREEN]), ((False, pane.AGENT_VIEW), ["capture-pane"]))
         # (gone to an agent as it was pasted: no Enter, it waits in the prompt)
+        self.assertEqual(self.typed([MAIN_SCREEN, MAIN_SCREEN, AGENT_SCREEN]),
+                         ((False, pane.AGENT_VIEW_FIRST), ["capture-pane", "load-buffer", "capture-pane", "paste-buffer", "display-message",
+                                                           "capture-pane"]))
+        # (or just before it: nothing pasted)
         self.assertEqual(self.typed([MAIN_SCREEN, AGENT_SCREEN]),
-                         ((False, pane.AGENT_VIEW_FIRST), ["capture-pane", "load-buffer", "paste-buffer", "display-message", "capture-pane"]))
+                         ((False, pane.AGENT_VIEW), ["capture-pane", "load-buffer", "capture-pane", "delete-buffer"]))
         # (a command put in its prompt for your Enter there: as before, you see where it is)
         self.assertEqual(self.typed([AGENT_SCREEN], enter=False)[0], (True, ""))
 
 
-# The foot of a chat's screen as tmux gives it with its styles (capture-pane -e): Claude Code 2.1.358's, in a chat of its
-# own, the rules made shorter
+# The foot of a chat's screen as tmux gives it with its styles (capture-pane -e), then the cursor's place (its column and
+# line): Claude Code 2.1.358's, in a chat of its own, the rules made shorter. 244 and 248 are the dark theme's greys, 245
+# and 240 the light one's, 211 its colour for shell mode
 RULE = "─" * 24
 AUTO = "\x1b[39m  \x1b[38;5;220m⏵⏵ auto mode on\x1b[38;5;248m (shift+tab to cycle)\x1b[39m\n"
-# Its question with words in its prompt: no choice has Claude's cursor
+
+
+def dark(box, at, under=AUTO, above=RULE):
+    """Claude's prompt in its dark theme, box between its rules, the cursor at at (its column, its line in the box)."""
+    return "\x1b[38;5;248m✻\x1b[39m \x1b[38;5;248mChurned for 0s · done 3:29 PM\x1b[39m\n\x1b[38;5;244m%s\n%s\n\x1b[38;5;244m%s\n%s%d %d\n" % (
+        above, box, RULE, under, at[0], at[1] + 2)
+
+
+LIGHT = "\x1b[38;5;245m" + RULE + "\n%s\n\x1b[38;5;245m" + RULE + "\n\x1b[39m  \x1b[38;5;130m⏵⏵ auto mode on\x1b[38;5;240m (shift+tab to cycle)\x1b[39m\n%d 1\n"
+NO_COLOUR = RULE + "\n%s\n" + RULE + "\n  ⏵⏵ auto mode on (shift+tab to cycle)\n%d 1\n"
+# (its search in the terminal's own scroll-back, under the prompt; its words wrapped in a narrow window)
+SEARCH_UNDER = ("\x1b[39m  \x1b[38;5;248m%s \x1b[39m        \x1b[38;5;248m%s\x1b[7m \x1b[0m \x1b[38;5;220m⏵⏵ auto mode on\x1b[38;5;248m (shift+tab to \x1b[39m\n"
+                "  \x1b[38;5;248m%s\x1b[39m\n")
+STATUS_LINE = ("\x1b[39m  \x1b[31mmain\x1b[39m\n  \x1b[38;5;248m────────────\n\x1b[39m  \x1b[38;5;248m❯ ~/repo\x1b[39m\n  \x1b[38;5;248m────────────\n"
+               + AUTO)
+LONG_NAME = " a chat about the prompt with a very long… ─"
+PROMPT_EMPTY = {
+    "empty": dark("\x1b[39m❯\xa0\x1b[7m \x1b[0m", (2, 0)),
+    "at work": dark("\x1b[38;5;248m❯\xa0\x1b[7m\x1b[39m \x1b[0m", (2, 0), AUTO.replace("(shift+tab to cycle)", "· esc to interrupt")),
+    "Claude's example": dark('\x1b[39m❯\xa0\x1b[7mT\x1b[0;2mry "create a util logging.py that…"\x1b[0m', (2, 0)),
+    "a reply it suggests": dark("\x1b[39m❯\xa0\x1b[7mr\x1b[0;2mun the tests\x1b[0m", (2, 0)),
+    "a hint over two lines": dark("\x1b[39m❯\xa0\x1b[7mr\x1b[0;2mun the tests and\n  the linter\x1b[0m", (2, 0)),
+    "after a failed request": dark("\x1b[39m❯\xa0\x1b[7mS\x1b[0;2mend a message to try again\x1b[0m", (2, 0)),
+    "one waits in its queue": dark("\x1b[38;5;248m❯\xa0\x1b[7m\x1b[39mP\x1b[0;2mress up to edit queued messages\x1b[0m", (2, 0)),
+    "its agents list has the keys": dark("\x1b[39m❯\xa0\x1b[2mrun the tests\x1b[0m", (0, 3), "\x1b[39m  \x1b[38;5;248m↑/↓ to select\x1b[39m\n"
+                                         "\x1b[38;5;153m❯\x1b[39m \x1b[1m\x1b[38;5;153m● main\x1b[0m\n  \x1b[38;5;248m◯ general-purpose\x1b[39m\n"),
+    "drawn word by word": dark('\x1b[39m❯\xa0\x1b[7mT\x1b[0;2mry\x1b[0m \x1b[2m"refactor\x1b[0m \x1b[2m<filepath>"\x1b[0m', (2, 0)),
+    "a hint, the cursor somewhere else in the box": dark("\x1b[39m❯\xa0\x1b[7mr\x1b[0;2mun the tests\x1b[0m", (15, 0)),
+    "only blank lines": dark("\x1b[39m❯\xa0\n\n  \x1b[7m \x1b[0m", (2, 2)),
+    "vim, normal mode": dark("\x1b[39m❯\xa0\x1b[7m \x1b[0m", (2, 0)),
+    "a long name in a narrow window": dark("\x1b[39m❯\xa0\x1b[7m \x1b[0m", (2, 0), above=LONG_NAME),
+    "a status line with rules and a ❯ of its own": dark("\x1b[39m❯\xa0\x1b[7m \x1b[0m", (2, 0), STATUS_LINE),
+    "a status line that speaks of a search": dark("\x1b[39m❯\xa0\x1b[7m \x1b[0m", (2, 0), "\x1b[39m  \x1b[38;5;248msearch on · prompts: 12\x1b[39m\n"),
+    "a low window without the rule under it": "\x1b[38;5;244m" + RULE + "\n\x1b[39m❯\xa0\x1b[7mT\x1b[0;2mry \"refactor <fi…\n2 1\n",
+    "light: a reply it suggests": LIGHT % ("\x1b[39m❯\xa0\x1b[7mr\x1b[0m\x1b[38;5;240mun the tests\x1b[39m", 2),
+    "light: its window isn't the one in front": LIGHT % ("\x1b[39m❯\xa0\x1b[38;5;240mrun the tests\x1b[39m", 2),
+    "light: one waits in its queue": LIGHT % ("\x1b[38;5;240m❯\xa0\x1b[7m\x1b[39mP\x1b[0m\x1b[38;5;240mress up to edit queued messages\x1b[39m", 2),
+    "no colour: a reply it suggests": NO_COLOUR % ("❯\xa0\x1b[7mr\x1b[0mun the tests", 2),
+    # (2.0.14, its cursor left under its screen)
+    "2.0": "\x1b[2m\x1b[38;5;244m" + RULE + '\n\x1b[0m>\xa0\x1b[7mT\x1b[0;2mry "edit <filepath> to..."\x1b[0m\n\x1b[2m\x1b[38;5;244m' + RULE
+           + "\n\x1b[0m  \x1b[2m? for shortcuts\x1b[0m\n\n0 4\n",
+}
+PROMPT_TYPED = {
+    "half a sentence": dark("\x1b[39m❯\xa0please \x1b[7m \x1b[0m", (9, 0)),
+    "at work": dark("\x1b[38;5;248m❯\xa0\x1b[39mmine\x1b[7m \x1b[0m", (6, 0)),
+    "the cursor at its start": dark("\x1b[39m❯\xa0\x1b[7mp\x1b[0mlease", (2, 0)),
+    "two lines": dark("\x1b[39m❯\xa0one\n  two\x1b[7m \x1b[0m", (5, 1)),
+    "one letter, the cursor on it": dark("\x1b[39m❯\xa0\x1b[7ma\x1b[0m", (2, 0)),
+    "a word with a colour for each letter, the cursor at its start": dark(
+        "\x1b[39m❯\xa0\x1b[7mu\x1b[0m\x1b[38;5;216ml\x1b[38;5;222mt\x1b[38;5;151mr\x1b[38;5;146mat\x1b[38;5;182mh\x1b[38;5;210mi\x1b[38;5;216mn\x1b[38;5;222mk\x1b[39m", (2, 0)),
+    "a command begun": dark("\x1b[39m❯\xa0/\x1b[7m \x1b[0m", (3, 0)),
+    "a command, in its colour": dark("\x1b[39m❯\xa0\x1b[38;5;153m/compact\x1b[7m\x1b[39m \x1b[0m", (10, 0)),
+    "a long paste": dark("\x1b[39m❯\xa0[Pasted text #1 +29 lines]\x1b[7m \x1b[0m", (28, 0), "\x1b[39m  \x1b[38;5;248mpaste again to expand\x1b[39m\n"),
+    "one of the prompts before": dark("\x1b[39m❯\xa0again\x1b[7m \x1b[0m", (7, 0), above="───\x1b[39m \x1b[38;5;248mHistory 2/2\x1b[39m \x1b[38;5;244m" + RULE),
+    "so long that its start is out of view": dark("\x1b[39m  line 10\n  line 11\n  \x1b[7m \x1b[0m", (2, 2),
+                                                  above="───\x1b[39m \x1b[38;5;248m↑ 10 more\x1b[39m \x1b[38;5;244m" + RULE),
+    "a long name in a narrow window": dark("\x1b[39m❯\xa0mine\x1b[7m \x1b[0m", (6, 0), above=LONG_NAME),
+    "a status line with rules and a ❯ of its own": dark("\x1b[39m❯\xa0mine\x1b[7m \x1b[0m", (6, 0), STATUS_LINE),
+    "a low window without the rule under it": "\x1b[38;5;244m" + RULE + "\n\x1b[39m❯\xa0x\x1b[7m \x1b[0m\n3 1\n",
+    "light, the cursor at its start": LIGHT % ("\x1b[39m❯\xa0\x1b[7mm\x1b[0mine", 2),
+    "no colour": NO_COLOUR % ("❯\xa0mine\x1b[7m \x1b[0m", 6),
+    "no colour, one letter, the cursor on it": NO_COLOUR % ("❯\xa0\x1b[7mx\x1b[0m", 2),
+    "2.1.200, longer than the window": "  epsilon zeta eta theta\n\n  zeta eta \x1b[7m \x1b[0m\n\x1b[38;5;244m" + RULE + "\n\x1b[39m         \x1b[38;5;246m● high\x1b[39m\n11 2\n",
+    "2.1.200, as long as the window": "❯\xa0epsilon\n\n  zeta eta \x1b[7m \x1b[0m\n\x1b[38;5;244m" + RULE + "\n\x1b[39m         \x1b[38;5;246m● high\x1b[39m\n11 2\n",
+    "2.0, longer than the window": "  epsilon zeta eta theta\n  zeta eta \x1b[7m \x1b[0m\n\x1b[2m\x1b[38;5;244m" + RULE + "\n\x1b[0m    \x1b[38;5;246mctrl+g to edit\x1b[39m\n0 3\n",
+    "2.0": "\x1b[2m\x1b[38;5;244m" + RULE + "\n\x1b[0m>\xa0word\x1b[7m \x1b[0m\n\x1b[2m\x1b[38;5;244m" + RULE + "\n\n0 3\n",
+}
+PROMPT_SHELL = {
+    "empty": dark("!\xa0\x1b[7m\x1b[39m \x1b[0m", (2, 0), "\x1b[39m  \x1b[38;5;211m! for shell mode\x1b[39m\n").replace("244", "211"),
+    "a command begun": dark("!\xa0\x1b[39mecho \x1b[7m \x1b[0m", (7, 0), "\x1b[39m  \x1b[38;5;211m! for shell mode\x1b[39m\n").replace("244", "211"),
+    "no colour": NO_COLOUR % ("!\xa0\x1b[7m \x1b[0m", 2),
+}
+PROMPT_COVERED = {
+    "Ctrl+R": "    \x1b[38;5;248m28s ago \x1b[39m hello\n  \x1b[38;5;153m❯\x1b[39m \x1b[38;5;248m23s ago \x1b[38;5;153m again\x1b[39m\n"
+              "  \x1b[38;5;153m⌕\x1b[39m \x1b[7mF\x1b[0m\x1b[38;5;248milter history…\x1b[39m\n\n"
+              "  \x1b[38;5;248m↑/↓ to navigate · ctrl+s to change scope · enter to \x1b[39m\n  \x1b[38;5;248muse · esc to cancel\x1b[39m\n4 2\n",
+    "Ctrl+R in the terminal's own scroll-back": dark("\x1b[39m❯\xa0\x1b[2mrun the tests\x1b[0m", (17, 2), SEARCH_UNDER % ("search", "", "prompts:")),
+    "the same, a prompt found": dark("\x1b[39m❯\xa0\x1b[38;5;220mhe\x1b[39mllo", (19, 2), SEARCH_UNDER % ("search", "he", "prompts:")),
+    "the same, none found": dark("\x1b[39m❯\xa0hello", (23, 2), SEARCH_UNDER % ("no matching", "hez…", "prompt:")),
+    "the same in 2.0": "\x1b[2m\x1b[38;5;244m" + RULE + "\n\x1b[0m>\n\x1b[2m\x1b[38;5;244m" + RULE + "\n\x1b[0m  \x1b[2msearch prompts:\x1b[0m \x1b[2;7m \x1b[0m\n0 4\n",
+    "Ctrl+O": "\x1b[38;5;231m●\x1b[39m Done.\n\x1b[2m" + RULE + "\n\x1b[0m  \x1b[38;5;248mShowing detailed transcript · ctrl+o to toggle…verbose\n\x1b[39m    \x1b[38;5;248m \x1b[39m\n0 3\n",
+    "Rewind": "  Restore the code and/or conversation to the point\n  before…\n\n  \x1b[38;5;153m❯\x1b[39m \x1b[3m\x1b[38;5;153m(current)\x1b[0m\n\n"
+              "  \x1b[38;5;248m↑/↓ to navigate · enter to continue · esc to cancel\x1b[39m\n2 3\n",
+    "Help, its foot out of view": "▔" * 24 + " \x1b[38;5;248mctrl+y to paste deleted text\x1b[39m ▔\n  \x1b[1mHelp\x1b[0m\n  \x1b[1mShortcuts\x1b[0m\n"
+                                  "  ! for shell    esc twice to clear    ctrl+shift+_ to\n  mode           input                 undo\n8 1\n",
+    "its list of agents, where a prompt starts a new one": "\x1b[2m" + RULE + "\n\x1b[0m\x1b[38;5;248m❯\x1b[39m \x1b[7md\x1b[0m\x1b[38;5;248mescribe a task for a new session\x1b[39m\n"
+        "\x1b[2m" + RULE + "\n\x1b[0m  \x1b[38;5;220m⏵⏵ auto mode\x1b[38;5;248m · enter to return · space to reply · ? f…\x1b[39m\n2 1\n",
+}
+# Claude Code 2.1.358's question with words in its prompt: no choice has Claude's cursor
 QUESTION_OVER_WORDS = ("\x1b[38;5;248m\x1b[48;5;236m❯ \x1b[38;5;231m1. touch approved\x1b[39m\n\x1b[49m\n\x1b[38;5;153m" + RULE + "\n\x1b[39m \x1b[1m\x1b[38;5;153mBash command\x1b[0m\n\n"
                        "\x1b[39m touch approved\n\n Do you want to proceed?\n   \x1b[38;5;248m1. Yes\x1b[39m\n   \x1b[38;5;248m2. No\x1b[39m\n\n"
                        "  \x1b[38;5;248mSend or clear your message to answer · ctrl+s to stash\x1b[39m\n\x1b[38;5;244m" + RULE
-                       + "\n\x1b[38;5;248m❯\xa0\x1b[39mmy words\x1b[7m \x1b[0m\n\x1b[38;5;244m" + RULE + "\n" + AUTO)
+                       + "\n\x1b[38;5;248m❯\xa0\x1b[39mmy words\x1b[7m \x1b[0m\n\x1b[38;5;244m" + RULE + "\n" + AUTO + "10 13\n")
+# Where it can't be told, a message goes as it did before
+PROMPT_UNKNOWN = {
+    "nothing": "",
+    "no box, as for a screen reader": "you: again\nclaude: Done.\nauto mode on (shift+tab to cycle)\n$\xa0 word\n7 3\n",
+    "an earlier prompt of the chat under a rule": "\x1b[38;5;244m" + RULE + "\n\x1b[38;5;248m\x1b[48;5;236m❯ \x1b[38;5;231mhello\x1b[39m\n0 5\n",
+    "a ! on the window's first line, a rule in Claude's words under it": "!\n\x1b[38;5;231m●\x1b[39m Done.\n" + RULE + "\n  and more\n0 3\n",
+    "a ! on a line of its own, no rule over it": "\x1b[38;5;231m●\x1b[39m Done.\n!\n  and more\n0 2\n",
+    "no colour, the cursor at the start of what's typed, as at a hint's": NO_COLOUR % ("❯\xa0\x1b[7mm\x1b[0mine", 2),
+    "2.1.200, cleared of a text longer than the window: its start not drawn, letters left of it": "  \x1b[7m \x1b[0m      a     h\n\x1b[38;5;244m" + RULE + "\n" + AUTO + "\n\n2 0\n",
+}
+
+
+class PromptTests(unittest.TestCase):
+    """What stands in Claude's prompt in tmux is looked at before a message is typed there: words typed at the computer
+    and left would go as one with it, in shell mode it would run as a command, a search or the transcript swallows it."""
+
+    WHY = ((PROMPT_EMPTY, None), (PROMPT_UNKNOWN, None), (PROMPT_TYPED, "Something is typed there already: send or clear it at your computer"),
+           (PROMPT_SHELL, "Its prompt is in shell mode: leave it at your computer first"),
+           (PROMPT_COVERED, "Its terminal shows a search, its transcript or a panel in place of its prompt: close that at your computer first"))
+
+    def typed(self, screens, text="also update the changelog", enter=True):
+        """tmux_type into a chat whose screen is each of screens in turn: (its answer, what tmux was asked, the waits)."""
+        sent, shown, waits = [], list(screens), []
+
+        def run(base, args, data=None):
+            sent.append(args[0])
+            return True, (shown.pop(0) if len(shown) > 1 else shown[0]) if args[0] == "capture-pane" else ""
+        with mock.patch.object(pane, "tmux_base", return_value=(["tmux"], "%3")), mock.patch.object(pane, "tmux_run", side_effect=run), \
+                mock.patch.object(pane.time, "sleep", side_effect=waits.append):
+            return pane.tmux_type({"pid": 1, "tmux": "%3"}, text, enter), sent, waits
+
+    def test_what_stands_in_it(self):
+        for screens, why in self.WHY:
+            for name, screen in screens.items():
+                with self.subTest(screen=name):
+                    self.assertEqual(pane.prompt_taken(*pane.with_cursor(screen)), why)
+
+    def test_a_terminals_codes(self):
+        # (dim, its colour, reversed; a colour's own numbers are no codes: 38;5;2 is a green, not dim)
+        none, every = (False, "", False), (True, "31", True)
+        for style, codes, then in ((every, "", none), (every, "0", none), (every, "0;2", (True, "", False)), (every, "22", (False, "31", True)),
+                                   (every, "39", (True, "", True)), (every, "27", (True, "31", False)), (none, "38;5;2", (False, "5;2", False)),
+                                   (none, "38;2;7;0;2;7", (False, "2;7;0;2", True)), (none, "48;5;7", none), (none, "58;2;2;2;2", none), (none, "1;31", (False, "31", False)),
+                                   (none, "97", (False, "97", False)), (none, "38;5;248;2", (True, "5;248", False))):
+            with self.subTest(style=style, codes=codes):
+                self.assertEqual(pane.styled_by(style, codes), then)
+
+    def test_only_the_words_of_a_screen(self):
+        # (a style, a link that ends either way, line drawing)
+        self.assertEqual(pane.plain("\x1b[0;2ma \x1b[38:5:4mb\x1b[m \x1b]8;;https://example.com\x1b\\c\x1b]8;;\x07 \x0ed\x0f"), "a b c d")
+
+    def test_a_message_goes_into_an_empty_prompt_only(self):
+        for screens, why in self.WHY:
+            for name, screen in screens.items():
+                for enter in (True, False):
+                    with self.subTest(screen=name, enter=enter):
+                        answer, sent, waits = self.typed([screen], enter=enter)
+                        self.assertEqual(answer, (why is None, why or ""))
+                        if why is None:   # (one look more than it needs, and no wait but one before the Enter)
+                            self.assertEqual(sent, ["capture-pane", "load-buffer", "capture-pane", "paste-buffer"]
+                                             + ["display-message", "capture-pane", "send-keys"][:3 if enter else 0])
+                            self.assertEqual(waits, [0.3] if enter else [])
+                        else:
+                            self.assertEqual(set(sent), {"capture-pane"})
+
+    def test_one_sent_a_moment_ago_may_still_stand_there(self):
+        # (Claude draws its prompt a moment after the Enter: looked at again before it's said that something is there)
+        for before in (PROMPT_TYPED["two lines"], PROMPT_SHELL["a command begun"], PROMPT_COVERED["Ctrl+O"]):
+            answer, sent, waits = self.typed([before, before, PROMPT_EMPTY["empty"]])
+            self.assertEqual((answer, sent[-1]), ((True, ""), "send-keys"))
+        answer, sent, waits = self.typed([before])
+        self.assertLess(sum(waits), 2.5)
+
+    def test_typed_there_between_the_two_looks(self):
+        for screens, why in self.WHY[2:]:
+            answer, sent, _ = self.typed([PROMPT_EMPTY["empty"], next(iter(screens.values()))])
+            self.assertEqual((answer, sent), ((False, why), ["capture-pane", "load-buffer", "capture-pane", "delete-buffer"]))
+
+    def test_a_question_and_an_agents_view_are_told_from_the_rest(self):
+        # (as they were, each with its own words, though they're read with their styles now)
+        asks = (" Do you want to proceed?\n \x1b[38;5;153m❯\x1b[39m \x1b[38;5;248m1. \x1b[38;5;153mYes\x1b[39m\n"
+                "   \x1b[38;5;248m2. \x1b[39mYes, and switch to auto mode\x1b[38;5;248m · auto mode handles these prompts for you\x1b[39m\n"
+                "   \x1b[38;5;248m3. \x1b[39mNo\n\n \x1b[38;5;248mtab to amend · esc to cancel\x1b[39m\n1 1\n")
+        agent = dark("\x1b[39m❯\xa0\x1b[2mMessage @general-purpose…\x1b[0m", (0, 5),
+                     "\x1b[39m  \x1b[38;5;248m↑/↓ to select\x1b[39m\n\n  \x1b[38;5;248m◯ main\x1b[39m\n"
+                     "\x1b[38;5;153m❯\x1b[39m \x1b[1m\x1b[38;5;153m● general-purpose\x1b[0m\n")
+        for screen, why in ((asks, pane.ASKING), (agent, pane.AGENT_VIEW)):
+            self.assertEqual(self.typed([screen])[:2], ((False, why), ["capture-pane"]))
+
+    def test_a_question_over_words_in_the_prompt(self):
+        # (2.1.358: its choices take no key till the words are gone, so an Enter there sends them, and answers nothing)
+        self.assertFalse(pane.dialog_on_screen(pane.plain(QUESTION_OVER_WORDS)))
+        self.assertEqual(pane.prompt_taken(*pane.with_cursor(QUESTION_OVER_WORDS)), pane.TYPED_THERE)
+        # (nor is one that ends with a number behind its ❯ the dialog's own choice: a prompt has a no-break space there)
+        self.assertFalse(pane.dialog_on_screen(pane.plain(QUESTION_OVER_WORDS.replace("my words", "1. first").split("─" * 40 + "\n\x1b[39m  ")[0])))
 
 
 class KeysElsewhereTests(unittest.TestCase):
@@ -1214,8 +1402,9 @@ class KeysElsewhereTests(unittest.TestCase):
 
     def test_nothing_is_typed_then(self):
         for why in (pane.SUSPENDED, pane.IN_EDITOR):
-            # (looked at first, and before the Enter: it stands in the prompt by then)
-            for looks, enter, answer, pasted in (([why], True, why, False), ([why], False, why, False), ([None, why], True, pane.UNSENT % why, True)):
+            # (looked at first, right before the paste, and before the Enter: it stands in the prompt by then)
+            for looks, enter, answer, pasted in (([why], True, why, False), ([why], False, why, False), ([None, why], True, why, False),
+                                                 ([None, None, why], True, pane.UNSENT % why, True)):
                 with self.subTest(looks=looks, enter=enter):
                     sent = []
                     with mock.patch.object(pane, "tmux_base", return_value=(["tmux"], "%3")), mock.patch.object(pane.time, "sleep"), \
@@ -1267,17 +1456,14 @@ class AnswerOverWordsTests(unittest.TestCase):
     DIALOG = (" Do you want to proceed?\n \x1b[38;5;153m❯\x1b[39m \x1b[38;5;248m1. \x1b[38;5;153mYes\x1b[39m\n   \x1b[38;5;248m2. \x1b[39mNo\n\n"
               " \x1b[38;5;248mtab to amend · esc to cancel\x1b[39m\n")
 
-    def plain(self, screen):
-        return re.sub(r"\x1b\[[\d;]*m", "", screen)
-
     def answer(self, screen, decision="allow", away=None):
         """(what's said, the keys pressed)"""
-        keys, screen = [], self.plain(screen)
+        keys = []
 
         def run(base, args, data=None):
             if args[0] == "send-keys":
                 keys.append(args[3:])
-            return True, screen if args[0] == "capture-pane" else ""
+            return True, pane.plain(screen) if args[0] == "capture-pane" else ""
         with mock.patch.object(pane, "tmux_base", return_value=(["tmux"], "%3")), mock.patch.object(pane, "tmux_run", side_effect=run), \
                 mock.patch.object(pane, "keys_elsewhere", return_value=away):
             return pane.answer_with_keys({"pid": 4242, "tmux": "%3"}, decision), keys
@@ -1287,12 +1473,38 @@ class AnswerOverWordsTests(unittest.TestCase):
             for screen in (QUESTION_OVER_WORDS, QUESTION_OVER_WORDS.replace("my words", "1. my words")):
                 self.assertEqual(self.answer(screen, decision), ((False, pane.WORDS_FIRST), []))
         self.assertEqual(self.answer(self.DIALOG), ((True, "Allowed"), [["1"]]))
-        self.assertTrue(pane.dialog_on_screen(self.plain(self.DIALOG)))   # (2.1.358 writes its last line small)
+        self.assertTrue(pane.dialog_on_screen(pane.plain(self.DIALOG)))   # (2.1.358 writes its last line small)
         self.assertEqual(self.answer("❯ 1. touch approved\n" + self.DIALOG, "deny"), ((True, "Denied"), [["2"]]))
 
     def test_a_suspended_claude_gets_none(self):
         for why in (pane.SUSPENDED, pane.IN_EDITOR):
             self.assertEqual(self.answer(self.DIALOG, away=why), ((False, why), []))
+
+
+@unittest.skipUnless(shutil.which("tmux"), "needs tmux")
+class PromptInTmuxTests(unittest.TestCase):
+    """The same through a real tmux (a private server): its styles and its cursor as tmux itself gives them."""
+
+    def test_a_hint_and_what_is_typed(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tmux = ["tmux", "-S", os.path.join(tmp.name, "sock"), "-f", "/dev/null"]
+        self.addCleanup(lambda: subprocess.run([*tmux, "kill-server"], capture_output=True))
+        for name, screens, why in (("Claude's example", PROMPT_EMPTY, None), ("light: a reply it suggests", PROMPT_EMPTY, None),
+                                   ("the cursor at its start", PROMPT_TYPED, pane.TYPED_THERE), ("a command, in its colour", PROMPT_TYPED, pane.TYPED_THERE),
+                                   ("a command begun", PROMPT_SHELL, pane.SHELL_MODE), ("Rewind", PROMPT_COVERED, pane.COVERED)):
+            with self.subTest(screen=name):
+                screen, (column, line) = pane.with_cursor(screens[name])
+                shown = os.path.join(tmp.name, "screen")
+                Path(shown).write_text(screen.rstrip("\n").replace("\n", "\r\n") + "\x1b[%d;%dH" % (line + 1, column + 1))
+                subprocess.run([*tmux, "new-session", "-d", "-s", "t", "-x", "100", "-y", "20", "cat %s; sleep 60" % shown], check=True)
+                for _ in range(250):   # (till it's drawn: its cursor goes to its place last)
+                    ok, seen, at = pane.screen_of(tmux, "t")
+                    if at == (column, line):
+                        break
+                    time.sleep(0.02)
+                self.assertEqual((ok, at, pane.prompt_taken(seen, at)), (True, (column, line), why))
+                subprocess.run([*tmux, "kill-session", "-t", "t"], check=True)
 
 
 class LeftInPromptTests(unittest.TestCase):
@@ -1309,14 +1521,11 @@ class LeftInPromptTests(unittest.TestCase):
             p = mock.patch.object(pane, name, side_effect=value)
             p.start()
             self.addCleanup(p.stop)
-        p = mock.patch.object(pane.time, "sleep", side_effect=self.meanwhile)
+        p = mock.patch.object(pane.time, "sleep")
         p.start()
         self.addCleanup(p.stop)
 
-    def meanwhile(self, seconds):
-        self.asked, self.asks = self.asks, False
-
-    asked = False
+    asked = False   # (asks: right after the paste)
 
     def run_tmux(self, base, args, data=None):
         """tmux with Claude's prompt in its pane: a paste adds to what's in it, Enter sends the line."""
@@ -1324,6 +1533,7 @@ class LeftInPromptTests(unittest.TestCase):
             self.buffer = data.decode()
         elif args[0] == "paste-buffer":
             self.prompt += self.buffer
+            self.asked, self.asks = self.asks, False
         elif args[0] == "send-keys":
             self.sent.append(self.prompt)
             self.prompt = ""
@@ -1332,7 +1542,8 @@ class LeftInPromptTests(unittest.TestCase):
                 return True, SCREEN
             shown = "[Pasted text #1 +%d lines]" % self.prompt.count("\n") if self.prompt.count("\n") > 2 else self.prompt
             rows = [shown[i:i + 40] for i in range(0, len(shown), 40)] or [""]
-            return True, "❯ /config\n" + "─" * 44 + "\n❯\xa0" + "\n  ".join(rows) + "\n" + "─" * 44 + "\n  ? for shortcuts\n"
+            return True, "❯ /config\n\x1b[38;5;244m%s\n\x1b[39m❯\xa0%s\x1b[7m \x1b[0m\n\x1b[38;5;244m%s\n\x1b[39m  ? for shortcuts\n%d %d\n" % (
+                "─" * 44, "\n  ".join(rows), "─" * 44, 2 + len(rows[-1]), 1 + len(rows))
         return True, ""
 
     def type(self, text, enter=True):
@@ -1350,9 +1561,10 @@ class LeftInPromptTests(unittest.TestCase):
         self.prompt = ""
         self.assertEqual(self.type("please run the tests"), (True, ""))
         self.assertEqual(self.sent, ["please run the tests"])
-        # what you typed yourself stays as it is, also where Talpy Den had something before
-        self.prompt = "/config"
-        self.assertEqual(self.type(" theme"), (True, ""))
+        # what you typed yourself is never sent with it, also where Talpy Den had something before
+        self.prompt = "theme, please"
+        self.assertEqual(self.type("run the tests"), (False, pane.TYPED_THERE))
+        self.assertEqual((self.prompt, self.sent), ("theme, please", ["please run the tests"]))
 
     def test_a_message_that_waits_as_the_chat_asked_first(self):
         for text in ("and update the changelog, with a line for each of the changes of this week",
@@ -1364,9 +1576,9 @@ class LeftInPromptTests(unittest.TestCase):
                 ok, message = self.type("and the docs")
                 self.assertEqual((ok, message), (False, pane.LEFT_THERE % td.short_text(text, 40)))
                 self.assertEqual((self.prompt, self.sent), (text, []))
-        # an hour on it's no longer looked for
+        # an hour on it's something typed there, as any other
         with mock.patch.object(pane.time, "time", return_value=time.time() + 3700):
-            self.assertTrue(self.type("; and the docs")[0])
+            self.assertEqual(self.type("; and the docs"), (False, pane.TYPED_THERE))
 
     def test_a_sent_message_leaves_nothing_behind(self):
         self.assertEqual(self.type("run the tests"), (True, ""))
@@ -5190,9 +5402,15 @@ class TypeInTests(SendFixture):
             answer = self.cli("--type-in", SID, "--text", "/config ", "--profile", ".claude-work")
         self.assertEqual(answer, {"ok": True, "how": "typed", "message": "It's typed into its terminal: press Enter there"})
         # (its screen looked at first: nothing typed into a dialog that came up since; no Enter)
-        self.assertEqual([c[0][1][0] for c in tmux.call_args_list], ["capture-pane", "load-buffer", "paste-buffer"])
+        self.assertEqual([c[0][1][0] for c in tmux.call_args_list], ["capture-pane", "load-buffer", "capture-pane", "paste-buffer"])
         self.assertEqual(tmux.call_args_list[1][0][2], b"/config")
-        # not typed there: on the clipboard, and what to do first
+        # its prompt taken: on the clipboard, and why
+        for taken, why in ((PROMPT_TYPED["half a sentence"], "Something is typed there already: send or clear it at your computer"),
+                           (PROMPT_SHELL["empty"], "Its prompt is in shell mode: leave it at your computer first")):
+            with mock.patch.object(pane, "tmux_base", return_value=(["tmux"], "%3")), mock.patch.object(pane, "tmux_run", return_value=(True, taken)), \
+                    mock.patch.object(pane.time, "sleep"), mock.patch.object(pane, "copy_to_clipboard", return_value=True):
+                answer = self.cli("--type-in", SID, "--text", "/config", "--profile", ".claude-work")
+            self.assertEqual((answer["how"], answer["message"]), ("copy", f"It's in the clipboard. {why}, then paste it there"))
         for why, message in ((pane.LEFT_THERE % "/model", "Its prompt still has “/model”, unsent: press Enter there or clear it first, then paste it there"),
                              (pane.SUSPENDED, "Claude is suspended in its terminal: bring it back with fg at your computer first, then paste it there"),
                              (pane.IN_EDITOR, "Its prompt is open in an editor: close that at your computer first, then paste it there"),

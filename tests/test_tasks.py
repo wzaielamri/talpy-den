@@ -3939,7 +3939,7 @@ class PlanFeedbackTests(TaskFixture):
                 answer = self.send()
             self.assertEqual((answer["ok"], answer["message"], copy.called, up.called), (False, why, False, False))
         # not typed, as something else is in the way: the clipboard, and what to do first
-        for why, first in ((pane.SUSPENDED, True), (pane.LEFT_THERE % "/config", True), (pane.AGENT_VIEW, False), ("tmux: no server", False)):
+        for why, first in ((pane.TYPED_THERE, True), (pane.SUSPENDED, True), (pane.LEFT_THERE % "/config", True), (pane.AGENT_VIEW, False), ("tmux: no server", False)):
             with mock.patch.object(jump, "tmux_paste", return_value=(False, why)), mock.patch.object(jump, "copy_to_clipboard", return_value=True), \
                     mock.patch.object(jump, "jump", return_value=(True, "")):
                 answer = self.send()
