@@ -284,6 +284,19 @@ class ConversationTests(FakeSSH):
         self.assertEqual((len(got), len(got[-1]["names"]), sum(len(i["names"]) for i in got)), (100, 24, 500))
 
 
+class DoneThereTests(FakeSSH):
+    def test_an_answer_that_cant_be_read_may_be_of_something_done(self):
+        # (it ran there: a second try could start a second chat)
+        for args, may in ((["--start", "/srv/app", "--profile", ".claude", "--text", "hi"], "the chat may have started there, so look for it in the list before you send it again"),
+                          (["--send", "9a8b7c6d-0000-4000-8000-0000000000aa", "--text", "hi"], "your message may have been sent there, so look at the chat before you send it again"),
+                          (["--answer", "1700000000000-aaaaaaaa", "--decision", "allow"], "your answer may have arrived there, so look at the chat before you answer again"),
+                          (["--keys", CHAT, "--decision", "deny", "--note", "Use make"], "your answer may have arrived there, so look at the chat before you answer again")):
+            for answer in ("yes", []):
+                with self.subTest(args[0]), says(answer):
+                    got = ran(pane, *args, "--host", "lab")
+                    self.assertEqual({k: got.get(k) for k in ("ok", "maybe", "message")}, {"ok": False, "maybe": True, "message": f"lab sent an answer Talpy Den can't read: {may}"})
+
+
 class OthersTests(FakeSSH):
     def test_a_hosts_odd_chat_leaves_the_recap_whole(self):
         # (one chat without turns, or with a number for them, and there was no Recap at all, this computer's neither)

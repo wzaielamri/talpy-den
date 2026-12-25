@@ -248,6 +248,11 @@ test("a queued reply that couldn't be sent is notified while the view is hidden"
     await dash.startQueued({ ...reply, name: "" } as never);
     assert.equal(shown[1], "Your reply to the chat may not have gone: then run the tests — Claude hasn't read it yet");
     assert.equal(dash.state().actionError, "Your reply to the chat may not have gone: Claude hasn't read it yet");
+    // (a new chat queued, whose start took too long)
+    answer = { ok: false, maybe: true, message: "It took too long" };
+    await dash.startQueued({ ...reply, afterTurn: false, chat: "", id: "q6" } as never);
+    assert.equal(dash.state().actionError, "The queued task may not have started: It took too long");
+    assert.match(shown[2], /^Talpy Den: the queued task “.*” may not have started: It took too long$/);
   } finally {
     window.showErrorMessage = was;
     dash.dispose();

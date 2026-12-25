@@ -1959,6 +1959,24 @@ class EnterTakenTests(unittest.TestCase):
         prompt.wait(60)
         self.assertEqual((prompt.sent, prompt.text), ([], "run the tests"))
 
+    def test_a_tmux_that_doesnt_answer(self):
+        # (its Enter may still get there; before that nothing went)
+        for at, said in (("load-buffer", td.NO_TMUX_ANSWER), ("paste-buffer", td.NO_TMUX_ANSWER), ("send-keys", pane.MAYBE_SENT)):
+            prompt = self.prompt()
+            tmux = prompt.tmux
+            with mock.patch.object(pane, "tmux_run", side_effect=lambda base, args, data=None: (False, td.NO_TMUX_ANSWER) if args[0] == at else tmux(base, args, data)):
+                self.assertEqual((prompt.type("run the tests"), prompt.sent), ((False, said), []), at)
+
+    def test_what_tmux_says_holds_no_command_and_no_path(self):
+        sock = "/tmp/tmux-1000/default"
+        for trouble, said in ((subprocess.TimeoutExpired(["tmux", "-S", sock, "send-keys"], 10), "tmux didn't answer"),
+                              (FileNotFoundError(2, "No such file or directory", "/opt/bin/tmux"), "tmux didn't start: No such file or directory"),
+                              (f"no server running on {sock}\n", "tmux: no server running"), ("can't find pane: %3", "tmux: can't find pane: %3"), ("", "tmux: exit 1"),
+                              (f"error connecting to {sock} (Connection refused)", "tmux: error connecting (Connection refused)")):
+            failed = {"side_effect": trouble} if isinstance(trouble, Exception) else {"return_value": subprocess.CompletedProcess([], 1, b"", trouble.encode())}
+            with self.subTest(said=said), mock.patch.object(pane.subprocess, "run", **failed):
+                self.assertEqual(pane.tmux_run(["tmux", "-S", sock], ["send-keys"]), (False, said))
+
     def test_the_next_one_waits_till_claude_has_read_the_one_before(self):
         # (nor drawn it; the End key, which tells, comes once for each)
         for first in ("run the tests", "two\nlines", "/config", "漢字 " * 2000, "👍"):
@@ -3558,6 +3576,18 @@ class SendTests(SendFixture):
                          (False, "Claude in its Claude Code panel was stopped, but the chat couldn't go on here: "
                                  "claude --bg exited with 1", False), answer)
 
+    def test_one_whose_claude_takes_too_long_may_have_gone(self):
+        # (claude --bg goes on, or its service does: never "couldn't go on", or it's sent twice)
+        said = "Claude didn't answer in time: your message may have been sent, so look at the chat before you send it again"
+        live = self.home / ".claude-work/sessions/30.json"
+        for how, open_in in (("background", None), ("takeover", "claude-vscode")):
+            if open_in:
+                self.live(entrypoint=open_in)
+            with mock.patch.object(td, "stop_chat", side_effect=lambda entry: (live.unlink(), (True, "Stopped"))[1]), \
+                    mock.patch.object(td, "start_background", return_value=(None, td.NO_BG_ANSWER, None)):
+                answer = self.send(how)
+            self.assertEqual((answer["ok"], answer.get("maybe"), answer["message"]), (False, True, said), how)
+
     def test_vscode_takeover_of_a_chat_whose_folder_is_gone(self):
         # (its folder removed since, a worktree say: said as go_on_with would say it, and the panel isn't stopped)
         gone = self.home / "repos/removed-worktree"
@@ -4536,6 +4566,13 @@ class TalpyChatHookTests(SendFixture):
             answer = self.cli("--start", ".claude-work", "--cwd", str(self.folder), "--text", "Fix the tests")
             self.assertEqual((answer["ok"], answer["message"]), (False, td.no_claude()))
         self.assertTrue(td.no_claude().startswith("Can't find the claude command on "))
+
+    def test_a_claude_that_takes_too_long_may_have_started_it(self):
+        write(self.bin / "claude", f"#!{sys.executable}\nimport time\ntime.sleep(20)\n")
+        run = td.start_background
+        with mock.patch.object(td, "start_background", side_effect=lambda *a, **kw: run(*a, **dict(kw, wait=0.3))):
+            answer = pane.start_chat(self.home, [], ".claude-work", str(self.folder), "x", claude=str(self.bin / "claude"))
+        self.assertEqual(answer, {"ok": False, "maybe": True, "message": "Claude didn't answer in time: the chat may have started, so look for it in the list before you send it again"})
 
     def test_a_job_record_that_never_names_its_chat(self):
         with mock.patch.object(pane, "JOB_RECORD_WAIT_S", 0.2):

@@ -1857,9 +1857,9 @@ def tmux_run(base, args, data=None):
     try:
         r = subprocess.run(base + args, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return False, f"tmux didn't answer: {exc}"
+        return False, td.tmux_failed(exc)
     if r.returncode != 0:
-        return False, "tmux: " + (r.stderr.decode(errors="replace").strip() or f"exit {r.returncode}")
+        return False, td.tmux_failed(r.stderr.decode(errors="replace").strip() or f"exit {r.returncode}")
     return True, r.stdout.decode(errors="replace")
 
 
@@ -2568,7 +2568,7 @@ def tmux_type(entry, text, enter=True, home=None):
         if not ok:
             if args[0] == "paste-buffer":
                 tmux_run(base, ["delete-buffer", "-b", buffer])
-            return False, out
+            return False, MAYBE_SENT if args[0] == "send-keys" and out == td.NO_TMUX_ANSWER else out   # (the Enter may still get there)
         if args[0] == "paste-buffer":
             note_left(file, typed)   # (from here on it's in the prompt, whatever comes of its Enter)
     if enter:
@@ -3020,7 +3020,7 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
             answer["message"] = f"Sent: Claude in its Claude Code panel was stopped, and the chat goes on here{shown}. {PANEL_FREED_BY}"
         elif answer.get("message") == td.IN_VSCODE:
             answer["message"] = PANEL_STARTED_AGAIN
-        else:
+        elif not answer.get("maybe"):
             answer["message"] = PANEL_STOPPED_BUT.format(why=answer.get("message") or "that didn't work")
         answer["tell"] = bool(answer.get("ok"))   # (said in Talpy Chat though it went)
     answer["how"] = "background"
@@ -3135,6 +3135,8 @@ def start_chat(home, extra_dirs, profile_key, folder, text, model=None, effort=N
     folder = os.path.expanduser(folder) if isinstance(folder, str) and folder.strip() else str(home)
     ok, message, job = td.start_background(profile, folder, td.task_prompt(text, plan_path, home), home, claude,
                                            prefix=prefix, options=options)
+    if ok is None:
+        return td.may_have_started(message)
     if not ok:
         ask = trust_ask(home, folder) if message.startswith(td.UNTRUSTED) else None
         return {"ok": False, "message": message, **({"untrusted": True} if message.startswith(td.UNTRUSTED) else {}),
@@ -4350,8 +4352,11 @@ ACTION_MODULES = {
 HOST_START_TIMEOUT = 110
 HOST_KEYS_TIMEOUT = 90   # (an answer by keys: a note with a No is typed there as a message, which takes up to about 45 s)
 HOST_SIDE_TIMEOUT = td.SIDE_WAIT_S + 60   # (a side question there: its wait, and claude found there)
-MAY_HAVE_STARTED = "{what}: the chat may have started there, so look for it in the list before you send it again"
-MAY_HAVE_GONE = "{what}: your message may have been sent there, so look at the chat before you send it again"
+MAY_HAVE = {   # (what's said when it isn't known whether it was done; there: on a host)
+    "--start": td.MAY_HAVE_STARTED,
+    "--send": td.MAY_HAVE_GONE,
+    "--answer": "{what}: your answer may have arrived{there}, so look at the chat before you answer again",
+    "--keys": "{what}: your answer may have arrived{there}, so look at the chat before you answer again"}
 
 
 # What of Talpy Den's own notes in a chat (conversation_items) is the same in every chat: a host's note of other words is
@@ -4399,12 +4404,10 @@ def forward(host, args, action=None, part=""):
                                 named=action not in ("--relay", "--live") and (action == "--review" or "both"))
     if answer.get("hookWhy"):
         answer["hookWhy"] = remote.named_by(remote.place(host), answer["hookWhy"])
-    if long and (answer.get("timedOut") or answer.get("lost")):
-        # (it got there and took too long, or the connection went meanwhile: sent again, it could start a second chat)
+    what = remote.not_known(host, answer) if action in MAY_HAVE else ""
+    if what:   # (sent again, it could start a second chat)
         answer = {k: v for k, v in answer.items() if k != "reached"}
-        where = remote.place(host).label
-        what = f"The connection to {where} was lost" if answer.get("lost") else f"{where} didn't answer in time"
-        answer.update(maybe=True, message=(MAY_HAVE_GONE if action == "--send" else MAY_HAVE_STARTED).format(what=what))
+        answer.update(maybe=True, message=MAY_HAVE[action].format(what=what, there=" there"))
     return answer
 
 

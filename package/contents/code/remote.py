@@ -2023,6 +2023,22 @@ NEVER_CONNECTED = re.compile(r"host key|permission denied|authentication failure
                              r"no route to host|network is unreachable|banner exchange|kex_exchange", re.I)
 
 
+def cant_read(label):
+    """The answer in place of one of a machine's (label) in which nothing can be used."""
+    return {"ok": False, "message": f"{label} sent an answer Talpy Den can't read."}
+
+
+def not_known(host, answer):
+    """When nobody knows whether host did what this answer (host_answer's) is to, why, the start of a sentence: it got there
+    and took too long, the connection went meanwhile, or its answer can't be read. Else ""."""
+    where = place(host).label
+    if answer.get("lost"):
+        return f"The connection to {where} was lost"
+    if answer.get("timedOut"):
+        return f"{where} didn't answer in time"
+    return f"{where} sent an answer Talpy Den can't read" if answer == cant_read(where) else ""
+
+
 def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT, named=False, kind=None):
     """Run a script of this folder on host with args (it goes to python3's
     stdin, as for --status): its answer, {"ok", "message", ...}, no more than
@@ -2050,14 +2066,14 @@ def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT, n
     if answer is not None:
         answer = said_there(name, kind or args[0], answer, p.label)
         if answer is None:
-            return {"ok": False, "message": f"{p.label} sent an answer Talpy Den can't read."}
+            return cant_read(p.label)
         answer.setdefault("message", "")
         if named == "both" or named and not answer["ok"]:
             answer["message"] = named_by(p, answer["message"])
         return answer
     ok, message = outcome(host, r, named)
     if ok:  # it ran, but didn't answer as the script does
-        return {"ok": False, "message": f"{p.label} sent an answer Talpy Den can't read."}
+        return cant_read(p.label)
     # (ssh couldn't connect, or the container isn't running: not what the script said)
     unreached = r.returncode == 255 or (p.container and container_problem(p, r.returncode, r.stderr)[0])
     return {"ok": False, "message": message, **({"reached": False} if unreached else {}),

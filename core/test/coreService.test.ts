@@ -74,6 +74,8 @@ async function coreOf(t: TestContext, chat: Record<string, unknown>, idleGraceMs
     `with open(${at("pane.log")}, "a") as f:`,
     "    f.write(json.dumps([sys.argv[1:], texts]) + '\\n')",
     'if "--send" in sys.argv:',
+    `    if os.path.exists(${at("unread")}):`,
+    '        sys.exit(print(json.dumps({"ok": False, "maybe": True, "message": "Claude has not read it yet"})))',
     `    if os.path.exists(${at("hang")}):`,
     "        time.sleep(20)",
     '    print(json.dumps({"ok": True, "how": "background", "message": "Sent (on in the background)"}))',
@@ -188,6 +190,18 @@ test("a held reply, then the core stops: the reply goes before the stop is done,
   assert.ok(Date.now() - t0 < HELD_WAIT_MS + 500, `within the bound (${Date.now() - t0} ms)`);
   assert.ok(await until(() => w.conn.closed), "the window's connection closed");
   noSecret(c.journal);
+});
+
+test("a held reply cut off, and nobody knows whether it went: the journal doesn't say it wasn't sent", { timeout: 60000 }, async (t) => {
+  const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "working" });
+  const w = await windowOn(c.socket);
+  await held(w, c.row.key as string);
+  c.flag("unread");
+  await stopService(c.server, c.core, (m) => void c.journal.push(m));
+  assert.equal(c.sends().length, 1);
+  assert.ok(c.journal.includes("Window #1: It isn't known whether a held reply was sent"), c.journal.join("\n"));
+  noSecret(c.journal);
+  w.close();
 });
 
 test("a held reply whose sending hangs: the stop is done after its bound all the same", { timeout: 60000 }, async (t) => {

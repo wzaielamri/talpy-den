@@ -10940,6 +10940,7 @@ TASK_PLAN_MAX = 100_000  # bytes of a plan that go into a prompt
 TASK_ARG_MAX = 120_000
 TASK_PLAN_CUT = "\n\n(The plan goes on in that file.)"
 BACKGROUND_WAIT = 60  # seconds `claude --bg` gets (it may start Claude's background service first)
+NO_BG_ANSWER = "Claude didn't answer in time"   # (start_background: the chat may have started, or gone on, all the same)
 # Your own PATH, as it was, where the core runs the helpers on PATH's absolute
 # folders alone (its helperEnv: nothing a helper looks up by name comes from
 # its working folder). What a helper starts for you (Claude Code, a terminal,
@@ -11007,6 +11008,14 @@ def program_for_you(program):
     if not found or not os.path.isabs(found):
         raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), program)
     return found
+
+
+def not_run(exc):
+    """Why a program didn't run or didn't finish (an OSError, or subprocess's TimeoutExpired), in words with no command of
+    ours and no path: a chat's page shows them."""
+    if isinstance(exc, OSError):   # (its strerror has the path in it too, up to Python 3.7)
+        return os.strerror(exc.errno) if exc.errno else type(exc).__name__
+    return f"it took longer than {exc.timeout:g} s"
 
 
 # What a Claude session puts into the environment of what it runs: a claude
@@ -11143,7 +11152,8 @@ def background_unready(profile, folder, home, claude="claude"):
 def start_background(profile, folder, prompt, home=None, claude="claude", wait=BACKGROUND_WAIT, prefix=(),
                      resume=None, options=(), notes=None):
     """Start a background session on this profile in folder, with prompt:
-    (ok, message, its short id or None). prefix: words claude runs behind,
+    (ok, message, its short id or None); ok None: claude gave no answer in
+    time, so nobody knows whether it started. prefix: words claude runs behind,
     e.g. systemd-run's, so a background service it starts lives on its own
     (not in the widget's group of processes, which a restart of the desktop
     shell ends: jump.scope_prefix). resume: the id of a chat it goes on
@@ -11183,7 +11193,7 @@ def start_background(profile, folder, prompt, home=None, claude="claude", wait=B
     except OSError as exc:
         return False, f"Couldn't run claude: {exc}", None
     except subprocess.TimeoutExpired:
-        return False, f"claude --bg didn't answer within {wait} s", None
+        return None, NO_BG_ANSWER, None
     out = (r.stdout or b"").decode("utf-8", "replace")
     err = (r.stderr or b"").decode("utf-8", "replace")
     if r.returncode != 0:
@@ -11218,13 +11228,30 @@ def run_task(home, extra_dirs, background, folder, profile_key, text, plan_slug=
     claude = claude or find_claude(home, ask_shell=True)
     if background:
         ok, message, job = start_background(profile, folder, prompt, home, claude, options=options)
-        return {"ok": ok, "message": message, "id": job}
+        return {"ok": bool(ok), "message": message, "id": job}
     command = (task_command(profile, prompt, home, claude, options) if prompt
                else new_chat_command(profile, home, claude, options))
     return {"ok": True, "message": "", "command": in_folder(folder, command)}
 
 
 CONTINUE_PROMPT = "The usage limit has reset: go on where you stopped."
+# What's said when nobody knows whether it went (what: who gave no answer; there: " there", on a host)
+MAY_HAVE_STARTED = "{what}: the chat may have started{there}, so look for it in the list before you send it again"
+MAY_HAVE_GONE = "{what}: your message may have been sent{there}, so look at the chat before you send it again"
+MAY_HAVE_GONE_ON = "{what}: it may have gone on{there}, so look at the chat before you start it again"
+
+
+def may_have_started(what, there=""):
+    """A new chat's answer when nobody knows whether it started."""
+    return {"ok": False, "maybe": True, "message": MAY_HAVE_STARTED.format(what=what, there=there)}
+
+
+def may_have_gone_on(what, text, there=""):
+    """A go-on's answer when nobody knows whether it went (text: your message, if it had one)."""
+    said = MAY_HAVE_GONE if (text or "").strip() not in ("", RETRY_PROMPT) else MAY_HAVE_GONE_ON
+    return {"ok": False, "maybe": True, "message": said.format(what=what, there=there)}
+
+
 # The permission modes a chat goes on in, as it was. Not bypassPermissions:
 # Claude refuses to start a background session in it unless you accepted it
 # in a way it counts (and a go-on that doesn't start is worse than one that
@@ -11499,7 +11526,8 @@ def continue_chat(home, extra_dirs, profile_key, chat_id, folder=None, text="", 
     idle ends first (end_for_handover), then claude --bg --resume goes on
     with the same chat, once Claude's background service has let go of it.
     {"ok", "message", "id"}; ok with no message when it went on
-    already (its newest turn isn't the limit's any more): nothing to do.
+    already (its newest turn isn't the limit's any more): nothing to do;
+    "maybe": nobody knows whether it went on, so it isn't tried again here.
     force: go on whatever its newest turn (a chat that keeps going whose turn
     broke off, or that the usage cap stopped).
     ends_at (ms): a session whose turn the limit ended but that's at work on
@@ -11652,7 +11680,7 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
             # (still held after the wait, or its job ended a moment too late: the latter's copy runs
             # in its mode, but saved only the model; its next go-on adds the rest, saved_options)
             message += f", as a copy ({job})"
-    answer = {"ok": ok, "message": message, "id": job}
+    answer = may_have_gone_on(message, text) if ok is None else {"ok": ok, "message": message, "id": job}
     if ok and copied_to:
         answer["chat"] = copied_to   # (the copy: Talpy Chat goes on with it, so the next message isn't copied again)
     if ok and branch:
@@ -12117,6 +12145,17 @@ def note_typed(entry, home=None, **what):
         pass
 
 
+NO_TMUX_ANSWER = "tmux didn't answer"
+
+
+def tmux_failed(why):
+    """What's said when a tmux command failed (why: tmux's own words, or the exception it was run with), without the
+    command or where tmux has its socket."""
+    if isinstance(why, OSError):
+        return f"tmux didn't start: {not_run(why)}"
+    return "tmux: " + re.sub(r" (?:on|to) /\S+", "", why) if isinstance(why, str) else NO_TMUX_ANSWER
+
+
 def interrupt_chat(entry):
     """Interrupt a working or waiting chat in tmux: Ctrl+C in its pane, as if
     you pressed it there (the turn and its subagents stop; the chat stays).
@@ -12143,10 +12182,10 @@ def interrupt_chat(entry):
             r = subprocess.run([tmux, *(["-S", socket] if socket else []), *args], stdin=subprocess.DEVNULL,
                                capture_output=True, text=True, timeout=10)
         except (OSError, subprocess.TimeoutExpired) as exc:
-            return False, f"tmux didn't answer: {exc}"
+            return False, tmux_failed(exc)
         lines = [l for l in (r.stderr + "\n" + r.stdout).splitlines() if l.strip()]
         if r.returncode != 0:
-            return False, f"tmux: {lines[-1].strip() if lines else f'exit {r.returncode}'}"
+            return False, tmux_failed(lines[-1].strip() if lines else f"exit {r.returncode}")
         return True, r.stdout
     ok, said = leave_tmux_mode(run, target)
     if ok:

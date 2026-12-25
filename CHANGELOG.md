@@ -184,6 +184,7 @@
 - **In tmux a message from Talpy Chat that was stopped before Claude's first word makes room for the next one:** Claude puts it back into its prompt, and the two went as one.
 - **Allow and Deny no longer type a number behind words that stand in Claude's prompt in tmux:** Talpy Den said *Allowed*, and nothing was. It says to send or clear those words first.
 - **A command Claude doesn't know no longer runs as another one with a similar name** (`/log` opened the sign-in), and a message that ends in a backslash is sent, in tmux and in VS Code's terminals.
+- **What may have arrived is no longer said to have failed:** where Claude, tmux, an SSH host or Talpy Den's own helper takes too long or ends without an answer, Talpy Den says that your message, your answer or the new chat may have got there, and where to look before you send it again.
 - **Talpy Chat stays at the end of a chat that asks you something:** when a message came in at the moment the prompt opened under it, the chat stopped there, its newest lines hidden and *Latest* shown.
 - **Talpy Chat sends the box you're in:** Ctrl+Enter in a side question, a subagent's box or the commit message sent the draft in the reply box. A `/` command sent before the chat's commands are read goes as you typed it, a message waits for its picture, and words you type in a subagent's box while the last ones are sent stay.
 - **Files and pictures go into your reply as you attached them:** in their order, every picture of a paste or drop, and words dragged onto the box too.

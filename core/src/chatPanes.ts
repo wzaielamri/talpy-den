@@ -58,6 +58,7 @@ type HeldHow = "auto" | "background" | "enter" | "takeover"; // (how a held repl
 // A side question waits for its answer (pane.py: up to 240 s, an SSH host's a minute more to get there)
 const SIDE_TIMEOUT_MS = 300_000;
 const HOST_SIDE_TIMEOUT_MS = 360_000;
+const ANSWER_MS = 120_000; // for an answer to a prompt (pane.py gives a host 90 s, HOST_KEYS_TIMEOUT, and then says itself what isn't known)
 // The side questions panel's pick and whether it's open, kept for every Talpy Chat (the host's state: VS
 // Code's globalState, by these keys)
 export const SIDE_OPEN_KEY = "talpyDen.sideQuestions.open";
@@ -626,7 +627,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // "answer" with the answers. changed: it asks something else now. fromPage: a Talpy Chat page's own answer (another
   // agent's note that doesn't go: that page keeps it, or has it back in its box).
   async answer(chat: ChatRef, decision: Decision, shown: AskShown | null, note = "", answers?: Answers,
-               fromPage = false): Promise<{ ok: boolean; message: string; changed?: boolean; warn?: boolean }> {
+               fromPage = false): Promise<{ ok: boolean; message: string; changed?: boolean; warn?: boolean; maybe?: boolean }> {
     const driver = this.driverOf(chat);
     if (driver) return this.driverAnswer(driver, chat, decision, shown, note, answers, fromPage);
     if (decision === "pick") return { ok: false, message: NOT_A_CHOICE }; // (another agent's own choices: Claude's have none)
@@ -655,12 +656,12 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const id = ++this.answers;
     for (const tab of tabs) tab.answering({ type: "answering", id, ask: p, decision, note, ...(given ? { answers: given } : {}) });
     // (your note and answers on its stdin, never in its command line: Backend.pane's texts)
-    const r = await this.backend.pane([...args, "--decision", decision, ...(host ? ["--host", host] : this.settings.configDirArgs())], 90000, undefined,
+    const r = await this.backend.pane([...args, "--decision", decision, ...(host ? ["--host", host] : this.settings.configDirArgs())], ANSWER_MS, undefined,
                                       { ...(note.trim() ? { "--note": note.trim() } : {}), ...(given ? { "--answers": JSON.stringify(given) } : {}) })
       .catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }) as Record<string, unknown>);
     for (const tab of tabs) tab.answering({ type: "answered", id, ok: !!r.ok });
-    const answer = { ok: !!r.ok, message: String(r.message ?? ""), ...(r.changed === true ? { changed: true } : {}) };
-    if (!answer.ok) this.dash.setActionError(`Couldn't answer ${session.name}: ${answer.message}`);
+    const answer = { ok: !!r.ok, message: String(r.message ?? ""), ...(r.changed === true ? { changed: true } : {}), ...(r.maybe ? { maybe: true } : {}) };
+    if (!answer.ok) this.dash.setActionError(`${r.maybe ? session.name : `Couldn't answer ${session.name}`}: ${answer.message}`);
     this.refresh(host);
     return answer;
   }
@@ -739,6 +740,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     } catch {
       return said("its helper failed");
     }
+    if (!r.ok && r.maybe) return this.journal("It isn't known whether a held reply was sent");
     if (!r.ok) return said(r.trustAsk ? "Claude doesn't trust its folder yet, and nothing can ask now" : "the backend didn't send it");
     if (r.how === "ask") return said(r.panel ? "it was last open in VS Code's Claude panel, and its tab is gone"
       : "its terminal takes no text from outside, and its tab is gone");
@@ -993,8 +995,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       void this.host.message("error", noLinks(how.why));
       return;
     }
-    const r = how === "here" ? await this.send(chat, text, "auto", true) : await this.typeIn(chat, text);
-    if (!r.ok) void this.host.message("error", noLinks(`Couldn't rename ${was}: ${r.message}`));
+    const r: SendResult = how === "here" ? await this.send(chat, text, "auto", true) : await this.typeIn(chat, text);
+    if (!r.ok) void this.host.message("error", noLinks(`${r.maybe ? `${was} may not have been renamed` : `Couldn't rename ${was}`}: ${r.message}`));
     else if (r.message) this.dash.setActionInfo(r.message);
   }
 
@@ -1771,7 +1773,7 @@ class Pane implements Disposable, ReadPlace {
   private async start(text: string): Promise<SendResult> {
     if (this.starting) {
       const first = await this.starting;
-      if (!first.ok || this.fresh) return { ok: false, message: "The chat didn't start: send it again once it has" };
+      if (!first.ok || this.fresh) return { ok: false, message: this.startedNote || "The chat didn't start: send it again once it has" };
       return this.owner.send(this.chat, text, "auto", false);
     }
     const f = this.fresh;
@@ -1803,7 +1805,8 @@ class Pane implements Disposable, ReadPlace {
           : `It may have started ${this.host ? hostWhere(this.host) : "on this computer"}: look for it in the list (sending again here won't start another)`;
         this.owner.refresh(this.host);
       }
-      if (this.disposed || !r.ok || typeof r.chat !== "string") return { ok: false, message: String(r.message || "It didn't start") };
+      if (this.disposed || !r.ok || typeof r.chat !== "string")
+        return { ok: false, message: String(r.message || "It didn't start"), ...(this.startedNote ? { maybe: true } : {}) };
       const from = this.chatId;
       this.fresh = null;
       this.startedAt = Date.now();

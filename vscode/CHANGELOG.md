@@ -472,6 +472,9 @@
   and nothing was. It says to send or clear those words first.
 - A command Claude doesn't know no longer runs as another one with a similar name (`/log` opened the sign-in), and a
   message that ends in a backslash is sent, in tmux and in VS Code's terminals.
+- What may have arrived is no longer said to have failed: where Claude, tmux or an SSH host takes too long or ends
+  without an answer, Talpy Den says that your message, your answer or the new chat may have got there, and where to look
+  before you send it again.
 - A question's text in the box Other… opens is plain text: a link the chat put in it could run a VS Code command.
 - A chat opened in the side bar after another no longer starts with the other chat's unsent words in its box.
 - Show Changes of the plan usage bars shows the change asked about, also while an earlier diff is open.

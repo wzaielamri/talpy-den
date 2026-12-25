@@ -53,6 +53,15 @@ export interface HostList {
 // host's 170 s)
 const FIND_REPLIES_MS = 180000;
 
+// What's said when nobody knows whether a helper did it, as it took too long or ended without an answer: sent again, it
+// could go twice (pane.py says it of a host itself: MAY_HAVE)
+const ANSWER_MAY_HAVE = "your answer may have arrived, so look at the chat before you answer again";
+const MAY_HAVE: ReadonlyMap<string, string> = new Map([
+  ["--start", "the chat may have started, so look for it in the list before you send it again"],
+  ["--send", "your message may have been sent, so look at the chat before you send it again"],
+  ["--answer", ANSWER_MAY_HAVE], ["--keys", ANSWER_MAY_HAVE],
+]);
+
 // (talpy_den.py --remote's answer: the JSON after its mark, or what went wrong)
 function afterMark(run: RunResult): Record<string, any> {
   const mark = run.stdout.lastIndexOf("\n" + REMOTE_MARK);
@@ -639,11 +648,14 @@ export class Backend {
     // (the Clock setting's 12-hour clock: the times in a helper's words, "it starts at 2:30 PM")
     const env = onHour12() ? { ...this.env, TALPY_DEN_CLOCK: "12h" } : this.env;
     const r = await this.run(["-I", this.script(name), ...args], { timeoutMs, input, env, signal });
-    if (r.spawnError || r.timedOut) return { ok: false, message: r.timedOut ? "timed out" : r.spawnError!.message };
+    if (r.spawnError) return { ok: false, message: r.spawnError.message };
+    const may = MAY_HAVE.get(args[0]);
+    if (r.timedOut) return may ? { ok: false, maybe: true, message: `It took too long: ${may}` } : { ok: false, message: "timed out" };
     try {
       return JSON.parse(r.stdout.trim().split("\n").pop() || "");
     } catch {
-      return { ok: false, message: lastLine(r.stderr) || "the helper gave no answer" };
+      const why = lastLine(r.stderr);
+      return may ? { ok: false, maybe: true, message: `${why || "Talpy Den's helper gave no answer"}: ${may}` } : { ok: false, message: why || "the helper gave no answer" };
     }
   }
 }

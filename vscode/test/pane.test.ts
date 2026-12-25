@@ -102,7 +102,7 @@ test("an answer goes to the hook's request the state names, else to the chat's k
   const two = panes(keys);
   await two.p.answer(chatRefOf(row2), "always", shownAsk(row2.permission));
   assert.deepEqual(two.calls[0], ["--keys", row2.sessionId, "--profile", row2.profileDir, "--expect", "toolu_01A", "--decision", "always"]);
-  assert.deepEqual(two.waits, [90000]);   // (a note with a No is typed there as a message, which takes up to about 45 s)
+  assert.deepEqual(two.waits, [120000]);   // (longer than the 90 s pane.py gives a host: a note with a No is typed there as a message, which takes up to about 45 s)
 });
 
 test("a question's answers go to the hook's request as JSON; none chosen, nothing goes", async () => {

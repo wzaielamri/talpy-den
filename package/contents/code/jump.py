@@ -1602,7 +1602,7 @@ def new_chat_background(home, extra_dirs, dirname, folder=None, task=NO_TASK):
     # with it, and must outlive a restart of the desktop shell (start_app)
     ok, message, _job = td.start_background(profile, folder, task.prompt(home, profiles), home, claude,
                                             prefix=scope_prefix("claude"), options=task.options(home))
-    return ok, message
+    return bool(ok), message
 
 
 def choose_folder(title, start):

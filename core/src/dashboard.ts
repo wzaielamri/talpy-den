@@ -1150,8 +1150,9 @@ export class Dashboard implements Disposable {
         } else if (this.settings.notifyDone() && this.notifier.isLeader() && !this.holdingBack() && !quiet)
           void this.host.message("info", noLinks(`Started on ${t.account}: ${what} — ${unnamed(t.host, answer.message)}${t.host ? ` · ${hostLabel(t.host)}` : ""}`));
       } else if (!answer.ok) {
-        this.setActionError(`Couldn't start the queued task: ${answer.message}`);
-        if (!this.visible) void this.host.message("error", noLinks(`Talpy Den: couldn't start the queued task “${what}”: ${answer.message}`));
+        this.setActionError(`${answer.maybe ? "The queued task may not have started" : "Couldn't start the queued task"}: ${answer.message}`);
+        const failed = answer.maybe ? `the queued task “${what}” may not have started` : `couldn't start the queued task “${what}”`;
+        if (!this.visible) void this.host.message("error", noLinks(`Talpy Den: ${failed}: ${answer.message}`));
       }
     } finally {
       this.starting.delete(t.id);

@@ -207,6 +207,24 @@ test("the helpers get your words on their stdin, never in their command lines", 
   assert.deepEqual([plain.argv, plain.stdin], [["--conversation", "c"], ""]);
 });
 
+// What a helper sends or starts may be done by the time nobody waits for it any more, or once it ended without a word:
+// never said to have failed, or it's sent again, a second time. One that never ran did nothing
+test("a message, a new chat or an answer whose helper took too long, or gave no answer, isn't said to have failed", async () => {
+  const code = tempDir("talpy-den-code-");
+  const script = "import sys, time\nif 'slow' in sys.argv: time.sleep(30)\nif 'full' in sys.argv: sys.exit('No space left')\n";
+  fs.writeFileSync(path.join(code, "pane.py"), script);
+  const backend = new Backend(code, () => "python3");
+  const message = "your message may have been sent, so look at the chat before you send it again", answer = "your answer may have arrived, so look at the chat before you answer again";
+  for (const [flag, may] of [["--send", message], ["--start", "the chat may have started, so look for it in the list before you send it again"], ["--answer", answer], ["--keys", answer]]) {
+    assert.deepEqual(await backend.pane([flag, "slow"], 300), { ok: false, maybe: true, message: `It took too long: ${may}` });
+    assert.deepEqual(await backend.pane([flag, "full"], 10000), { ok: false, maybe: true, message: `No space left: ${may}` });
+    assert.deepEqual(await backend.pane([flag, "x"], 10000), { ok: false, maybe: true, message: `Talpy Den's helper gave no answer: ${may}` });
+  }
+  assert.deepEqual([await backend.pane(["--undo", "slow"], 300), await backend.pane(["--undo", "full"], 10000)], [{ ok: false, message: "timed out" }, { ok: false, message: "No space left" }]);
+  const none = await new Backend(code, () => "/not/there/python3").pane(["--send", "c"], 10000);
+  assert.deepEqual([none.ok, none.maybe], [false, undefined]);
+});
+
 test("an action's answer keeps a folder's trust, what to ask first, and a go-on that waits", async () => {
   // (--pick-folder: a new chat in Talpy Chat in a folder Claude doesn't trust yet asks before it opens there,
   // instead of always going to a terminal; --remote-vscode's question; --start-queued's waits/ended/notify)

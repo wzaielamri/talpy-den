@@ -297,12 +297,56 @@ test("a new chat that started without its chat found in time, or may have, isn't
       surface.say({ type: "send", text: "Fix the tests", how: "auto", afterTurn: false });
       await until(() => surface.of("result").filter((m) => m.kind === "send").length === 2, 2000);
       assert.deepEqual(sends.map((a) => a[0]), ["--start"], "started once");
-      const said = surface.of("result").filter((m) => m.kind === "send").map((m) => [m.ok, m.message]);
-      assert.equal(said[1][0], false);
-      assert.match(String(said[1][1]), first.started ? /^It started already \(1a2b3c4d\)/ : /^It may have started on this computer/);
+      const said = surface.of("result").filter((m) => m.kind === "send").map(({ ok, message, maybe }) => ({ ok, message, maybe }));
+      // (the first is or may be in a chat; the second surely isn't)
+      assert.deepEqual([said[0], said[1].ok, said[1].maybe], [{ ok: false, message: first.message, maybe: true }, false, undefined]);
+      assert.match(said[1].message, first.started ? /^It started already \(1a2b3c4d\)/ : /^It may have started on this computer/);
     } finally {
       panes.dispose();
     }
+  }
+});
+
+test("a message sent while its new chat starts, which then may have started: not sent, and not that the chat didn't start", async () => {
+  let started: (v: Record<string, unknown>) => void = () => undefined;
+  const { surfaces, panes, group, sends } = sendSetup(() => new Promise<Record<string, unknown>>((r) => (started = r)) as never);
+  try {
+    panes.openNew(group, { path: "/home/alice/app", short: "~/app" });
+    const surface = surfaces.opened[0], results = () => surface.of("result").filter((m) => m.kind === "send");
+    surface.say({ type: "ready" });
+    await tick();
+    for (const text of ["Fix the tests", "And the docs"]) surface.say({ type: "send", text, how: "auto", afterTurn: false });
+    await until(() => sends.length === 1, 2000);
+    started({ ok: false, maybe: true, message: "It took too long" });
+    await until(() => results().length === 2, 2000);
+    assert.deepEqual([results().map((m) => [m.ok, m.maybe]), sends.length], [[[false, true], [false, undefined]], 1]);
+    assert.match(results()[1].message, /^It may have started on this computer/);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// The helper that types a No and its note may take a minute and a half
+test("an answer that may have arrived isn't said to have failed; one that didn't is", async () => {
+  const { panes, state, backend, dash, surfaces } = setup();
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.permission?.answer === "hook")!, errors: string[] = [], limits: unknown[] = [];
+  dash.setActionError = (m) => void errors.push(m);
+  try {
+    panes.open(chatRefOf(row));
+    const surface = surfaces.opened[0];
+    surface.say({ type: "ready" });
+    await tick();
+    for (const maybe of [true, undefined]) {
+      const answer = { ok: false, message: "Look at the chat", ...(maybe && { maybe }) };
+      (backend as unknown as { pane: unknown }).pane = async (args: string[], ms: number) => (args[0] === "--answer" ? (limits.push(ms), answer) : { ok: true });
+      surface.say({ type: "answer", decision: "deny", note: "Use make", shown: shownAsk(row.permission) } as never);
+      await until(() => surface.of("result").some((m) => m.kind === "answer" && m.maybe === maybe), 2000);
+      assert.deepEqual(surface.of("result").at(-1), { type: "result", kind: "answer", ...answer });
+    }
+    assert.deepEqual(errors, [`${row.name}: Look at the chat`, `Couldn't answer ${row.name}: Look at the chat`]);
+    assert.ok(limits.every((ms) => Number(ms) > 90000), "longer than pane.py waits for a host");
+  } finally {
+    panes.dispose();
   }
 });
 
@@ -2139,6 +2183,10 @@ test("Rename with the commands unread says they couldn't be read, and sends noth
     assert.deepEqual(fake.recorded.messages.map((m) => m.text), ["Couldn't rename here: its commands couldn't be read where it runs. Try again in a moment."]);
     assert.ok(!asked.some((a) => a.includes("/rename Parser fix")), JSON.stringify(asked));
     assert.equal(surfaces.opened.length, 0);
+    // (read, but it isn't known whether Claude got it)
+    backend.pane = async (args: string[]) => (args[0] === "--send" ? { ok: false, maybe: true, message: "Look at the chat" } : real(args));
+    await panes.rename(chat);
+    assert.equal(fake.recorded.messages.at(-1)?.text, "here may not have been renamed: Look at the chat");
   } finally {
     dispose();
   }
