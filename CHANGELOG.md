@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 (2026-12-25)
 
 ### Highlights
 
@@ -12,7 +12,9 @@
 - **The Recap, Projects, Permissions, Find a Chat and the *Same files* warning** cover every agent, and GitHub Copilot's plan usage shows beside Claude's.
 - **Permission prompts say exactly what you allow,** and a notification offers a yes only to what it shows whole.
 - **Old chats:** see how much space each agent's chats take, and keep them all or choose when they're deleted.
-- **Claude Code's chats:** the videos they make play in Talpy Chat, and moving a chat to another account is safer.
+- **What an agent makes opens in its chat:** pictures, videos, plans and documents, and in the app a PDF's pages too.
+- **One color for each chat:** on its row, its Talpy and in the filter, with a frame around the chats you have open.
+- **Several Claude accounts:** a chat you move or share keeps its model, effort, permission mode and plan.
 
 ### Every change
 

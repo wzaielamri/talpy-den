@@ -2,7 +2,7 @@
   "name": "talpy-den",
   "displayName": "Talpy Den",
   "description": "All your coding agents' chats in one view: Claude Code, Codex, Gemini CLI, GitHub Copilot and more, on this computer, SSH hosts and in containers. See which chat needs you and answer it there. With Talpy, the animated pet. Also in Remote-SSH windows.",
-  "version": "1.32.0",
+  "version": "2.0.0",
   "publisher": "wzaielamri",
   "author": {
     "name": "Wadhah Zai El Amri",
