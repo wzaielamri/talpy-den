@@ -3628,6 +3628,31 @@ class KeepGoingOnHostsTests(TaskFixture):
         self.look(self.now_ms + 3600_000)
         self.assertEqual(td.load_queue(self.cache_root())[0]["error"], "Claude doesn't trust /srv/app")
 
+    def test_one_whose_answer_got_lost_may_have_started_and_waits_for_you(self):
+        # (it ran there: started again by itself once the host answers, two chats would do the same work)
+        import remote
+        ran = lambda code, said: subprocess.CompletedProcess([], code, "", said)
+        told = "so look for it in the list before you send it again"
+        for what, answer in (("The connection to lab was lost", ran(255, "client_loop: send disconnect: Broken pipe\n")),
+                             ("lab didn't answer in time", subprocess.TimeoutExpired("ssh", 60)),
+                             ("lab sent an answer Talpy Den can't read", ran(0, ""))):
+            for new, text, may in ((True, "write the report", f"the chat may have started there, {told}"),
+                                   (False, "", "it may have gone on there, so look at the chat before you start it again"),
+                                   (False, "step 2", "your message may have been sent there, so look at the chat before you send it again")):
+                if not new:
+                    self.keep()
+                task = td.queue_entry(".claude", "/srv/app", text, self.now_ms - 1000, host="lab", **({} if new else {"chat": self.SID}))
+                td.change_queue(self.cache_root(), add=task)
+                with self.subTest(what=what, new=new, text=text), mock.patch.object(remote, "run_script", side_effect=[answer]) as run:
+                    self.assertEqual(self.queue("--start-queued", task["id"]), {"ok": False, "maybe": True, "message": f"{what}: {may}"})
+                    self.answer(self.limit(self.now_ms - 60_000), at=self.now_ms + 3600_000)
+                    (back,) = self.look(self.now_ms + 3600_000)
+                    self.assertEqual((back["error"], back.get("unreachable")), (f"{what}: {may}", None))
+                    self.assertFalse(td.queued_tasks(self.cache_root(), self.now_ms + 7200_000)[0]["due"])
+                    self.assertEqual((run.call_count, [k["wentOnAt"] is not None for k in self.kept()]), (1, [] if new else [True]))
+                td.change_queue(self.cache_root(), take=task["id"])
+                td.keep_chat(self.cache_root(), ".claude", self.SID, on=False, host="lab")
+
     def test_plasma_offers_it_on_a_hosts_and_a_containers_rows(self):
         ui = Path(__file__).resolve().parent.parent / "package/contents/ui"
         main, row = (ui / "main.qml").read_text(), (ui / "SessionRow.qml").read_text()

@@ -1941,8 +1941,11 @@ class UnreachedTests(TwoAccountHost):
         from unittest import mock
         with mock.patch.object(remote, "ssh", side_effect=subprocess.TimeoutExpired("ssh", remote.RUN_TIMEOUT)):
             answer = remote.continue_chat("lab", ".claude", self.CHAT)
-        self.assertEqual((answer["ok"], answer["message"]), (False, "lab didn't answer within 60 s"))
-        self.assertNotIn("reached", answer)
+        self.assertEqual(answer, {"ok": False, "maybe": True, "message": "lab didn't answer in time: it may have gone on there, so look at the chat before you start it again"})
+        # (what only makes a command starts nothing)
+        with mock.patch.object(remote, "ssh", side_effect=subprocess.TimeoutExpired("ssh", remote.RUN_TIMEOUT)):
+            self.assertEqual(remote.task("lab", ".claude", "~", "fix it", open_it=False),
+                             {"ok": False, "timedOut": True, "message": "lab didn't answer within 60 s"})
 
 
 class LoginTests(FakeSSH):

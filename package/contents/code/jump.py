@@ -2310,7 +2310,7 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
             answer = remote.continue_chat(entry["host"], entry["profile"], entry["chat"], entry.get("folder") or "",
                                           task.text, ends_at=ends_at, force=entry.get("why") in ("retry", "cap"))
             ok, message = bool(answer.get("ok")), answer.get("message") or ""
-            if answer.get("waits") or not ok or not message:  # (it didn't go on: see this computer's, below)
+            if answer.get("waits") or not (ok or answer.get("maybe")) or not message:  # (it didn't go on: see this computer's, below)
                 td.went_on_undone(cache_root, entry["chat"], now_ms, was, entry["host"])
                 if answer.get("waits"):
                     return go_on_waits(cache_root, entry, answer, due, now_ms, out, at)

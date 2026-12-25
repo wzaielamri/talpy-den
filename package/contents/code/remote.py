@@ -2559,7 +2559,7 @@ def task(host, profile, folder, text="", plan=None, plan_profile=None, backgroun
     """A new chat on host's profile in folder there, with a task (and that
     model, effort and permission mode): in the background there, or in a terminal here (ssh
     -t), or (without open_it) the command that starts it there. {"ok",
-    "message", "id" | "command"}."""
+    "message", "id" | "command"}; "maybe": nobody knows whether it started there."""
     args = ["--start-task" if background else "--task-command", folder or "~", "--profile", profile]
     if text:
         args += ["--prompt", text]
@@ -2572,6 +2572,9 @@ def task(host, profile, folder, text="", plan=None, plan_profile=None, backgroun
     if mode:
         args += ["--permission-mode", mode]
     answer = host_answer(host, args, named="both")
+    what = background and not_known(host, answer)
+    if what:
+        return td.may_have_started(what, " there")
     if background or not answer["ok"]:
         return answer
     command = answer.get("command")
@@ -2641,7 +2644,8 @@ def continue_chat(host, profile, chat_id, folder="", text="", ends_at=None, forc
     """Go on with host's chat a usage limit stopped, in the background there
     (talpy_den.continue_chat; ends_at: how long it waits for the chat's
     background commands; force: whatever its newest turn, a chat that keeps
-    going whose turn broke off): {"ok", "message", "id"} (or "waits", "ended")."""
+    going whose turn broke off): {"ok", "message", "id"} (or "waits", "ended",
+    "maybe": nobody knows whether it went on there)."""
     args = ["--continue-chat", chat_id, "--profile", profile]
     if force:
         args.append("--force")
@@ -2651,7 +2655,9 @@ def continue_chat(host, profile, chat_id, folder="", text="", ends_at=None, forc
         args += ["--prompt", text]
     if ends_at is not None:
         args += ["--ends-at", str(int(ends_at))]
-    return host_answer(host, args, named=True)
+    answer = host_answer(host, args, named=True)
+    what = not_known(host, answer)
+    return td.may_have_gone_on(what, text, " there") if what else answer
 
 
 ACCOUNT_ACTIONS = ("--list", "--add", "--login", "--logout", "--remove", "--command", "--no-command", "--default",
