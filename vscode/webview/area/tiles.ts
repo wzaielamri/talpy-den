@@ -47,7 +47,7 @@
 import { activate, addTile, type AreaSize, fullTile, type AreaState, type DropAt, dropChat, evenSplits, expandTile, GONE_LINE, isExpanded, maximize, movedTile, moveTile, rects, setCard, SIZE_MAX, tileChatOf, tileKey, tileRow, tilesOf, type TileHostMessage, type TilePageMessage, withoutTiles, withView } from "../../../core/src/shared/area";
 import type { AgentId } from "../../../core/src/agents";
 import { placeKeyOf, placeOfKey } from "../../../core/src/shared/model";
-import { type ChatAgent, chatAgentOf, type ChatPage, type PaneChat, type PaneHostMessage, type PaneMessage } from "../../../core/src/shared/pane";
+import { type ChatAgent, chatAgentOf, type ChatPage, type Draft, draftOf, type PaneChat, type PaneHostMessage, type PaneMessage } from "../../../core/src/shared/pane";
 import type { ChatRef, WebviewMessage } from "../../../core/src/shared/types";
 import { bindingMatches, bindingsOf } from "../../vendor/keys.mjs";
 import { activeView, type ChatChannel } from "../chat/scope";
@@ -120,10 +120,11 @@ export function tilesTalkTo(tiles: (m: TilePageMessage) => void, core: (m: Webvi
 // ---------------------------------------------------------------- each tile's channel
 
 // What's in each tile's box, as its view or its other place last said (kept across its view going and coming back)
-const drafts = new Map<string, string>();
-const keepDraft = (key: string, m: { type: string; text?: unknown }) => {
-  if (m.type !== "draftChanged" || typeof m.text !== "string") return;
-  if (m.text) drafts.set(key, m.text);
+const drafts = new Map<string, Draft>();
+const keepDraft = (key: string, m: { type: string }) => {
+  const draft = m.type === "draftChanged" ? draftOf(m) : null;
+  if (!draft) return;
+  if (draft.text) drafts.set(key, draft);
   else drafts.delete(key);
 };
 
@@ -299,8 +300,8 @@ export function gotTileMessage(m: TileHostMessage): void {
       // (its box as it was before its view went: a lost session's; the app has it again, for its window)
       const draft = drafts.get(m.key);
       if (draft) {
-        deliver(m.key, { type: "draftChanged", text: draft });
-        toTiles({ type: "tile", key: m.key, m: { type: "draftChanged", text: draft } });
+        deliver(m.key, { type: "draftChanged", ...draft });
+        toTiles({ type: "tile", key: m.key, m: { type: "draftChanged", ...draft } });
       }
       break;
     }

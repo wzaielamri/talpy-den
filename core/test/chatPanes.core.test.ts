@@ -3553,6 +3553,29 @@ test("words back in a box whose Talpy Chat opens once its place is made: an agen
   }
 });
 
+// (from a notification's Reply…, whose Open brings it here)
+test("a message that may have gone is put in its chat's box with what's said about it, not as an unsent one", async () => {
+  const { surfaces, panes, state } = tileSetup();
+  const claude = chatRefOf(state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!);
+  const page = () => surfaces.opened.at(-1)!;
+  const back = { type: "putBack", text: "Run the tests", message: "It may have been sent", maybe: true };
+  try {
+    surfaces.openLaterNeeded = true; // (the place it opens in isn't made yet)
+    panes.draft(claude, "Run the tests", "It may have been sent");
+    assert.equal(surfaces.opened.length, 0);
+    surfaces.ready();
+    page().say({ type: "ready" });
+    await tick();
+    assert.deepEqual(page().of("putBack"), [back]);
+    panes.draft(claude, "Run the tests", "It may have been sent");
+    assert.deepEqual(page().of("putBack"), [back, back], "its page there already");
+    assert.deepEqual(page().of("result").filter((m) => m.kind === "draft"), []);
+    assert.equal(surfaces.opened.length, 1);
+  } finally {
+    panes.dispose();
+  }
+});
+
 // In the app a chat opens in the chat area: what's promised in its reply box is in its tile's, a Claude chat's and
 // another agent's, before its page is ready and with the tile open; a chat that went on under a new id: its own box
 test("a draft is in the reply box of the tile the app opens the chat in", async () => {

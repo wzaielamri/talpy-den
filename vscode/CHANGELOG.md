@@ -489,6 +489,9 @@
 - What Talpy Den says when something didn't run is shorter and true: no command line and no folders in it where Claude
   or one of its own helpers couldn't be started or stopped, no *may have been sent* for a helper that never ran, and no
   *Couldn't trust* for a folder that may be trusted by now.
+- What's said of a message that may have been sent stays right over Talpy Chat's box as long as the message is in it,
+  also when the chat is opened in another place; it went after 12 seconds, and the words looked like a draft. Once the
+  chat shows the message, both go by themselves.
 - A question's text in the box Other… opens is plain text: a link the chat put in it could run a VS Code command.
 - A chat opened in the side bar after another no longer starts with the other chat's unsent words in its box.
 - Show Changes of the plan usage bars shows the change asked about, also while an earlier diff is open.

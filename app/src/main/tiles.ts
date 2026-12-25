@@ -29,7 +29,7 @@ import { type Disposable, Emitter } from "../../../core/src/events";
 import type { LockState } from "../../../core/src/platform/linux/lock";
 import type { ChatPage, PaneSurface, ViewPage } from "../../../core/src/ports";
 import type { TileHostMessage, TilePageMessage } from "../../../core/src/shared/area";
-import type { PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane";
+import { type Draft, draftOf, type PaneHostMessage, type PaneMessage } from "../../../core/src/shared/pane";
 import type { AppPages } from "./dashboard";
 import { SCHEME } from "./pages";
 
@@ -102,7 +102,7 @@ export class AppTiles implements Disposable {
   private disposed = false;
   private readonly disposables: Disposable[] = [];
   private readonly watched = new Map<ViewPage, Disposable>(); // (each dashboard page there, till it closes)
-  private readonly drafted = new Emitter<{ key: string; text: string; from: PaneSurface }>();
+  private readonly drafted = new Emitter<{ key: string; draft: Draft; from: PaneSurface }>();
   private readonly rekeyed = new Emitter<{ from: string; to: string }>();
   readonly onDidChangeDraft = this.drafted.event; // (what's in a tile's box changed: AppChats puts it in the chat's window)
   readonly onDidChangeKey = this.rekeyed.event; // (a tile followed its chat to a new id: AppChats' draft and window follow)
@@ -185,7 +185,8 @@ export class AppTiles implements Disposable {
       return;
     }
     if (said.type === "draftChanged") {
-      if (typeof said.text === "string") this.drafted.fire({ key: surface.key, text: said.text, from: surface });
+      const draft = draftOf(said);
+      if (draft) this.drafted.fire({ key: surface.key, draft, from: surface });
       return;
     }
     surface.received.fire(said);

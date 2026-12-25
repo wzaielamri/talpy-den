@@ -56,7 +56,7 @@ import type { LockState } from "../../../core/src/platform/linux/lock";
 import type { ChatPage, ChatPlace, PaneSurface, PaneSurfaces } from "../../../core/src/ports";
 import type { AppPageMessage } from "../../../core/src/shared/app";
 import type { AppTiles } from "./tiles";
-import type { PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane";
+import { type Draft, draftOf, type PaneHostMessage, type PaneMessage } from "../../../core/src/shared/pane";
 import { bindingMatches, bindingsOf } from "../../../package/contents/ui/keys.mjs";
 import { type AppPage, dashboardBounds, PageLoad, PageWindow, WAITING_MAX, type WindowPlace } from "./pageWindow";
 import { SCHEME } from "./pages";
@@ -96,7 +96,7 @@ interface ChatWindowOptions {
   held(): boolean; // a modal box of the app's host is open on its page, and the app isn't quitting
   resized(win: BrowserWindow): void;
   key(event: { preventDefault(): void }, input: Input): void; // a key pressed in it, before its page has it
-  draft(text: string): void; // what's in its box changed (its page's draftChanged)
+  draft(draft: Draft): void; // what's in its box changed (its page's draftChanged)
   closed(): void;
 }
 
@@ -245,8 +245,8 @@ class ChatWindow implements PaneSurface {
     }
     if (type === "draftChanged") {
       // (what's in its box: for its chat's other places, never the core's)
-      const text = (m as { text?: unknown }).text;
-      if (typeof text === "string") this.o.draft(text);
+      const draft = draftOf(m);
+      if (draft) this.o.draft(draft);
       return;
     }
     this.received.fire(m as PaneMessage);
@@ -259,7 +259,7 @@ export class AppChats implements PaneSurfaces, Disposable {
   readonly onDidChangePlace: Event<void> = NEVER;
   private readonly windows: ChatWindow[] = []; // (open, in the order they opened)
   private readonly states = new Map<string, unknown>(); // (each chat's page's, by its key)
-  private readonly drafts = new Map<string, string>(); // (what's in each chat's box, by its key, while it's open somewhere)
+  private readonly drafts = new Map<string, Draft>(); // (what's in each chat's box, by its key, while it's open somewhere)
   private size: WindowBounds;
   private sizeTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly places: PlacesKept; // (each chat's window's place, kept across restarts: the app's state's)
@@ -282,7 +282,7 @@ export class AppChats implements PaneSurfaces, Disposable {
               private readonly o: { modal?: (page: AppPage) => boolean; log?: (m: string) => void; tiles?: AppTiles } = {}) {
     this.size = keptBounds(state.get<unknown>(SIZE_KEY, undefined), CHAT_SIZE, false);
     this.places = placesOf(state);
-    this.drafting = o.tiles?.onDidChangeDraft((e) => this.share(e.key, e.text, e.from));
+    this.drafting = o.tiles?.onDidChangeDraft((e) => this.share(e.key, e.draft, e.from));
     this.rekeying = o.tiles?.onDidChangeKey((e) => this.rekeyed(e.from, e.to));
   }
 
@@ -359,7 +359,7 @@ export class AppChats implements PaneSurfaces, Disposable {
       held: () => !this.ending && this.held(chat),
       resized: (win) => this.resized(win),
       key: (event, input) => this.key(chat, event, input),
-      draft: (text) => this.share(chat.chatKey, text, chat),
+      draft: (draft) => this.share(chat.chatKey, draft, chat),
       closed: () => this.closed(chat),
     });
     chat.onDidChangeView(() => this.focusMaybeChanged());
@@ -369,17 +369,17 @@ export class AppChats implements PaneSurfaces, Disposable {
   }
 
   // What's in a chat's box, typed in one of its places (from): put in the others' (never told to the session)
-  private share(key: string, text: string, from: PaneSurface): void {
+  private share(key: string, draft: Draft, from: PaneSurface): void {
     if (this.disposed) return;
-    if (text) this.drafts.set(key, text);
+    if (draft.text) this.drafts.set(key, draft);
     else this.drafts.delete(key);
-    for (const place of this.placesOf(key)) if (place !== from) place.post({ type: "draftChanged", text });
+    for (const place of this.placesOf(key)) if (place !== from) place.post({ type: "draftChanged", ...draft });
   }
 
   // A chat's place that opens: its box as its others have it (posted before its page is ready: it waits for it)
   private draftTo(key: string, place: PaneSurface): void {
-    const text = this.drafts.get(key);
-    if (text) place.post({ type: "draftChanged", text });
+    const draft = this.drafts.get(key);
+    if (draft) place.post({ type: "draftChanged", ...draft });
   }
 
   private placesOf(key: string): PaneSurface[] {

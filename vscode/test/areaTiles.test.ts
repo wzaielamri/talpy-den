@@ -230,6 +230,11 @@ test("a full tile takes the place of the active tile's chat; one with text you h
   gotTileMessage({ type: "tileOpen", key: tileKey(H), title: H.name, page: FULL });
   assert.deepEqual(tilesOf(areaLayout.get()).map((t) => t.key), [tileKey(G), tileKey(H)]);
   assert.ok(!told.some((m) => m.type === "tileClose" && m.key === tileKey(G)), "G stays");
+  // (its view made anew, a lost session's: the words come back with what's said of them)
+  const half = { type: "draftChanged" as const, text: "half a thought", may: { text: "half a thought", message: "It may have been sent", known: ["m1"] } };
+  gotTileMessage({ type: "tile", key: tileKey(G), m: half });
+  gotTileMessage({ type: "tileOpen", key: tileKey(G), title: G.name, page: FULL });
+  assert.deepEqual(told.at(-1), { type: "tile", key: tileKey(G), m: half });
   closeTileByYou(tileKey(H));
   closeTileByYou(tileKey(G));
 });

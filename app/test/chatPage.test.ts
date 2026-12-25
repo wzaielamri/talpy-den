@@ -589,6 +589,259 @@ describe("dictating", () => {
   });
 });
 
+describe("a message nobody knows the end of", () => {
+  type Posted = { type: string; id?: number; text?: string; how?: string; may?: { text: string; message: string; known?: string[] } };
+  const MAYBE = "It may have been sent: look in the chat before you send it again";
+  const listen = () => page.evaluate(() => {
+    const posts: unknown[] = ((window as unknown as { posts: unknown[] }).posts = []);
+    addEventListener("harness-post", (e) => posts.push((e as CustomEvent).detail));
+    // (what waits ten seconds or more, a line that goes by itself: up at once, a minuteOn)
+    const w = window as unknown as { setTimeout: unknown; clearTimeout: unknown; minuteOn: () => void };
+    const real = window.setTimeout, clear = window.clearTimeout, long = new Map<number, () => void>();
+    let n = 0;
+    w.setTimeout = (fn: () => void, ms = 0) => (ms >= 10_000 ? (long.set(--n, fn), n) : real(fn, ms));
+    w.clearTimeout = (id: number) => void (long.delete(id) || clear(id));
+    w.minuteOn = () => {
+      const up = [...long.values()];
+      long.clear();
+      for (const fn of up) fn();
+    };
+  });
+  const minuteOn = async () => {
+    await awhile(60);   // (its waits begin once it's drawn)
+    await page.evaluate(() => (window as unknown as { minuteOn: () => void }).minuteOn());
+    await awhile(60);
+  };
+  const posted = (type: string) => page.evaluate((t) => (window as unknown as { posts: Posted[] }).posts.filter((p) => p.type === t), type);
+  const told = (m: object) => page.evaluate((x) => window.postMessage(x, "*"), m);
+  const reply = () => page.locator("textarea.pane-reply:not(:is(.pane-side, .pane-agent, .commit-box) *)");
+  const line = async () => (await page.locator(".pane-info").allInnerTexts()).join("|");
+  // (tried again: on a busy computer a line's wait may begin later than that)
+  const nowSays = (words: string) => until(async () => (await minuteOn(), (await line()) === words), 3000);
+  // (the conversation as it's shown, with these after it, or before it)
+  const come = (item: object, at: "after" | "before" = "after") => page.evaluate(([it, where]) => {
+    const c = (window as unknown as { told: { conversation: { answer: { items: object[]; stamp?: string } } } }).told.conversation, old = c.answer.items;
+    window.postMessage({ ...c, answer: { ...c.answer, items: where === "after" ? [...old, it] : [it, ...old] } }, "*");
+  }, [item, at] as const);
+  const you = (key: string, text: string) => ({ kind: "you", key, text, at: Date.now() });
+  // Sent, and answered so: its words are back in the box
+  const sent = async (text: string) => {
+    await reply().fill(text);
+    await reply().press("Enter");
+    assert.ok(await until(async () => (await posted("send")).length > 0, 3000));
+    const { id } = (await posted("send")).at(-1)!;
+    assert.equal(await reply().inputValue(), "");
+    await told({ type: "result", kind: "send", id, ok: false, maybe: true, message: MAYBE });
+    assert.ok(await until(async () => (await reply().inputValue()).startsWith(text), 2000));
+    assert.equal(await line(), MAYBE);
+  };
+
+  test("the line over the box stays while its words are in it, whatever else is said; another word in the box and it goes", skip, async () => {
+    await show("idle=1&where=background");
+    await listen();
+    await sent("Run the tests");
+    await minuteOn();
+    assert.equal(await line(), MAYBE);
+    await told({ type: "result", kind: "options", ok: false, message: "Couldn't set it" });
+    assert.ok(await until(async () => (await line()) === `Couldn't set it|${MAYBE}`, 2000));
+    assert.ok(await nowSays(MAYBE), "alone again once that's read");
+    for (const tab of ["Review", "Chat"]) {   // (without the box too)
+      await page.locator(".pane-tabs [role=tab]", { hasText: tab }).click();
+      await awhile(60);
+      assert.deepEqual([await line(), await reply().count()], [MAYBE, tab === "Chat" ? 1 : 0], tab);
+    }
+    await reply().press("End");
+    await reply().pressSequentially("!");
+    await awhile(60);
+    assert.deepEqual([await line(), await reply().inputValue()], ["", "Run the tests!"]);
+  });
+
+  test("chats side by side, narrow: the box stays level with the others, whatever is said over it", skip, async () => {
+    const long = "The connection to workstation-12 broke: your message may have been sent there, so look at the chat before you send it again";
+    const box = () => page.evaluate(() => {
+      const reply = document.querySelector(".pane-reply")!.getBoundingClientRect(), said = document.querySelector(".pane-info");
+      return { under: Math.round(innerHeight - reply.bottom), over: said && reply.top - said.getBoundingClientRect().bottom, cut: !!said && said.scrollWidth > said.clientWidth };
+    });
+    for (const width of [340, 460]) {
+      await show("ask=none&agent=acp:gemini", width);
+      const { under } = await box();
+      for (const query of ["route=tmux", "where=background", "agent=acp:gemini"]) {
+        await show(`ask=none&${query}`, width);
+        await told({ type: "putBack", text: "Run the tests", message: long, maybe: true });
+        assert.ok(await until(async () => (await line()) === long, 2000));
+        const now = await box();
+        assert.deepEqual([now.under, now.cut], [under, false], `${query} at ${width} px`);
+        assert.ok(now.over! >= 0 && now.over! < 20, `right over the box: ${now.over} px, ${query} at ${width} px`);
+      }
+    }
+  });
+
+  test("Enter sends it again at once, and the line goes with it", skip, async () => {
+    await show("idle=1&where=background");
+    await listen();
+    await sent("Run the tests");
+    await reply().press("Enter");
+    assert.ok(await until(async () => (await posted("send")).length === 2, 3000));
+    assert.deepEqual((await posted("send")).map((m) => m.text), ["Run the tests", "Run the tests"]);
+    await awhile(60);
+    assert.deepEqual([await line(), await reply().inputValue()], ["", ""]);
+  });
+
+  test("once the conversation has it, its words leave the box with the line; an older one like it isn't it", skip, async () => {
+    await show("idle=1&where=background");
+    await listen();
+    await sent("Run the tests");
+    await come(you("older", "Run the tests"), "before");
+    await awhile(100);
+    assert.deepEqual([await line(), await reply().inputValue()], [MAYBE, "Run the tests"]);
+    await come(you("came", "Run the tests"));
+    assert.ok(await until(async () => (await reply().inputValue()) === "", 2000));
+    assert.equal(await line(), "");
+    // (there before the answer came: nothing back in the box, and nothing to look for)
+    await reply().fill("Then commit");
+    await reply().press("Enter");
+    assert.ok(await until(async () => (await posted("send")).length === 2, 3000));
+    await come(you("came2", "Then commit"));
+    await awhile(100);
+    await told({ type: "result", kind: "send", id: (await posted("send")).at(-1)!.id, ok: false, maybe: true, message: MAYBE });
+    await awhile(100);
+    assert.deepEqual([await line(), await reply().inputValue()], ["", ""]);
+  });
+
+  test("words typed meanwhile stay, with its own before them and the line, whatever the conversation has", skip, async () => {
+    await show("idle=1&where=background");
+    await listen();
+    await reply().fill("Run the tests");
+    await reply().press("Enter");
+    assert.ok(await until(async () => (await posted("send")).length === 1, 3000));
+    await reply().fill("and the docs");
+    await told({ type: "result", kind: "send", id: (await posted("send"))[0].id, ok: false, maybe: true, message: MAYBE });
+    assert.ok(await until(async () => (await line()) === MAYBE, 2000));
+    await come(you("came", "Run the tests"));
+    await awhile(100);
+    assert.deepEqual([await line(), await reply().inputValue()], [MAYBE, "Run the tests\nand the docs"]);
+  });
+
+  test("one the box keeps till it went, a reply that answers, and words put back from elsewhere: the same", skip, async () => {
+    // (for when the turn ends)
+    await show("where=background");
+    await listen();
+    await reply().fill("Run the tests");
+    for (const n of [1, 2]) {
+      await page.locator(".pane-buttons .btn", { hasText: "Send When This Turn Ends" }).click();
+      assert.ok(await until(async () => (await posted("send")).length === n, 3000));
+      assert.equal((await posted("send"))[0].id, undefined);
+      assert.deepEqual([await line(), await reply().inputValue()], ["", "Run the tests"], "on its way");
+      // (anything else said meanwhile goes for it)
+      await told({ type: "result", kind: "options", ok: false, message: "Couldn't set it" });
+      assert.ok(await until(async () => (await line()) === "Couldn't set it", 2000));
+      await told({ type: "result", kind: "later", ok: false, maybe: true, message: MAYBE });
+      assert.ok(await until(async () => (await line()) === MAYBE, 2000));
+      await minuteOn();
+      assert.equal(await line(), MAYBE);
+    }
+    await come(you("came", "Run the tests"));
+    assert.ok(await until(async () => (await reply().inputValue()) === "" && (await line()) === "", 2000));
+    // (a new chat's first message, a notification's)
+    await show("idle=1&where=background");
+    await listen();
+    await told({ type: "putBack", text: "Run the tests", message: MAYBE, maybe: true });
+    assert.ok(await until(async () => (await line()) === MAYBE, 2000));
+    await minuteOn();
+    assert.equal(await line(), MAYBE);
+    await come(you("came", "Run the tests"));
+    assert.ok(await until(async () => (await reply().inputValue()) === "" && (await line()) === "", 2000));
+    // (its words the answer to what it asks)
+    await show("ask=question&where=background");
+    await listen();
+    await reply().fill("Teal");
+    for (const n of [1, 2]) {
+      await reply().press("Enter");
+      assert.ok(await until(async () => (await posted("answer")).length === n, 3000));
+      assert.deepEqual([await line(), await reply().inputValue()], ["", "Teal"], "on its way");
+      await told({ type: "result", kind: "answer", ok: false, maybe: true, message: MAYBE });
+      assert.ok(await until(async () => (await line()) === MAYBE, 2000));
+      await minuteOn();
+      assert.deepEqual([await line(), await reply().inputValue()], [MAYBE, "Teal"]);
+    }
+    await come({ ...you("came/answer", "Teal"), answered: "question" });
+    assert.ok(await until(async () => (await reply().inputValue()) === "" && (await line()) === "", 2000));
+  });
+
+  test("one that didn't go is said for a moment, as before", skip, async () => {
+    await show("idle=1&where=background");
+    await listen();
+    await reply().fill("Run the tests");
+    await reply().press("Enter");
+    assert.ok(await until(async () => (await posted("send")).length === 1, 3000));
+    await told({ type: "result", kind: "send", id: (await posted("send"))[0].id, ok: false, message: "Couldn't send it" });
+    assert.ok(await until(async () => (await line()) === "Couldn't send it", 2000));
+    assert.ok(await nowSays(""));
+    assert.equal(await reply().inputValue(), "Run the tests");
+    // (nor does one stay whose words aren't in the box: sent by the page before this one was loaded, a suggested reply's)
+    await told({ type: "result", kind: "send", id: 99, ok: false, maybe: true, message: MAYBE });
+    assert.ok(await until(async () => (await line()) === MAYBE, 2000));
+    assert.ok(await nowSays(""));
+    await told({ type: "draftChanged", text: "Run the tests", may: { text: "Yes, go on", message: MAYBE } });
+    assert.ok(await until(async () => (await line()) === MAYBE, 2000));
+    assert.ok(await nowSays(""));
+    assert.equal(await reply().inputValue(), "Run the tests");
+  });
+
+  test("a page loaded anew says it still, and lets the words go once the conversation has them", skip, async () => {
+    await show("idle=1&where=background");
+    await listen();
+    await sent("Run the tests");
+    type Kept = { type: string; place: { draft: string; may?: object } };
+    const kept = async () => ((await posted("keep")) as unknown as Kept[]).at(-1)?.place;
+    assert.ok(await until(async () => !!(await kept())?.may, 2000));
+    const place = (await kept())!;
+    assert.equal(place.draft, "Run the tests");
+    await show(`idle=1&where=background&kept=${encodeURIComponent(JSON.stringify(place))}`);
+    await listen();
+    await awhile(250);
+    assert.deepEqual([await line(), await reply().inputValue()], [MAYBE, "Run the tests"]);
+    await reply().press("End");
+    await reply().pressSequentially("!");
+    assert.ok(await until(async () => (await kept())?.draft === "Run the tests!", 2000));
+    assert.equal((await kept())!.may, undefined);
+    await show(`idle=1&where=background&kept=${encodeURIComponent(JSON.stringify(place))}`);
+    await come(you("came", "Run the tests"));
+    assert.ok(await until(async () => (await reply().inputValue()) === "" && (await line()) === "", 2000));
+  });
+
+  test("the chat's other place, its window or its tile, says it too, till either has other words", skip, async () => {
+    await show("idle=1&where=background&shell=app");
+    await listen();
+    await sent("Run the tests");
+    assert.ok(await until(async () => !!(await posted("draftChanged")).at(-1)?.may, 2000));
+    const said = (await posted("draftChanged")).at(-1)!;
+    assert.deepEqual([said.text, said.may!.text, said.may!.message], ["Run the tests", "Run the tests", MAYBE]);
+    await reply().pressSequentially("!");
+    assert.ok(await until(async () => !(await posted("draftChanged")).at(-1)!.may, 2000));
+    // (from there, here)
+    await show("idle=1&where=background&shell=app");
+    await listen();
+    await told({ type: "draftChanged", text: "Run the tests", may: said.may });
+    assert.ok(await until(async () => (await line()) === MAYBE, 2000));
+    await awhile(250);
+    assert.deepEqual(await posted("draftChanged"), [], "not said back");
+    await told({ type: "draftChanged", text: "Run the tests" });
+    assert.ok(await until(async () => (await line()) === "", 2000), "sent there");
+    await told({ type: "draftChanged", text: "Run the tests", may: said.may });
+    assert.ok(await until(async () => (await line()) === MAYBE, 2000));
+    await come(you("came", "Run the tests"));
+    assert.ok(await until(async () => (await reply().inputValue()) === "" && (await line()) === "", 2000));
+    // (said by a place that hadn't read the conversation yet: as it is here now)
+    await told({ type: "draftChanged", text: "Run the tests", may: { text: "Run the tests", message: MAYBE } });
+    assert.ok(await until(async () => (await line()) === MAYBE, 2000));
+    await awhile(100);
+    assert.equal(await reply().inputValue(), "Run the tests");
+    await come(you("again", "Run the tests"));
+    assert.ok(await until(async () => (await reply().inputValue()) === "" && (await line()) === "", 2000));
+  });
+});
+
 describe("what a screen reader is told", () => {
   test("whose each message is, what the chat asks as it comes, and what couldn't be sent", skip, async () => {
     await show("idle=1&where=background");

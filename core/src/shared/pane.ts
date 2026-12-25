@@ -539,22 +539,57 @@ export type PageAgent = Pick<PaneChat, "agent" | "agentName" | "agentIcon">;
 // of its list, so many pixels below the list's top (top), or null: at the list's end, following it
 export interface PageKept {
   draft: string;
+  may?: MayHaveGone;
   tab: "chat" | "steps";
   top: { key: string; at: number } | null;
 }
 
 const KEPT_DRAFT_MAX = 100_000; // (as a message may be)
 
+// Words in a chat's box of a message nobody knows the end of (it may have gone, or still go): what's said about it over
+// the box, and the keys of what the chat showed last as that was learned (lastKeys; none: its conversation isn't read yet)
+export interface MayHaveGone {
+  text: string;
+  message: string;
+  known?: string[];
+}
+const KNOWN_KEYS = 20;
+
+// What's in a chat's box, as its page, its other place and the window say it to each other
+export interface Draft {
+  text: string;
+  may?: MayHaveGone;
+}
+
+function mayHaveGoneOf(v: unknown): MayHaveGone | undefined {
+  const m = (v ?? {}) as { text?: unknown; message?: unknown; known?: unknown };
+  if (typeof m.text !== "string" || !m.text || m.text.length > KEPT_DRAFT_MAX
+      || typeof m.message !== "string" || !m.message || m.message.length > 2000) return undefined;
+  if (m.known === undefined) return { text: m.text, message: m.message };
+  if (!Array.isArray(m.known) || m.known.length > KNOWN_KEYS || !m.known.every((k) => typeof k === "string" && k.length <= 200)) return undefined;
+  return { text: m.text, message: m.message, known: m.known };
+}
+
+// A box's Draft as a page said it (checked), null when it isn't one
+export function draftOf(v: unknown): Draft | null {
+  const d = (v ?? {}) as { text?: unknown; may?: unknown };
+  if (typeof d.text !== "string") return null;
+  const may = mayHaveGoneOf(d.may);
+  return { text: d.text, ...(may && { may }) };
+}
+
 // A page's PageKept as it said it (checked: a page's message), null when it isn't one
 export function pageKeptOf(v: unknown): PageKept | null {
   if (!v || typeof v !== "object") return null;
   const k = v as { draft?: unknown; tab?: unknown; top?: unknown };
   if (typeof k.draft !== "string" || k.draft.length > KEPT_DRAFT_MAX || (k.tab !== "chat" && k.tab !== "steps")) return null;
-  if (k.top === null) return { draft: k.draft, tab: k.tab, top: null };
+  const may = mayHaveGoneOf((v as { may?: unknown }).may);
+  const kept: Omit<PageKept, "top"> = { draft: k.draft, tab: k.tab, ...(may && { may }) };
+  if (k.top === null) return { ...kept, top: null };
   const top = k.top as { key?: unknown; at?: unknown } | undefined;
   if (!top || typeof top !== "object" || typeof top.key !== "string" || !top.key || top.key.length > 200
       || typeof top.at !== "number" || !Number.isFinite(top.at)) return null;
-  return { draft: k.draft, tab: k.tab, top: { key: top.key, at: top.at } };
+  return { ...kept, top: { key: top.key, at: top.at } };
 }
 
 // extension -> tab
@@ -567,7 +602,8 @@ export type PaneHostMessage =
   | { type: "prefill"; text: string } // a new chat's box filled in, not sent (Continue in a New Chat's note)
   // your words back in the box, before what's typed there, and why (message; "": none): another agent's message
   // taken back (Cancel), handed back (it didn't go: a Stop, a failed turn, the agent's end), a note that didn't go
-  | { type: "putBack"; text: string; message: string }
+  // (maybe: it may have gone all the same, as message says: that stays over the box as long as the words are in it)
+  | { type: "putBack"; text: string; message: string; maybe?: boolean }
   | { type: "focusReply"; asking: boolean } // the chat opened, or its tab brought up again: the cursor in its reply box, or (asking: it asks you something) out of it
   | { type: "review"; answer: ReviewAnswer | null; error: string }
   // ask: its terminal takes no text: choose; id: the message it's for (send); went: it went into the chat
@@ -620,7 +656,7 @@ export type PaneHostMessage =
   | { type: "chatActDone"; id: number; ok: boolean } // (a chatAct's, by its id: whether its action took; a switch that didn't flips back)
   // (the app's: what you typed in the chat's box in its other place, its window or its tile: one draft for both;
   // never the core's, AppChats passes it on)
-  | { type: "draftChanged"; text: string }
+  | ({ type: "draftChanged" } & Draft)
   | DialogHostMessage; // (a dialog to draw, for a host with none of its own: shared/dialogs.ts)
 
 // tab -> extension
@@ -712,7 +748,7 @@ export type PaneMessage =
   | { type: "dictate"; action: "toggle" | "cancel" | "getModel" | "setup" } // the microphone (answered with "dictation")
   // (the app's: what's in its box, 150 ms after the last key, at once on a send or a clear, for the chat's other place:
   // its window, its tile. AppChats passes it on, never to the core)
-  | { type: "draftChanged"; text: string }
+  | ({ type: "draftChanged" } & Draft)
   // (VS Code's: where the page is now, as it changes: its box, its tab, its place in the conversation. Its surface keeps it,
   // for the page it loads in another place: never the core's, chatPane.ts)
   | { type: "keep"; place: PageKept }
@@ -1289,6 +1325,24 @@ export function pendingTaken(items: PaneItem[], pending: PendingSent[], now: num
     if (found || (p.state === "sent" && now - p.sentAt > 30000)) done.add(p.id);
   }
   return done;
+}
+
+// The keys of the last things a conversation shows
+export function lastKeys(items: PaneItem[]): string[] {
+  return items.slice(-KNOWN_KEYS).map((it) => String(it.key));
+}
+
+// What becomes of a message that may have gone and its words in the box (was: the box as they were put in it):
+// "changed", the box has other words now: the line about it goes; "there", the conversation has it (as pendingTaken finds
+// one, after what it showed last then; your answer's words too) and the box still has its words alone: both go; "", they stay
+export function mayAfter(items: PaneItem[], may: MayHaveGone, was: string, box: string): "" | "changed" | "there" {
+  if (box !== was) return "changed";
+  const known = may.known;
+  if (!known || box.trim() !== may.text.trim()) return "";
+  const from = Math.max(-1, ...items.map((it, i) => (known.includes(String(it.key)) ? i : -1)));
+  if (known.length && from < 0) return "";   // (a view further back)
+  const since = items.slice(from + 1).map((it) => (it.answered ? { ...it, answered: undefined, text: (it.text ?? "").replace(/^Keep planning\n/, "") } : it));
+  return pendingTaken(since, [{ id: 0, text: may.text, at: 0, state: "sending", sentAt: 0, known: [] }], 0, false).size ? "there" : "";
 }
 
 // What ↑ / ↓ go through in the reply box: your prompts, newest first, each

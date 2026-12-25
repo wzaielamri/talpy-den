@@ -22,7 +22,7 @@
 
 import { type ComponentChildren, Fragment, type JSX, render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { askHeightOf, costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, stopAndSendTitle, sidePickOf, sideWidthOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, canReach, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
+import { askHeightOf, costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, stopAndSendTitle, sidePickOf, sideWidthOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, canReach, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, type Draft, HOLD_MS, lastKeys, mayAfter, type MayHaveGone, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { TaskList } from "../components/TaskList";
 import { AgentPanel } from "./AgentPanel";
@@ -853,6 +853,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [askHow, setAskHow] = useState<boolean | "panel">(false);   // (asked how it goes: true, a terminal that takes no text; "panel", a chat that isn't open, last open in VS Code's Claude panel)
   // (warn: it went, but something didn't: the caution colour)
   const [info, setInfo] = useState<{ ok: boolean; message: string; warn?: boolean } | null>(null);
+  // Words in the box of a message that may have gone: what's said about it stays over the box till that has other words or
+  // sends these; both go once the conversation has the message
+  const [may, setMay] = useState<MayHaveGone | null>(kept?.may ?? null);
+  const mayHaveGone = (words: string, message: string) => {
+    const shows = itemsNow.current;
+    setInfo(null);
+    setMay({ text: words, message, ...(shows.length && { known: lastKeys(shows) }) });
+  };
   const [answering, setAnswering] = useState(0);
   const [stopping, setStopping] = useState(false); // (Stop clicked: "Stopping…" till its turn ends, it says why not, or 15 s)
   const [rcAsking, setRcAsking] = useState(false); // (Remote Control on or off asked: its button waits for the answer)
@@ -1555,7 +1563,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       }
       else if (m.type === "putBack") {   // (another agent's message that won't go, or a note: back in the box, before what's typed)
         setText((t) => m.text + (t.trim() ? "\n" + t : ""));
-        if (m.message) setInfo({ ok: false, message: m.message });
+        if (m.maybe) mayHaveGone(m.text, m.message);
+        else if (m.message) setInfo({ ok: false, message: m.message });
       }
       else if (m.type === "focusReply")   // (opened: to write in; it asks you something: out of the box, typing won't answer it)
         window.setTimeout(() => {
@@ -1594,7 +1603,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       }
       else if (m.type === "replies") setUsual(m.replies);
       else if (m.type === "key") keyNow.current(m.key);
-      else if (m.type === "draftChanged") draftNow.current(m.text);
+      else if (m.type === "draftChanged") draftNow.current(m);
       else if (m.type === "copied") copiedNow.current(m);
       else if (m.type === "bookmarks") marksTookNow.current(m);
       else if (m.type === "side") sideTookNow.current(m);
@@ -1761,9 +1770,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           }
           return;
         }
+        let words = ""; // (what the box keeps till it went, a message's or an answer's)
         if (m.kind === "answer") {
           setAnswering((n) => Math.max(0, n - 1));
           const said = answeredWith.current, note = noteWith.current;
+          words = said;
           answeredWith.current = "";
           noteWith.current = "";
           // (answered: your reply leaves the box; another agent's note that didn't go, warn: the box keeps it, or has it
@@ -1783,9 +1794,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             if (p && (!m.ok || m.ask)) setText((t) => p.text + (t.trim() ? "\n" + t : ""));
           }
           if (m.ask) setAskHow(m.ask);
+          // (maybe: said with its words, back in the box; no longer on its way, the conversation has it and there's nothing
+          // to say. One this page didn't send, loaded anew since, is said for a moment)
+          if (m.maybe && id <= sentCount.current) {
+            if (p) mayHaveGone(p.text, m.message);
+          }
           // (warn: it went, but the line says what's wrong: no permission hook for it, say; tell: it went, and the
           // line says how: a copy the tab follows now, a chat taken over from its Claude Code panel)
-          if (!m.ok || m.ask || !m.went || m.warn || m.tell) setInfo(m.message ? { ok: m.ok && !m.ask && !m.warn, message: m.message, warn: m.ok && !!m.warn && acpNow.current } : null);
+          else if (!m.ok || m.ask || !m.went || m.warn || m.tell) setInfo(m.message ? { ok: m.ok && !m.ask && !m.warn, message: m.message, warn: m.ok && !!m.warn && acpNow.current } : null);
           if (holdsSends.current === id) {   // (a copy or takeover on its way: the box sends again now)
             holdsSends.current = 0;
             sendingNow.current = false;
@@ -1795,6 +1811,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         }
         const sent = keptTillSent.current;
         if (m.kind === "send" || m.kind === "later") {
+          words = sent;
           sendingNow.current = false;
           setSending(false);
           keptTillSent.current = "";
@@ -1824,7 +1841,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           setCommitOpen(false);
           setCommitEdited(false);
         }
-        setInfo(m.message ? { ok: m.ok && !(m.kind === "answer" && m.warn), message: m.message, warn: m.ok && m.kind === "answer" && !!m.warn && acpNow.current } : null);
+        if (m.maybe && words.trim()) mayHaveGone(words, m.message);
+        else setInfo(m.message ? { ok: m.ok && !(m.kind === "answer" && m.warn), message: m.message, warn: m.ok && m.kind === "answer" && !!m.warn && acpNow.current } : null);
       }
     };
     const unlisten = channel.listen(onMessage);
@@ -1862,20 +1880,40 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const t = setTimeout(() => setInfo(null), Math.max(12000, info.message.length * 100)); // (as long as it takes to read)
     return () => clearTimeout(t);
   }, [info]);
+  // (of: the one these are of; box: as its words were put in it; known: put back before the conversation was read, what
+  // it shows then)
+  const mayAs = useRef<{ of: MayHaveGone; box: string; known?: string[] } | null>(null);
+  useEffect(() => {
+    if (!may) return;
+    if (mayAs.current?.of !== may) {
+      if (!text.includes(may.text.trim())) {   // (a chip's words, or taken out of the box meanwhile: said for a moment)
+        setMay(null);
+        setInfo({ ok: false, message: may.message });
+        return;
+      }
+      mayAs.current = { of: may, box: text, known: may.known };
+    }
+    const as = mayAs.current;
+    if (loaded) as.known ??= lastKeys(items);
+    const now = mayAfter(items, { ...may, known: as.known }, as.box, text);
+    if (now === "there") setText("");
+    if (now) setMay(null);
+  }, [may, text, items, loaded]);
 
   // One draft (the app's: a chat in its own window and in a tile of the chat area at once): what's in the box goes to
   // its other place, 150 ms after the last change, at once when it's emptied (sent, cleared); what comes from there is
   // put in the box as it is, its caret, selection and scroll left where they were (and not said back). VS Code's tab is
   // its only place: nothing goes
-  const draftSaid = useRef(text); // (the box as its other place has it, as far as this view knows)
+  const draftSaid = useRef<Draft>({ text }); // (the box as its other place has it, as far as this view knows)
   // (a command that waits for the chat's commands is out of the box, but still yours to send: in the draft till it went)
   const draft = reading?.yours ? boxWith(reading.typed, text) : text;
   const keepBox = useRef<{ start: number; end: number; top: number } | null>(null);
   useEffect(() => {
-    if (shell !== "app" || draft === draftSaid.current) return undefined;
+    const gone = draft ? may : null;
+    if (shell !== "app" || (draft === draftSaid.current.text && gone === (draftSaid.current.may ?? null))) return undefined;
     const say = () => {
-      draftSaid.current = draft;
-      post({ type: "draftChanged", text: draft });
+      draftSaid.current = { text: draft, ...(gone && { may: gone }) };
+      post({ type: "draftChanged", ...draftSaid.current });
     };
     if (!draft) {
       say();
@@ -1883,13 +1921,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     }
     const t = window.setTimeout(say, 150);
     return () => window.clearTimeout(t);
-  }, [draft]);
+  }, [draft, may]);
   // Where the page is (VS Code's: its channel keeps it, for a page loaded anew), 150 ms after the box, the tab or the list's
   // scroll last changed: its box, its tab (Chat or Steps; the Review tab: Chat), the row at the list's top (none at its
   // end, or on the Review tab: where it was on Chat or Steps last)
   const keepTimer = useRef(0);
-  const keptNow = useRef({ text: draft, tab, top: kept?.top ?? null });
-  keptNow.current = { ...keptNow.current, text: draft, tab };
+  const keptNow = useRef({ text: draft, may, tab, top: kept?.top ?? null });
+  keptNow.current = { ...keptNow.current, text: draft, may, tab };
   const keepSoon = () => {
     if (!channel.keep || place !== "page") return;
     window.clearTimeout(keepTimer.current);
@@ -1897,20 +1935,21 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       const now = keptNow.current;
       const el = list.current;
       if (el && now.tab !== "review" && keptTop.current === undefined) now.top = follow.current ? null : placeIn(el);
-      channel.keep?.({ draft: now.text, tab: now.tab === "steps" ? "steps" : "chat", top: now.top });
+      channel.keep?.({ draft: now.text, ...(now.may && { may: now.may }), tab: now.tab === "steps" ? "steps" : "chat", top: now.top });
     }, 150);
   };
-  useEffect(() => keepSoon(), [draft, tab]);
+  useEffect(() => keepSoon(), [draft, may, tab]);
   useEffect(() => () => window.clearTimeout(keepTimer.current), []);
-  const draftNow = useRef((_text: string) => {});
+  const draftNow = useRef((_given: Draft) => {});
   draftNow.current = (given) => {
-    if (typeof given !== "string") return;
+    if (typeof given.text !== "string") return;
     draftSaid.current = given;
-    if (given === draft) return;
+    setMay(given.may ?? null);
+    if (given.text === draft) return;
     setReading(null);   // (changed in its other place: a command that waits here is yours again there)
     const box = reply.current;
     keepBox.current = box ? { start: box.selectionStart, end: box.selectionEnd, top: box.scrollTop } : null;
-    setText(given);
+    setText(given.text);
   };
   useLayoutEffect(() => {
     const box = reply.current, kept = keepBox.current;
@@ -2098,6 +2137,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     // (a background chat that asks you something: your words answer it, as in its own prompt; never stopped for it)
     if (asks && !afterTurn && how !== "copy") {
       if (answering) return;
+      setMay(null);
       answeredWith.current = typed;
       if (asks === "question") answer("answer", "", { [chat!.permission!.questions![0].question]: [said] });
       else answer(asks === "plan" ? "keep" : "deny", said);
@@ -2166,6 +2206,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       sendingNow.current = true;
       setSending(true);
       inBox();   // (kept in the box till it went, as typed words are)
+      setMay(null);
       keptTillSent.current = typed;
       post({ type: "send", text: typed, how, afterTurn });
       return;
@@ -3814,6 +3855,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const infoLine = info ? (
     <div class={info.ok ? "pane-info" : info.warn ? "pane-info caution" : "pane-info bad"} role={info.ok ? "status" : "alert"}>{info.message}</div>
   ) : null;
+  // (with the words it's about: right over the box, which stays where it stands however long this is)
+  const mayLine = may ? <div class="pane-info bad" role="alert">{may.message}</div> : null;
   const goneNote = gone ? <GoneNote onClose={onClose} /> : null;
   // Its bar (chat/ChatBar.tsx): on the chat page, its own, over the view (its name, state, machine, colour, tools and ⋯);
   // in a tile, its frame's (area/Frame.tsx), which has the rest: the view draws its tools into the frame's slot (in
@@ -3948,6 +3991,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           {infoLine}
           {offersList}
           {editPopup}
+          {mayLine}
           {replyBox}
           {readingLine}
           {pictures}
@@ -4082,6 +4126,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         ) : null}
       </div>
       {infoLine}
+      {conversation ? null : mayLine}
       {goneNote}
       {/* (what it asks, said by a screen reader as it comes, on any tab: there before it, so it's heard) */}
       <div class="dialog-unseen pane-asks" aria-live="polite">{chat?.permission ? askLine(chat.permission, who) : null}</div>
@@ -4345,6 +4390,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               ...(chipMenu.chip.usual ? [{ id: "hide", label: "Don't Suggest This", run: () => hideChip(chipMenu.chip) }] : []),
             ]]} />
           ) : null}
+          {mayLine}
           {replyBox}
           {readingLine}
           {pictures}

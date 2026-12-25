@@ -110,11 +110,12 @@
         // (?side=open: the side questions panel kept open, &pick=haiku its model, &sidew=480 its width as kept (its edge
         // dragged); ?askh=160: the prompt's box as kept (its upper edge dragged); ?new=1: a new chat's; ?shell=app: the page as the app has it
         // (an SVG and a PDF only where this is served from an address: a sealed frame loads its script there, and can't load a file);
-        // ?agent=acp:gemini: whose chat it is, as the core says it at the page's start)
+        // ?agent=acp:gemini: whose chat it is, as the core says it at the page's start; ?kept={…}: where its page was (PageKept))
         const agent = params.get("agent");
         window.CLAUDE_CHAT = { ...(params.get("shell") === "app" ? { shell: "app" } : {}), tab: params.get("review") === "1" ? "review" : "chat", local: !params.get("host"),
                                side: { open: params.get("side") === "open", pick: params.get("pick") || "", ...(params.get("sidew") ? { width: Number(params.get("sidew")) } : {}) },
                                ...(params.get("askh") ? { askHeight: Number(params.get("askh")) } : {}), fresh: !!params.get("new"),
+                               ...(params.get("kept") ? { kept: JSON.parse(params.get("kept")) } : {}),
                                ...(agent ? { agent: { agent, agentName: { "acp:github-copilot-cli": "GitHub Copilot", "acp:codex-acp": "Codex" }[agent] || "Gemini CLI", agentIcon: null } } : {}) };
       })();
     </script>

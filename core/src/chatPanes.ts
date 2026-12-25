@@ -758,12 +758,14 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   }
 
   // The chat's Talpy Chat, open or opened where chats open (its window, its tab, its tile), with text as its unsent reply
-  // (once its place is made, where that waits, as open)
-  draft(chat: ChatRef, text: string): void {
+  // (once its place is made, where that waits, as open); mayHaveGone: it isn't known whether text was sent, said with it
+  draft(chat: ChatRef, text: string, mayHaveGone = ""): void {
     const key = this.keyOf(chat);
-    if (!this.panesOf(key).length && this.surfaces.openLater(() => this.draft(chat, text))) return;
+    if (!this.panesOf(key).length && this.surfaces.openLater(() => this.draft(chat, text, mayHaveGone))) return;
     this.open(chat, "chat");
-    this.panesOf(key)[0]?.draft(text);
+    const pane = this.panesOf(key)[0];
+    if (mayHaveGone) pane?.putBack(text, mayHaveGone, true);
+    else pane?.draft(text);
   }
 
   // Your message to a chat: typed into this window's terminal it runs in, or
@@ -1392,14 +1394,15 @@ class Pane implements Disposable, ReadPlace {
     else this.pendingDraft = text;
   }
 
-  // Your words back in its box, before what's typed there, with why (message: "" none); before its page is ready, the
-  // box gets them once it is
-  putBack(text: string, message: string): void {
+  // Your words back in its box, before what's typed there, with why (message: "" none; maybe: they may have gone); before
+  // its page is ready, the box gets them once it is
+  putBack(text: string, message: string, maybe = false): void {
     if (this.disposed) return;
-    if (this.ready) this.post({ type: "putBack", text, message });
-    else this.pendingBack.push({ text, message });
+    const back = { text, message, ...(maybe && { maybe }) };
+    if (this.ready) this.post({ type: "putBack", ...back });
+    else this.pendingBack.push(back);
   }
-  private pendingBack: { text: string; message: string }[] = [];
+  private pendingBack: { text: string; message: string; maybe?: boolean }[] = [];
 
   // Its agent panel opened on that subagent (Open Its Chat on the dashboard, a card): its page opens it, and asks for it
   showAgent(agentId: string): void {

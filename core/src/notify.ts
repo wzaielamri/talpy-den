@@ -584,7 +584,7 @@ export class Notifier implements Disposable {
     if (answer.ok) return;
     const what = answer.maybe ? `your message to ${chat.name} may not have gone` : `couldn't send your message to ${chat.name}`;
     void this.host.message("warning", noLinks(`Talpy Den: ${what}: ${answer.message}`), { open: 0 }, "Open").then((choice) => {
-      if (choice === "Open") this.panes?.draft(chat, text);
+      if (choice === "Open") this.panes?.draft(chat, text, ...(answer.maybe ? [answer.message] : []));
     });
   }
 

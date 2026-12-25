@@ -111,7 +111,7 @@ export interface ChatPanesPort {
   // its messages are here (actions' continueWith)
   openToRead(chat: ChatRef): Promise<{ ok: boolean; message: string }>;
   // The chat's pane, open with text as its unsent reply (notify's notSent: a reply that didn't go)
-  draft(chat: ChatRef, text: string): void;
+  draft(chat: ChatRef, text: string, mayHaveGone?: string): void;
 }
 
 // What a chat's page starts with (shared/pane.ts, where the dashboard's page reads it too: a tile's tileOpen): its tab,

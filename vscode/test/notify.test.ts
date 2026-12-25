@@ -300,10 +300,10 @@ test("an overlap or limit reset notice has Open only; a reply that isn't sent sa
     (shown.push([m, buttons.map(titleOf)]), picked(buttons, m.startsWith("Talpy Den:") ? "Open" : pick));
   window.showInformationMessage = window.showWarningMessage;
   window.showInputBox = async () => "run the tests";
-  const drafts: string[] = [];
+  const drafts: string[][] = [];
   let sent: { ok: boolean; message: string; maybe?: boolean } = { ok: false, message: "No such chat" };
   const notifier = new Notifier(host, { sound() {} } as never, () => undefined);
-  notifier.panes = { reply: async () => sent, open: () => undefined, draft: (_c: unknown, text: string) => void drafts.push(text) } as never;
+  notifier.panes = { reply: async () => sent, open: () => undefined, draft: (_c: unknown, ...words: string[]) => void drafts.push(words) } as never;
   const s = {
     ...demoState(Date.now()).status!.groups[0].sessions[0], state: "waiting", name: "deploy",
     permission: { tool: "Bash", line: "Bash: rm -rf build", command: "rm -rf build", file: "", diff: [], always: "", request: "r1", toolUse: null, answer: "hook" },
@@ -320,11 +320,12 @@ test("an overlap or limit reset notice has Open only; a reply that isn't sent sa
   pick = "Reply…";
   await notify("done", "deploy finished");
   assert.deepEqual(shown.at(-1), ["Talpy Den: couldn't send your message to deploy: No such chat", ["Open"]]);
-  assert.deepEqual(drafts, ["run the tests"]);
+  assert.deepEqual(drafts, [["run the tests"]]);
   // (one Claude hasn't read yet may still go)
   sent = { ok: false, maybe: true, message: "Claude hasn't read it yet: it may still go. Look at the chat before you send it again" };
   await notify("done", "deploy finished");
   assert.equal(shown.at(-1)![0], "Talpy Den: your message to deploy may not have gone: Claude hasn't read it yet: it may still go. Look at the chat before you send it again");
+  assert.deepEqual(drafts.at(-1), ["run the tests", sent.message], "in its box with that");
   sent = { ok: true, message: "Sent" };
   shown.length = 0;
   await notify("done", "deploy finished");

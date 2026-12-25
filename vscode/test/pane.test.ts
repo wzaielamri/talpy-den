@@ -22,7 +22,7 @@ import { VsCodeEditor } from "../src/vscodeEditor";
 import { VsCodeHost } from "../src/vscodeHost";
 import { demoState } from "../../core/test/support/claudeState";
 import { chatRefOf, clockText, recentRef, UNSEEN_CHARS } from "../../core/src/shared/model";
-import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactBy, compactByTip, compactCommand, compactLabel, turnWaits, typedLater, type PaneChat, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, canReach, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
+import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactBy, compactByTip, compactCommand, compactLabel, turnWaits, typedLater, type PaneChat, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, draftOf, type Draft, lastKeys, mayAfter, pageKeptOf, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, canReach, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
 import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw, sideWidth, sideWidthOf } from "../../core/src/shared/pane";
 import { askKeyOf, boxAfterSend, thinkingTip } from "../../core/src/shared/pane";
 import { AGENT_NOT_RUNNING, agentEndedText, agentFoot, agentHead, agentOf, agentRelayNote, agentRelayText, agentRelayWaits, isAgentRelay } from "../../core/src/shared/pane";
@@ -1657,6 +1657,57 @@ test("your answer shows at once till the conversation has it, after the call it 
   assert.equal(askedShows(asked("keep", true)), true);
   assert.equal(askedShows({ ...tool("e", "Edit", "error"), asked: { state: "denied" } }), false);
   assert.equal(askedShows(tool("b", "Bash", "ok")), false);
+});
+
+// Words back in the box of a message nobody knows the end of: a line over it says so till the box has other words, and
+// once the conversation has the message, both go
+test("a message that may have gone leaves the box once the conversation has it, unless the box has other words by then", () => {
+  const you = (key: string, text: string, more: Partial<PaneItem> = {}): PaneItem => ({ kind: "you", key, text, at: NOW, ...more });
+  const claude = (key: string): PaneItem => ({ kind: "claude", key, text: "Done.", at: NOW });
+  const before = [you("a", "go on"), claude("b"), you("c", "run the tests"), claude("d")];
+  const may = { text: "go on", message: "It may have been sent", known: lastKeys(before) };
+  assert.deepEqual(may.known, ["a", "b", "c", "d"]);
+  const after = (items: PaneItem[], box = "go on", m = may, was = "go on") => mayAfter(items, m, was, box);
+  assert.equal(after(before), "", "an earlier one with the same words isn't it");
+  assert.equal(after([...before, you("e", "something else")]), "");
+  assert.equal(after([...before, you("e", "go  on\n")]), "there");
+  assert.equal(after([...before, you("queued-1", "go on", { queued: true } as Partial<PaneItem>)]), "there", "in Claude's queue");
+  // (Show Earlier: an older one with its words comes in above; a view further back has none of those it was sent after)
+  assert.equal(after([you("0", "go on"), ...before]), "");
+  assert.equal(after([you("0", "go on"), claude("1")]), "");
+  // (the box changed: the line goes and the words stay, whatever the conversation has)
+  assert.equal(after([...before, you("e", "go on")], "go on with the docs"), "changed");
+  assert.equal(after(before, ""), "changed");
+  // (put back before words typed since: not only its own, so they stay, with the line)
+  assert.equal(after([...before, you("e", "go on")], "go on\nand the docs", may, "go on\nand the docs"), "");
+  // (words that answered what the chat asks: there as your answer)
+  const answer = (answered: PaneItem["answered"], text: string) => [...before, you("d/answer", text, { answered })];
+  assert.equal(after(answer("question", "go on")), "there");
+  assert.equal(after(answer("permission", "go on")), "there");
+  assert.equal(after(answer("plan", "Keep planning\ngo on")), "there");
+  assert.equal(after(answer("plan", "Approved the plan")), "");
+  // (a chat with nothing in it yet: its first message; one not read yet: not known)
+  assert.equal(after([you("e", "go on")], "go on", { ...may, known: [] }), "there");
+  assert.equal(after([you("e", "go on")], "go on", { text: may.text, message: may.message } as typeof may), "");
+  assert.equal(lastKeys(Array.from({ length: 200 }, (_, i) => claude(`k${i}`))).length, 20);
+});
+
+test("a draft is kept and shared with what's said of a message that may have gone, checked", () => {
+  const may = { text: "go on", message: "It may have been sent", known: ["a", "b"] };
+  const page = { draft: "go on", tab: "chat", top: null };
+  assert.deepEqual(pageKeptOf({ ...page, may }), { ...page, may });
+  assert.deepEqual(pageKeptOf({ draft: "go on", tab: "steps", top: { key: "a", at: 4 }, may }), { draft: "go on", tab: "steps", top: { key: "a", at: 4 }, may });
+  assert.deepEqual(draftOf({ type: "draftChanged", text: "go on", may }), { text: "go on", may } satisfies Draft);
+  assert.deepEqual(draftOf({ type: "draftChanged", text: "go on", may: { text: "go on", message: "It may have been sent" } }),
+                   { text: "go on", may: { text: "go on", message: "It may have been sent" } });
+  assert.deepEqual(draftOf({ text: "" }), { text: "" });
+  assert.equal(draftOf({ text: 3 }), null);
+  assert.equal(draftOf(null), null);
+  for (const bad of [7, null, {}, { ...may, text: 1 }, { ...may, message: "" }, { ...may, message: "x".repeat(5000) }, { ...may, known: "a" }, { ...may, known: [1] },
+                     { ...may, known: Array(500).fill("a") }, { ...may, known: ["x".repeat(500)] }]) {
+    assert.deepEqual(pageKeptOf({ ...page, may: bad }), page, JSON.stringify(bad)?.slice(0, 60));
+    assert.deepEqual(draftOf({ text: "go on", may: bad }), { text: "go on" });
+  }
 });
 
 test("an answer from a row or a notification shows at once in the chat's tab, and says when it went", async () => {

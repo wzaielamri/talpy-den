@@ -617,8 +617,20 @@ test("a draft typed in a tile reaches the chat's window, and back; never the ses
   later.webContents.fromPage("talpy:config");
   later.webContents.fromPage("talpy:post", { type: "ready" });
   assert.deepEqual(draftsTo(later), [{ type: "draftChanged", text: "Run the tests again" }]);
+  // sent from it, and nobody knows whether it went: the tile's box says so too, and a window opened then
+  const may = { text: "Run the tests again", message: "It may have been sent", known: ["m1"] };
+  later.webContents.fromPage("talpy:post", { type: "draftChanged", text: "Run the tests again", may });
+  assert.deepEqual(tileDrafts().at(-1), { type: "tile", key: "|c-1", m: { type: "draftChanged", text: "Run the tests again", may } });
+  dashboard.webContents.fromPage("talpy:post", { type: "tile", key: "|c-1", m: { type: "draftChanged", text: "Run the tests again", may: { ...may, known: ["m1", "m2"] } } });
+  assert.deepEqual((draftsTo(later).at(-1) as { may: typeof may }).may.known, ["m1", "m2"]);
+  surfaces.at(-1)!.dispose();
+  open("|c-1", PAGE);
+  const last = BrowserWindow.made.at(-1)!;
+  last.webContents.fromPage("talpy:config");
+  last.webContents.fromPage("talpy:post", { type: "ready" });
+  assert.deepEqual(draftsTo(last), [{ type: "draftChanged", text: "Run the tests again", may: { ...may, known: ["m1", "m2"] } }]);
   // sent: the box empty in both
-  later.webContents.fromPage("talpy:post", { type: "draftChanged", text: "" });
+  last.webContents.fromPage("talpy:post", { type: "draftChanged", text: "" });
   assert.deepEqual(tileDrafts().at(-1), { type: "tile", key: "|c-1", m: { type: "draftChanged", text: "" } });
   app.dispose();
   tiles.dispose();

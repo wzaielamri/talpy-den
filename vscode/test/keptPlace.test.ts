@@ -71,6 +71,14 @@ test("a new chat that got its id, and a chat Claude moved to a new one, keep the
   assert.equal(view.load("box|a2").channel.kept, null);
 });
 
+test("a page loaded again, or moved, still says of the words in its box that they may have been sent", () => {
+  const view = webview();
+  const asked: PageKept = { ...place("Run the tests"), may: { text: "Run the tests", message: "It may have been sent", known: ["m1"] } };
+  view.load("|a").channel.keep!(asked);
+  assert.deepEqual(view.load("|a").channel.kept, asked, "loaded again");
+  assert.deepEqual(webview().load("|a", asked).channel.kept, asked, "in the tab it moved to");
+});
+
 test("a state of an earlier version, or none, is no chat's", () => {
   const view = webview();
   view.load("|a");
