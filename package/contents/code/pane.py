@@ -1899,24 +1899,83 @@ AGENT_VIEW = "Its terminal shows one of its agents, which would get your message
 AGENT_VIEW_FIRST = "Its terminal went to one of its agents: your message waits in its prompt, unsent"
 
 
+# What keeps keys from Claude in its own terminal, whatever its screen still shows: it's suspended (Ctrl+Z: the shell gets
+# them, and runs a message line by line), or its prompt is open in an editor (Ctrl+G: a child of Claude's that has its
+# terminal till it's closed, one with a window of its own too; what Claude itself runs, commands, hooks and MCP servers,
+# hasn't). Read from /proc; where there's none (a Mac) ps tells the first alone: the terminal it names for a process is
+# the one of Claude's commands too
+PROC = "/proc"
+PS_TIMEOUT = 2
+SUSPENDED = "Claude is suspended in its terminal: bring it back with fg at your computer first"
+IN_EDITOR = "Its prompt is open in an editor: close that at your computer first"
+UNSENT = "%s. Your message waits in its prompt, unsent"
+
+
+def proc_file(*names):
+    try:
+        with open(os.path.join(PROC, *map(str, names)), encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def terminal_of(pid):
+    """The terminal a process reads from ("/dev/pts/3"), or ""."""
+    try:
+        name = os.readlink(os.path.join(PROC, str(pid), "fd/0"))
+    except OSError:
+        return ""
+    return name if name.startswith("/dev/") and name != "/dev/null" else ""
+
+
+def in_front(pid):
+    """Whether a process is in the group its terminal's keys go to, by ps; None where that can't be told."""
+    try:
+        r = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, timeout=PS_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return b"+" in r.stdout if r.stdout.strip() else None
+
+
+def keys_elsewhere(pid):
+    """Why what's typed into the terminal of a chat's Claude doesn't reach Claude now (SUSPENDED, IN_EDITOR), or None."""
+    if not proc_file("self", "stat"):
+        return SUSPENDED if in_front(pid) is False else None
+    stat = proc_file(pid, "stat")
+    state, _, group, _, _, front = (stat[stat.rfind(")") + 2:].split() + [""] * 6)[:6]
+    if state == "T" and front not in ("", "-1", group):
+        return SUSPENDED
+    terminal = terminal_of(pid)
+    try:
+        threads = os.listdir(os.path.join(PROC, str(pid), "task")) if terminal else []
+    except OSError:
+        return None
+    children = (child for thread in threads for child in proc_file(pid, "task", thread, "children").split())
+    return IN_EDITOR if any(terminal_of(child) == terminal for child in children) else None
+
+
 def not_typed_now(entry, base, target, sending=True):
     """Why nothing goes into a chat in tmux now, or None: it asks something,
     so that what's typed would land in its dialog and an Enter answer it
     (ASKING: its session file as it is now says "waiting", its Claude's
     folder: process_config_dir, or its screen shows a dialog,
     dialog_on_screen: Claude writes its status a moment after it draws
-    one); or, for a message sent (sending), its terminal shows one of its
-    agents, which would get it (AGENT_VIEW: td.agent_view_on_screen). Read
-    right before typing and before the Enter: a few ms, so that's all the
-    time a dialog has to come up unseen."""
+    one); Claude hasn't the keys of its terminal (keys_elsewhere, looked at
+    last: its screen can't tell); or, for a message sent (sending), its
+    terminal shows one of its agents, which would get it (AGENT_VIEW:
+    td.agent_view_on_screen). Read right before typing and before the
+    Enter: a few ms, so that's all the time a dialog has to come up
+    unseen."""
     pid = entry.get("pid")
     folder = td.process_config_dir(pid) if isinstance(pid, int) and pid > 1 else None
     now = td.read_json(folder / "sessions" / f"{pid}.json") if folder is not None else None
     if isinstance(now, dict) and now.get("status") == "waiting":
         return ASKING
     ok, screen = tmux_run(base, ["capture-pane", "-p", "-t", target])
-    if not ok or dialog_on_screen(screen):
-        return ASKING
+    away = keys_elsewhere(pid)
+    if away or not ok or dialog_on_screen(screen):
+        return away or ASKING
     return AGENT_VIEW if sending and td.agent_view_on_screen(screen) else None
 
 
@@ -1970,16 +2029,32 @@ def left_in_prompt(file, base, target):
     return text if there else None
 
 
+def why_unsent(why):
+    """A reason nothing is typed (not_typed_now), for a message that's in the prompt already."""
+    return ASKS_FIRST if why == ASKING else AGENT_VIEW_FIRST if why == AGENT_VIEW else UNSENT % why
+
+
+def waits_there(message):
+    """Whether a message that wasn't sent (tmux_type's answer) is in the chat's prompt all the same."""
+    return "your message waits" in message.lower()
+
+
+def then_paste(message):
+    """What to do first, then to paste it there oneself, where tmux_type typed nothing for a reason of the prompt's; else ""."""
+    first = message in (ASKING, SUSPENDED, IN_EDITOR) or message.startswith(LEFT_THERE.partition("%")[0])
+    return f"{message}, then paste it there" if first else ""
+
+
 def tmux_type(entry, text, enter=True, home=None):
     """Paste text into a chat's tmux pane and send it (Enter; not with enter
     False: it waits in Claude's prompt for yours): (ok, message). Not into a
     chat that asks something (not_typed_now: a "1" would pick its Yes), nor
     one whose terminal shows one of its agents (that agent would get it);
-    nor an Enter once it asks something after the paste (its dialog came up
-    meanwhile: the Enter would pick its Yes) or its terminal went to an
-    agent: the text waits in Claude's prompt (ASKS_FIRST, AGENT_VIEW_FIRST).
-    Nor behind what Talpy Den left in that prompt before (left_in_prompt):
-    the two would go as one line."""
+    nor while Claude is suspended there or its prompt is open in an editor.
+    Nor an Enter once any of that is so after the paste (the Enter would
+    pick the Yes of a dialog that came up meanwhile): the text waits in the
+    prompt (why_unsent). Nor behind what Talpy Den left in that prompt before
+    (left_in_prompt): the two would go as one line."""
     base, target = tmux_base(entry)
     if base is None:
         return False, "It doesn't run in tmux (or tmux isn't installed)"
@@ -2002,10 +2077,10 @@ def tmux_type(entry, text, enter=True, home=None):
             time.sleep(0.3)  # (Claude takes the paste in first)
             ok, out = td.leave_tmux_mode(lambda args: tmux_run(base, args), target)
             if not ok:
-                return False, f"{out}. Your message waits in its prompt, unsent"
+                return False, UNSENT % out
             why = not_typed_now(entry, base, target)
             if why:
-                return False, ASKS_FIRST if why == ASKING else AGENT_VIEW_FIRST
+                return False, why_unsent(why)
         ok, out = tmux_run(base, args, data)
         if not ok:
             if args[0] == "paste-buffer":
@@ -2071,6 +2146,9 @@ def answer_with_keys(entry, decision, note="", still=None):
         return False, out
     if still is not None and not still():
         return False, ASKS_ELSE
+    away = keys_elsewhere(entry.get("pid"))
+    if away:
+        return False, away
     ok, out = tmux_run(base, ["send-keys", "-t", target, key])
     if not ok:
         return False, out
@@ -2503,16 +2581,18 @@ def type_in(home, extra_dirs, profile_key, chat_id, text, session_id=None, copy=
             if entry is not None:
                 break
     asks = entry is not None and td.session_state(entry) == "waiting"
+    first = then_paste(ASKING if asks else "")
     if entry is not None and entry.get("kind") == "interactive" and entry.get("tmux") and not asks:
         ok, message = tmux_type(entry, text, enter=False, home=home)
         if ok:
             return {"ok": True, "how": "typed", "message": "It's typed into its terminal: press Enter there"}
+        first = then_paste(message)
     if entry is not None and entry.get("entrypoint") == "claude-vscode":
         answer = {"ok": True, "how": "vscode", "link": vscode_open_link(entry["sessionId"]), "paste": True,
                   "message": IN_PANEL_TYPED}
         return copied_for_panel(answer, text) if copy else answer
     copied = copy and copy_to_clipboard(text)
-    first = "It's asking you something: answer that first, then paste it there" if asks else "Paste it into its terminal"
+    first = first or "Paste it into its terminal"
     return {"ok": True, "how": "copy", "copied": copied, "text": "" if copied else text,
             "message": ("It's in the clipboard. " + first) if copied else first}
 

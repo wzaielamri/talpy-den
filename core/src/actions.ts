@@ -1031,21 +1031,23 @@ export class Actions {
       const open = (status?.groups ?? []).flatMap((g) => g.sessions).filter((s) => s.chatId === plan.chatId && s.pid !== null);
       const row = open.find((s) => s.profileDir === answer.profile) ?? open[0]; // (open on two accounts: the one it's for)
       const chat = row ? chatRefOf(row) : null;
+      let how = String(answer.message);
       if (chat?.pid && chat.state === "idle" && chat.entrypoint !== "claude-vscode") {
         const terminal = await this.terminals.find(localAncestors(chat.pid), false);
         if (terminal) {
           const typed = await typeInto(terminal, chat.pid, text, sessionDirs(homeOf(this.host.environment.variables), this.settings.extraConfigDirs()));
-          if (typed !== "asks") { // (it asks something by now: to paste once you've answered, as one that isn't idle)
+          if (typed.pasted) {
             terminal.show();
-            if (typed === "sent") this.dash.setActionInfo("Sent your feedback to the chat");
-            else this.dash.setActionError("It asks something first: your feedback waits in its prompt, to send once you've answered");
+            if (typed.why) this.dash.setActionError(typed.why);
+            else this.dash.setActionInfo("Sent your feedback to the chat");
             return this.refresh();
           }
+          how = `${typed.why}, then paste it there`;
         }
       }
       await this.host.clipboard.write(text);
       if (chat) await this.open(chat, true); // (where it runs, to paste it there)
-      void this.host.message("info", noLinks(`Your feedback is in the clipboard. ${answer.message}.`));
+      void this.host.message("info", noLinks(`Your feedback is in the clipboard. ${how}.`));
     } else if (answer.message) {
       this.dash.setActionInfo(answer.message);
     }

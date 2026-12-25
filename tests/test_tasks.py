@@ -30,6 +30,7 @@ jump = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(jump)
 td = jump.td
 sharing = jump.sharing
+import pane  # noqa: E402
 
 from test_talpy_den import Fixture, iso, session, vscode_link_params, write  # noqa: E402
 
@@ -3931,6 +3932,19 @@ class PlanFeedbackTests(TaskFixture):
             answer = self.send()
         self.assertEqual((answer["ok"], answer["how"]), (True, "typed"))
         self.assertIn("Do it first", paste.call_args[0][1])
+        # in its prompt, unsent: that's said, nothing to paste behind it
+        for why in (pane.ASKS_FIRST, pane.UNSENT % pane.SUSPENDED, pane.AGENT_VIEW_FIRST):
+            with mock.patch.object(jump, "tmux_paste", return_value=(False, why)), mock.patch.object(jump, "copy_to_clipboard") as copy, \
+                    mock.patch.object(jump, "jump") as up:
+                answer = self.send()
+            self.assertEqual((answer["ok"], answer["message"], copy.called, up.called), (False, why, False, False))
+        # not typed, as something else is in the way: the clipboard, and what to do first
+        for why, first in ((pane.SUSPENDED, True), (pane.LEFT_THERE % "/config", True), (pane.AGENT_VIEW, False), ("tmux: no server", False)):
+            with mock.patch.object(jump, "tmux_paste", return_value=(False, why)), mock.patch.object(jump, "copy_to_clipboard", return_value=True), \
+                    mock.patch.object(jump, "jump", return_value=(True, "")):
+                answer = self.send()
+            hint = f"{why}, then paste it there" if first else "Paste it into the chat (Ctrl+Shift+V in a terminal)"
+            self.assertEqual((answer["ok"], answer["message"]), (True, f"Your feedback is in the clipboard. {hint}."))
         # in a terminal tmux doesn't show: the clipboard, and the chat comes up
         write(w / "sessions/50.json", session(self.SID, cwd=str(self.folder), status="waiting", waitingFor="permission prompt"))
         with mock.patch.object(jump, "copy_to_clipboard", return_value=True) as copy, \

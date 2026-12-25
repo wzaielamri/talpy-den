@@ -3232,7 +3232,8 @@ def send_plan_feedback(home, extra_dirs, slug, profile_dir, chat_id, comments=()
     terminal in plan mode with it (print_command: the command that does, for
     VS Code's terminal); one idle in tmux gets it typed into its pane; else
     it goes to the clipboard and the chat comes up, to paste it there (with
-    print_command, the caller does both). (ok, message, extra): extra's
+    print_command, the caller does both); not once it's in the prompt there,
+    unsent (that's what it says then). (ok, message, extra): extra's
     "how" is "resumed", "typed" or "clipboard", with "text" and "copied", and
     "profile", the account whose Claude has it open. A shared chat gets it on
     the account it goes on with (td.account_of)."""
@@ -3268,13 +3269,17 @@ def send_plan_feedback(home, extra_dirs, slug, profile_dir, chat_id, comments=()
         if not open_terminal(folder, command):
             return False, "No terminal found to reopen the chat in", {}
         return True, "Reopened the chat in plan mode with your feedback", {"how": "resumed"}
-    state = td.session_state(entry)
+    state, hint = td.session_state(entry), ""
     if entry.get("kind") == "interactive" and entry.get("tmux") and state == "idle":
-        ok, _ = tmux_paste(entry, text)
+        import pane
+        ok, why = tmux_paste(entry, text)
         if ok:
             return True, "Sent your feedback to the chat (typed into its tmux pane)", {"how": "typed"}
-    hint = ("Choose to keep planning there, then paste it" if state == "waiting"
-            else "Paste it into the chat (Ctrl+Shift+V in a terminal)")
+        if pane.waits_there(why):
+            return False, why, {}
+        hint = pane.then_paste(why)
+    hint = hint or ("Choose to keep planning there, then paste it" if state == "waiting"
+                    else "Paste it into the chat (Ctrl+Shift+V in a terminal)")
     if print_command:
         return True, hint, {"how": "clipboard", "text": text, "copied": False, "profile": runs_on.key}
     copied = copy_to_clipboard(text)

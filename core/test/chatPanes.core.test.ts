@@ -34,6 +34,7 @@ import { FakeHost } from "./fakeHost";
 import { askOf, FakeAgents, offersWith } from "./support/fakeAgents";
 import type { FakeScenario } from "./support/fakeAcpAgent";
 import { FakeEditor, FakeSurfaces, FakeTerminal, FakeTerminals } from "./support/fakePorts";
+import { suspended } from "./support/suspended";
 
 const NOW = 1_800_000_000_000;
 
@@ -2137,14 +2138,17 @@ test("Rename with the commands unread says they couldn't be read, and sends noth
 // chat's state was the last check's, then the paste, 300 ms, and "\r". Claude's permission dialog that came up in
 // between took the "\r" as its Yes. Its session file is read again right before each: nothing typed into a chat
 // that asks now, and no "\r" once it asks, the message left in its prompt
-test("a message typed into a chat's terminal never presses Enter on a dialog that came up meanwhile", async () => {
+test("a message typed into a chat's terminal never presses Enter on a dialog that came up meanwhile, nor in a shell", async (t) => {
+  let away = false;
+  suspended(t, () => away);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-enter-"));
   const sessions = path.join(home, ".claude", "sessions");
   fs.mkdirSync(sessions, { recursive: true });
   const status = (s: string) => fs.writeFileSync(path.join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, status: s }));
   const pasted = "\x1b[200~also update the changelog\x1b[201~";   // (as a paste: asPaste)
   const run = async (meanwhile: string | null, before = "busy") => {
-    status(before);
+    away = before === "suspended";
+    status(away ? "busy" : before);
     const { panes, state, fake } = tileSetup();
     fake.environment.variables.HOME = home;
     const terminals = (panes as unknown as { terminals: FakeTerminals }).terminals;
@@ -2153,7 +2157,8 @@ test("a message typed into a chat's terminal never presses Enter on a dialog tha
     Object.assign(row, { state: "working", pid: process.pid, kind: "interactive", entrypoint: "cli", tmux: undefined, profileDir: ".claude" });
     try {
       const sent = panes.send(chatRefOf(row), "also update the changelog", "auto", false);
-      if (meanwhile) setTimeout(() => status(meanwhile), 100);   // (its dialog comes up while the paste is taken in)
+      if (meanwhile === "suspended") setTimeout(() => (away = true), 100);
+      else if (meanwhile) setTimeout(() => status(meanwhile), 100);   // (its dialog comes up while the paste is taken in)
       return { r: await sent, typed: terminals.found.sent.map((s) => s.text) };
     } finally {
       panes.dispose();
@@ -2164,11 +2169,35 @@ test("a message typed into a chat's terminal never presses Enter on a dialog tha
                                         typed: [pasted, "\r"] });
     const r = await run("waiting");
     assert.deepEqual([r.r.ok, r.typed], [false, [pasted]], "no Enter: the message waits in its prompt");
-    assert.match(r.r.message, /^It asks something first/);
+    assert.equal(r.r.message, "It asks something first: your message waits in its prompt, to send once you've answered");
+    // Claude suspended there (Ctrl+Z): the shell would run the message, line by line
+    const fg = "Claude is suspended in its terminal: bring it back with fg at your computer first";
+    assert.deepEqual(await run(null, "suspended"), { r: { ok: false, message: fg }, typed: [] });
+    assert.deepEqual(await run("suspended"), { r: { ok: false, message: `${fg}. Your message waits in its prompt, unsent` }, typed: [pasted] });
     assert.deepEqual(await run(null, "waiting"), { r: { ok: false, message: "It's asking you something: answer that first" }, typed: [] },
                      "asking already (the last check didn't know yet): nothing typed into its dialog");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// A command for your Enter there: on the clipboard while Claude is suspended, as the shell would get it
+test("a command put into a chat's terminal isn't typed into its shell", async (t) => {
+  let away = false;
+  suspended(t, () => away);
+  const { panes, state, fake } = tileSetup();
+  const terminal = (panes as unknown as { terminals: FakeTerminals }).terminals.found = new FakeTerminal();
+  const row = state.status!.groups.filter((g) => !g.host).flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!;
+  Object.assign(row, { state: "idle", pid: process.pid, kind: "interactive", entrypoint: "cli", tmux: undefined });
+  try {
+    assert.deepEqual(await panes.typeIn(chatRefOf(row), "/config"), { ok: true, message: "It's typed into its terminal: press Enter there" });
+    assert.deepEqual([terminal.sent.map((s) => s.text), terminal.shown, fake.clip], [["\x1b[200~/config\x1b[201~"], 1, ""]);
+    away = true;
+    assert.deepEqual(await panes.typeIn(chatRefOf(row), "/model"), { ok: true, message:
+      "It's in the clipboard. Claude is suspended in its terminal: bring it back with fg at your computer first, then paste it there" });
+    assert.deepEqual([terminal.sent.length, terminal.shown, fake.clip], [1, 2, "/model"]);
+  } finally {
+    panes.dispose();
   }
 });
 

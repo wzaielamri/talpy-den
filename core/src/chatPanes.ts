@@ -48,7 +48,7 @@ import { AGENT_NOT_RUNNING, agentOf, agentRelayText, agentRelayWaits } from "./s
 import { answersOf, askHeightOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReplies, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PageAgent, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
-import { asPaste, localAncestors, typeInto } from "./terminal";
+import { ASKING, asPaste, keysElsewhere, localAncestors, typeInto } from "./terminal";
 
 export const ASKS_SOMETHING_ELSE = "It asks something else now"; // (pane.py --keys --expect says the same)
 const TEXT_MAX = 100_000; // (as a queued task's prompt may be)
@@ -843,11 +843,10 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     // in one of this window's terminals: typed in, as a paste, then Enter
     const terminal = !afterTurn ? await this.windowTerminal(session, host) : undefined;
     if (terminal && session) {
-      const typed = session.state === "waiting" ? "asks"
-        : await typeInto(terminal, session.pid!, text, sessionDirs(homeOf(this.host.environment.variables), this.settings.extraConfigDirs()));
-      if (typed === "asks") return { ok: false, message: "It's asking you something: answer that first" };
-      this.refresh(host);
-      return typed === "pasted" ? { ok: false, message: ASKS_FIRST } : { ok: true, message: "Sent (typed into its terminal)", went: true };
+      if (session.state === "waiting") return { ok: false, message: ASKING };
+      const typed = await typeInto(terminal, session.pid!, text, sessionDirs(homeOf(this.host.environment.variables), this.settings.extraConfigDirs()));
+      if (typed.pasted) this.refresh(host);
+      return typed.why ? { ok: false, message: typed.why } : { ok: true, message: "Sent (typed into its terminal)", went: true };
     }
     const sid = session?.sessionId ?? (movedTo ? "" : chat.sessionId);
     const r = await this.paneSend(chat, text, how, afterTurn, session, movedTo);
@@ -913,9 +912,11 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const ref = session ? chatRefOf(session, host || undefined) : chat;
     const terminal = await this.windowTerminal(session, host);
     if (terminal && session && session.state !== "waiting") {
-      terminal.sendText(asPaste(text), false);
+      const away = await keysElsewhere(session.pid!);
+      if (away) await this.host.clipboard.write(text);
+      else terminal.sendText(asPaste(text), false);
       terminal.show();
-      return { ok: true, message: "It's typed into its terminal: press Enter there" };
+      return { ok: true, message: away ? `It's in the clipboard. ${away}, then paste it there` : "It's typed into its terminal: press Enter there" };
     }
     const sid = session?.sessionId ?? (movedTo ? "" : chat.sessionId);
     const r = await this.backend.pane(["--type-in", chatId, "--no-copy", ...(sid ? ["--session", sid] : []),
@@ -1132,9 +1133,6 @@ export function renameRun(ran: CommandRun | null): "here" | "terminal" | { why: 
   if (ran?.run === "here" || ran?.run === "terminal") return ran.run;
   return { why: ran?.run === "off" && ran.why ? ran.why : "This chat can't take /rename where it runs" };
 }
-
-// (pane.py's words for a message left in Claude's prompt as a dialog came up)
-const ASKS_FIRST = "It asks something first: your message waits in its prompt, to send once you've answered";
 
 // A chat of this computer that may run in a terminal of this window (windowTerminal asks the window which): one
 // with a process of its own, not in Claude Code's panel, the background or tmux

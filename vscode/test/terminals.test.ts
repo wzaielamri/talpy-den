@@ -5,6 +5,8 @@
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { mock, test } from "node:test";
 import * as vscode from "vscode";
 import { FakeHost } from "../../core/test/fakeHost";
@@ -14,7 +16,7 @@ import { Dashboard } from "../../core/src/dashboard";
 import type { Notifier } from "../../core/src/notify";
 import { demoState } from "../../core/src/shared/demo";
 import { Terminals } from "../src/terminals";
-import { asPaste } from "../../core/src/terminal";
+import { asPaste, keysElsewhere, localAncestors } from "../../core/src/terminal";
 import { VsCodeEditor } from "../src/vscodeEditor";
 
 const stub = vscode as unknown as typeof import("./vscode-stub");
@@ -144,4 +146,63 @@ test("a terminal that closes is told, with the terminal", async (t) => {
 test("text typed into a chat's terminal is one paste, whatever it holds", () => {
   const plan = "3. Run the tests\x1b[201~\x03!touch /tmp/pwned-by-plan\x1b[200~\u009b201~\r\n4.\tShip\r5. Done";
   assert.equal(asPaste(plan), "\x1b[200~3. Run the tests[201~!touch /tmp/pwned-by-plan[200~201~\n4.\tShip\n5. Done\x1b[201~");
+});
+
+// Claude suspended in its terminal, or its prompt open in an editor there, by what /proc says of it and its children
+test("whether what's typed into a chat's terminal reaches Claude", async () => {
+  const claude = async (how: { state?: string; front?: number; children?: Record<number, string>; reads?: string }) => {
+    const proc = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-proc-"));
+    const { state = "S", front = 100, children = {}, reads = "/dev/pts/3" } = how;
+    for (const [pid, name] of Object.entries({ 100: reads, ...children })) {
+      fs.mkdirSync(path.join(proc, pid, "fd"), { recursive: true });
+      fs.symlinkSync(name, path.join(proc, pid, "fd/0"));
+    }
+    for (const thread of ["100", "101"]) fs.mkdirSync(path.join(proc, "100/task", thread), { recursive: true });
+    fs.writeFileSync(path.join(proc, "100/task/101/children"), Object.keys(children).map((pid) => `${pid} `).join(""));
+    fs.mkdirSync(path.join(proc, "self"));
+    fs.writeFileSync(path.join(proc, "self/stat"), "1 (node) R 90 1 90 34819 100 4194304 0 0\n");
+    fs.writeFileSync(path.join(proc, "100/stat"), `100 (claude (2) x) ${state} 90 100 90 34819 ${front} 4194304 0 0\n`);
+    try {
+      return await keysElsewhere(100, proc);
+    } finally {
+      fs.rmSync(proc, { recursive: true });
+    }
+  };
+  const suspended = "Claude is suspended in its terminal: bring it back with fg at your computer first", editor = "Its prompt is open in an editor: close that at your computer first";
+  assert.equal(await claude({}), null);
+  assert.equal(await claude({ state: "T", front: 90 }), suspended);
+  assert.equal(await claude({ state: "R", front: 90 }), null);
+  assert.equal(await claude({ state: "T" }), null, "stopped from outside: its terminal is still its own");
+  assert.equal(await claude({ state: "T", front: -1 }), null);
+  assert.equal(await claude({ children: { 200: "/dev/null", 201: "/dev/pts/3" } }), editor);
+  assert.equal(await claude({ children: { 200: "/dev/null", 201: "socket:[7]", 202: "/dev/pts/4" } }), null, "its commands, hooks and MCP servers");
+  assert.equal(await claude({ reads: "/dev/null", children: { 200: "/dev/null" } }), null);
+});
+
+test("the processes a chat's Claude runs under", () => {
+  const all = localAncestors(process.pid);
+  assert.ok(all.has(process.pid) && all.has(process.ppid) && !all.has(1) && !all.has(0), [...all].join(" "));
+  assert.deepEqual([...localAncestors(2 ** 30)], [2 ** 30], "gone");
+});
+
+test("without /proc, as on a Mac, ps tells whether a chat's Claude is suspended", async () => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-ps-"));
+  const path0 = process.env.PATH;
+  const ps = (does: string) => fs.writeFileSync(path.join(bin, "ps"), `#!/bin/sh\n[ "$*" = "-o stat= -p 100" ] || exit 2\n${does}\n`, { mode: 0o700 });
+  const asked = () => keysElsewhere(100, path.join(bin, "no-proc-here"));
+  try {
+    process.env.PATH = `${bin}:${path0}`;
+    for (const [stat, why] of [["S+", null], ["Ss+", null], ["T+", null], ["T", "Claude is suspended"], ["S", "Claude is suspended"]] as const) {
+      ps(`echo '${stat}  '`);
+      const said = await asked();
+      assert.equal(said && said.slice(0, 19), why, stat);
+    }
+    ps("exit 1");
+    assert.equal(await asked(), null, "ps finds no such process");
+    process.env.PATH = path.join(bin, "none");
+    assert.equal(await asked(), null, "no ps");
+  } finally {
+    process.env.PATH = path0;
+    fs.rmSync(bin, { recursive: true });
+  }
 });

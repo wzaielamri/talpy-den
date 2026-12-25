@@ -1152,6 +1152,130 @@ class AgentViewTests(unittest.TestCase):
         self.assertEqual(self.typed([AGENT_SCREEN], enter=False)[0], (True, ""))
 
 
+class KeysElsewhereTests(unittest.TestCase):
+    """Claude suspended in its terminal (Ctrl+Z), or its prompt open in an editor (Ctrl+G): what's typed goes to the shell or
+    into the draft there. Its screen can't tell, the system does."""
+
+    # (the shell, its Claude, a command of Claude's, an editor: what /proc says of them, the terminal's front group last)
+    def claude(self, state="S", group=100, front=100, children=(), terminal="/dev/pts/3", stat=True):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        proc = Path(tmp.name)
+        for pid, reads in ((100, terminal), *children):
+            (proc / f"{pid}/fd").mkdir(parents=True)
+            if reads:
+                os.symlink(reads, str(proc / f"{pid}/fd/0"))
+        for thread in (100, 101):
+            (proc / f"100/task/{thread}").mkdir(parents=True)
+        (proc / "100/task/101/children").write_text(" ".join(str(pid) for pid, _ in children) + " ")
+        (proc / "self").mkdir()
+        (proc / "self/stat").write_text("1 (python3) R 90 1 90 34819 100 4194304 0 0\n")
+        if stat:
+            (proc / "100/stat").write_text(f"100 (claude (2) x) {state} 90 {group} 90 34819 {front} 4194304 0 0\n")
+        with mock.patch.object(pane, "PROC", str(proc)), mock.patch.object(pane, "in_front", side_effect=AssertionError("/proc tells")):
+            return pane.keys_elsewhere(100)
+
+    def test_as_the_system_tells_it(self):
+        for how, why in (({}, None), ({"state": "T", "front": 90}, pane.SUSPENDED), ({"state": "R", "front": 90}, None),
+                         ({"state": "T"}, None),   # (stopped from outside: its terminal is still its own, and its keys wait there)
+                         ({"state": "T", "front": -1}, None),
+                         ({"children": ((200, "/dev/pts/3"),)}, pane.IN_EDITOR), ({"children": ((200, "/dev/null"), (201, "socket:[7]"), (202, None))}, None),
+                         ({"children": ((200, "/dev/null"), (201, "/dev/pts/3"))}, pane.IN_EDITOR), ({"children": ((200, "/dev/pts/4"),)}, None),
+                         ({"children": ((200, "/dev/null"),), "terminal": "/dev/null"}, None), ({"children": ((200, "pipe:[7]"),), "terminal": "pipe:[7]"}, None),
+                         ({"stat": False, "terminal": None}, None)):
+            with self.subTest(**how):
+                self.assertEqual(self.claude(**how), why)
+        self.assertIsNone(pane.keys_elsewhere(None))
+
+    def test_without_proc_ps_tells_who_is_suspended(self):
+        # (macOS: in its terminal's front group, or not; one stopped from outside still is; ps that finds or says nothing)
+        with mock.patch.object(pane, "PROC", os.path.join(tempfile.gettempdir(), "no-proc-here")), \
+                mock.patch.object(pane.subprocess, "run") as run:
+            for said, why in (("S+", None), ("Ss+", None), ("T+", None), ("T", pane.SUSPENDED), ("S", pane.SUSPENDED), ("", None)):
+                run.return_value = subprocess.CompletedProcess([], 0 if said else 1, (said + "  \n").encode() if said else b"")
+                run.reset_mock()
+                self.assertEqual((pane.keys_elsewhere(100), run.call_count), (why, 1), said)
+                self.assertEqual(run.call_args[0][0], ["ps", "-o", "stat=", "-p", "100"])
+                self.assertLessEqual(run.call_args[1]["timeout"], 2)
+            for fails in (FileNotFoundError(), subprocess.TimeoutExpired("ps", 2)):
+                run.side_effect = fails
+                self.assertIsNone(pane.keys_elsewhere(100))
+
+    def test_nothing_is_typed_then(self):
+        for why in (pane.SUSPENDED, pane.IN_EDITOR):
+            # (looked at first, and before the Enter: it stands in the prompt by then)
+            for looks, enter, answer, pasted in (([why], True, why, False), ([why], False, why, False), ([None, why], True, pane.UNSENT % why, True)):
+                with self.subTest(looks=looks, enter=enter):
+                    sent = []
+                    with mock.patch.object(pane, "tmux_base", return_value=(["tmux"], "%3")), mock.patch.object(pane.time, "sleep"), \
+                            mock.patch.object(pane, "tmux_run", side_effect=lambda base, args, data=None: (True, sent.append(args[0]) or "")), \
+                            mock.patch.object(pane, "keys_elsewhere", side_effect=looks):
+                        self.assertEqual(pane.tmux_type({"pid": 1, "tmux": "%3"}, "run the tests", enter), (False, answer))
+                    self.assertEqual(("paste-buffer" in sent, "send-keys" in sent), (pasted, False))
+
+    @unittest.skipUnless(shutil.which("tmux") and shutil.which("bash") and os.path.exists("/proc/self/task"), "needs tmux, bash and /proc")
+    def test_in_a_real_terminal(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tmux = ["tmux", "-S", os.path.join(tmp.name, "sock"), "-f", "/dev/null"]
+        self.addCleanup(lambda: subprocess.run([*tmux, "kill-server"], capture_output=True))
+        # (a stand-in that takes its terminal's keys itself, and at a "g" waits for an editor there)
+        claude = "import os, subprocess, sys, tty; tty.setcbreak(0); open('pid', 'w').write(str(os.getpid()))\nwhile True:\n    if os.read(0, 1) == b'g': subprocess.run(['sleep', '30'])"
+        Path(tmp.name, "claude.py").write_text(claude)
+        subprocess.run([*tmux, "new-session", "-d", "-s", "t", "-c", tmp.name, "bash --norc -i"], check=True)
+
+        def key(*keys):
+            subprocess.run([*tmux, "send-keys", "-t", "t", *keys], check=True)
+
+        def becomes(seen, what):
+            for _ in range(500):
+                if seen() == what:
+                    break
+                time.sleep(0.02)
+            self.assertEqual(seen(), what)
+        key(f"{shlex.quote(sys.executable)} -I claude.py", "Enter")
+        becomes(lambda: (Path(tmp.name) / "pid").exists() and (Path(tmp.name) / "pid").read_text().isdigit(), True)
+        pid = int((Path(tmp.name) / "pid").read_text())
+        self.assertIsNone(pane.keys_elsewhere(pid))
+        by_ps = mock.patch.object(pane, "PROC", os.path.join(tmp.name, "no-proc-here"))
+        with by_ps:
+            self.assertIsNone(pane.keys_elsewhere(pid))
+        key("C-z")
+        becomes(lambda: pane.keys_elsewhere(pid), pane.SUSPENDED)
+        with by_ps:
+            self.assertEqual(pane.keys_elsewhere(pid), pane.SUSPENDED)
+        key("fg", "Enter")
+        becomes(lambda: pane.keys_elsewhere(pid), None)
+        key("g", "Enter")   # (bash gave it its terminal back in lines)
+        becomes(lambda: pane.keys_elsewhere(pid), pane.IN_EDITOR)
+
+
+class AnswerOverWordsTests(unittest.TestCase):
+    """An answer pressed as a key only where the question takes keys."""
+
+    DIALOG = (" Do you want to proceed?\n \x1b[38;5;153m❯\x1b[39m \x1b[38;5;248m1. \x1b[38;5;153mYes\x1b[39m\n   \x1b[38;5;248m2. \x1b[39mNo\n\n"
+              " \x1b[38;5;248mtab to amend · esc to cancel\x1b[39m\n")
+
+    def plain(self, screen):
+        return re.sub(r"\x1b\[[\d;]*m", "", screen)
+
+    def answer(self, screen, decision="allow", away=None):
+        """(what's said, the keys pressed)"""
+        keys, screen = [], self.plain(screen)
+
+        def run(base, args, data=None):
+            if args[0] == "send-keys":
+                keys.append(args[3:])
+            return True, screen if args[0] == "capture-pane" else ""
+        with mock.patch.object(pane, "tmux_base", return_value=(["tmux"], "%3")), mock.patch.object(pane, "tmux_run", side_effect=run), \
+                mock.patch.object(pane, "keys_elsewhere", return_value=away):
+            return pane.answer_with_keys({"pid": 4242, "tmux": "%3"}, decision), keys
+
+    def test_a_suspended_claude_gets_none(self):
+        for why in (pane.SUSPENDED, pane.IN_EDITOR):
+            self.assertEqual(self.answer(self.DIALOG, away=why), ((False, why), []))
+
+
 class LeftInPromptTests(unittest.TestCase):
     """What Talpy Den typed into a chat's prompt in tmux and didn't send (a command for your Enter, a message whose
     chat asked something first) stays there: the next message isn't glued behind it."""
@@ -5049,6 +5173,14 @@ class TypeInTests(SendFixture):
         # (its screen looked at first: nothing typed into a dialog that came up since; no Enter)
         self.assertEqual([c[0][1][0] for c in tmux.call_args_list], ["capture-pane", "load-buffer", "paste-buffer"])
         self.assertEqual(tmux.call_args_list[1][0][2], b"/config")
+        # not typed there: on the clipboard, and what to do first
+        for why, message in ((pane.LEFT_THERE % "/model", "Its prompt still has “/model”, unsent: press Enter there or clear it first, then paste it there"),
+                             (pane.SUSPENDED, "Claude is suspended in its terminal: bring it back with fg at your computer first, then paste it there"),
+                             (pane.IN_EDITOR, "Its prompt is open in an editor: close that at your computer first, then paste it there"),
+                             ("tmux: no server running", "Paste it into its terminal")):
+            with mock.patch.object(pane, "tmux_type", return_value=(False, why)), mock.patch.object(pane, "copy_to_clipboard", return_value=True):
+                answer = self.cli("--type-in", SID, "--text", "/config", "--profile", ".claude-work")
+            self.assertEqual((answer["how"], answer["message"]), ("copy", f"It's in the clipboard. {message}"))
         # one that asks something: not typed into its question
         self.live(tmux="main:1.%3", status="waiting")
         with mock.patch.object(pane, "tmux_run") as tmux, mock.patch.object(pane, "copy_to_clipboard", return_value=True):

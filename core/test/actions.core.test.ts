@@ -35,6 +35,7 @@ import type { ChatRef, FoundChat, Group, PlanItem, Project } from "../src/shared
 import { FakeHost } from "./fakeHost";
 import { FakeEditor, FakeTerminal, FakeTerminals } from "./support/fakePorts";
 import { repoPath } from "./support/repo";
+import { suspended } from "./support/suspended";
 
 const work = (host?: string) => ({
   id: "w", title: "work", name: "work", chatProfile: ".claude-work", profileKeys: [".claude-work"], sessions: [], projects: [],
@@ -2427,14 +2428,17 @@ test("Continue With… on another agent's closed chat opens it first, once; one 
 
 // Typed into the window's terminal its chat runs in, idle at the last check: its session file is read again before the
 // paste and before the Enter, which would pick the Yes of a permission dialog that came up meanwhile
-test("a plan's feedback typed into its chat's terminal never answers a dialog that came up meanwhile", async () => {
+test("a plan's feedback typed into its chat's terminal never answers a dialog that came up meanwhile", async (t) => {
+  let away = false;
+  suspended(t, () => away);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-feedback-"));
   after(() => fs.rmSync(home, { recursive: true, force: true }));
   const sessions = path.join(home, ".claude", "sessions");
   fs.mkdirSync(sessions, { recursive: true });
   const status = (s: string) => fs.writeFileSync(path.join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, status: s }));
   const run = async (before: string, meanwhile?: string) => {
-    status(before);
+    away = before === "suspended";
+    status(away ? "idle" : before);
     const row = { ...parser, state: "idle", pid: process.pid, kind: "interactive" };
     const v = setup({ groups: [{ ...work(), sessions: [row] } as unknown as Group], answers: [{ ok: true, how: "clipboard", text: "Change step 2", message: "Paste it there" } as Partial<Answer>] });
     v.fake.environment.variables.HOME = home;
@@ -2442,12 +2446,16 @@ test("a plan's feedback typed into its chat's terminal never answers a dialog th
     const sent = v.actions.sendPlanFeedback({ slug: "p", path: "/w/plans/p.md", profileDir: ".claude-work", chatId: "c1", title: "Plan" });
     if (meanwhile) setTimeout(() => status(meanwhile), 100);
     await sent;
-    return { typed: v.terminals.found.sent.map((s) => s.text), shown: v.terminals.found.shown, copied: v.fake.clip, said: [...v.infos, ...v.errors] };
+    return { typed: v.terminals.found.sent.map((s) => s.text), shown: v.terminals.found.shown, copied: v.fake.clip, said: [...v.infos, ...v.errors, ...v.fake.recorded.messages.map((m) => m.text)] };
   };
   const pasted = "\x1b[200~Change step 2\x1b[201~";
   assert.deepEqual(await run("idle"), { typed: [pasted, "\r"], shown: 1, copied: "", said: ["Sent your feedback to the chat"] });
-  assert.deepEqual(await run("waiting"), { typed: [], shown: 1, copied: "Change step 2", said: [] }, "asking already: on the clipboard, its terminal brought up");
-  assert.deepEqual(await run("idle", "waiting"), { typed: [pasted], shown: 1, copied: "", said: ["It asks something first: your feedback waits in its prompt, to send once you've answered"] });
+  assert.deepEqual(await run("waiting"), { typed: [], shown: 1, copied: "Change step 2", said:
+    ["Your feedback is in the clipboard. It's asking you something: answer that first, then paste it there."] }, "asking already: on the clipboard, its terminal brought up");
+  assert.deepEqual(await run("suspended"), { typed: [], shown: 1, copied: "Change step 2", said:
+    ["Your feedback is in the clipboard. Claude is suspended in its terminal: bring it back with fg at your computer first, then paste it there."] });
+  assert.deepEqual(await run("idle", "waiting"), { typed: [pasted], shown: 1, copied: "", said:
+    ["It asks something first: your message waits in its prompt, to send once you've answered"] });
 });
 
 // ---------------------------------------------------------------- Add Agent…, where an agent gets ready

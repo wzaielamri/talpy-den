@@ -948,9 +948,10 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   `paste-buffer -p` (bracketed paste), then `send-keys Enter` after 0.3 s. In VS Code terminals it sends
   `ESC[200~ … ESC[201~`, then `\r` about 300 ms later. Control characters are stripped and newlines kept.
   Claude's prompt takes the paste as one message and runs no keys; type-in leaves out the Enter. While a
-  dialog shows, typed text would answer the dialog, so Talpy Den refuses then.
+  dialog shows, typed text would answer the dialog, so Talpy Den refuses then, and while Claude doesn't have
+  its terminal's keys ([Suspended, or in an editor](#wording)).
   - Used in: pane.py tmux_type, as_typed, send_now, type_in, answer_with_keys; jump.py tmux_paste;
-    core/src/terminal.ts asPaste, actions.ts sendPlanFeedback, chatPanes.ts sendNow, typeIn.
+    core/src/terminal.ts asPaste, typeInto, actions.ts sendPlanFeedback, chatPanes.ts sendNow, typeIn.
   - Check: in a throwaway chat in tmux,
     `tmux send-keys -t <pane> -l $'\e[200~line 1\nline 2\e[201~'; sleep 0.3; tmux send-keys -t <pane> Enter`.
     The transcript's last prompt should hold both lines as one message.
@@ -2635,6 +2636,31 @@ main="$ext/$(jq -r .main "$ext/package.json")"
   - Breaks: pasted text could count as a usual reply (low impact: usual replies must also be one line of 40
     characters or fewer); a message goes glued behind a command Talpy Den typed in for you to send.
   - Test: SuggestedRepliesTests.test_your_usual_replies, LeftInPromptTests (test_pane.py).
+- [ ] **Suspended, or in an editor.** Two states of a terminal chat that its session file and its screen don't
+  tell for sure, read from `/proc` before anything is typed or pressed there, checked live on 2.1.358:
+  - Suspended (Ctrl+Z, "Claude Code is suspended. Run `fg` to bring it back"): state `T` in
+    `/proc/<pid>/stat`, and its process group isn't the terminal's foreground one (`tpgid`), also after `bg`.
+    The shell has the keys: a message would run there line by line. (Stopped by a signal from outside, Claude
+    still has its terminal, and what's typed waits there for it.)
+  - Its prompt open in an editor (Ctrl+G): the editor is a direct child of Claude (`/proc/<pid>/task/*/children`)
+    whose standard input is Claude's own terminal, until it's closed: `nano`, `vi`, `code --wait` with its window
+    elsewhere. Then the prompt is replaced by what it saved. What else Claude starts reads from `/dev/null`, a
+    pipe or a socket: commands, `!` commands, hooks, MCP servers, the status line.
+  - Without `/proc` (macOS): `ps -o stat= -p <pid>` has a `+` while Claude is in its terminal's foreground group;
+    without it Claude is suspended. Tried on Linux with `/proc` taken away from the code, not on a Mac. An
+    editor isn't seen there: the terminal `ps` names for a process is that of Claude's commands too.
+  - Used in: pane.py keys_elsewhere, in_front, not_typed_now, answer_with_keys; core/src/terminal.ts
+    keysElsewhere, typeInto, chatPanes.ts typeIn.
+  - Check: `has 'Claude Code is suspended'`. In a throwaway chat in tmux started from a shell, press Ctrl+Z and
+    send it a message from Talpy Chat: nothing is typed, and Talpy Chat says to bring it back with fg. After
+    `fg`, press Ctrl+G and send one: it says that the prompt is open in an editor. With an MCP server and a
+    command at work, a message goes.
+  - Breaks: a message runs in the shell, or goes into your draft in the editor; or, where Claude gives its
+    terminal to something it keeps running, no message goes to a chat in tmux at all.
+  - Test: KeysElsewhereTests, AnswerOverWordsTests (test_pane.py); vscode/test/terminals.test.ts "whether what's
+    typed into a chat's terminal reaches Claude", "without /proc, as on a Mac, ps tells whether a chat's Claude is
+    suspended"; core/test/chatPanes.core.test.ts "a message typed into a chat's terminal never presses Enter on a
+    dialog that came up meanwhile, nor in a shell".
 - [ ] **Permission dialog wording for keys.** For tmux chats without the hook, Talpy Den answers by keys. The
   screen contains "Do you want to", with numbered options like `❯ 1. Yes`, "2. Yes, and don't ask again for …"
   or "Yes, allow all edits during this session", and "3. No" / "No, and tell Claude…". A digit answers at

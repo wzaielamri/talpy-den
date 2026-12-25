@@ -32,6 +32,7 @@ test("attach clients are told by their command line", () => {
     add(12, "claude", ["claude", "attach", "ffffffff"]);
     add(13, "claude", ["claude", "--resume", JOB]);
     add(14, "bash", ["bash", "-c", `claude attach ${JOB}`]);
+    add(15, "script", ["script", "attach", JOB]);
     fs.mkdirSync(path.join(proc, "self"));
     assert.deepEqual(attachClients(JOB, proc).sort(), [10, 11]);
     assert.deepEqual(attachClients(JOB, path.join(proc, "missing")), [], "no /proc");
