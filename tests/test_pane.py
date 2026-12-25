@@ -5179,6 +5179,59 @@ class ReviewTests(PaneFixture):
         self.assertEqual(self.git("show", "--name-only", "--format=", "HEAD").split(), ["a[1].txt"])
         self.assertIn("a1.txt", self.git("status", "--porcelain"))
 
+    @unittest.skipUnless(HAVE_GIT, "needs git")
+    def test_commit_waits_for_a_merge_or_a_conflict_to_be_finished(self):
+        # (git add said that its conflict was resolved: your next commit had the <<<<<<< in it)
+        a, git = self.folder / "a.py", self.git
+        git("add", "-A")
+        git("commit", "-qm", "mine")
+        git("checkout", "-qb", "side")
+        write(a, "x = 7\n")
+        git("commit", "-qam", "side")
+        git("checkout", "-q", "-")
+        write(a, "x = 8\n")
+        git("commit", "-qam", "here")
+        for begin, end, why in ((("merge", "side"), ("merge", "--abort"), "a merge is under way"),
+                                (("rebase", "side"), ("rebase", "--abort"), "a rebase is under way"),
+                                (("cherry-pick", "side"), ("cherry-pick", "--abort"), "a cherry-pick is under way"),
+                                (("checkout", "-m", "side"), ("checkout", "-qf", "@{-1}"), "a.py has a conflict")):
+            with self.subTest(begin[0]):
+                if begin[0] == "checkout":   # (an edit that doesn't go with the branch: no merge under way, a conflict all the same)
+                    write(a, "x = 9\n")
+                subprocess.run(["git", "-C", str(self.folder), *begin], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                before = git("ls-files", "-s"), git("rev-parse", "HEAD"), a.read_text()
+                self.assertIn("<<<<<<<", before[2])
+                answer = self.cli("--commit", SID, "--message", "x")
+                self.assertFalse(answer["ok"])
+                self.assertIn(f"Nothing committed: {why} in ", answer["message"])
+                self.assertEqual((git("ls-files", "-s"), git("rev-parse", "HEAD"), a.read_text()), before)
+                git(*end)
+
+    @unittest.skipUnless(HAVE_GIT, "needs git")
+    def test_a_commit_that_fails_leaves_what_was_staged_and_a_folder_is_never_committed(self):
+        hook = self.folder / ".git/hooks/pre-commit"
+        write(hook, "#!/bin/sh\necho no >&2\nexit 1\n")
+        hook.chmod(0o755)
+        a = self.folder / "a.py"
+        now = a.read_text()
+        write(a, now + "staged = 1\n")
+        self.git("add", "a.py")
+        write(a, now + "staged = 1\nlater = 2\n")
+        before = self.git("status", "--porcelain"), self.git("ls-files", "-s")
+        answer = self.cli("--commit", SID, "--message", "x")
+        self.assertFalse(answer["ok"])
+        self.assertTrue(answer["message"].endswith(": no"), answer["message"])
+        self.assertEqual((self.git("status", "--porcelain"), self.git("ls-files", "-s")), before)
+        hook.unlink()
+        # (a file it changed, a folder of yours by now: all in it was committed)
+        self.git("reset", "-q")
+        a.unlink()
+        write(a / "mine.txt", "mine\n")
+        answer = self.cli("--commit", SID, "--message", "x")
+        self.assertTrue(answer["ok"], answer)
+        self.assertIn("Left 1 file alone: a.py (it's a folder now).", answer["message"])
+        self.assertEqual(self.git("show", "--name-only", "--format=", "HEAD").split(), ["new.py"])
+
     def test_undo(self):
         ok, message = pane.undo(self.home, [], SID, None, {str(self.folder / "new.py")})
         self.assertEqual((ok, message), (True, "Put back 1 file as before the chat"))
