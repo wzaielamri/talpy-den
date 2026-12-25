@@ -3719,6 +3719,39 @@ class KeepGoingOnHostsTests(TaskFixture):
                 td.change_queue(self.cache_root(), take=task["id"])
                 td.keep_chat(self.cache_root(), ".claude", self.SID, on=False, host="lab")
 
+    def test_one_not_reached_first_and_lost_or_cut_off_when_started_by_hand_waits_for_you(self):
+        # (its host couldn't be reached, so it'd start by itself once that answers; you start it before that, and
+        # now nobody knows whether it started: the host's answer, newer than the first try, starts nothing)
+        import remote
+        said = lambda code, words: subprocess.CompletedProcess([], code, "", words)
+        unreached = said(255, "ssh: connect to host lab port 22: Connection timed out\n")
+        for what, chat, how, may in (("a new chat", None, {}, "the chat may have started"), ("a go-on", self.SID, {}, "your message may have been sent"),
+                                     ("a reply", self.SID, {"afterTurn": True}, "your message may have been sent")):
+            for cut in (False, True):
+                task = dict(td.queue_entry(".claude", "/srv/app", "write the report", self.now_ms - 1000, host="lab", chat=chat), **how)
+                td.change_queue(self.cache_root(), add=task)
+                answers = [unreached, SystemExit(143) if cut else said(255, "client_loop: send disconnect: Broken pipe\n")]
+                with self.subTest(what=what, cut=cut), mock.patch.object(remote, "run_script", side_effect=answers) as run:
+                    self.queue("--start-queued", task["id"])
+                    (back,) = td.load_queue(self.cache_root())
+                    self.assertTrue(back["unreachable"] and back["error"].endswith("It starts once lab answers again"), back)
+                    error = f"The connection to lab was lost: {may} there"
+                    if cut:
+                        error = jump.ENDED_SENDING if how else jump.ENDED_STARTING
+                        with self.assertRaises(SystemExit):
+                            jump.start_queued(self.home, [], task["id"], now=True)
+                    else:
+                        self.assertTrue(self.queue("--start-queued", task["id"], "--now")["maybe"])
+                    self.keep()
+                    self.answer(self.limit(self.now_ms - 60_000), at=self.now_ms + 3600_000)
+                    (back,) = self.look(self.now_ms + 3600_000)[:1]
+                    self.assertEqual((back["id"], "unreachable" in back), (task["id"], False))
+                    self.assertTrue(back["error"].startswith(error), back["error"])
+                    self.assertFalse(td.queued_tasks(self.cache_root(), self.now_ms + 7200_000)[0]["due"])
+                    self.assertEqual(run.call_count, 2)
+                td.change_queue(self.cache_root(), edit=lambda tasks: tasks.clear() or True)
+                td.keep_chat(self.cache_root(), ".claude", self.SID, on=False, host="lab")
+
     def test_plasma_offers_it_on_a_hosts_and_a_containers_rows(self):
         ui = Path(__file__).resolve().parent.parent / "package/contents/ui"
         main, row = (ui / "main.qml").read_text(), (ui / "SessionRow.qml").read_text()

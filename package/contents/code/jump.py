@@ -2249,6 +2249,8 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
     entry = td.change_queue(cache_root, take=task_id, where=where)
     if entry is None:
         return True, ""
+    # (its host couldn't be reached at an earlier try: that says nothing of this one, which may start it all the same)
+    entry.pop("unreachable", None)
     at = where   # (the ids of the tasks before it: one put back goes right after them, where it was)
     # (a try again, or a refused reply's next try, queued before a stop of yours: you took over)
     if stopped_since(cache_root, entry) or refused_reply_stopped(cache_root, entry, at):
