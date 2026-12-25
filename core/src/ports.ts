@@ -102,8 +102,9 @@ export interface ChatPanesPort {
   // new-chat settings, as it starts)
   openNew(group: Group, folder: { path: string; short: string }, task?: string, plan?: PlanItem, draft?: string, options?: ChatStartOptions): void;
   // An answer to what a waiting chat asks, to the prompt shown and no other; changed: it asks something
-  // else now (notify's handle and askQuestions: Allow, Deny, Approve, Keep planning, Claude's questions)
-  answer(chat: ChatRef, decision: Decision, shown: AskShown | null, note?: string, answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean }>;
+  // else now; maybe: nobody knows whether it arrived (notify's handle and askQuestions: Allow, Deny, Approve, Keep
+  // planning, Claude's questions)
+  answer(chat: ChatRef, decision: Decision, shown: AskShown | null, note?: string, answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean; maybe?: boolean }>;
   // A reply, sent the way the chat takes one (notify's handle: Reply…)
   reply(chat: ChatRef, text: string): Promise<{ ok: boolean; message: string; maybe?: boolean }>;
   // Another agent's chat that isn't open, opened with its agent as a click on its line opens it, no pane shown: done once

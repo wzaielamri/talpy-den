@@ -483,6 +483,9 @@
 - New Chat in the background and queued chats say when they may have started: where Claude or an SSH host gives no
   answer in time, they said that the chat couldn't be started. It's now said where to look first, and a host gets up to
   110 seconds to start one, as Claude alone may take a minute.
+- An answer a chat didn't take in time isn't given later all the same: Talpy Den said that the chat didn't take it, and
+  a moment later an Allow went through. It's taken back now, and where it may have arrived, or a key or a note in tmux
+  may, Talpy Den says so, from a notification, a shortcut and Talpy Chat alike.
 - A question's text in the box Other… opens is plain text: a link the chat put in it could run a VS Code command.
 - A chat opened in the side bar after another no longer starts with the other chat's unsent words in its box.
 - Show Changes of the plan usage bars shows the change asked about, also while an earlier diff is open.

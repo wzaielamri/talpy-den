@@ -481,7 +481,7 @@ COMMANDS = {"run": word(40), "why": opt(text(400)), "of": opt(word(200)), "runAr
 PANE = {
     "--conversation": CONVERSATION, "--conversation --slice": SLICE, "--conversation --agent": AGENT_CONVERSATION,
     "--send": SENT, "--start": SENT, "--type-in": SENT,
-    "--answer": {"changed": flag}, "--keys": {"changed": flag}, "--interrupt": {}, "--undo": {"files": rows(text(4096), 10_000)}, "--commit": {},
+    "--answer": {"changed": flag, "maybe": flag}, "--keys": {"changed": flag, "maybe": flag}, "--interrupt": {}, "--undo": {"files": rows(text(4096), 10_000)}, "--commit": {},
     "--remote-control": {"link": chat_page},
     "--set-options": {"how": word(40), "model": maybe(text(200)), "effort": maybe(word(40)), "mode": word(40)},
     "--relay": {"on": flag, "some": flag, "hooked": num, "settings": rows(text(4096), 1000), "kept": Kind(

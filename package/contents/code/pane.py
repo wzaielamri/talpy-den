@@ -189,7 +189,8 @@ its permission prompt and its review.
         Claude's questions (AskUserQuestion): answer, with JSON {question:
         [chosen labels, or what you typed]}, or deny (decline, with a note).
         A request that's gone (answered in the chat), or one the chat asked
-        again after: "changed": true
+        again after: "changed": true; nobody knows whether it was given:
+        "maybe": true (--keys and --oldest too)
   --keys CHAT --decision allow|always|deny [--note T] [--profile P] [--expect TOOL_USE]
         answer a permission prompt of a chat in tmux with its keys (CHAT: its
         session id). --expect: the id of the tool call the prompt you answered
@@ -1504,8 +1505,29 @@ def answer_file(path, answer):
     return True
 
 
+TAKE_WAIT_S = 5   # how long its hook, which looks every 0.3 s, may take over an answer
+
+
+def taken_back(request, answer):
+    """An answer its hook didn't take in time (its file, and the request's), taken back: True, the hook doesn't give it any
+    more; False, it gave it meanwhile; None, nobody knows, as it may have been reading it just then."""
+    try:
+        answer.unlink()
+    except FileNotFoundError:
+        return request.exists()   # (once it gave an answer it removes the request, then that; one it can't read, that alone)
+    except OSError:
+        return None
+    grace = time.time() + 0.3
+    while request.exists():
+        if time.time() > grace:
+            return True
+        time.sleep(0.05)
+    return None
+
+
 def answer_request(cache_root, request_id, decision, note="", answers=None, old=False):
-    """Answer a relayed request: (ok, message). A question takes "answer"
+    """Answer a relayed request: (ok, message); ok None: nobody knows
+    whether its hook gave it (taken_back). A question takes "answer"
     (answers: {question: [labels or text]}) or "deny". One that's gone:
     (False, NOT_ASKING); one its chat asked again after: (False, ASKS_ELSE);
     one another window answered first: (False, ANSWERED_ELSEWHERE). old: an
@@ -1543,11 +1565,15 @@ def answer_request(cache_root, request_id, decision, note="", answers=None, old=
     answer_path = folder / (request_id + ".answer.json")
     if not answer_file(answer_path, answer):
         return False, ANSWERED_ELSEWHERE
-    deadline = time.time() + 5
+    deadline = time.time() + TAKE_WAIT_S
     while (folder / (request_id + ".json")).exists() and time.time() < deadline:
         time.sleep(0.1)
     if (folder / (request_id + ".json")).exists():
-        return False, "The chat didn't take the answer: answer it there"
+        back = taken_back(folder / (request_id + ".json"), answer_path)
+        if back:
+            return False, "The chat didn't take the answer: answer it there"
+        if back is None:
+            return None, MAY_HAVE["--answer"].format(what="The chat didn't take the answer in time", there="")
     # (its hook takes the answer and removes it with the request; one still there came after the hook had
     # left: another window's answer, or the chat's own, came first)
     grace = time.time() + 0.3
@@ -1721,7 +1747,8 @@ def chat_name(req):
 
 def answer_oldest(cache_root, decision, home=None, extra_dirs=(), now_ms=None, before=None, skip=(), found=None):
     """Allow (a plan: approve) or deny (a plan: keep planning) the oldest
-    prompt a key can answer (oldest_request): (ok, what to say). Every
+    prompt a key can answer (oldest_request): (ok, what to say), ok None
+    as answer_request's. Every
     front end's keys come here (Plasma's and the app's Meta+Alt+Y / N, VS
     Code's Ctrl+Alt+Shift+Y / N). found, a list: the request it answers is
     added to it (none: no chat waits for one)."""
@@ -1735,6 +1762,8 @@ def answer_oldest(cache_root, decision, home=None, extra_dirs=(), now_ms=None, b
                        "question": "A question waits: answer it in the panel"}.get(why, "No chat waits for a permission")
     plan = req.get("tool") == td.PLAN_TOOL
     ok, said = answer_request(cache_root, req["id"], ("approve" if decision == "allow" else "keep") if plan else decision)
+    if ok is None:
+        return None, f"{chat_name(req)}: {said}"
     if not ok:
         return False, said
     return True, f"{chat_name(req)}: {said} · {td.request_view(req)['line']}"
@@ -2609,7 +2638,8 @@ def answer_with_keys(entry, decision, note="", still=None):
     """Answer the permission dialog of a chat in tmux by pressing its option's
     number (Deny with a note: No, then the note as your next message). still:
     a check, made just before a key is pressed, that the chat still asks what
-    you answered (else nothing is pressed: (False, ASKS_ELSE))."""
+    you answered (else nothing is pressed: (False, ASKS_ELSE)). ok None:
+    nobody knows whether the key, or the note, got there."""
     if decision not in DECISIONS:
         return False, f"Not an answer: {decision}"
     if decision == "answer":
@@ -2647,10 +2677,12 @@ def answer_with_keys(entry, decision, note="", still=None):
         return False, away
     ok, out = tmux_run(base, ["send-keys", "-t", target, key])
     if not ok:
-        return False, out
+        return (None, MAY_HAVE["--keys"].format(what=out, there="")) if out == td.NO_TMUX_ANSWER else (False, out)
     if decision == "deny" and (note or "").strip():
         time.sleep(0.6)  # ("What should Claude do instead?")
         ok, out = tmux_type(entry, note.strip())
+        if out == MAYBE_SENT:
+            return None, "Denied, but Claude hasn't read your note yet: it may still go. Look at the chat before you send it again"
         if not ok:
             return False, "Denied, but the note didn't go in: " + out
         return True, "Denied, and your note went to the chat"
@@ -4358,6 +4390,12 @@ MAY_HAVE = {   # (what's said when it isn't known whether it was done; there: on
     "--keys": "{what}: your answer may have arrived{there}, so look at the chat before you answer again"}
 
 
+def answered(ok, said, *changed):
+    """What came of an answer (ok None: nobody knows whether it was given; changed: what's said when something else, or
+    nothing, is asked by now)."""
+    return {"ok": bool(ok), "message": said, **({"maybe": True} if ok is None else {}), **({"changed": True} if not ok and said in changed else {})}
+
+
 # What of Talpy Den's own notes in a chat (conversation_items) is the same in every chat: a host's note of other words is
 # that machine's, and says so
 OWN_NOTES = ("The conversation was compacted", "Interrupted", "Claude woke itself up")
@@ -4769,8 +4807,7 @@ def main(argv=None):
         elif action == "--answer":
             ok, said = answer_request(cache_root, target, decision, note, answers, old=remote)
             # (changed: the request you answered is gone; the chat may ask something else now)
-            result = {"ok": ok, "message": said,
-                      **({"changed": True} if not ok and said in (NOT_ASKING, ASKS_ELSE, ANSWERED_ELSEWHERE) else {})}
+            result = answered(ok, said, NOT_ASKING, ASKS_ELSE, ANSWERED_ELSEWHERE)
         elif action == "--complete":
             result = completions(home, config_dirs, cache_root, target, profile, cwd, remote)
         elif action == "--replies":
@@ -4791,7 +4828,7 @@ def main(argv=None):
             ok, said = answer_oldest(cache_root, target, home, config_dirs, before=before, skip=skip, found=found)
             if osd:
                 show_note(said, ok)
-            result = dict({"ok": ok, "message": said}, **({} if found else {"none": True}))
+            result = dict(answered(ok, said), **({} if found else {"none": True}))
         elif action == "--shortcuts":
             ok, said = shortcuts(home, {"on": True, "off": False}.get(target))
             result = {"ok": ok, "message": said} if target != "status" else {"ok": ok, "on": said == "on"}
@@ -4804,7 +4841,7 @@ def main(argv=None):
             twice = td.open_twice(td.discover_profiles(home, config_dirs), target)
             ok, said = (False, twice) if twice else answer_with_keys(entry, decision, note, still) if entry \
                 else (False, "That chat isn't running anymore")
-            result = {"ok": ok, "message": said, **({"changed": True} if not ok and said == ASKS_ELSE else {})}
+            result = answered(ok, said, ASKS_ELSE)
         elif action == "--review":
             result = chat_review(home, config_dirs, target, profile,
                                  td.load_reviewed(cache_root).get(td.review_key(target)) if not remote else None)

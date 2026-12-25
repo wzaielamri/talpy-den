@@ -12,9 +12,11 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 import unittest
@@ -1043,6 +1045,24 @@ class KeysTests(unittest.TestCase):
                 mock.patch.object(pane.time, "sleep"):
             ok, message = pane.answer_with_keys({"pid": 1, "tmux": "s:1.%3"}, decision, note)
         return ok, message, [a[-1] for a in sent if a[0] == "send-keys"], typed.call_args
+
+    def test_a_key_or_a_note_that_may_still_arrive_isnt_said_not_to(self):
+        def said(decision, *note, silent="", typed=(True, "")):
+            run = lambda base, args, data=None: (False, td.NO_TMUX_ANSWER) if args[0] == silent else (True, SCREEN if args[0] == "capture-pane" else "")
+            with mock.patch.object(pane, "tmux_base", return_value=(["tmux"], "%3")), mock.patch.object(pane, "tmux_run", side_effect=run), \
+                    mock.patch.object(pane, "tmux_type", return_value=typed), mock.patch.object(pane.time, "sleep"), \
+                    mock.patch.object(td, "find_chat_entry", return_value={"pid": 1, "tmux": "s:1.%3"}), \
+                    mock.patch.object(td, "open_twice", return_value=None), contextlib.redirect_stdout(io.StringIO()) as out:
+                pane.main(["--keys", SID, "--decision", decision, *note])
+            return json.loads(out.getvalue())
+        self.assertEqual(said("allow"), {"ok": True, "message": "Allowed"})
+        self.assertEqual(said("allow", silent="send-keys"), {"ok": False, "maybe": True, "message":
+                         "tmux didn't answer: your answer may have arrived, so look at the chat before you answer again"})
+        self.assertEqual(said("allow", silent="capture-pane"), {"ok": False, "message": "tmux didn't answer"})   # (nothing pressed)
+        self.assertEqual(said("deny", "--note", "Use make", typed=(False, pane.MAYBE_SENT)), {"ok": False, "maybe": True, "message":
+                         "Denied, but Claude hasn't read your note yet: it may still go. Look at the chat before you send it again"})
+        self.assertEqual(said("deny", "--note", "Use make", typed=(False, pane.TYPED_THERE)),
+                         {"ok": False, "message": "Denied, but the note didn't go in: " + pane.TYPED_THERE})
 
     def test_keys(self):
         self.assertEqual(self.keys("allow")[2], ["1"])
@@ -2782,6 +2802,58 @@ class HookTests(unittest.TestCase):
         self.assertEqual(decision["updatedPermissions"][0]["rules"][0]["ruleContent"], "make")
         self.assertEqual(list(td.requests_dir(self.cache / "talpy-den").iterdir()), [])
 
+    def test_an_answer_said_not_to_be_taken_isnt_taken_later(self):
+        # (a hook held up for longer than the answer waits: it gave Claude the Allow all the same, once it went on)
+        hook, request = self.start()
+        os.kill(hook.pid, signal.SIGSTOP)
+        with mock.patch.object(pane, "TAKE_WAIT_S", 0.4, create=True):
+            answer = pane.answer_request(self.cache / "talpy-den", request["id"], "allow")
+        self.assertEqual(answer, (False, "The chat didn't take the answer: answer it there"))
+        os.kill(hook.pid, signal.SIGCONT)
+        time.sleep(1)
+        self.assertIsNone(hook.poll(), "it asks on")
+        # so the next answer is the one it gives
+        self.assertEqual(pane.answer_request(self.cache / "talpy-den", request["id"], "deny"), (True, "Denied"))
+        self.assertEqual(json.loads(hook.stdout.read())["hookSpecificOutput"]["decision"]["behavior"], "deny")
+
+    def test_an_answer_taken_as_it_was_taken_back_may_have_arrived(self):
+        # (its hook had read it already, and gave it a moment later)
+        hook, request = self.start()
+        os.kill(hook.pid, signal.SIGSTOP)
+        folder = td.requests_dir(self.cache / "talpy-den")
+        request_path, answer_path = folder / f"{request['id']}.json", folder / f"{request['id']}.answer.json"
+
+        def reads_it_first():
+            end = time.time() + 10
+            while not answer_path.exists() and time.time() < end:
+                time.sleep(0.01)
+            while answer_path.exists() and time.time() < end:
+                time.sleep(0.01)
+            request_path.unlink()
+        reader = threading.Thread(target=reads_it_first)
+        reader.start()
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, self.env()), mock.patch.object(pane, "TAKE_WAIT_S", 0.4, create=True), contextlib.redirect_stdout(out):
+            pane.main(["--answer", request["id"], "--decision", "allow"])
+        reader.join()
+        self.assertEqual(json.loads(out.getvalue()), {"ok": False, "maybe": True, "message":
+                         "The chat didn't take the answer in time: your answer may have arrived, so look at the chat before you answer again"})
+
+    def test_what_an_answer_taken_back_says(self):
+        # (its hook removes the request, then the answer, once it gave it; one it can't read it removes alone)
+        request, answer = self.home / "r.json", self.home / "r.answer.json"
+        for there, says in (((request, answer), True), ((request,), True), ((), False), ((answer,), None)):
+            for path in there:
+                write(path, {})
+            self.assertIs(pane.taken_back(request, answer), says, there)
+            self.assertFalse(answer.exists())
+            if request.exists():
+                request.unlink()
+        # (a folder it can't be removed from: the hook may give it yet)
+        write(request, {}), write(answer, {})
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError):
+            self.assertIsNone(pane.taken_back(request, answer))
+
     def test_your_words_come_on_stdin_never_in_the_command_line(self):
         # Every user of the computer can read a process's command line (/proc/<pid>/cmdline): a message, a note or a
         # question's answers there, for as long as pane.py ran. The core sends them on
@@ -2948,6 +3020,14 @@ class HookTests(unittest.TestCase):
         self.assertIn("Approved: it starts", said)
         self.assertEqual(json.loads(plan.stdout.read())["hookSpecificOutput"]["decision"]["updatedInput"], {"plan": "# Do it"})
         self.assertEqual(oldest("always"), (False, "Not an answer: always"))
+        # (one that may have arrived: said so, with its chat)
+        last = self.hook_for("e" * 8, "Bash", {"command": "make last"})
+        with mock.patch.object(pane, "answer_request", return_value=(None, "It may have arrived")):
+            self.assertEqual(oldest("allow"), (None, "A chat: It may have arrived"))
+            with mock.patch.dict(os.environ, self.env()), mock.patch.object(pane, "PROMPT_SETTLE_MS", 0), contextlib.redirect_stdout(io.StringIO()) as out:
+                pane.main(["--oldest", "allow"])
+        self.assertEqual(json.loads(out.getvalue()), {"ok": False, "maybe": True, "message": "A chat: It may have arrived"})
+        last.kill()
         question.kill()
 
     def test_a_key_never_answers_a_prompt_that_just_came_or_one_its_chat_no_longer_shows(self):

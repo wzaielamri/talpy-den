@@ -215,7 +215,7 @@ test("a message, a new chat or an answer whose helper took too long, or gave no 
   for (const name of ["pane.py", "jump.py", "remote.py"]) fs.writeFileSync(path.join(code, name), script);
   const backend = new Backend(code, () => "python3");
   const message = "your message may have been sent, so look at the chat before you send it again", answer = "your answer may have arrived, so look at the chat before you answer again";
-  for (const [flag, may] of [["--send", message], ["--start", "the chat may have started, so look for it in the list before you send it again"], ["--answer", answer], ["--keys", answer]]) {
+  for (const [flag, may] of [["--send", message], ["--start", "the chat may have started, so look for it in the list before you send it again"], ["--answer", answer], ["--keys", answer], ["--oldest", answer]]) {
     assert.deepEqual(await backend.pane([flag, "slow"], 300), { ok: false, maybe: true, message: `It took too long: ${may}` });
     assert.deepEqual(await backend.pane([flag, "full"], 10000), { ok: false, maybe: true, message: `No space left: ${may}` });
     assert.deepEqual(await backend.pane([flag, "x"], 10000), { ok: false, maybe: true, message: `Talpy Den's helper gave no answer: ${may}` });

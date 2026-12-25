@@ -60,7 +60,7 @@ const START_MAY_HAVE = "the chat may have started, so look for it in the list be
 const MAY_HAVE: ReadonlyMap<string, string> = new Map([
   ["--start", START_MAY_HAVE], ["--new-chat", START_MAY_HAVE], ["--task", START_MAY_HAVE],
   ["--send", "your message may have been sent, so look at the chat before you send it again"],
-  ["--answer", ANSWER_MAY_HAVE], ["--keys", ANSWER_MAY_HAVE],
+  ["--answer", ANSWER_MAY_HAVE], ["--keys", ANSWER_MAY_HAVE], ["--oldest", ANSWER_MAY_HAVE],
   ["--continue-chat", "it may have gone on, so look at the chat before you start it again"],
 ]);
 /** What a queued task does (--start-queued): a reply, a chat's go-on or a new chat */

@@ -567,10 +567,11 @@ export class Notifier implements Disposable {
   }
 
   // An answer from a notification that didn't go through (the chat asks
-  // something else now, or the helper failed): said, with the chat to open
-  private told(chat: ChatRef, answer: { ok: boolean; message: string }): void {
+  // something else now, or the helper failed), or may have (maybe, in its own
+  // words): said, with the chat to open
+  private told(chat: ChatRef, answer: { ok: boolean; message: string; maybe?: boolean }): void {
     if (answer.ok) return;
-    void this.host.message("warning", noLinks(`Talpy Den: couldn't answer ${chat.name}: ${answer.message}`), { open: 0 }, "Open").then((choice) => {
+    void this.host.message("warning", noLinks(`Talpy Den: ${answer.maybe ? chat.name : `couldn't answer ${chat.name}`}: ${answer.message}`), { open: 0 }, "Open").then((choice) => {
       if (choice !== "Open") return;
       if (this.panes && this.settings.clickOpensPane()) this.panes.open(chat, "chat");
       else this.open(chat);

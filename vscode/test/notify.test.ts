@@ -255,7 +255,7 @@ test("a notification's buttons answer the prompt it shows; when the chat asks so
   window.showInputBox = async () => "";
   const answers: unknown[] = [];
   const opened: unknown[] = [];
-  let result = { ok: true, message: "" };
+  let result: { ok: boolean; message: string; maybe?: boolean } = { ok: true, message: "" };
   const notifier = new Notifier(host, { sound() {} } as never, () => undefined);
   notifier.clicks.settleMs = 0;
   notifier.panes = { answer: async (_c: unknown, d: string, s: unknown) => (answers.push([d, s]), result), open: (c: unknown) => void opened.push(c) } as never;
@@ -277,6 +277,11 @@ test("a notification's buttons answer the prompt it shows; when the chat asks so
   await notify();
   assert.deepEqual(shown.at(-1), ["Talpy Den: couldn't answer deploy: It asks something else now", ["Open"]]);
   assert.equal(opened.length, 1, "Open shows the chat, with what it asks now");
+  // (one that may have arrived isn't said to have failed)
+  const may = "tmux didn't answer: your answer may have arrived, so look at the chat before you answer again";
+  result = { ok: false, maybe: true, message: may };
+  await notify();
+  assert.deepEqual([shown.at(-1), opened.length], [[`Talpy Den: deploy: ${may}`, ["Open"]], 2]);
   notifier.dispose();
 });
 

@@ -298,6 +298,12 @@ class DoneThereTests(FakeSSH):
 
 
 class OthersTests(FakeSSH):
+    def test_an_answer_of_yours_that_may_have_arrived_there_is_said_so_here(self):
+        late = {"ok": False, "maybe": True, "message": "tmux didn't answer: your answer may have arrived, so look at the chat before you answer again"}
+        for args in (["--answer", "1700000000000-aaaaaaaa", "--decision", "allow"], ["--keys", CHAT, "--decision", "allow"]):
+            with self.subTest(args[0]), says(late):
+                self.assertEqual(ran(pane, *args, "--host", "lab"), dict(late, message="lab: " + late["message"]))
+
     def test_a_hosts_odd_chat_leaves_the_recap_whole(self):
         # (one chat without turns, or with a number for them, and there was no Recap at all, this computer's neither)
         hour = {**{k: v for k, v in week.new_hour().items() if k != "m"}, "t": {"claude-opus-5-5": [1, 2, 3, 4, 5, 0, 1]}}
