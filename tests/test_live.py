@@ -368,14 +368,17 @@ class WaitTests(unittest.TestCase):
         self.wait()
         answer, _ = self.wait(later=lambda: self.put("b", "PreToolUse", "Bash: ls"))
         self.assertEqual((answer["urgent"], answer["sessions"], answer["live"][0]["doing"]), (False, False, "Bash: ls"))
+        # (gaps far longer than a slow computer takes for the rest)
         self.put("b", "PostToolUse", "Bash: ls")  # (right after the last answer)
-        answer, took = self.wait()
+        with mock.patch.object(live, "MIN_GAP_S", 1.5):
+            answer, took = self.wait()
         self.assertEqual(answer["live"][0]["event"], "PostToolUse")
-        self.assertGreater(took, live.MIN_GAP_S * 0.5)
+        self.assertGreater(took, 0.5)
         self.put("b", "Stop")  # (a turn's end doesn't wait)
-        answer, took = self.wait()
+        with mock.patch.object(live, "MIN_GAP_S", 10):
+            answer, took = self.wait(timeout=20)
         self.assertTrue(answer["urgent"])
-        self.assertLess(took, live.MIN_GAP_S * 0.5)
+        self.assertLess(took, 5)
 
     def test_a_clock_set_back_doesnt_hold_steps_back(self):
         # the last answer's time is later than now (the clock went back an
