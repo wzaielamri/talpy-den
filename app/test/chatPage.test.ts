@@ -722,6 +722,32 @@ describe("a message nobody knows the end of", () => {
     assert.deepEqual([await line(), await reply().inputValue()], [MAYBE, "Run the tests\nand the docs"]);
   });
 
+  test("words typed as the conversation gets it stay in the box and in the draft, and the line goes", skip, async () => {
+    for (const shell of ["", "&shell=app"]) {
+      await show("idle=1&where=background" + shell);
+      await listen();
+      await sent("Run the tests");
+      // (typed right after the page has drawn the message, before it does anything else)
+      await page.evaluate(() => {
+        const box = document.querySelector<HTMLTextAreaElement>("textarea.pane-reply")!;
+        const drawn = new MutationObserver(() => {
+          if ([...document.querySelectorAll("[data-key]")].every((el) => (el as HTMLElement).dataset.key !== "came")) return;
+          drawn.disconnect();
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, box.value + " and commit");
+          box.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        drawn.observe(document.body, { childList: true, subtree: true });
+      });
+      await come(you("came", "Run the tests"));
+      assert.ok(await until(async () => (await line()) === "", 2000));
+      await awhile(250);
+      assert.equal(await reply().inputValue(), "Run the tests and commit");
+      const { draft, may } = shell ? { ...(await posted("draftChanged")).at(-1), draft: (await posted("draftChanged")).at(-1)?.text }
+        : ((await posted("keep")) as unknown as { place: { draft: string; may?: object } }[]).at(-1)!.place;
+      assert.deepEqual([draft, may], ["Run the tests and commit", undefined]);
+    }
+  });
+
   test("one the box keeps till it went, a reply that answers, and words put back from elsewhere: the same", skip, async () => {
     // (for when the turn ends)
     await show("where=background");

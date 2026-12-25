@@ -1896,7 +1896,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const as = mayAs.current;
     if (loaded) as.known ??= lastKeys(items);
     const now = mayAfter(items, { ...may, known: as.known }, as.box, text);
-    if (now === "there") setText("");
+    if (now === "there") setText((t) => (t === as.box ? "" : t));   // (words typed since it was drawn stay)
     if (now) setMay(null);
   }, [may, text, items, loaded]);
 
