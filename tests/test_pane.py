@@ -1152,6 +1152,17 @@ class AgentViewTests(unittest.TestCase):
         self.assertEqual(self.typed([AGENT_SCREEN], enter=False)[0], (True, ""))
 
 
+# The foot of a chat's screen as tmux gives it with its styles (capture-pane -e): Claude Code 2.1.358's, in a chat of its
+# own, the rules made shorter
+RULE = "─" * 24
+AUTO = "\x1b[39m  \x1b[38;5;220m⏵⏵ auto mode on\x1b[38;5;248m (shift+tab to cycle)\x1b[39m\n"
+# Its question with words in its prompt: no choice has Claude's cursor
+QUESTION_OVER_WORDS = ("\x1b[38;5;248m\x1b[48;5;236m❯ \x1b[38;5;231m1. touch approved\x1b[39m\n\x1b[49m\n\x1b[38;5;153m" + RULE + "\n\x1b[39m \x1b[1m\x1b[38;5;153mBash command\x1b[0m\n\n"
+                       "\x1b[39m touch approved\n\n Do you want to proceed?\n   \x1b[38;5;248m1. Yes\x1b[39m\n   \x1b[38;5;248m2. No\x1b[39m\n\n"
+                       "  \x1b[38;5;248mSend or clear your message to answer · ctrl+s to stash\x1b[39m\n\x1b[38;5;244m" + RULE
+                       + "\n\x1b[38;5;248m❯\xa0\x1b[39mmy words\x1b[7m \x1b[0m\n\x1b[38;5;244m" + RULE + "\n" + AUTO)
+
+
 class KeysElsewhereTests(unittest.TestCase):
     """Claude suspended in its terminal (Ctrl+Z), or its prompt open in an editor (Ctrl+G): what's typed goes to the shell or
     into the draft there. Its screen can't tell, the system does."""
@@ -1270,6 +1281,14 @@ class AnswerOverWordsTests(unittest.TestCase):
         with mock.patch.object(pane, "tmux_base", return_value=(["tmux"], "%3")), mock.patch.object(pane, "tmux_run", side_effect=run), \
                 mock.patch.object(pane, "keys_elsewhere", return_value=away):
             return pane.answer_with_keys({"pid": 4242, "tmux": "%3"}, decision), keys
+
+    def test_words_in_the_prompt_keep_it_from_the_keys(self):
+        for decision in ("allow", "deny"):
+            for screen in (QUESTION_OVER_WORDS, QUESTION_OVER_WORDS.replace("my words", "1. my words")):
+                self.assertEqual(self.answer(screen, decision), ((False, pane.WORDS_FIRST), []))
+        self.assertEqual(self.answer(self.DIALOG), ((True, "Allowed"), [["1"]]))
+        self.assertTrue(pane.dialog_on_screen(self.plain(self.DIALOG)))   # (2.1.358 writes its last line small)
+        self.assertEqual(self.answer("❯ 1. touch approved\n" + self.DIALOG, "deny"), ((True, "Denied"), [["2"]]))
 
     def test_a_suspended_claude_gets_none(self):
         for why in (pane.SUSPENDED, pane.IN_EDITOR):

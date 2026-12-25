@@ -2664,13 +2664,21 @@ main="$ext/$(jq -r .main "$ext/package.json")"
 - [ ] **Permission dialog wording for keys.** For tmux chats without the hook, Talpy Den answers by keys. The
   screen contains "Do you want to", with numbered options like `❯ 1. Yes`, "2. Yes, and don't ask again for …"
   or "Yes, allow all edits during this session", and "3. No" / "No, and tell Claude…". A digit answers at
-  once. After No, Claude asks what to do instead, and the next typed text is the note.
-  - Used in: pane.py DIALOG_OPTION, dialog_options, answer_with_keys.
+  once. After No, Claude asks what to do instead, and the next typed text is the note. Its last line says
+  `Esc to cancel` (2.1.358: `esc to cancel`), which tells a dialog from Claude's own words when a message is typed.
+  With words in the prompt it takes no keys (2.1.358): the prompt stays under it, no choice has the `❯`, and its
+  last line is "Send or clear your message to answer · ctrl+s to stash". A digit then goes behind those words, so
+  Talpy Den presses none and says what to do first. The prompt's own `❯` has a no-break space behind it, a choice's
+  a plain one.
+  - Used in: pane.py DIALOG_OPTION, DIALOG_CURSOR, dialog_options, dialog_takes_keys, answer_with_keys,
+    dialog_on_screen.
   - Check: with a throwaway chat in tmux asking to 'run touch x',
     `tmux capture-pane -p -t <pane> | grep -nE 'Do you want to|^[[:space:]]*(❯[[:space:]]*)?[0-9]\.'`.
+    The same with a word typed in the prompt before the question comes: no `❯` before a number, and Allow in Talpy
+    Chat says that something typed in its prompt is in the way.
   - Breaks: Allow and Deny for tmux chats say "Its screen shows no permission question now" or "That answer
     isn't one of the choices it shows".
-  - Test: KeysTests.test_options, test_keys (test_pane.py).
+  - Test: KeysTests.test_options, test_keys, AnswerOverWordsTests (test_pane.py).
 - [ ] **Dialog labels copied into the UI.** The plan dialog's options and their order: Approve and accept
   edits, Approve, Keep planning (the decisions approve-edits, approve, keep). The permission dialog's "Yes,
   and don't ask again" and "Yes, allow all edits during this session" (and Always Allow's "Allow All Edits"),

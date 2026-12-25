@@ -1876,9 +1876,10 @@ def as_typed(text):
 
 
 ASKING = "It's asking you something: answer that first"
-ASKS_FIRST = "It asks something first: your message waits in its prompt, to send once you've answered"
+# (with words in its prompt, Claude's dialog takes an answer only once they're sent or cleared: 2.1.358)
+ASKS_FIRST = "It's asking you something now, and your message waits in its prompt, unsent: send or clear it at your computer, then answer"
 DIALOG_QUESTION = re.compile(r"\b(?:Do you want to|Would you like to)\b")
-DIALOG_CURSOR = re.compile(r"^\s*❯\s*\d\.\s")
+DIALOG_CURSOR = re.compile(r"^ *❯ *\d\.\s")   # (its prompt has a no-break space behind its ❯)
 
 
 def dialog_on_screen(screen):
@@ -1891,7 +1892,7 @@ def dialog_on_screen(screen):
     asked = max((i for i, line in enumerate(lines) if DIALOG_QUESTION.search(line)), default=None)
     below = lines[asked + 1:] if asked is not None else []
     return bool(below) and any(DIALOG_CURSOR.match(line) for line in below) \
-        and bool(DIALOG_OPTION.match(below[-1]) or "Esc to" in below[-1])
+        and bool(DIALOG_OPTION.match(below[-1]) or "esc to" in below[-1].lower())
 
 
 # (Claude's agent view, where what's typed goes to the agent shown: td.agent_view_on_screen)
@@ -2108,7 +2109,14 @@ def dialog_options(screen):
     return options
 
 
+def dialog_takes_keys(screen):
+    """Whether one of the choices under the last question on a chat's screen has Claude's cursor: with words in its prompt
+    none has, and a number would go behind them (2.1.358: "Send or clear your message to answer")."""
+    return any(DIALOG_CURSOR.match(line) for line in re.split(DIALOG_QUESTION, screen)[-1].splitlines())
+
+
 ASKS_ELSE = "It asks something else now"
+WORDS_FIRST = "Something typed in its prompt keeps its question from your answer: send or clear that at your computer, then answer"
 
 
 def answer_with_keys(entry, decision, note="", still=None):
@@ -2129,6 +2137,8 @@ def answer_with_keys(entry, decision, note="", still=None):
     options = dialog_options(screen)
     if not options:
         return False, "Its screen shows no permission question now"
+    if not dialog_takes_keys(screen):
+        return False, WORDS_FIRST
     if decision == "allow":
         key = next((n for n, t in sorted(options.items()) if t.startswith("Yes")), None)
     elif decision == "always":

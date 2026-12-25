@@ -62,7 +62,7 @@ export function asPaste(text: string): string {
 
 // (pane.py's words: ASKING, ASKS_FIRST, UNSENT, SUSPENDED, IN_EDITOR)
 export const ASKING = "It's asking you something: answer that first";
-const ASKS_FIRST = "It asks something first: your message waits in its prompt, to send once you've answered";
+const ASKS_FIRST = "It's asking you something now, and your message waits in its prompt, unsent: send or clear it at your computer, then answer";
 const SUSPENDED = "Claude is suspended in its terminal: bring it back with fg at your computer first";
 const IN_EDITOR = "Its prompt is open in an editor: close that at your computer first";
 

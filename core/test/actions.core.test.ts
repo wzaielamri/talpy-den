@@ -2455,7 +2455,7 @@ test("a plan's feedback typed into its chat's terminal never answers a dialog th
   assert.deepEqual(await run("suspended"), { typed: [], shown: 1, copied: "Change step 2", said:
     ["Your feedback is in the clipboard. Claude is suspended in its terminal: bring it back with fg at your computer first, then paste it there."] });
   assert.deepEqual(await run("idle", "waiting"), { typed: [pasted], shown: 1, copied: "", said:
-    ["It asks something first: your message waits in its prompt, to send once you've answered"] });
+    ["It's asking you something now, and your message waits in its prompt, unsent: send or clear it at your computer, then answer"] });
 });
 
 // ---------------------------------------------------------------- Add Agent…, where an agent gets ready

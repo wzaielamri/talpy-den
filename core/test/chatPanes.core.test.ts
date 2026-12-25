@@ -2169,7 +2169,7 @@ test("a message typed into a chat's terminal never presses Enter on a dialog tha
                                         typed: [pasted, "\r"] });
     const r = await run("waiting");
     assert.deepEqual([r.r.ok, r.typed], [false, [pasted]], "no Enter: the message waits in its prompt");
-    assert.equal(r.r.message, "It asks something first: your message waits in its prompt, to send once you've answered");
+    assert.equal(r.r.message, "It's asking you something now, and your message waits in its prompt, unsent: send or clear it at your computer, then answer");
     // Claude suspended there (Ctrl+Z): the shell would run the message, line by line
     const fg = "Claude is suspended in its terminal: bring it back with fg at your computer first";
     assert.deepEqual(await run(null, "suspended"), { r: { ok: false, message: fg }, typed: [] });
