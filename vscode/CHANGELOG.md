@@ -359,6 +359,8 @@
 - Talpy Chat in a narrow or short window keeps every tag, the context and the folder in its header, its working line
   on one line, and a prompt's buttons, Send and the whole find bar in reach. A picture or video a chat made shows its
   whole name there.
+- In a narrow Talpy Chat, Send When This Turn Ends is a clock beside Send, so the buttons keep to one line and chats
+  side by side have their reply boxes at one height.
 - Talpy Chat's menus work with the keyboard, and a screen reader is told whose each message is, what the chat asks and
   what couldn't be sent. The keyboard's focus can be seen on every button.
 - What a chat made far back in a long conversation opens and is saved too, and a chat whose command printed a long run

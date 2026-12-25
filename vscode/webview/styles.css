@@ -7538,6 +7538,30 @@ body.vscode-high-contrast .pane-list code[data-shows] {
   flex: 1 1 auto;
 }
 
+/* Under the reply box: how your message goes, then the buttons. In a narrow view (chats side by side) every agent's is
+   as tall, so their reply boxes stand level: two lines for the words, and Send When This Turn Ends, which only a chat of
+   Claude's has while it works, is its icon, for the buttons to keep to one line */
+.pane-foot {
+  container: pane-foot / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@container pane-foot (max-width: 31em) {
+  .pane-foot > .pane-hint {
+    min-height: 2lh;
+  }
+
+  .pane-later-label {
+    display: none;
+  }
+
+  .btn:has(> .pane-later-label) > .icon {
+    margin: 0;
+  }
+}
+
 .review-head,
 .review-line,
 .confirm {

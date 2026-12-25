@@ -193,6 +193,7 @@
 - **Hebrew, Arabic and other right-to-left text reads in its own order in Talpy Chat,** in messages, in what's asked and in every box you type in; code and addresses stay left to right.
 - **The app uses less power with the chat area alone:** opened that way, the hidden dashboard kept a spinner turning, about 4% of a core.
 - **Talpy Chat in a narrow or short window** keeps every tag, the context and the folder in its header, its working line on one line, and a prompt's buttons, Send and the whole find bar in reach. A picture or video a chat made shows its whole name there.
+- **Chats side by side have their reply boxes at one height:** a working Claude chat's stood higher, as its **Send When This Turn Ends** took a line of its own. In a narrow chat it's a clock beside Send.
 - **Talpy Chat's menus work with the keyboard,** and a screen reader is told whose each message is, what the chat asks and what couldn't be sent. The keyboard's focus can be seen on every button.
 - **What a chat made far back in a long conversation opens and is saved too,** and a chat whose command printed a long run of base64 no longer makes Talpy Chat lag.
 - **Dictating stops by itself at five minutes** and writes down what you said; it went on counting while nothing more was recorded.

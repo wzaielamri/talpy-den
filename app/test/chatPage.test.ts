@@ -1819,6 +1819,24 @@ describe("another coding agent's chat", () => {
                  "Gemini CLI is asking for a permission: your message picks “Reject”, then goes to Gemini CLI as your next message.");
   });
 
+  test("chats side by side, narrow: every agent's reply box stands at the same height while they work, Claude's Send When This Turn Ends its icon there", skip, async () => {
+    const later = page.locator(".pane-buttons .btn", { has: page.locator(".pane-later-label") });
+    const under = async (query: string, width: number) => {
+      await show(`theme=dark&ask=none&${query}`, width);
+      return page.evaluate(() => Math.round(innerHeight - document.querySelector(".pane-reply")!.getBoundingClientRect().bottom));
+    };
+    for (const width of [340, 460]) {
+      const gemini = await under("agent=acp:gemini", width);
+      for (const query of ["route=tmux", "where=background"]) {
+        assert.equal(await under(query, width), gemini, `${query} at ${width} px`);
+        assert.deepEqual([await later.innerText(), await later.getAttribute("aria-label")], ["", "Send When This Turn Ends"]);
+        assert.match(await later.getAttribute("title") ?? "", /^Send When This Turn Ends\nKept, and sent once Claude's turn is over/);
+      }
+    }
+    await under("route=tmux", 720);
+    assert.equal((await later.innerText()).trim(), "Send When This Turn Ends");
+  });
+
   test("an always choice longer than its button: all it lets through in words over the buttons, and in its tooltip", skip, async () => {
     await show("theme=dark&agent=acp:gemini&always=long");
     await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });

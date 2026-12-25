@@ -3739,10 +3739,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         type="button"
         class="btn secondary"
         disabled={!text.trim() || sending || !!elsewhere}
-        title={keyed(`Kept, and sent once ${who}'s turn is over`, "sendLater")}
+        aria-label="Send When This Turn Ends"
+        title={`Send When This Turn Ends\n${keyed(`Kept, and sent once ${who}'s turn is over`, "sendLater")}`}
         onClick={() => send(goesOn ? goesHow : "auto", true)}
       >
-        <Icon name={I.later} />Send When This Turn Ends
+        <Icon name={I.later} /><span class="pane-later-label">Send When This Turn Ends</span>
       </button>
     ) : null}
     <button
@@ -4372,6 +4373,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               <button type="button" class="btn secondary" onClick={() => setOfferModel("")}>Not Now</button>
             </div>
           ) : null}
+          <div class="pane-foot">
           <div class="pane-hint">{(chat ? commandHint(ran, chat.route, chat.host, chatOptions) : null)
             ?? (chat?.fresh || starting ? newChatHint(chat?.fresh ?? { account: "", folder: "", plan: "", model: "", effort: "", mode: "" }, starting)
             : chat && acp ? (agentNo ? agentAnswerHint(who, agentNo, chat.host) : agentHint(who, chat.host, chat.state))
@@ -4396,6 +4398,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             {can.pictures ? <IconButton icon={I.screenshot} label="Screenshot…" title="Screenshot: pick a region of the screen, its picture goes in your reply"
               onClick={screenshot} /> : null}
             {sendButtons}
+          </div>
           </div>
         </>
       ) : (
