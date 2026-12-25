@@ -2146,7 +2146,7 @@ test("a message typed into a chat's terminal never presses Enter on a dialog tha
   fs.mkdirSync(sessions, { recursive: true });
   const status = (s: string) => fs.writeFileSync(path.join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, status: s }));
   const pasted = "\x1b[200~also update the changelog\x1b[201~";   // (as a paste: asPaste)
-  const run = async (meanwhile: string | null, before = "busy") => {
+  const run = async (meanwhile: string | null, before = "busy", text = "also update the changelog") => {
     away = before === "suspended";
     status(away ? "busy" : before);
     const { panes, state, fake } = tileSetup();
@@ -2156,7 +2156,7 @@ test("a message typed into a chat's terminal never presses Enter on a dialog tha
     const row = state.status!.groups.filter((g) => !g.host).flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!;
     Object.assign(row, { state: "working", pid: process.pid, kind: "interactive", entrypoint: "cli", tmux: undefined, profileDir: ".claude" });
     try {
-      const sent = panes.send(chatRefOf(row), "also update the changelog", "auto", false);
+      const sent = panes.send(chatRefOf(row), text, "auto", false);
       if (meanwhile === "suspended") setTimeout(() => (away = true), 100);
       else if (meanwhile) setTimeout(() => status(meanwhile), 100);   // (its dialog comes up while the paste is taken in)
       return { r: await sent, typed: terminals.found.sent.map((s) => s.text) };
@@ -2174,8 +2174,10 @@ test("a message typed into a chat's terminal never presses Enter on a dialog tha
     const fg = "Claude is suspended in its terminal: bring it back with fg at your computer first";
     assert.deepEqual(await run(null, "suspended"), { r: { ok: false, message: fg }, typed: [] });
     assert.deepEqual(await run("suspended"), { r: { ok: false, message: `${fg}. Your message waits in its prompt, unsent` }, typed: [pasted] });
+    assert.deepEqual(await run(null, "busy", " !\n"), { r: { ok: false, message: "Write the command behind the !" }, typed: [] }, "alone it leaves the prompt in shell mode");
     assert.deepEqual(await run(null, "waiting"), { r: { ok: false, message: "It's asking you something: answer that first" }, typed: [] },
                      "asking already (the last check didn't know yet): nothing typed into its dialog");
+    assert.deepEqual((await run(null, "busy", "/log")).typed, ["\x1b[200~/log \x1b[201~\x1b\r\x1b\r", "\r"], "a command's name alone: nothing marked in Claude's list");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -2191,7 +2193,7 @@ test("a command put into a chat's terminal isn't typed into its shell", async (t
   Object.assign(row, { state: "idle", pid: process.pid, kind: "interactive", entrypoint: "cli", tmux: undefined });
   try {
     assert.deepEqual(await panes.typeIn(chatRefOf(row), "/config"), { ok: true, message: "It's typed into its terminal: press Enter there" });
-    assert.deepEqual([terminal.sent.map((s) => s.text), terminal.shown, fake.clip], [["\x1b[200~/config\x1b[201~"], 1, ""]);
+    assert.deepEqual([terminal.sent.map((s) => s.text), terminal.shown, fake.clip], [["\x1b[200~/config \x1b[201~\x1b\r\x1b\r"], 1, ""]);
     away = true;
     assert.deepEqual(await panes.typeIn(chatRefOf(row), "/model"), { ok: true, message:
       "It's in the clipboard. Claude is suspended in its terminal: bring it back with fg at your computer first, then paste it there" });

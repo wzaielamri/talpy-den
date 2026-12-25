@@ -1871,8 +1871,10 @@ def as_typed(text):
     """text to paste into a chat's terminal: its control characters left out
     (but tabs and new lines; a CR is one), so nothing in it ends the paste
     early and presses keys (an ESC[201~ in a plan's line, then Ctrl+C and a
-    !command); as VS Code's asPaste"""
-    return TYPED_OUT.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+    !command); a blank behind a backslash at its end, where Claude takes an
+    Enter for a new line; as VS Code's asPaste"""
+    typed = TYPED_OUT.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+    return typed + " " if typed.endswith("\\") else typed
 
 
 ASKING = "It's asking you something: answer that first"
@@ -1974,6 +1976,13 @@ SEARCH_UNDER = re.compile(r"\s*(?:search|no matching)\s.*?prompts?:", re.S)   # 
 PANEL_TOP = re.compile(r"▔{8}")
 PANEL_FOOT = re.compile(r"\b(?:esc|enter|ctrl\+o) to (?:cancel|close|create|return|toggle)\b|Showing detailed transcript", re.I)
 LOOK_AGAIN = (0.1, 0.2, 0.3, 0.5, 0.9)   # (seconds: one sent a moment ago stands there till Claude has drawn it empty)
+# A command's name alone: an Enter would run what Claude's list marks for it, another command where it doesn't know that very
+# name (/log: /login). A blank and a new line behind it close the list (1.0.128 to 2.1.358; either alone doesn't in each).
+# The new line comes as a key, not in the paste: in a window of 10 rows or less Claude takes a paste of two lines for a text
+# to read, and runs nothing. Alt+Enter is a new line in vim's normal mode too (Ctrl+J only moves the cursor there); in its
+# visual modes the first one only leaves the mode, so it's pressed twice
+COMMAND_ALONE = re.compile(r"/\S*\s*")
+NEW_LINE = ("M-Enter", "M-Enter")
 
 
 PLAIN = (False, "", False)   # (a letter's style: styled_by)
@@ -2279,6 +2288,7 @@ LEFT_KEEP = 2000   # (characters of it)
 LEFT_COMPARED = 60   # (of them, looked for at the start of its prompt)
 LEFT_THERE = "Its prompt still has “%s”, unsent: press Enter there or clear it first"
 PASTED_SHOWN = "[Pastedtext#"   # (how Claude's prompt shows a long paste, its spaces left out)
+SHELL_ALONE = "Write the command behind the !"   # (alone it brings the prompt to shell mode, for whatever is typed next)
 
 
 def left_file(home, entry):
@@ -2353,6 +2363,11 @@ def tmux_type(entry, text, enter=True, home=None):
     if base is None:
         return False, "It doesn't run in tmux (or tmux isn't installed)"
     file, typed = left_file(home, entry), as_typed(text)
+    if letters(typed) == "!":
+        return False, SHELL_ALONE
+    alone = COMMAND_ALONE.fullmatch(typed)
+    if alone:
+        typed = typed.rstrip() + " \n"
     for wait in (*LOOK_AGAIN, None):
         why, screen, cursor = not_typed_now(entry, base, target, enter)
         if why:
@@ -2374,9 +2389,10 @@ def tmux_type(entry, text, enter=True, home=None):
     # process) would else paste this text into its chat, or take it away
     _pastes[0] += 1
     buffer = f"talpy-den-{os.getpid()}-{_pastes[0]}"
-    for args, data in ((["load-buffer", "-b", buffer, "-"], typed.encode()),
-                       (["paste-buffer", "-p", "-d", "-b", buffer, "-t", target], None),
-                       (["send-keys", "-t", target, "Enter"], None))[:3 if enter else 2]:
+    line = [";", "send-keys", "-t", target, *NEW_LINE] if alone else []   # (in one with the paste: no key of yours comes between)
+    for args, data in ((["load-buffer", "-b", buffer, "-"], (typed[:-1] if alone else typed).encode()),
+                       (["paste-buffer", "-p", "-d", "-b", buffer, "-t", target, *line], None),
+                       *([(["send-keys", "-t", target, "Enter"], None)] if enter else [])):
         if args[0] == "send-keys":
             time.sleep(0.3)  # (Claude takes the paste in first)
             ok, out = td.leave_tmux_mode(lambda args: tmux_run(base, args), target)
@@ -2386,7 +2402,8 @@ def tmux_type(entry, text, enter=True, home=None):
             if why:
                 return False, why_unsent(why)
         elif args[0] == "paste-buffer":
-            why, screen, cursor = not_typed_now(entry, base, target, enter)
+            ok, out = td.leave_tmux_mode(lambda args: tmux_run(base, args), target) if alone else (True, "")
+            why, screen, cursor = not_typed_now(entry, base, target, enter) if ok else (out, "", None)
             why = why or prompt_taken(screen, cursor)
             if why:
                 tmux_run(base, ["delete-buffer", "-b", buffer])
@@ -2907,6 +2924,8 @@ def type_in(home, extra_dirs, profile_key, chat_id, text, session_id=None, copy=
         ok, message = tmux_type(entry, text, enter=False, home=home)
         if ok:
             return {"ok": True, "how": "typed", "message": "It's typed into its terminal: press Enter there"}
+        if message == SHELL_ALONE:
+            return {"ok": False, "message": message}
         first = then_paste(message)
     if entry is not None and entry.get("entrypoint") == "claude-vscode":
         answer = {"ok": True, "how": "vscode", "link": vscode_open_link(entry["sessionId"]), "paste": True,

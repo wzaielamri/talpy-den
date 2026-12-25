@@ -148,6 +148,19 @@ test("text typed into a chat's terminal is one paste, whatever it holds", () => 
   assert.equal(asPaste(plan), "\x1b[200~3. Run the tests[201~!touch /tmp/pwned-by-plan[200~201~\n4.\tShip\n5. Done\x1b[201~");
 });
 
+// The Enter behind a command's name alone runs what Claude's list of commands marks: another one where it doesn't know
+// that very name (/log: /login). The blank and the new line behind it close the list
+test("a command's name alone gets a blank and a new line behind it, nothing else does", () => {
+  const typed = (text: string) => asPaste(text).slice("\x1b[200~".length, -"\x1b[201~".length);
+  // (the new line as a key, Alt+Enter: in a low window a paste of two lines is a text for Claude to read, not a command)
+  for (const text of ["/log", "/log ", "/log \n", "/log\r\n", "\x07/log", "/talpy:tidy"])
+    assert.equal(asPaste(text), `\x1b[200~${/\/[a-z:]+/.exec(text)![0]} \x1b[201~\x1b\r\x1b\r`, JSON.stringify(text));
+  for (const text of ["/compact keep the plan", "/log\nand more", " /log", "no command: /log", "!ls", ""]) assert.equal(typed(text), text);
+  // (Claude takes an Enter behind a backslash for a new line)
+  for (const text of ["copy it to C:\\temp\\", "a\\\\"]) assert.equal(typed(text), `${text} `);
+  for (const text of ["C:\\temp\\ ", "a\\\nb", "\\d"]) assert.equal(typed(text), text);
+});
+
 // Claude suspended in its terminal, or its prompt open in an editor there, by what /proc says of it and its children
 test("whether what's typed into a chat's terminal reaches Claude", async () => {
   const claude = async (how: { state?: string; front?: number; children?: Record<number, string>; reads?: string }) => {

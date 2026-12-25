@@ -1352,6 +1352,75 @@ class PromptTests(unittest.TestCase):
         self.assertFalse(pane.dialog_on_screen(pane.plain(QUESTION_OVER_WORDS.replace("my words", "1. first").split("─" * 40 + "\n\x1b[39m  ")[0])))
 
 
+class CommandAloneTests(unittest.TestCase):
+    """A command's name alone is completed by Claude's prompt where it doesn't know that very name: /dir ran /add-dir, and
+    /log opened the sign-in. With a blank and a new line behind it its list closes, and it runs as it's written."""
+
+    # (Claude's list over the prompt, its mark on what an Enter runs; and the prompt with a blank and a new line behind)
+    LISTED = ("  \x1b[38;5;153m❯ /add-\x1b[1mdir\x1b[0m\x1b[38;5;153m      Add a working \x1b[1mdir\x1b[0m\x1b[38;5;153mectory\x1b[39m\n"
+              "  \x1b[38;5;248m  /cd           Move this session to a new working \x1b[1m\x1b[39mdir\x1b[0m\x1b[38;5;248mectory\x1b[39m\n"
+              "\x1b[38;5;244m" + RULE + "\n\x1b[39m❯\xa0/dir\x1b[7m \x1b[0m\n\x1b[38;5;244m" + RULE + "\n" + AUTO + "6 3\n")
+    CLOSED = dark("\x1b[39m❯\xa0/dir\n  \x1b[7m \x1b[0m", (2, 1))
+    KNOWN = dark("\x1b[39m❯\xa0\x1b[38;5;153m/early\x1b[39m\n  \x1b[7m \x1b[0m", (2, 1))
+    SHELL = dark("!\xa0\x1b[39m%s\x1b[7m \x1b[0m", (3, 0)).replace("244", "211")
+
+    def typed(self, text, enter=True, mode="insert"):
+        """tmux_type into Claude's prompt, which lists commands for a name alone, also with only a blank behind it, or
+        (2.1.133 and older) only a new line: (its answer, what stood in the prompt, what an Enter there runs). mode: vim's;
+        in its visual modes Alt+Enter only leaves them."""
+        prompt, buffer, ran, modes = [""], [], [], [mode]
+
+        def run(base, args, data=None):
+            if args[0] == "load-buffer":
+                buffer.append(data.decode())
+            elif args[0] == "paste-buffer":
+                prompt[0] += buffer.pop()
+                if ";" in args:
+                    run(base, args[args.index(";") + 1:])
+            elif args[0] == "send-keys" and args[3:] != ["Enter"]:
+                for key in args[3:]:
+                    prompt[0] += "\n" * (modes[0] == "insert" or key == "M-Enter" and modes[0] == "normal")
+                    modes[0] = "normal" if modes[0] == "visual" else modes[0]
+            elif args[0] == "send-keys":
+                ran.append(self.runs(prompt[0]))
+            elif args[0] == "capture-pane":
+                name, _, more = prompt[0].strip().partition("\n")
+                return True, PROMPT_EMPTY["empty"] if not prompt[0] else self.LISTED if self.listed(prompt[0]) else \
+                    self.SHELL % name[1:] if name[:1] == "!" else (self.KNOWN if "early" in name else self.CLOSED).replace("/early", name).replace("/dir", name) \
+                    .replace("\n  \x1b[7m", "\n  " + more + "\x1b[7m")
+            return True, ""
+        with mock.patch.object(pane, "tmux_base", return_value=(["tmux"], "%3")), mock.patch.object(pane, "tmux_run", side_effect=run), \
+                mock.patch.object(pane.time, "sleep"):
+            answer = pane.tmux_type({"pid": 1, "tmux": "%3"}, text, enter)
+        return answer, prompt[0], ran if enter else [self.runs(prompt[0])]
+
+    def listed(self, prompt):
+        return re.fullmatch(r"/\S*( *|\n)", prompt)
+
+    def runs(self, prompt):
+        return re.search(r"❯ (/\S+)", pane.plain(self.LISTED)).group(1) if self.listed(prompt) else prompt.strip()
+
+    def test_it_runs_as_its_written(self):
+        # (Claude's own, yours, a folder's, a plugin's, one that isn't there; a blank or a new line of yours behind it)
+        for text in ("/dir", "/early", "/sub:inner", "/plug:pcmd", "/log", "/", "/log ", "/log\n", "/log \r\n"):
+            for enter in (True, False):   # (for your Enter there: you're told to press it)
+                with self.subTest(text=text, enter=enter):
+                    self.assertEqual(self.typed(text, enter), ((True, ""), text.strip() + " \n\n", [text.strip()]))
+
+    def test_in_vims_modes(self):
+        # (its keys do something else there: Ctrl+J moves the cursor, and Claude's list stays open)
+        for mode in ("normal", "visual"):
+            for text in ("/dir", "/log"):
+                with self.subTest(mode=mode, text=text):
+                    answer, typed, ran = self.typed(text, mode=mode)
+                    self.assertEqual((answer, typed.rstrip("\n"), ran), ((True, ""), text + " ", [text]))
+
+    def test_everything_else_goes_as_it_is(self):
+        for text in ("/rename a new name", "/early\nfoo", "look at /log", " /log", "!ls", "!/bin/ls", "yes", "look at\n/log"):
+            with self.subTest(text=text):
+                self.assertEqual(self.typed(text), ((True, ""), text, [text.strip()]))
+
+
 class ClaudePrompt:
     """Claude's prompt in a tmux pane as Claude Code 2.1.358 draws it, takes keys and puts a stopped message back, for
     tmux_type: a box for 44 columns, five of its lines in view at most, a long paste one word of it, its session file, its
@@ -1367,7 +1436,7 @@ class ClaudePrompt:
         (self.claude / "projects/-work").mkdir(parents=True)
         self.entry = {"pid": self.PID, "tmux": "%3", "sessionId": SID, "kind": "interactive", "status": "idle"}
         self.text, self.at, self.buffer, self.pastes, self.sent, self.keys, self.past = "", 0, "", [], [], [], False
-        self.top_out = False
+        self.top_out, self.mode = False, "insert"   # (its mode: vim's)
         self.lag, self.drawn = 0, []   # (how many looks on its screen come before it draws what a key did; the screens they see)
         self.now = 1_790_000_000_000
         self.status("idle")
@@ -1407,6 +1476,9 @@ class ClaudePrompt:
         if text.count("\n") > 3 or len(text) > 850:
             self.pastes.append(text)
             text = "[Pasted text #%d%s]" % (len(self.pastes), " +%d lines" % text.count("\n") if "\n" in text else "")
+        self.put_at(text)
+
+    def put_at(self, text):
         self.text = self.text[:self.at] + text + self.text[self.at:]
         self.at += len(text)
 
@@ -1447,7 +1519,14 @@ class ClaudePrompt:
         return next(i for i, (start, end) in reversed(list(enumerate(self.lines()))) if start <= self.at)
 
     def key(self, key):
+        if key in ("C-j", "M-Enter"):   # (a new line; in vim's normal mode only the second one, in its visual modes neither)
+            if self.mode == "insert" or key == "M-Enter" and self.mode == "normal":
+                self.put_at("\n")
+            self.mode = "normal" if key == "M-Enter" and self.mode == "visual" else self.mode
+            return
         self.keys.append(key)
+        if self.mode == "visual" and key == "Enter" or self.mode != "insert" and key == "End":   # (nothing there)
+            return
         lines, on = self.lines(), self.line()
         if key in ("Up", "Down"):
             to = on + (1 if key == "Down" else -1)
@@ -1481,6 +1560,8 @@ class ClaudePrompt:
             self.buffer = data.decode()
         elif args[0] == "paste-buffer":
             self.put(self.buffer)
+            for key in args[args.index(";") + 4:] if ";" in args else ():
+                self.key(key)
         elif args[0] == "send-keys":
             self.drawn = [self.screen()] * self.lag
             for key in args[3:]:
@@ -1864,9 +1945,9 @@ class LeftInPromptTests(unittest.TestCase):
         if args[0] == "load-buffer":
             self.buffer = data.decode()
         elif args[0] == "paste-buffer":
-            self.prompt += self.buffer
+            self.prompt += self.buffer + "\n" * args.count("M-Enter")
             self.asked, self.asks = self.asks, False
-        elif args[0] == "send-keys":
+        elif args[0] == "send-keys" and args[-1] != "End":
             self.sent.append(self.prompt)
             self.prompt = ""
         elif args[0] == "capture-pane":
@@ -1885,10 +1966,10 @@ class LeftInPromptTests(unittest.TestCase):
         self.assertEqual(self.type("/config", enter=False), (True, ""))
         ok, message = self.type("please run the tests")
         self.assertEqual((ok, message), (False, pane.LEFT_THERE % "/config"))
-        self.assertEqual((self.prompt, self.sent), ("/config", []))
+        self.assertEqual((self.prompt, self.sent), ("/config \n\n", []))
         # (the same again: it's there already; another: not behind it)
         self.assertEqual(self.type("/config", enter=False), (True, ""))
-        self.assertEqual((self.type("/model", enter=False)[0], self.prompt), (False, "/config"))
+        self.assertEqual((self.type("/model", enter=False)[0], self.prompt), (False, "/config \n\n"))
         # sent there (its line stands above the prompt then), or cleared: nothing in the way
         self.prompt = ""
         self.assertEqual(self.type("please run the tests"), (True, ""))
@@ -5738,9 +5819,9 @@ class TypeInTests(SendFixture):
                 mock.patch.object(pane, "tmux_run", return_value=(True, "")) as tmux:
             answer = self.cli("--type-in", SID, "--text", "/config ", "--profile", ".claude-work")
         self.assertEqual(answer, {"ok": True, "how": "typed", "message": "It's typed into its terminal: press Enter there"})
-        # (its screen looked at first: nothing typed into a dialog that came up since; no Enter)
-        self.assertEqual([c[0][1][0] for c in tmux.call_args_list], ["capture-pane", "load-buffer", "capture-pane", "paste-buffer"])
-        self.assertEqual(tmux.call_args_list[1][0][2], b"/config")
+        # (its screen looked at first: nothing typed into a dialog that came up since; the new line behind it, no Enter)
+        self.assertEqual([c[0][1][0] for c in tmux.call_args_list], ["capture-pane", "load-buffer", "display-message", "capture-pane", "paste-buffer"])
+        self.assertEqual((tmux.call_args_list[1][0][2], tmux.call_args_list[-1][0][1][-6:]), (b"/config ", [";", "send-keys", "-t", "%3", "M-Enter", "M-Enter"]))
         # its prompt taken: on the clipboard, and why
         for taken, why in ((PROMPT_TYPED["half a sentence"], "Something is typed there already: send or clear it at your computer"),
                            (PROMPT_SHELL["empty"], "Its prompt is in shell mode: leave it at your computer first")):
@@ -5755,6 +5836,8 @@ class TypeInTests(SendFixture):
             with mock.patch.object(pane, "tmux_type", return_value=(False, why)), mock.patch.object(pane, "copy_to_clipboard", return_value=True):
                 answer = self.cli("--type-in", SID, "--text", "/config", "--profile", ".claude-work")
             self.assertEqual((answer["how"], answer["message"]), ("copy", f"It's in the clipboard. {message}"))
+        with mock.patch.object(pane, "tmux_base", return_value=(["tmux"], "%3")):
+            self.assertEqual(self.cli("--type-in", SID, "--text", "!", "--profile", ".claude-work"), {"ok": False, "message": pane.SHELL_ALONE})
         # one that asks something: not typed into its question
         self.live(tmux="main:1.%3", status="waiting")
         with mock.patch.object(pane, "tmux_run") as tmux, mock.patch.object(pane, "copy_to_clipboard", return_value=True):

@@ -971,17 +971,31 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   Claude's prompt takes the paste as one message and runs no keys; type-in leaves out the Enter. While a
   dialog shows, typed text would answer the dialog, so Talpy Den refuses then, and while Claude doesn't have
   its terminal's keys ([Suspended, or in an editor](#wording)). In tmux it first looks at what
-  stands in the prompt already ([What stands in the prompt](#wording)).
-  - Used in: pane.py tmux_type, as_typed, send_now, type_in, answer_with_keys; jump.py tmux_paste;
+  stands in the prompt already ([What stands in the prompt](#wording)). Behind a command's name alone it
+  types, in VS Code terminals too, a blank and a new line: with the name alone an Enter runs what Claude's
+  list marks (`❯`), which is another command where Claude doesn't know that very name (`/log`: `/login`). The
+  two close the list on 1.0.128 to 2.1.358; a blank alone never does, a new line alone from 2.1.200 on. The new
+  line comes as a key right behind the paste, Alt+Enter twice (`ESC` `\r`; in tmux `M-Enter`, in one command with
+  the paste, so nobody's key comes between): in a window of 10 rows or less Claude makes
+  `[Pasted text #1 +1 line]` of a paste with one line break already, and a command in one goes to the model as a
+  text to read, running nothing (2.1.355 to 2.1.358). Ctrl+J is no new line in vim's normal mode, only the cursor
+  going down; in its visual modes the first Alt+Enter only leaves the mode. Neither picks anything in a question.
+  Behind a `\` at the end it types a blank: Claude takes an Enter there for a new line.
+  - Used in: pane.py tmux_type, as_typed, COMMAND_ALONE, send_now, type_in, answer_with_keys; jump.py tmux_paste;
     core/src/terminal.ts asPaste, typeInto, actions.ts sendPlanFeedback, chatPanes.ts sendNow, typeIn.
   - Check: in a throwaway chat in tmux,
     `tmux send-keys -t <pane> -l $'\e[200~line 1\nline 2\e[201~'; sleep 0.3; tmux send-keys -t <pane> Enter`.
     The transcript's last prompt should hold both lines as one message.
+    Then `tmux send-keys -t <pane> -l $'\e[200~/contex \e[201~' ';' send-keys -t <pane> M-Enter M-Enter`: no list
+    over the prompt, and Enter says "Unknown command: /contex"; `/context` the same way shows the context, also in a
+    window of 7 rows. The same with `"editorMode": "vim"` in Claude's settings, in insert mode, after Esc, and after
+    Esc and `v`. A message from Talpy Chat that ends in `\` is sent.
   - Breaks: multi-line replies and plan feedback go in as several prompts, stay unsent, or run their lines as
-    keys.
-  - Test: SendTests.test_tmux, KeysTests.test_each_paste_has_its_own_buffer,
+    keys; a command Claude doesn't know yet runs as another one (`/logou` signs out).
+  - Test: SendTests.test_tmux, CommandAloneTests, KeysTests.test_each_paste_has_its_own_buffer,
     TypeInTests.test_tmux_types_it_without_enter (test_pane.py); vscode/test/terminals.test.ts "text typed
-    into a chat's terminal is one paste, whatever it holds".
+    into a chat's terminal is one paste, whatever it holds", "a command's name alone gets a blank and a new
+    line behind it, nothing else does".
 - [ ] **`!` shell mode.** In a running chat's prompt, `!cmd` runs in the shell. `claude --resume` and a new
   `--bg` chat read it as a plain message. A `!cmd` queued while Claude works sits in Claude's queue without
   its `!`.

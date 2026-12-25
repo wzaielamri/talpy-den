@@ -52,17 +52,24 @@ export function terminalLine(place: Place, command: string, python: string, code
   return containerOf(place.host) ? attachCommandLine(python, codeDir, place.host, command, forwarding) : sshCommand(place.host, command, env, forwarding);
 }
 
-// Text typed into a chat's terminal as one paste (Claude takes it in as
-// one): nothing in it can end the paste early and press keys (an ESC[201~
-// in a plan's line, then Ctrl+C and a !command), so its control characters
-// are left out, but tabs and new lines (a CR is one); as pane.py's as_typed
+// Text typed into the terminal a chat's Claude runs in, as one paste (Claude takes it in as one): nothing in it can
+// end the paste early and press keys (an ESC[201~ in a plan's line, then Ctrl+C and a !command), so its control
+// characters are left out, but tabs and new lines (a CR is one); as pane.py's as_typed. A command's name alone gets a
+// blank and a new line behind it, as pane.py's COMMAND_ALONE: they close Claude's list of commands, where an Enter
+// runs what's marked, another command where Claude doesn't know that very name. (The new line is a key behind the paste:
+// in a window of 10 rows or less Claude takes a paste of two lines for a text to read. Alt+Enter, as VS Code makes an
+// Enter of a "\n"; twice, as pane.py's NEW_LINE.) So does a backslash at the end get a blank: Claude takes the Enter
+// behind one for a new line
 export function asPaste(text: string): string {
-  return `\x1b[200~${text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "")}\x1b[201~`;
+  const typed = text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").replace(/\\$/, "\\ ");
+  const alone = /^\/\S*\s*$/.test(typed);
+  return `\x1b[200~${alone ? typed.trimEnd() + " " : typed}\x1b[201~${alone ? "\x1b\r\x1b\r" : ""}`;
 }
 
-// (pane.py's words: ASKING, ASKS_FIRST, UNSENT, SUSPENDED, IN_EDITOR)
+// (pane.py's words: ASKING, ASKS_FIRST, SHELL_ALONE, UNSENT, SUSPENDED, IN_EDITOR)
 export const ASKING = "It's asking you something: answer that first";
 const ASKS_FIRST = "It's asking you something now, and your message waits in its prompt, unsent: send or clear it at your computer, then answer";
+const SHELL_ALONE = "Write the command behind the !";
 const SUSPENDED = "Claude is suspended in its terminal: bring it back with fg at your computer first";
 const IN_EDITOR = "Its prompt is open in an editor: close that at your computer first";
 
@@ -76,7 +83,7 @@ export async function typeInto(terminal: Pick<TerminalHandle, "sendText">, pid: 
     const away = await keysElsewhere(pid);
     return asksNow(pid, dirs) ? ASKING : away;
   };
-  let why = await kept();
+  let why = text.trim() === "!" ? SHELL_ALONE : await kept();
   if (why) return { pasted: false, why };
   terminal.sendText(asPaste(text), false);
   await new Promise((r) => setTimeout(r, 300));
