@@ -58,15 +58,15 @@ test("the same folder as the widget's remote.py", { skip: !posix && "Unix socket
 });
 
 test("a host's terminal runs the command as sh would, whatever its login shell (as remote.py does)", { skip: !posix && "sh" }, () => {
-  const command = "cd '/srv/it'\\''s' 2>/dev/null; printf '%s|' 'a\\b' 'c:\\' 'x!y' \"$X\" '100%' 'Grüße\nzwei'";
+  const command = "cd '/srv/it'\\''s' 2>/dev/null; printf '%s|' 'a\\b' 'c:\\' 'x!y' \"$X\" '100%' 'Grüße\nzwei' '{a,b}'";
   const line = sshCommand("lab", command, runtime);
   const word = line.slice(line.lastIndexOf(" lab ") + " lab ".length);
   const inner = spawnSync("sh", ["-c", `printf '%s' ${word}`], { encoding: "utf8" }).stdout; // (ssh's argument)
-  assert.match(inner, /^sh -c '(?:[^'\\!\n]|\\[0-7])*'$/, "nothing in it that fish or tcsh reads its own way");
+  assert.match(inner, /^sh -c '(?:[^'\\!\n{]|\\[0-7])*'$/, "nothing in it that fish or tcsh reads its own way, nor a Mac's sh ({a,b})");
   const py = spawnSync("python3", ["-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import talpy_den; print(talpy_den.posix(sys.argv[2]), end='')",
                                    path.resolve("vendor/code"), command], { encoding: "utf8" });
   assert.equal(inner, py.stdout);
   const ran = spawnSync("sh", ["-c", inner], { encoding: "utf8", env: { ...process.env, X: "$HOME" } });
-  assert.equal(ran.stdout, "a\\b|c:\\|x!y|$HOME|100%|Grüße\nzwei|");
+  assert.equal(ran.stdout, "a\\b|c:\\|x!y|$HOME|100%|Grüße\nzwei|{a,b}|");
   assert.ok(sshCommand("lab", "claude --resume x", runtime).endsWith(` lab 'sh -c '"'"'claude --resume x'"'"''`));
 });

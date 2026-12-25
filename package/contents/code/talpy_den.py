@@ -11046,8 +11046,8 @@ def prompt_word(prompt):
 
 
 # What every login shell (sh, bash, zsh, fish, csh, tcsh) leaves as it is in
-# a single-quoted word, and sh in a double-quoted one
-POSIX_PLAIN = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 +,-./:;=?@_^~#&|<>()[]{}*")
+# a single-quoted word, and sh in a double-quoted one (not {: a Mac's sh, bash 3.2, makes two commands of the {a,b} in posix's)
+POSIX_PLAIN = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 +,-./:;=?@_^~#&|<>()[]}*")
 
 
 def posix(command):

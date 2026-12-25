@@ -25,8 +25,9 @@ export function sshCommand(host: string, command: string, env: Readonly<NodeJS.P
 }
 
 // What every login shell (sh, bash, zsh, fish, csh, tcsh) leaves as it is in
-// a single-quoted word, and sh in a double-quoted one
-const POSIX_PLAIN = /^[A-Za-z0-9 +,\-./:;=?@_^~#&|<>()[\]{}*]$/;
+// a single-quoted word, and sh in a double-quoted one (not {: a Mac's sh,
+// bash 3.2, makes two commands of the {a,b} in posixCommand's)
+const POSIX_PLAIN = /^[A-Za-z0-9 +,\-./:;=?@_^~#&|<>()[\]}*]$/;
 
 // command for the host's login shell, run by sh (remote.py's posix): fish
 // and csh read a single-quoted word their own way (fish: a backslash before

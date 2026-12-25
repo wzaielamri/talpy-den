@@ -359,7 +359,7 @@ class LoginShellTests(FakeSSH):
     commands as sh would (sh gets them in a word those shells leave alone)."""
 
     def test_any_login_shell(self):
-        words = ["a\\b", "c:\\", "it's", "x!y", "$HOME", "100%", '"q"', "`id`", "Grüße", "two\nlines", "-n"]
+        words = ["a\\b", "c:\\", "it's", "x!y", "$HOME", "100%", '"q"', "`id`", "Grüße", "two\nlines", "{a,b}", "-n"]
         command = "printf '%s|' " + " ".join(shlex.quote(w) for w in words)
         for shell in ("", "fish", "tcsh"):
             self.mode(shell)
@@ -367,6 +367,8 @@ class LoginShellTests(FakeSSH):
             self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "|".join(words) + "|", ""), shell)
         self.assertEqual(self.calls()[0], ["lab", command])
         self.assertEqual(remote.posix("python3 -I - --remote"), "sh -c 'python3 -I - --remote'")  # (as it is, when it can)
+        # (a Mac's sh, bash 3.2, would run it once for each: no { reaches it as one)
+        self.assertEqual(remote.posix("claude 'fix {a,b}'"), "sh -c '" + 'eval "$(printf "claude \\047fix \\173a,b}\\047")"' + "'")
 
     def test_a_picture_goes_to_a_tcsh_host(self):
         here = td.images_dir(Path.home()) / "20261026-101500.png"

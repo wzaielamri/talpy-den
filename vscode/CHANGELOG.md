@@ -444,6 +444,8 @@
 - On a Mac, a chat that may still be open counts as open: the cleanup no longer deletes it when it's old, and Move to or
   a go-on no longer takes it, which put two Claudes on one conversation. Nothing there says for sure whether a chat's
   Claude still runs, so it stays where it is until you exit it.
+- On an SSH host that's a Mac, a new chat's task with braces in it (`{a,b}`, `{1..3}`) starts one chat: the shell there
+  made a command of each.
 - On a Mac without a Python, the view says how to install one, instead of macOS opening a window at each check.
 - On Windows, **New Chat…** and the agents aren't offered: they can't run there yet. The view says so; it said it was
   looking for your chats, for good.
