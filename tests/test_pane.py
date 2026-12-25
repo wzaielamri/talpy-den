@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import unittest
 from pathlib import Path
 from qt_offscreen import qt_env  # noqa: E402  (Qt offscreen: no session bus of yours, nothing left running)
@@ -1351,6 +1352,337 @@ class PromptTests(unittest.TestCase):
         self.assertFalse(pane.dialog_on_screen(pane.plain(QUESTION_OVER_WORDS.replace("my words", "1. first").split("─" * 40 + "\n\x1b[39m  ")[0])))
 
 
+class ClaudePrompt:
+    """Claude's prompt in a tmux pane as Claude Code 2.1.358 draws it, takes keys and puts a stopped message back, for
+    tmux_type: a box for 44 columns, five of its lines in view at most, a long paste one word of it, its session file, its
+    transcript and its prompt history in home."""
+    COLUMNS, IN_VIEW, PID = 44, 5, 4242
+
+    def __init__(self, test):
+        tmp = tempfile.TemporaryDirectory()
+        test.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.claude = self.home / ".claude"
+        (self.claude / "sessions").mkdir(parents=True)
+        (self.claude / "projects/-work").mkdir(parents=True)
+        self.entry = {"pid": self.PID, "tmux": "%3", "sessionId": SID, "kind": "interactive", "status": "idle"}
+        self.text, self.at, self.buffer, self.pastes, self.sent, self.keys, self.past = "", 0, "", [], [], [], False
+        self.top_out = False
+        self.lag, self.drawn = 0, []   # (how many looks on its screen come before it draws what a key did; the screens they see)
+        self.now = 1_790_000_000_000
+        self.status("idle")
+        for owner, name, value in ((pane, "tmux_base", lambda e: (["tmux"], e["tmux"])), (pane, "tmux_run", self.tmux),
+                                   (pane.time, "sleep", lambda s: None), (pane.time, "time", lambda: self.now / 1000 + 0.5),
+                                   (pane, "keys_elsewhere", lambda pid: None), (td, "process_config_dir", lambda pid: self.claude)):
+            p = mock.patch.object(owner, name, side_effect=value)
+            p.start()
+            test.addCleanup(p.stop)
+
+    def type(self, text, enter=True):
+        return pane.tmux_type(self.entry, text, enter, home=self.home)
+
+    def by_hand(self, text):
+        """text typed and sent at the computer."""
+        self.put(text)
+        self.key("Enter")
+        self.keys.clear()
+
+    def status(self, status):
+        (self.claude / f"sessions/{self.PID}.json").write_text(json.dumps(
+            {k: v for k, v in (("pid", self.PID), ("sessionId", SID), ("status", status)) if v}))
+
+    def turn(self, said, kind="user", **more):
+        """A turn at the end of its transcript, a second after the one before."""
+        self.now += 1000
+        with open(self.claude / f"projects/-work/{SID}.jsonl", "a") as f:
+            f.write(json.dumps({"type": kind, "timestamp": iso(self.now / 1000),
+                                "message": {"role": kind, "content": said}, **more}) + "\n")
+
+    def written(self, text=None):
+        """What stands in the prompt, or text, with its long pastes written out."""
+        return re.sub(r"\[Pasted text #(\d+)[^]]*\]", lambda m: self.pastes[int(m.group(1)) - 1], self.text if text is None else text)
+
+    def put(self, text):
+        """Paste text at the cursor."""
+        if text.count("\n") > 3 or len(text) > 850:
+            self.pastes.append(text)
+            text = "[Pasted text #%d%s]" % (len(self.pastes), " +%d lines" % text.count("\n") if "\n" in text else "")
+        self.text = self.text[:self.at] + text + self.text[self.at:]
+        self.at += len(text)
+
+    def enter(self):
+        shown, said = self.text, self.written()
+        self.sent.append(said)
+        self.text, self.at = "", 0
+        self.turn(said)
+        with open(self.claude / "history.jsonl", "a") as f:
+            f.write(json.dumps({"display": shown, "pastedContents": {}, "timestamp": self.now - 4, "sessionId": SID}) + "\n")
+
+    def stop(self, whole=False):
+        """Ctrl+C before Claude's first word: what was sent stands in the prompt again, its long pastes under new numbers
+        (whole: written out, as Claude Code before 2.1.335 does)."""
+        shown = json.loads((self.claude / "history.jsonl").read_text().splitlines()[-1])["display"]
+        if whole:
+            shown = self.written(shown)
+        for n in re.findall(r"\[Pasted text #(\d+)", shown):
+            self.pastes.append(self.pastes[int(n) - 1])
+            shown = shown.replace("[Pasted text #%s" % n, "[Pasted text #%d" % len(self.pastes))
+        self.text, self.at = shown, len(shown)
+
+    def lines(self):
+        """Where each line of the box starts and ends in what's typed: wrapped at a blank."""
+        out, start = [], 0
+        for line in self.text.split("\n"):
+            end = start + len(line)
+            while end - start > self.COLUMNS - 4:
+                cut = self.text.rfind(" ", start, start + self.COLUMNS - 4 + 1)
+                cut = start + self.COLUMNS - 4 if cut <= start else cut
+                out.append((start, cut))
+                start = cut + (self.text[cut] == " ")
+            out.append((start, end))
+            start = end + 1
+        return out
+
+    def line(self):
+        return next(i for i, (start, end) in reversed(list(enumerate(self.lines()))) if start <= self.at)
+
+    def key(self, key):
+        self.keys.append(key)
+        lines, on = self.lines(), self.line()
+        if key in ("Up", "Down"):
+            to = on + (1 if key == "Down" else -1)
+            if 0 <= to < len(lines):
+                self.at = min(lines[to][0] + self.at - lines[on][0], lines[to][1])
+            else:
+                self.past = True   # (an earlier message of the prompt's history, or what's under the prompt)
+        elif key == "End":
+            self.at = lines[on][1]
+        elif key == "C-u":
+            start = lines[on][0] if self.at > lines[on][0] else max(0, self.at - 1)
+            self.text, self.at = self.text[:start] + self.text[self.at:], start
+        elif key == "Enter":
+            self.enter()
+        else:
+            raise AssertionError("no key of its: " + key)
+
+    def screen(self):
+        lines, on = self.lines(), self.line()
+        top = max(0, min(on - 2, len(lines) - self.IN_VIEW))
+        rows = [self.text[start:end] for start, end in lines[top:top + self.IN_VIEW]]
+        box = "\x1b[39m" + "\n".join(("  " if top or i else "❯\xa0") + row for i, row in enumerate(rows))
+        x = 2 + sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in self.text[lines[on][0]:self.at])
+        rule = "─" * self.COLUMNS
+        if self.top_out and len(rows) > 1:
+            return box + "\n\x1b[38;5;244m" + rule + "\n" + AUTO + "%d %d\n" % (x, on - top)
+        return dark(box, (x, on - top), above="───\x1b[39m \x1b[38;5;248m↑ %d more\x1b[39m \x1b[38;5;244m%s" % (top, "─" * 27) if top else rule).replace(RULE + "\n" + AUTO, rule + "\n" + AUTO)
+
+    def tmux(self, base, args, data=None):
+        if args[0] == "load-buffer":
+            self.buffer = data.decode()
+        elif args[0] == "paste-buffer":
+            self.put(self.buffer)
+        elif args[0] == "send-keys":
+            self.drawn = [self.screen()] * self.lag
+            for key in args[3:]:
+                self.key(key)
+        elif args[0] == "capture-pane":
+            return True, self.drawn.pop() if self.drawn else self.screen()
+        return True, ""
+
+
+LONG_TEXT = "please look at the tests of the chat pane, " * 6 + "then at the list of chats\n\nand say what's slow"
+
+
+class StoppedMessageTests(unittest.TestCase):
+    """A message stopped before Claude's first word goes back into Claude's prompt: the new one takes its place, where
+    it's that very text and Claude put it there. What somebody typed there is never touched."""
+
+    STOPPED = {"one line": "run the tests", "two lines": "run the tests\nand the docs", "wrapped": "run the tests " * 7 + "please",
+               "an empty line in it": "run these:\n\n  - the tests", "blanks": "run  the    tests", "wide letters": "テストを実行 👍", "a long word": "see " + "/srv/pictures" * 9 + " please",
+               "cut": LONG_TEXT, "a long paste": "\n".join("line %d" % i for i in range(20)), "a long line": "word " * 200 + "end"}
+
+    def stopped(self, said, whole=False):
+        """Claude's prompt with said in it again: sent, then stopped."""
+        prompt = ClaudePrompt(self)
+        prompt.turn([{"type": "text", "text": "Done."}], "assistant")
+        self.assertEqual(prompt.type(said), (True, ""))
+        self.assertEqual((prompt.sent.pop(), prompt.text), (said, ""))
+        prompt.stop(whole)
+        prompt.keys.clear()
+        return prompt
+
+    def test_the_new_one_takes_its_place(self):
+        for name, said in self.STOPPED.items():
+            for whole in (False, True):
+                with self.subTest(said=name, whole=whole):
+                    prompt = self.stopped(said, whole)
+                    if len(prompt.lines()) > prompt.IN_VIEW:
+                        self.assertIn("↑", pane.plain(prompt.screen()))
+                    self.assertEqual(prompt.type("run the linter"), (True, ""))
+                    self.assertEqual((prompt.sent, prompt.past), (["run the linter"], False))
+                    # (on a busy computer it draws late what a key did: no key is pressed for what isn't there anymore)
+                    prompt = self.stopped(said, whole)
+                    prompt.lag = 7
+                    self.assertEqual(prompt.type("run the linter"), (True, ""))
+                    self.assertEqual((prompt.sent, prompt.past), (["run the linter"], False))
+                    prompt.lag = 0
+        # (as long as its window, in Claude Code up to 2.1.200, which cuts nothing off: the rule over it is out of view)
+        prompt = self.stopped("run these:\n\n  - the tests")
+        prompt.top_out = True
+        self.assertEqual((prompt.type("run the linter"), prompt.sent), ((True, ""), ["run the linter"]))
+        prompt.top_out = False
+        # and again
+        prompt.stop()
+        self.assertEqual((prompt.type("no: the tests"), prompt.sent), ((True, ""), ["run the linter", "no: the tests"]))
+
+    def refused(self, prompt, why=None):
+        there = prompt.text, prompt.at
+        self.assertEqual(prompt.type("run the linter"), (False, why or pane.TYPED_THERE))
+        self.assertEqual((prompt.text, prompt.at, prompt.sent, prompt.past), (*there, [], False))
+        self.assertNotIn("C-u", prompt.keys)
+
+    def test_one_changed_by_a_letter_is_somebodys(self):
+        for name, said in self.STOPPED.items():
+            shown = self.stopped(said).text
+            changed = {"a letter less": shown[:-1], "a letter more": shown + "s", "a blank more": shown + " ", "a line more": shown + "\n",
+                       "another letter": shown[:2] + "z" + shown[3:], "words before it": "please " + shown, "its first word gone": shown.partition(" ")[2],
+                       "twice": shown + shown, "a line broken": shown[:5] + "\n" + shown[5:], "a blank less": shown.replace(" ", "", 1),
+                       "a line joined": shown.replace("\n", " ", 1), "an empty line more": shown.replace("\n", "\n\n", 1)}
+            for how, text in changed.items():
+                if text not in (shown, ""):
+                    with self.subTest(said=name, changed=how):
+                        prompt = self.stopped(said)
+                        prompt.text, prompt.at = text, len(text)
+                        self.refused(prompt)
+                        self.assertLess(prompt.keys.count("Up"), 40)
+
+    def test_where_claude_breaks_a_line(self):
+        # (the lines of a box 44 columns wide, 2.1.318: two stay free at its right, so "zeta" has no room, "eta" would have)
+        for text, rows, same in (("theta alpha beta gamma delta epsilon zeta", ["theta alpha beta gamma delta epsilon", "zeta"], True),
+                                 ("theta alpha beta gamma delta epsilon eta", ["theta alpha beta gamma delta epsilon", "eta"], False),
+                                 ("theta alpha beta gamma delta epsilon eta", ["theta alpha beta gamma delta epsilon eta"], True),
+                                 ("at /srv/pictures/2026-12-24/pictures/2026-12-24", ["at /srv/pictures/2026-12-24/pictures/202", "6-12-24"], True),
+                                 ("at /srv/pictures/2026-12-24/pictures/2026-12-24", ["at /srv/pictures/2026-12-24/pictures/20", "26-12-24"], False)):
+            with self.subTest(rows=rows):
+                self.assertEqual(pane.wrapped_as(rows, text, 44), same)
+
+    def test_its_cursor_isnt_where_claude_left_it(self):
+        # (on its last letter: vim's normal mode, where Ctrl+U would leave a letter; at its start: somebody is there)
+        for back in (1, len("run the tests")):
+            prompt = self.stopped("run the tests")
+            prompt.at -= back
+            self.refused(prompt)
+
+    def test_only_what_claude_put_there(self):
+        note = [{"type": "text", "text": "[Request interrupted by user]"}]
+        for name, then in {
+                # (something was typed there as it was stopped: that stays, and Claude notes the stop)
+                "the stop is noted": lambda prompt: prompt.turn(note),
+                "answered": lambda prompt: prompt.turn([{"type": "text", "text": "Done."}], "assistant"),
+                "at work": lambda prompt: prompt.status("busy"), "no word of what it does": lambda prompt: prompt.status(None),
+                "no transcript": lambda prompt: (prompt.claude / f"projects/-work/{SID}.jsonl").unlink(),
+        }.items():
+            with self.subTest(name):
+                prompt = self.stopped("run the tests")
+                then(prompt)
+                self.refused(prompt)
+        # (a text of somebody's own, longer than its box: its cursor isn't moved either)
+        prompt = self.stopped("run the tests")
+        prompt.text = LONG_TEXT
+        prompt.at = len(LONG_TEXT)
+        self.refused(prompt)
+        self.assertEqual(prompt.keys, [])
+        # (a paste of somebody's, as long as the one stopped)
+        prompt = self.stopped("\n".join("line %d" % i for i in range(20)))
+        prompt.text, prompt.at = "", 0
+        prompt.put("\n".join("mine %d" % i for i in range(20)))
+        self.refused(prompt)
+        # a prompt history that ends with another message, or none: a paste's number isn't known
+        for history in ('{"display": "[Pasted text #1 +19 lines]", "timestamp": 1790000100000, "sessionId": "%s"}\n' % SID,
+                        '{"display": "[Pasted text #1 +19 lines]", "timestamp": 1790000001996, "sessionId": "another"}\n', ""):
+            prompt = self.stopped("\n".join("line %d" % i for i in range(20)))
+            (prompt.claude / "history.jsonl").write_text(history)
+            self.refused(prompt)
+
+    def test_one_typed_and_stopped_at_the_computer_is_left_alone(self):
+        for name, said in self.STOPPED.items():
+            with self.subTest(said=name):
+                prompt = ClaudePrompt(self)
+                prompt.turn([{"type": "text", "text": "Done."}], "assistant")
+                prompt.by_hand(said)
+                prompt.stop()
+                prompt.sent.clear()
+                self.refused(prompt)
+        # (also after one of Talpy Den's, or the same words, or one of Talpy Den's stopped before)
+        for before, stopped, said in (("and the docs", False, "run the tests"), ("run the tests", False, "run the tests"), ("and the docs", True, "run the tests")):
+            with self.subTest(before=before, stopped=stopped):
+                prompt = ClaudePrompt(self)
+                self.assertEqual(prompt.type(before), (True, ""))
+                if stopped:
+                    td.note_typed(prompt.entry, prompt.home, stopped=prompt.now + 500)
+                if said == before:   # (Talpy Den's went a minute before the one of the same words: only the time tells)
+                    note = td.typed_dir(prompt.home) / f"{prompt.PID}.sent.json"
+                    note.write_text(json.dumps(dict(json.loads(note.read_text()), at=prompt.now + 90_000)))
+                prompt.now += 60_000
+                prompt.by_hand(said)
+                prompt.stop()
+                prompt.sent.clear()
+                self.refused(prompt)
+
+    def test_one_that_talpy_dens_stop_stopped_makes_room(self):
+        prompt = ClaudePrompt(self)
+        prompt.by_hand("run the tests")
+        prompt.stop()
+        prompt.sent.clear()
+        td.note_typed(prompt.entry, prompt.home, stopped=prompt.now + 500)
+        self.assertEqual((prompt.type("run the linter"), prompt.sent), ((True, ""), ["run the linter"]))
+
+    def test_one_with_a_picture_is_left_alone(self):
+        for noted in (True, False):   # (its mark in the prompt history too, or not)
+            prompt = self.stopped("look at [Image #1] again")
+            history = prompt.claude / "history.jsonl"
+            history.write_text(history.read_text() if noted else "")
+            self.refused(prompt)
+        # (or only there)
+        prompt = self.stopped("look at this")
+        history = prompt.claude / "history.jsonl"
+        history.write_text(history.read_text().replace("look at this", "[Image #1] look at this"))
+        self.refused(prompt)
+
+    def test_the_note_of_it_goes_with_its_chat(self):
+        prompt = self.stopped("run the tests")
+        note = td.typed_dir(prompt.home) / f"{prompt.PID}.sent.json"
+        self.assertEqual((note.stat().st_mode & 0o777, sorted(json.loads(note.read_text())), "tests" in note.read_text()), (0o600, ["at", "said"], False))
+        # (another chat's, a day old, stays till that one ends)
+        gone, other = note.with_name("4243.sent.json"), note.with_name("4244.sent.json")
+        for file in (gone, other):
+            file.write_text(note.read_text())
+        for file in (note, other):
+            os.utime(file, (1, 1))
+        with mock.patch.object(td, "pid_alive", side_effect=lambda pid: pid != 4243):
+            self.assertEqual(prompt.type("run the linter"), (True, ""))
+        self.assertEqual(sorted(p.name for p in note.parent.iterdir()), [note.name, other.name])
+        note.write_text(json.dumps({"said": 5, "at": "now", "stopped": None}))
+        self.assertEqual(td.typed_note(prompt.entry, prompt.home), {})
+
+    def test_a_command_for_your_enter_leaves_it(self):
+        prompt = self.stopped("run the tests")
+        self.assertEqual(prompt.type("/config", enter=False), (False, pane.TYPED_THERE))
+        self.assertEqual((prompt.text, prompt.keys), ("run the tests", []))
+
+    def test_typed_there_as_its_read(self):
+        # (between the look that found it and the keys that would clear it)
+        prompt = self.stopped("run the tests")
+        history = td.history_tail
+        with mock.patch.object(td, "history_tail", side_effect=lambda p: (prompt.put("!"), history(p))[1]):
+            self.refused_after(prompt, "run the tests!")
+
+    def refused_after(self, prompt, text):
+        self.assertEqual(prompt.type("run the linter"), (False, pane.TYPED_THERE))
+        self.assertTrue(prompt.text.startswith(text))
+        self.assertEqual((prompt.sent, "C-u" in prompt.keys), ([], False))
+
+
 class KeysElsewhereTests(unittest.TestCase):
     """Claude suspended in its terminal (Ctrl+Z), or its prompt open in an editor (Ctrl+G): what's typed goes to the shell or
     into the draft there. Its screen can't tell, the system does."""
@@ -1582,9 +1914,10 @@ class LeftInPromptTests(unittest.TestCase):
 
     def test_a_sent_message_leaves_nothing_behind(self):
         self.assertEqual(self.type("run the tests"), (True, ""))
-        self.assertEqual([p for p in self.home.rglob("*") if p.is_file() and "typed" in str(p)], [])
+        kept = [p for p in self.home.rglob("*") if p.is_file() and "typed" in str(p)]
+        self.assertEqual(([p.name for p in kept], "tests" in kept[0].read_text()), (["4242.sent.json"], False))   # (when it went, not its words)
         self.type("/config", enter=False)
-        kept = [p for p in self.home.rglob("*.json") if "typed" in str(p)]
+        kept = [p for p in self.home.rglob("4242.json") if "typed" in str(p)]
         self.assertEqual([(p.stat().st_mode & 0o777, p.parent.stat().st_mode & 0o777) for p in kept], [(0o600, 0o700)])
 
 
@@ -1649,6 +1982,9 @@ class EnterRaceTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
+        home = mock.patch.object(Path, "home", return_value=self.folder)   # (what's noted of its prompt)
+        home.start()
+        self.addCleanup(home.stop)
         sock = self.folder / "tmux.sock"
         env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.folder / "claude"))
         command = "%s -I -c %s %s %s" % (sys.executable, shlex.quote(STAND_IN_TUI), shlex.quote(str(self.folder)), shlex.quote(SCREEN))
@@ -1699,6 +2035,7 @@ class EnterRaceTests(unittest.TestCase):
         for mode in ("copy-mode", "choose-tree"):
             self.tmux(mode, "-t", target)
             self.assertTrue(td.interrupt_chat(self.entry)[0])
+        self.assertEqual(sorted(td.typed_note(self.entry)), ["at", "said", "stopped"])
         self.assertEqual(self.typed("go on")[1].splitlines()[1:], ["ENTER dialog=False typed=\x03\x03go on"])
         # an answer to its dialog: No, by its key (what's logged at the next Enter)
         (self.folder / "dialog").touch()

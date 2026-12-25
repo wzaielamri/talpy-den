@@ -7575,13 +7575,10 @@ def follow_host_moves(cache_root, host, moved, starred, kept, copies=()):
     change_queue(cache_root, edit=edit)
 
 
-def last_turn(path):
-    """How a chat's newest turn (a prompt of yours or a reply; not tool
-    results or notes) stands, from the end of its transcript: {"kind":
-    "prompt" (no reply yet), "reply", "limit", "login", "network", "update"
-    (stopped_by), "error" (another API error: the connection lost, say) or
-    "interrupted" (Claude's note that you interrupted it), "at", "ended":
-    whether the turn is over}, or None."""
+def newest_turn(path):
+    """The entry of a chat's newest turn, from the end of its transcript: a
+    prompt of yours, a reply or Claude's note that you interrupted it (not
+    tool results or notes), or None."""
     try:
         size = path.stat().st_size
     except (OSError, AttributeError):
@@ -7591,8 +7588,17 @@ def last_turn(path):
         turn = next((e for e in tail_entries(path, size, nbytes) if not e.get("isSidechain")
                      and (e["type"] == "assistant" or human_prompt(e) is not None or interrupted_note(e))), None)
         if turn is not None or nbytes >= size or nbytes >= PEEK_TAIL_MAX:
-            break
+            return turn
         nbytes *= 4
+
+
+def last_turn(path):
+    """How a chat's newest turn (newest_turn) stands: {"kind":
+    "prompt" (no reply yet), "reply", "limit", "login", "network", "update"
+    (stopped_by), "error" (another API error: the connection lost, say) or
+    "interrupted" (Claude's note that you interrupted it), "at", "ended":
+    whether the turn is over}, or None."""
+    turn = newest_turn(path)
     if turn is None:
         return None
     at = to_ms(turn.get("timestamp")) or 0
@@ -12044,6 +12050,42 @@ def leave_tmux_mode(run, target):
     return False, TMUX_MODE
 
 
+# What Talpy Den does in the prompt of a chat in tmux, noted in its state folder while that chat's Claude runs:
+# <pid>.json, what it typed there and didn't send (pane.py left_in_prompt); <pid>.sent.json, the last message it sent
+# there ("said": pane.py fingerprint, "at") and its last Stop there ("stopped"), epoch ms: such a message, back in the
+# prompt, is Talpy Den's to clear (pane.py stopped_message), another one isn't
+TYPED_DIR = "typed"
+
+
+def typed_dir(home=None):
+    return state_dir(cache_dir(Path(home or Path.home()))) / TYPED_DIR
+
+
+def tidy_typed(folder, old):
+    """Drop TYPED_DIR's notes of a Claude that's gone, and what waits unsent longer than old seconds."""
+    for file in folder.iterdir():
+        pid, _, kind = file.name.partition(".")
+        gone = pid.isdigit() and not pid_alive(int(pid))
+        if gone or kind != "sent.json" and time.time() - file.stat().st_mtime > old:
+            file.unlink()
+
+
+def typed_note(entry, home=None):
+    """What TYPED_DIR's note says of the last message sent and the last Stop in a chat's prompt, {} without one."""
+    note = read_json(typed_dir(home) / f"{entry.get('pid')}.sent.json")
+    return {k: v for k, v in note.items() if isinstance(v, str if k == "said" else int)} if isinstance(note, dict) else {}
+
+
+def note_typed(entry, home=None, **what):
+    """Add to that note ("said" and "at", or "stopped")."""
+    try:
+        folder = typed_dir(home)
+        private_dir(folder)
+        write_json_atomic(folder / f"{entry['pid']}.sent.json", {**typed_note(entry, home), **what}, private=True)
+    except OSError:
+        pass
+
+
 def interrupt_chat(entry):
     """Interrupt a working or waiting chat in tmux: Ctrl+C in its pane, as if
     you pressed it there (the turn and its subagents stop; the chat stays).
@@ -12080,6 +12122,7 @@ def interrupt_chat(entry):
         ok, said = run(["send-keys", "-t", target, "C-c"])
     if not ok:
         return False, said
+    note_typed(entry, stopped=int(time.time() * 1000))
     return True, "Interrupted (Ctrl+C in its tmux pane); the chat stays open there"
 
 

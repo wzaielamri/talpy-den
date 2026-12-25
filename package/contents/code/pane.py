@@ -1968,7 +1968,7 @@ COVERED = "Its terminal shows a search, its transcript or a panel in place of it
 STYLED = re.compile(r"\x1b\[([\d;:]*)m|\x1b\][^\x1b\x07]*(?:\x1b\\|\x07)|[\x0e\x0f]")   # (a style's codes, a link, line drawing)
 PROMPT_LINE = re.compile(r"([❯>!])(?:\xa0|\s*$)")
 PROMPT_RULE = re.compile(r"─.*─\s*$")
-PROMPT_SCROLLED = re.compile(r"─+ ↑ \d+ more ─")   # (over a long text whose start is out of view)
+PROMPT_SCROLLED = re.compile(r"─+ ↑ (\d+) more ─")   # (over a long text whose start is out of view)
 PROMPT_START = 2   # (the column of its first letter)
 SEARCH_UNDER = re.compile(r"\s*(?:search|no matching)\s.*?prompts?:", re.S)   # (Ctrl+R in the terminal's own scroll-back)
 PANEL_TOP = re.compile(r"▔{8}")
@@ -2019,14 +2019,15 @@ def screen_of(base, target):
 
 def prompt_box(screen):
     """Claude's prompt on a chat's screen (screen_of's), None where there's no box of it: "mark" (❯, > or !, None while
-    its first line is out of view), "top" and "end" (its first line on the screen, the one under its last), "rows" (each
-    line in it: its letters, each with its style), "colours" (whether its rule has one)."""
+    its first line is out of view), "top" and "end" (its first line on the screen, the one under its last), "above" (how
+    many of its lines are out of view over it), "rows" (each line in it: its letters, each with its style), "colours"
+    (whether its rule has one), "columns" (how wide it is)."""
     rows = screen.split("\n")
     lines = [plain(row) for row in rows]
     top = next((i for i in range(len(lines) - 1, 0, -1) if lines[i - 1].rstrip().endswith("─")
                 and (PROMPT_LINE.match(lines[i]) or PROMPT_SCROLLED.match(lines[i - 1]))), 0)
     end = next((i for i in range(top, len(lines)) if PROMPT_RULE.match(lines[i])), len(lines))
-    mark = PROMPT_LINE.match(lines[top])
+    mark, above = PROMPT_LINE.match(lines[top]), PROMPT_SCROLLED.match(lines[top - 1]) if top else None
     # (up to 2.1.200 it grows with what's typed: as long as the window, the rule over it is out of view)
     if not top and not (mark and 1 < end < len(lines) and not any(line[:PROMPT_START].strip() for line in lines[1:end])):
         return None
@@ -2041,7 +2042,8 @@ def prompt_box(screen):
             style = style if codes is None else styled_by(style, codes)
         if i >= top:
             inside.append(letters[PROMPT_START:])
-    return {"mark": mark and mark.group(1), "top": top, "end": end, "rows": inside, "colours": colours}
+    return {"mark": mark and mark.group(1), "top": top, "end": end, "above": int(above.group(1)) if above else 0,
+            "rows": inside, "colours": colours, "columns": len(lines[end if end < len(lines) else top - 1].rstrip())}
 
 
 def prompt_taken(screen, cursor=None):
@@ -2078,6 +2080,14 @@ def prompt_taken(screen, cursor=None):
     return TYPED_THERE if box["colours"] and not colour else None
 
 
+def session_now(entry):
+    """(its Claude's folder, a chat's session file as it is now: {} without one)"""
+    pid = entry.get("pid")
+    folder = td.process_config_dir(pid) if isinstance(pid, int) and pid > 1 else None
+    now = td.read_json(folder / "sessions" / f"{pid}.json") if folder is not None else None
+    return folder, now if isinstance(now, dict) else {}
+
+
 def not_typed_now(entry, base, target, sending=True):
     """(why nothing goes into a chat in tmux now, or None, its screen, its
     cursor's place). It asks something, so that what's typed would land in
@@ -2091,22 +2101,179 @@ def not_typed_now(entry, base, target, sending=True):
     typing and before the Enter: a few ms, so that's all the time a dialog
     has to come up unseen. What stands in its prompt on that screen:
     prompt_taken."""
-    pid = entry.get("pid")
-    folder = td.process_config_dir(pid) if isinstance(pid, int) and pid > 1 else None
-    now = td.read_json(folder / "sessions" / f"{pid}.json") if folder is not None else None
-    if isinstance(now, dict) and now.get("status") == "waiting":
+    if session_now(entry)[1].get("status") == "waiting":
         return ASKING, "", None
     ok, screen, cursor = screen_of(base, target)
-    away = keys_elsewhere(pid)
+    away = keys_elsewhere(entry.get("pid"))
     if away or not ok or dialog_on_screen(plain(screen)):
         return away or ASKING, screen, cursor
     return AGENT_VIEW if sending and td.agent_view_on_screen(plain(screen)) else None, screen, cursor
 
 
+# A message stopped before Claude's first word (Talpy Den's Stop; Ctrl+C or Esc there) goes back into Claude's prompt, as
+# it was typed there, the cursor behind it: the next one takes its place (clear_stopped), if Talpy Den sent it or stopped it
+# (td.note_typed); one of yours, sent and stopped at the computer, is yours to go on with. Read live on 2.1.133 to 2.1.358
+# (an older one doesn't say in its session file when it's idle again). From 2.1.335 on a long paste stands there as one
+# again, under the number that follows the last. Its chat's transcript then ends with the message; with something typed in
+# the prompt at the stop, that stays there, and the transcript gets Claude's note of the stop.
+PASTE_SHOWN = re.compile(r"\[Pasted text #(\d{1,9})(?=\]| \+\d+ lines\])")
+PICTURE_SHOWN = "[Image #"
+PASTE_NOTED_MS = 5000   # (between a message in the transcript and in the prompt history, as it stood in the prompt)
+NEXT_WORD = re.compile(r"( *)(\n?)(\S*)")
+WRAP_SPARE = 2   # (columns of its box Claude leaves free at the right)
+KEY_LOOKS = (0.02,) * 10 + (0.1,) * 8   # (seconds: Claude draws what a key does within 20 to 160 ms, later on a busy computer)
+
+
+def columns(text):
+    """How many columns of a terminal text takes."""
+    import unicodedata
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 0 if unicodedata.combining(c) else 1 for c in text)
+
+
+def unspaced(text):
+    return "".join(text.split())
+
+
+# (letters that Claude's prompt shows otherwise, or not at all: parts of Hangul syllables, a few signs)
+SHOWN_OTHERWISE = re.compile("[\u1160-\u11ff\u17d8\u2e3a\u2e3b\u3164\ud7b0-\ud7fb\uffa0]")
+
+
+def letters(text):
+    """What of a text comes back as it is from Claude's prompt, to compare the two by: its letters, numbers and signs;
+    not its blanks, line breaks and accents, nor emoji and signs that aren't seen (33,000 characters tried on 2.1.358)."""
+    if text.isascii():
+        return unspaced(text)
+    import unicodedata
+    kinds = ((c, unicodedata.category(c)) for c in unicodedata.normalize("NFD", text))
+    return SHOWN_OTHERWISE.sub("", "".join(c for c, kind in kinds if " " < c < "\x7f" or kind[0] in "LNP" or kind in ("Sm", "Sc")))
+
+
+def fingerprint(text):
+    """A message as TYPED_DIR's notes know it again, without its words."""
+    import hashlib
+    return hashlib.sha256(letters(text).encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def typed_rows(box):
+    """What stands in a prompt's box (prompt_box), a text for each of its lines."""
+    return ["".join(letter for letter, _ in row).rstrip() for row in box["rows"]]
+
+
+def turn_now(entry):
+    """(the account a chat runs on, its session file as it is now, the newest turn in its transcript: td.newest_turn)"""
+    folder, now = session_now(entry)
+    profile = td.Profile(folder, Path.home()) if folder is not None else None
+    return profile, now, td.newest_turn(td.transcript_path(profile, now["sessionId"]) if now.get("sessionId") else None)
+
+
+def stopped_message(entry, home=None):
+    """Your last message to a chat as Claude may have put it back into its prompt: what was sent, or what stood there for
+    it, its long pastes under their new numbers. [] while it works, with anything behind it in the transcript, with a
+    picture in it, which nobody could type again, and for one that Talpy Den neither sent nor stopped."""
+    profile, now, turn = turn_now(entry)
+    said = td.human_prompt(turn) if turn is not None and now.get("status") == "idle" else None
+    if said is None:
+        return []
+    note, sent = td.typed_note(entry, home), td.to_ms(turn.get("timestamp")) or 0
+    if not (note.get("said") == fingerprint(said) and sent >= note.get("at", sent + 1) or note.get("stopped", 0) >= sent > 0):
+        return []
+    noted = next((e for e in reversed(td.history_tail(profile)) if e.get("sessionId") == now["sessionId"]), {})
+    shown, apart = noted.get("display"), (td.to_ms(noted.get("timestamp")) or 0) - sent
+    shown = shown if isinstance(shown, str) and abs(apart) < PASTE_NOTED_MS else ""
+    if PICTURE_SHOWN in said or PICTURE_SHOWN in shown:
+        return []
+    numbers = PASTE_SHOWN.findall(shown)
+    if not numbers:
+        return [said]
+    last = max(map(int, numbers))
+    follow = iter(range(last + 1, last + 1 + len(numbers)))
+    return [said, PASTE_SHOWN.sub(lambda m: f"[Pasted text #{next(follow)}", shown)]
+
+
+def wrapped_as(rows, text, width):
+    """Whether the lines of a prompt's box width columns wide are text, letter for letter: each ends at one of its line
+    breaks, or where the next word has no room (Claude wraps it there; the blank between them isn't seen), or full, in the
+    middle of a word that's longer than a line."""
+    at, last = 0, len(rows) - 1
+    for i, row in enumerate(rows):
+        if not text.startswith(row, at):
+            return False
+        at += len(row)
+        if i == last or at == len(text):
+            return i == last and at == len(text)
+        blanks, broken, word = NEXT_WORD.match(text, at).groups()
+        if not broken and PROMPT_START + columns(row + blanks + (word if blanks else word[:1])) <= width - WRAP_SPARE:
+            return False
+        at += len(blanks + broken)
+    return False
+
+
+def look_for(base, target, seen):
+    """What seen(a chat's screen, its cursor's place) finds once Claude has drawn what a key did, looked for a second at
+    most: None when it doesn't come, or its terminal is gone."""
+    for wait in KEY_LOOKS:
+        time.sleep(wait)
+        ok, screen, cursor = screen_of(base, target)
+        found = seen(screen, cursor) if ok else None
+        if found or not ok:
+            return found
+    return None
+
+
+def whole_prompt(base, target, box):
+    """Every line typed in a prompt's box, the cursor at the end of the last: those out of view are read as the cursor goes
+    up to the first (never past it: an earlier message would take the prompt's place), then back down. None: unread."""
+    rows, total, same = {}, box["above"] + len(box["rows"]), True
+    at = total - 1
+
+    def go(line):
+        """The cursor to a line, and the box once it's there."""
+        def there(screen, cursor):
+            box = prompt_box(screen)
+            return box if box and cursor and box["above"] + cursor[1] - box["top"] == line else None
+        ok, _ = tmux_run(base, ["send-keys", "-t", target, *["Up" if line < at else "Down"] * abs(line - at)])
+        return ok and look_for(base, target, there) or None
+    while box is not None:
+        for i, row in enumerate(typed_rows(box), box["above"]):
+            same = same and rows.setdefault(i, row) == row
+        if not same or not box["above"]:
+            break
+        to = max(0, min(box["above"] - 1, box["above"] + 3 - len(box["rows"])))   # (Claude keeps a line or two over it in view)
+        box, at = go(to), to
+    if box is None or go(total - 1) is None or not tmux_run(base, ["send-keys", "-t", target, "End"])[0]:
+        return None
+    return [rows[i] for i in range(total)] if same and len(rows) == total else None
+
+
+def clear_stopped(entry, base, target, screen, cursor, home=None):
+    """Take your stopped message out of a chat's prompt again, where that's all it holds, letter for letter, as Claude puts
+    it back: True once it's empty, False where it holds something else, None where it isn't to be tried again: what
+    differs was seen only by reading it all, or Claude hasn't drawn it empty. Ctrl+U takes away a line up to the cursor,
+    then the line break before it, and does nothing in an empty prompt (Ctrl+C and Esc there could end or rewind the
+    chat)."""
+    box = prompt_box(screen)
+    texts = stopped_message(entry, home) if box is not None else []
+    if not texts:
+        return False
+    rows = typed_rows(box)
+    texts = [text for text in texts if unspaced(text).endswith(unspaced("".join(rows)))]
+    if not texts or cursor != (PROMPT_START + columns(rows[-1]), box["end"] - 1):
+        return False
+    if not td.leave_tmux_mode(lambda args: tmux_run(base, args), target)[0]:
+        return None
+    lines = whole_prompt(base, target, box) if box["above"] else rows
+    if lines is None or not any(wrapped_as(lines, text, box["columns"]) for text in texts):
+        return None
+    # (nobody typed there meanwhile, and nothing is pressed for what isn't there anymore)
+    if not look_for(base, target, lambda screen, now: now == cursor and typed_rows(prompt_box(screen) or {"rows": []}) == rows):
+        return None
+    ok, _ = tmux_run(base, ["send-keys", "-t", target, *["C-u"] * (2 * len(lines) + 2)])
+    return ok and look_for(base, target, lambda screen, cursor: prompt_taken(screen, cursor) is None) or None
+
+
 # What Talpy Den typed into a chat's prompt in tmux and didn't send (a command for your Enter there: type_in; a
-# message whose Enter didn't come: tmux_type), kept in its state folder until it's sent, an hour at most: LEFT_DIR's
+# message whose Enter didn't come: tmux_type), kept until it's sent, an hour at most: td.TYPED_DIR's
 # <pid of its Claude>.json {"text", "at"}
-LEFT_DIR = "typed"
 LEFT_MS = 3600_000
 LEFT_KEEP = 2000   # (characters of it)
 LEFT_COMPARED = 60   # (of them, looked for at the start of its prompt)
@@ -2116,7 +2283,7 @@ PASTED_SHOWN = "[Pastedtext#"   # (how Claude's prompt shows a long paste, its s
 
 def left_file(home, entry):
     pid = entry.get("pid")
-    return td.state_dir(td.cache_dir(Path(home or Path.home()))) / LEFT_DIR / f"{pid}.json" if isinstance(pid, int) and pid > 1 else None
+    return td.typed_dir(home) / f"{pid}.json" if isinstance(pid, int) and pid > 1 else None
 
 
 def note_left(file, text):
@@ -2128,9 +2295,7 @@ def note_left(file, text):
             file.unlink()
             return
         td.private_dir(file.parent)
-        for old in file.parent.iterdir():
-            if time.time() - old.stat().st_mtime > LEFT_MS / 1000:
-                old.unlink()
+        td.tidy_typed(file.parent, LEFT_MS / 1000)
         td.write_json_atomic(file, {"text": text[:LEFT_KEEP], "at": int(time.time() * 1000)}, private=True)
     except OSError:
         pass
@@ -2145,9 +2310,9 @@ def left_in_prompt(file, screen):
     at = left.get("at") if isinstance(left, dict) else None
     if not isinstance(text, str) or not text.strip() or not isinstance(at, int) or time.time() * 1000 - at > LEFT_MS:
         return None
-    box = "".join("".join(td.screen_foot(screen)[0]).split())
+    box = unspaced("".join(td.screen_foot(screen)[0]))
     box = box[1:] if box[:1] in ("❯", ">") else box
-    there = box.startswith("".join(text.split())[:LEFT_COMPARED]) \
+    there = box.startswith(unspaced(text)[:LEFT_COMPARED]) \
         or (box.startswith(PASTED_SHOWN) and ("\n" in text.strip() or len(text) > 500))
     return text if there else None
 
@@ -2181,7 +2346,9 @@ def tmux_type(entry, text, enter=True, home=None):
     (left_in_prompt) or you typed there: the two would go as one; nor into a
     prompt in shell mode, or with a search or a panel in its place
     (prompt_taken: looked at first, again for 2 s while something is there,
-    and right before the paste)."""
+    and right before the paste). Your message stopped before Claude's first
+    word, which Claude put back there, makes room for the new one
+    (clear_stopped)."""
     base, target = tmux_base(entry)
     if base is None:
         return False, "It doesn't run in tmux (or tmux isn't installed)"
@@ -2199,7 +2366,10 @@ def tmux_type(entry, text, enter=True, home=None):
             break
         if wait is None:
             return False, why
-        time.sleep(wait)
+        cleared = clear_stopped(entry, base, target, screen, cursor, home) if enter and why == TYPED_THERE else False
+        if cleared is None:
+            return False, why
+        time.sleep(0 if cleared else wait)
     # a buffer of its own: a reply typed meanwhile (each runs in its own
     # process) would else paste this text into its chat, or take it away
     _pastes[0] += 1
@@ -2221,6 +2391,7 @@ def tmux_type(entry, text, enter=True, home=None):
             if why:
                 tmux_run(base, ["delete-buffer", "-b", buffer])
                 return False, why
+        at = int(time.time() * 1000)
         ok, out = tmux_run(base, args, data)
         if not ok:
             if args[0] == "paste-buffer":
@@ -2229,6 +2400,7 @@ def tmux_type(entry, text, enter=True, home=None):
         if args[0] == "paste-buffer":
             note_left(file, typed)   # (from here on it's in the prompt, whatever comes of its Enter)
     if enter:
+        td.note_typed(entry, home, said=fingerprint(typed), at=at)
         note_left(file, None)
     return True, ""
 

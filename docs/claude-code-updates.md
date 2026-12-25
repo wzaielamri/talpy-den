@@ -722,17 +722,38 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
 - [ ] **Esc before Claude's first words.** An Esc sent before Claude starts writing cancels the turn as Esc
   does in a terminal: your prompt goes back into the session's input box, and the transcript gets your prompt
   with no reply and no `[Request interrupted by user]`. An Esc mid-reply does write the note. Live-checked on
-  2.1.318.
-  - Used in: talpy_den.py interrupt_background, esc_through_attach, last_turn, kept_step; pane.py
-    conversation_items; turns.py TurnSoFar; replies.py TurnEnd.
+  2.1.318. In tmux a Ctrl+C there does the same, and the next message takes the prompt's place, if it stands
+  there letter for letter, the cursor behind it, and Talpy Den sent it or stopped it (its own note, never a
+  message sent and stopped at the computer, nor one with a picture, `[Image #1]`, which couldn't be typed
+  again). Checked live on 2.1.133 to 2.1.358:
+  - With something typed in the box at the stop, that stays there instead, and the transcript gets the note: so
+    a prompt without the note is one Claude put back itself. The session file's `status` is `idle` then (2.1.100
+    has none: nothing is cleared there).
+  - A long paste comes back written out (up to 2.1.318), or as one again, under the numbers that follow (from
+    2.1.335 on): sent as `[Pasted text #1 +20 lines]`, it's `[Pasted text #2 +20 lines]`. `history.jsonl` has the
+    prompt as it was sent, a few ms from the transcript's entry.
+  - Claude wraps a line where a word has no room in the box's width less two. A box with more lines than it shows
+    has `↑ 13 more` in the rule over it (2.1.260 and 2.1.318 cut it without a word: nothing is cleared there).
+    Up and Down go by lines, and Up at the first one brings an earlier prompt.
+  - In vim's normal mode the cursor stands on the message's last letter then, which Ctrl+U would leave there: nothing
+    is cleared, and the next message says that something is typed there.
+  - Ctrl+U takes away the line up to the cursor, then the line break before it, and does nothing in an empty box.
+    A burst of them in one `tmux send-keys` works from 2.1.133 on (2.1.100 types them as text).
+  - Used in: talpy_den.py interrupt_background, interrupt_chat, esc_through_attach, newest_turn, last_turn,
+    kept_step, note_typed; pane.py conversation_items, stopped_message, wrapped_as, whole_prompt, clear_stopped;
+    turns.py TurnSoFar; replies.py TurnEnd.
   - Check: start a throwaway background chat with 'write a 1500-word story' and at once run
     `python3 -I $TD/pane.py --interrupt $ID`. `tail -3 "$T" | jq -c '{type,c:.message.content}'` should show
     your prompt with no reply and no note, and `claude attach $SHORT` should show the prompt back in its input
-    box.
+    box. In a throwaway chat in tmux, 80 columns wide: send a line, 20 lines and a paragraph of 700 characters
+    from Talpy Chat, press Stop at once each time, and send `say ok`: it's sent, alone. The same with a letter
+    typed behind what came back, and with a message sent and stopped in the terminal itself: Talpy Chat says that
+    something is typed there.
   - Breaks: Talpy Chat shows your prompt unanswered with no "Interrupted" note, and Keep Going may read the
     turn as broken off and retry it. The text left in the input box can go out later, together with a message
-    typed into the session.
-  - Test: no test.
+    typed into the session; in tmux, no message goes after such a stop till the prompt is cleared there
+    ("Something is typed there already").
+  - Test: StoppedMessageTests (test_pane.py; a stand-in for Claude's prompt).
 - [ ] **The service's lifetime.** The first `claude --bg` (or attach) that finds no service starts one
   ("Starting background service…"). It runs detached, stays in the starting process's cgroup, and exits a few
   seconds after its last worker and client go (2.1.318 logs `idle ${n}s with no clients — exiting`, seen after
@@ -2915,9 +2936,10 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
     (test_talpy_den.py), AddTests.test_new_folder_is_an_account_not_logged_in (test_accounts.py).
 - [ ] **history.jsonl.** `$C/history.jsonl` has one JSON object per line,
   `{display, project, sessionId, timestamp (epoch ms), pastedContents}`, newest last. Its last 64 KB feed ↑ in
-  the reply box, its last 16 MB feed Find, and Recap reads it for when an account took up a shared chat.
+  the reply box, its last 16 MB feed Find, and Recap reads it for when an account took up a shared chat. `display`
+  is the prompt as it stood in the box, a long paste as `[Pasted text #1 +20 lines]`.
   - Used in: talpy_den.py history_tail, history_all, find_chats, scan_prompts; commands.py past_prompts,
-    completions; week.py chat_signs.
+    completions; week.py chat_signs; pane.py stopped_message.
   - Check: `tail -n 2 $C/history.jsonl | jq -c 'keys'`.
   - Breaks: ↑ shows nothing or prompts from other folders, and Find matches only names and folders.
   - Test: CompleteTests.test_commands_skills_files_and_past_prompts (test_pane.py),
