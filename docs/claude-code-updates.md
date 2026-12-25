@@ -980,19 +980,43 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   `[Pasted text #1 +1 line]` of a paste with one line break already, and a command in one goes to the model as a
   text to read, running nothing (2.1.355 to 2.1.358). Ctrl+J is no new line in vim's normal mode, only the cursor
   going down; in its visual modes the first Alt+Enter only leaves the mode. Neither picks anything in a question.
-  Behind a `\` at the end it types a blank: Claude takes an Enter there for a new line.
-  - Used in: pane.py tmux_type, as_typed, COMMAND_ALONE, send_now, type_in, answer_with_keys; jump.py tmux_paste;
-    core/src/terminal.ts asPaste, typeInto, actions.ts sendPlanFeedback, chatPanes.ts sendNow, typeIn.
+  Behind a `\` at the end it types a blank: Claude takes an Enter there for a new line. In tmux:
+  - The Enter comes once the prompt holds the message and nothing else. Its letters, numbers and signs come back
+    as they were typed (33,000 characters tried on 2.1.358); its blanks, accents (NFC), emoji and signs that
+    aren't seen may not, so those aren't compared. A paste of more than three line breaks (fewer in a window of
+    12 rows or less) or 800 characters shows as `[Pasted text #1 +20 lines]`, one line of nothing but pictures'
+    paths (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, of files that are there) as `[Image #1] [Image #2]` within
+    50 ms.
+  - Claude writes behind the message too: the rest of a shell command sent before (`!git st`, `!git status`
+    sent earlier), and on the line of a command's name the arguments it takes (`/model [model]`). Dim in the dark
+    themes, in the others only grey, without colours not told apart at all; the first letter of such a rest is
+    under the cursor, reversed, just as one somebody typed. The End key tells: it goes behind what a person typed,
+    and stays before what Claude completes (it never takes that; in vim's normal and visual modes it does nothing).
+    The arguments go once anything is typed behind the name.
+  - A command's name alone shows with its new line under it. Without that its list is still open: no Enter comes,
+    and Talpy Den says so (somebody's own key bindings).
+  - In a window of 9 rows or less the prompt shows one or two of its at least three lines, the last ones under
+    the window's end, no rule under them. There the Enter comes once what's in view is the start or a part of the
+    message; words somebody types behind a longer one in the 0.3 s before it can't be seen.
+  - On a busy computer Claude can stand still for seconds: FIONREAD on its standard input (`/proc/<pid>/fd/0`)
+    says whether the paste is still unread. It's waited for 15 s, and there's no Enter behind one that isn't read.
+  - Used in: pane.py tmux_type, prompt_has, letters, not_to_send, unread, as_typed, COMMAND_ALONE,
+    send_now, type_in, answer_with_keys; jump.py tmux_paste; core/src/terminal.ts asPaste, typeInto, actions.ts
+    sendPlanFeedback, chatPanes.ts sendNow, typeIn.
   - Check: in a throwaway chat in tmux,
     `tmux send-keys -t <pane> -l $'\e[200~line 1\nline 2\e[201~'; sleep 0.3; tmux send-keys -t <pane> Enter`.
     The transcript's last prompt should hold both lines as one message.
     Then `tmux send-keys -t <pane> -l $'\e[200~/contex \e[201~' ';' send-keys -t <pane> M-Enter M-Enter`: no list
-    over the prompt, and Enter says "Unknown command: /contex"; `/context` the same way shows the context, also in a
-    window of 7 rows. The same with `"editorMode": "vim"` in Claude's settings, in insert mode, after Esc, and after
-    Esc and `v`. A message from Talpy Chat that ends in `\` is sent.
+    over the prompt, and Enter says "Unknown command: /contex"; `/context` the same way shows the context. The same
+    with `"editorMode": "vim"` in Claude's settings, in insert mode, after Esc, and after Esc and `v`. A message
+    from Talpy Chat says "Sent (typed into its tmux pane)" at once, not after some seconds: a line, 20 lines, a
+    picture's path, `👍`, `C:\temp\`, `/model`, and `!ls` after a `!ls -la`; in a window of 7 rows a line, 300
+    characters and `/context`.
   - Breaks: multi-line replies and plan feedback go in as several prompts, stay unsent, or run their lines as
-    keys; a command Claude doesn't know yet runs as another one (`/logou` signs out).
-  - Test: SendTests.test_tmux, CommandAloneTests, KeysTests.test_each_paste_has_its_own_buffer,
+    keys; a command Claude doesn't know yet runs as another one (`/logou` signs out). Where the prompt shows a
+    message otherwise than it was typed, it waits there unsent ("Something else was typed into its prompt just
+    now"), as it does where the End key goes to the end of what Claude completes.
+  - Test: SendTests.test_tmux, CommandAloneTests, EnterTakenTests, KeysTests.test_each_paste_has_its_own_buffer,
     TypeInTests.test_tmux_types_it_without_enter (test_pane.py); vscode/test/terminals.test.ts "text typed
     into a chat's terminal is one paste, whatever it holds", "a command's name alone gets a blank and a new
     line behind it, nothing else does".

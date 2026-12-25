@@ -1958,6 +1958,23 @@ def keys_elsewhere(pid):
     return IN_EDITOR if any(terminal_of(child) == terminal for child in children) else None
 
 
+def unread(pid):
+    """Whether keys wait in a terminal that its Claude (pid) hasn't read yet; None where that can't be told."""
+    import fcntl
+    import struct
+    import termios
+    try:
+        fd = os.open(os.path.join(PROC, str(pid), "fd/0"), os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        return struct.unpack("i", fcntl.ioctl(fd, termios.FIONREAD, b"\0" * 4))[0] > 0
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
 # What stands in Claude's prompt on a chat's screen, looked at before anything is typed there (prompt_taken). Its box, read
 # live on Claude Code 1.0.128 to 2.1.358: a rule, at times with words in it (the chat's name, "History 2/5", "↑ 9 more"),
 # then ❯ (> before 2.1, ! in shell mode), a no-break space and what's typed, its next lines under it, then a rule again,
@@ -1976,6 +1993,7 @@ SEARCH_UNDER = re.compile(r"\s*(?:search|no matching)\s.*?prompts?:", re.S)   # 
 PANEL_TOP = re.compile(r"▔{8}")
 PANEL_FOOT = re.compile(r"\b(?:esc|enter|ctrl\+o) to (?:cancel|close|create|return|toggle)\b|Showing detailed transcript", re.I)
 LOOK_AGAIN = (0.1, 0.2, 0.3, 0.5, 0.9)   # (seconds: one sent a moment ago stands there till Claude has drawn it empty)
+SHELL_COMMAND = re.compile(r"\W*!")   # (a message that brings the prompt to shell mode itself)
 # A command's name alone: an Enter would run what Claude's list marks for it, another command where it doesn't know that very
 # name (/log: /login). A blank and a new line behind it close the list (1.0.128 to 2.1.358; either alone doesn't in each).
 # The new line comes as a key, not in the paste: in a window of 10 rows or less Claude takes a paste of two lines for a text
@@ -2029,8 +2047,9 @@ def screen_of(base, target):
 def prompt_box(screen):
     """Claude's prompt on a chat's screen (screen_of's), None where there's no box of it: "mark" (❯, > or !, None while
     its first line is out of view), "top" and "end" (its first line on the screen, the one under its last), "above" (how
-    many of its lines are out of view over it), "rows" (each line in it: its letters, each with its style), "colours"
-    (whether its rule has one), "columns" (how wide it is)."""
+    many of its lines are out of view over it), "low" (the window ends before its lower rule: its last lines may be out of
+    view under it), "rows" (each line in it: its letters, each with its style), "colours" (whether its rule has one),
+    "columns" (how wide it is)."""
     rows = screen.split("\n")
     lines = [plain(row) for row in rows]
     top = next((i for i in range(len(lines) - 1, 0, -1) if lines[i - 1].rstrip().endswith("─")
@@ -2052,7 +2071,7 @@ def prompt_box(screen):
         if i >= top:
             inside.append(letters[PROMPT_START:])
     return {"mark": mark and mark.group(1), "top": top, "end": end, "above": int(above.group(1)) if above else 0,
-            "rows": inside, "colours": colours, "columns": len(lines[end if end < len(lines) else top - 1].rstrip())}
+            "low": end == len(lines), "rows": inside, "colours": colours, "columns": len(lines[end if end < len(lines) else top - 1].rstrip())}
 
 
 def prompt_taken(screen, cursor=None):
@@ -2288,7 +2307,15 @@ LEFT_KEEP = 2000   # (characters of it)
 LEFT_COMPARED = 60   # (of them, looked for at the start of its prompt)
 LEFT_THERE = "Its prompt still has “%s”, unsent: press Enter there or clear it first"
 PASTED_SHOWN = "[Pastedtext#"   # (how Claude's prompt shows a long paste, its spaces left out)
+PASTED_ALONE = re.compile(r"\[Pastedtext#\d+(?:\+\d+lines?)?\]")
+PICTURES_ALONE = re.compile(r"(?:\[Image#\d+\])+")   # (and pictures' paths, pasted without a word beside them)
+PICTURE_PATHS = re.compile(r".*\.(?:png|jpe?g|gif|webp)['\"]?\s*", re.I)
 SHELL_ALONE = "Write the command behind the !"   # (alone it brings the prompt to shell mode, for whatever is typed next)
+BESIDE = "Something else was typed into its prompt just now. Your message waits there with it, unsent: send or clear both at your computer"
+LISTED = UNSENT % "Claude's list of commands is still open, and an Enter would run what it marks"
+NOT_READ = UNSENT % "Claude isn't reading its terminal now"
+READ_WAIT, DRAWN_WAIT = 15, 5   # (seconds: a busy Claude has to read what's typed, then to draw what comes of it)
+BESIDE_WAIT = 1   # (seconds: a picture's path becomes its mark within 50 ms)
 
 
 def left_file(home, entry):
@@ -2323,13 +2350,98 @@ def left_in_prompt(file, screen):
     box = unspaced("".join(td.screen_foot(screen)[0]))
     box = box[1:] if box[:1] in ("❯", ">") else box
     there = box.startswith(unspaced(text)[:LEFT_COMPARED]) \
-        or (box.startswith(PASTED_SHOWN) and ("\n" in text.strip() or len(text) > 500))
+        or box.startswith(PASTED_SHOWN) and shown_as_paste(text)
     return text if there else None
+
+
+def shown_as_paste(text):
+    """Whether Claude's prompt may show text as one placeholder, typed into it at once."""
+    return "\n" in text or len(text) > 500
+
+
+def up_to(box, cursor):
+    """The lines of a prompt's box up to the cursor (their letters, each with its style)."""
+    line, room = cursor[1] - box["top"], cursor[0] - PROMPT_START
+    if not 0 <= line < len(box["rows"]):
+        return []
+    ends = itertools.accumulate(columns(letter) for letter, _ in box["rows"][line])
+    return [*box["rows"][:line], [at for at, end in zip(box["rows"][line], ends) if end <= room]]
+
+
+def prompt_has(box, typed, cursor=None):
+    """What a prompt's box (prompt_box) has of a text typed there, by its letters (cursor: up to that place): "all" (that,
+    and nothing of anybody's beside it; of a long paste or a picture's path the mark in its place), "start" (it begins with
+    it, or with some of it) or "" (something else).
+    What Claude writes there itself is left out: dim, the rest of a shell command sent before, behind the cursor; on the
+    line of a command's name the arguments it takes, in a colour. A box that's cut shows the end of the text, so not words
+    typed right before the paste, after the last look; in a window too low for it the last lines are under the window's
+    end: it shows any part of the text, and not words typed behind it."""
+    rows = box["rows"] if cursor is None else up_to(box, cursor)
+    name = typed.strip() if COMMAND_ALONE.fullmatch(typed) else None
+    there = ""
+    for i, row in enumerate(rows):
+        for letter, (dim, colour, _) in row:
+            arguments = i == 0 and there == name and (colour or not box["colours"])
+            there += "" if dim or arguments or letter == " " else letter
+    there, text, cut = letters(there), letters(typed), len(box["rows"]) > 2
+    text = text.partition("!")[2] if box["mark"] == "!" else text
+    mark = PICTURES_ALONE if PICTURE_PATHS.fullmatch(typed) else PASTED_ALONE if shown_as_paste(typed) else None
+    low = box["low"] and not box["mark"]   # (its first line is out of view too)
+    part = box["low"] and cursor is None and (there in text if low else text.startswith(there))
+    if there == text or there and (part or cut and text.endswith(there)) or mark and mark.fullmatch(there):
+        return "all"
+    began, begins = there[:LEFT_COMPARED], text[:LEFT_COMPARED]
+    return "start" if begins and there.startswith(begins) or began and (text.startswith(there) or (cut or low) and began in text) \
+        or mark and mark.match(there) else ""
+
+
+def looks(pid):
+    """The waits between looks at what comes of keys pressed in a Claude's terminal: till DRAWN_WAIT after it read them,
+    READ_WAIT where it doesn't, or that can't be told. On a busy computer it stands still for seconds."""
+    waited = read = 0
+    for wait in itertools.chain(KEY_LOOKS, itertools.repeat(0.25)):
+        waiting = unread(pid) is not False
+        read = waited if waiting else read
+        if waited >= (READ_WAIT if waiting else read + DRAWN_WAIT):
+            return
+        yield wait
+        waited += wait
 
 
 def why_unsent(why):
     """A reason nothing is typed (not_typed_now), for a message that's in the prompt already."""
     return ASKS_FIRST if why == ASKING else AGENT_VIEW_FIRST if why == AGENT_VIEW else UNSENT % why
+
+
+def not_to_send(entry, base, target, typed):
+    """Why the Enter for what was just pasted into a chat's prompt isn't pressed, or None once the prompt holds that and
+    nothing else, or has no box to tell by: words typed there meanwhile would go with it, and what came up meanwhile
+    would get the Enter. What stands behind the cursor in a person's style may be Claude's completion too (its first
+    letter, or a theme without dim ones): the End key goes behind a person's words, and stays before Claude's. A command's
+    name alone needs its new line there too (LISTED: a person's key bindings, or tmux's copy mode, may have kept it out)."""
+    beside, ended, has, listed = 0, False, "", False
+    for wait in looks(entry.get("pid")):
+        why, screen, cursor = not_typed_now(entry, base, target)
+        if why:
+            return why_unsent(why)
+        why, box = prompt_taken(screen, cursor), prompt_box(screen)
+        if why == COVERED or why == SHELL_MODE and not SHELL_COMMAND.match(typed):
+            return UNSENT % why
+        if not unread(entry.get("pid")):
+            has = "all" if box is None else prompt_has(box, typed)
+            listed = box is not None and COMMAND_ALONE.fullmatch(typed) and len(box["rows"]) < 2 and not box["low"]
+            if has == "all" and not listed:
+                return None
+            beside, behind = beside + (wait if why else 0), not listed and prompt_has(box, typed, cursor) == "all"
+            if behind and not ended:
+                tmux_run(base, ["send-keys", "-t", target, "End"])
+                beside, ended = 0, True
+            if beside > BESIDE_WAIT:
+                if behind:
+                    return None
+                break
+        time.sleep(wait)
+    return LISTED if listed and has == "all" else BESIDE if beside else NOT_READ
 
 
 def waits_there(message):
@@ -2351,14 +2463,14 @@ def tmux_type(entry, text, enter=True, home=None):
     one whose terminal shows one of its agents (that agent would get it);
     nor while Claude is suspended there or its prompt is open in an editor.
     Nor an Enter once any of that is so after the paste (the Enter would
-    pick the Yes of a dialog that came up meanwhile): the text waits in the
-    prompt (why_unsent). Nor behind what Talpy Den left in that prompt before
-    (left_in_prompt) or you typed there: the two would go as one; nor into a
-    prompt in shell mode, or with a search or a panel in its place
-    (prompt_taken: looked at first, again for 2 s while something is there,
-    and right before the paste). Your message stopped before Claude's first
-    word, which Claude put back there, makes room for the new one
-    (clear_stopped)."""
+    pick the Yes of a dialog that came up meanwhile), or with anything else
+    in the prompt: the text waits there (not_to_send). Nor behind what Talpy
+    Den left in that prompt before (left_in_prompt) or you typed there: the
+    two would go as one; nor into a prompt in shell mode, or with a search or
+    a panel in its place (prompt_taken: looked at first, again for 2 s while
+    something is there, and right before the paste). Your message stopped
+    before Claude's first word, which Claude put back there, makes room for
+    the new one (clear_stopped)."""
     base, target = tmux_base(entry)
     if base is None:
         return False, "It doesn't run in tmux (or tmux isn't installed)"
@@ -2398,9 +2510,9 @@ def tmux_type(entry, text, enter=True, home=None):
             ok, out = td.leave_tmux_mode(lambda args: tmux_run(base, args), target)
             if not ok:
                 return False, UNSENT % out
-            why = not_typed_now(entry, base, target)[0]
+            why = not_to_send(entry, base, target, typed)
             if why:
-                return False, why_unsent(why)
+                return False, why
         elif args[0] == "paste-buffer":
             ok, out = td.leave_tmux_mode(lambda args: tmux_run(base, args), target) if alone else (True, "")
             why, screen, cursor = not_typed_now(entry, base, target, enter) if ok else (out, "", None)

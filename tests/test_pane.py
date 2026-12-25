@@ -1143,7 +1143,7 @@ class AgentViewTests(unittest.TestCase):
             return pane.tmux_type({"pid": 1, "tmux": "%3"}, "also update the changelog", enter), sent
 
     def test_not_typed(self):
-        self.assertEqual(self.typed([MAIN_SCREEN]),
+        self.assertEqual(self.typed([MAIN_SCREEN, MAIN_SCREEN, PromptTests.THERE]),
                          ((True, ""), ["capture-pane", "load-buffer", "capture-pane", "paste-buffer", "display-message", "capture-pane", "send-keys"]))
         self.assertEqual(self.typed([AGENT_SCREEN]), ((False, pane.AGENT_VIEW), ["capture-pane"]))
         # (gone to an agent as it was pasted: no Enter, it waits in the prompt)
@@ -1275,6 +1275,8 @@ class PromptTests(unittest.TestCase):
            (PROMPT_SHELL, "Its prompt is in shell mode: leave it at your computer first"),
            (PROMPT_COVERED, "Its terminal shows a search, its transcript or a panel in place of its prompt: close that at your computer first"))
 
+    THERE = dark("\x1b[39m❯\xa0also update the\n  changelog\x1b[7m \x1b[0m", (11, 1))
+
     def typed(self, screens, text="also update the changelog", enter=True):
         """tmux_type into a chat whose screen is each of screens in turn: (its answer, what tmux was asked, the waits)."""
         sent, shown, waits = [], list(screens), []
@@ -1311,7 +1313,7 @@ class PromptTests(unittest.TestCase):
             for name, screen in screens.items():
                 for enter in (True, False):
                     with self.subTest(screen=name, enter=enter):
-                        answer, sent, waits = self.typed([screen], enter=enter)
+                        answer, sent, waits = self.typed([screen, screen, self.THERE] if why is None else [screen], enter=enter)
                         self.assertEqual(answer, (why is None, why or ""))
                         if why is None:   # (one look more than it needs, and no wait but one before the Enter)
                             self.assertEqual(sent, ["capture-pane", "load-buffer", "capture-pane", "paste-buffer"]
@@ -1323,7 +1325,7 @@ class PromptTests(unittest.TestCase):
     def test_one_sent_a_moment_ago_may_still_stand_there(self):
         # (Claude draws its prompt a moment after the Enter: looked at again before it's said that something is there)
         for before in (PROMPT_TYPED["two lines"], PROMPT_SHELL["a command begun"], PROMPT_COVERED["Ctrl+O"]):
-            answer, sent, waits = self.typed([before, before, PROMPT_EMPTY["empty"]])
+            answer, sent, waits = self.typed([before, before, PROMPT_EMPTY["empty"], PROMPT_EMPTY["empty"], self.THERE])
             self.assertEqual((answer, sent[-1]), ((True, ""), "send-keys"))
         answer, sent, waits = self.typed([before])
         self.assertLess(sum(waits), 2.5)
@@ -1344,12 +1346,28 @@ class PromptTests(unittest.TestCase):
         for screen, why in ((asks, pane.ASKING), (agent, pane.AGENT_VIEW)):
             self.assertEqual(self.typed([screen])[:2], ((False, why), ["capture-pane"]))
 
+    def test_no_enter_for_a_prompt_that_never_shows_it(self):
+        (ok, message), sent, waits = self.typed([PROMPT_EMPTY["empty"]])
+        self.assertEqual((ok, message, "send-keys" in sent), (False, pane.NOT_READ, False))
+        self.assertLess(sum(waits), 17)
+
     def test_a_question_over_words_in_the_prompt(self):
         # (2.1.358: its choices take no key till the words are gone, so an Enter there sends them, and answers nothing)
         self.assertFalse(pane.dialog_on_screen(pane.plain(QUESTION_OVER_WORDS)))
         self.assertEqual(pane.prompt_taken(*pane.with_cursor(QUESTION_OVER_WORDS)), pane.TYPED_THERE)
         # (nor is one that ends with a number behind its ❯ the dialog's own choice: a prompt has a no-break space there)
         self.assertFalse(pane.dialog_on_screen(pane.plain(QUESTION_OVER_WORDS.replace("my words", "1. first").split("─" * 40 + "\n\x1b[39m  ")[0])))
+
+    def test_no_enter_once_its_prompt_went_to_shell_mode(self):
+        empty, shell = PROMPT_EMPTY["empty"], PROMPT_SHELL["a command begun"]
+        for screen in (shell, PROMPT_COVERED["Ctrl+O"]):
+            (ok, message), sent, _ = self.typed([empty, empty, screen])
+            self.assertEqual((ok, sent[-1]), (False, "capture-pane"))
+            self.assertIn("Your message waits in its prompt, unsent", message)
+        # (a command of yours brings it there itself)
+        for text in ("!echo hi", "\u200b!echo hi"):
+            answer, sent, _ = self.typed([empty, empty, shell.replace("echo ", "echo hi")], text)
+            self.assertEqual((answer, sent[-1]), ((True, ""), "send-keys"))
 
 
 class CommandAloneTests(unittest.TestCase):
@@ -1436,19 +1454,43 @@ class ClaudePrompt:
         (self.claude / "projects/-work").mkdir(parents=True)
         self.entry = {"pid": self.PID, "tmux": "%3", "sessionId": SID, "kind": "interactive", "status": "idle"}
         self.text, self.at, self.buffer, self.pastes, self.sent, self.keys, self.past = "", 0, "", [], [], [], False
-        self.top_out, self.mode = False, "insert"   # (its mode: vim's)
+        self.top_out = False
+        self.mode, self.by_hand_then = "insert", ""   # (vim's; what somebody types right behind the paste, once tmux is done with it)
+        # (seconds it stands still from a paste or a key on, what waits unread meanwhile; whether /proc says so)
+        self.still, self.left, self.waiting, self.proc = {}, 0, [], True
+        self.stuck, self.undrawn = 0, ""   # (seconds it stands still once it read a paste, not drawn yet; its screen until then)
         self.lag, self.drawn = 0, []   # (how many looks on its screen come before it draws what a key did; the screens they see)
+        # (shell commands sent before, which it completes; its colours for that and for its box: LOOKS; the lines of the
+        # box that a low window has in view, of the three it draws there, no rule under them)
+        self.before, self.look, self.low = [], "dark", 0
         self.now = 1_790_000_000_000
         self.status("idle")
         for owner, name, value in ((pane, "tmux_base", lambda e: (["tmux"], e["tmux"])), (pane, "tmux_run", self.tmux),
-                                   (pane.time, "sleep", lambda s: None), (pane.time, "time", lambda: self.now / 1000 + 0.5),
-                                   (pane, "keys_elsewhere", lambda pid: None), (td, "process_config_dir", lambda pid: self.claude)):
+                                   (pane.time, "sleep", self.wait), (pane.time, "time", lambda: self.now / 1000 + 0.5),
+                                   (pane, "unread", lambda pid: bool(self.waiting) if self.proc else None), (pane, "keys_elsewhere", lambda pid: None),
+                                   (td, "process_config_dir", lambda pid: self.claude)):
             p = mock.patch.object(owner, name, side_effect=value)
             p.start()
             test.addCleanup(p.stop)
 
     def type(self, text, enter=True):
         return pane.tmux_type(self.entry, text, enter, home=self.home)
+
+    def wait(self, seconds):
+        self.waited += seconds
+        self.left -= seconds
+        while self.left <= 0 and self.waiting:
+            self.waiting.pop(0)()
+
+    waited = 0
+
+    def reads(self, what, take):
+        """Claude takes a paste or a key in now, or once it reads its terminal again."""
+        self.left = max(self.left, self.still.get(what, 0))
+        if self.left > 0 or self.waiting:
+            self.waiting.append(take)
+        else:
+            take()
 
     def by_hand(self, text):
         """text typed and sent at the computer."""
@@ -1473,9 +1515,10 @@ class ClaudePrompt:
 
     def put(self, text):
         """Paste text at the cursor."""
-        if text.count("\n") > 3 or len(text) > 850:
+        lines = text.count("\n")
+        if lines > (0 if self.low else 3) or len(text) > 850:
             self.pastes.append(text)
-            text = "[Pasted text #%d%s]" % (len(self.pastes), " +%d lines" % text.count("\n") if "\n" in text else "")
+            text = "[Pasted text #%d%s]" % (len(self.pastes), " +%d line%s" % (lines, "s" * (lines > 1)) if lines else "")
         self.put_at(text)
 
     def put_at(self, text):
@@ -1534,40 +1577,74 @@ class ClaudePrompt:
                 self.at = min(lines[to][0] + self.at - lines[on][0], lines[to][1])
             else:
                 self.past = True   # (an earlier message of the prompt's history, or what's under the prompt)
-        elif key == "End":
-            self.at = lines[on][1]
+        elif key == "End":   # (at a line's end already: the next one's)
+            self.at = lines[min(on + (self.at == lines[on][1]), len(lines) - 1)][1]
         elif key == "C-u":
             start = lines[on][0] if self.at > lines[on][0] else max(0, self.at - 1)
             self.text, self.at = self.text[:start] + self.text[self.at:], start
         elif key == "Enter":
-            self.enter()
+            if self.text[:self.at].endswith("\\"):   # (it breaks the line there)
+                self.text, self.at = self.text.rstrip("\\") + "\n", len(self.text.rstrip("\\")) + 1
+            else:
+                self.enter()
         else:
             raise AssertionError("no key of its: " + key)
 
+    # (the styles of what it completes and of the arguments it names)
+    LOOKS = {"dark": ("\x1b[0;2m", "\x1b[38;5;248m"), "light": ("\x1b[0m\x1b[38;5;240m", "\x1b[38;5;240m"),
+             "a theme of one's own": ("\x1b[0;2m", "\x1b[38;5;103m"), "no colours": ("\x1b[0m", "")}
+    ARGUMENTS = {"/config": "[key=value]", "/effort": "[low|medium|high|xhigh|max|au…"}
+
+    def completed(self, rows):
+        """Its lines with what Claude writes there itself: behind the cursor the rest of a shell command sent before, behind
+        a command's name the arguments it takes."""
+        rest, arguments = self.LOOKS[self.look]
+        more = next((sent[len(self.text) - 1:] for sent in self.before if self.text[:1] == "!" and sent.startswith(self.text[1:])), "")
+        if more and self.at == len(self.text) > 2:
+            return [*rows[:-1], rows[-1] + "\x1b[7m%s%s%s\x1b[0m" % (more[0], rest, more[1:])]
+        name = self.text.partition(" \n")[0]
+        if name in self.ARGUMENTS and rows[1:] and not any(rows[1:]):   # (till anything is typed there, but new lines)
+            return [rows[0] + arguments + self.ARGUMENTS[name], "\x1b[39m", *rows[2:]]
+        return rows
+
     def screen(self):
         lines, on = self.lines(), self.line()
-        top = max(0, min(on - 2, len(lines) - self.IN_VIEW))
-        rows = [self.text[start:end] for start, end in lines[top:top + self.IN_VIEW]]
-        box = "\x1b[39m" + "\n".join(("  " if top or i else "❯\xa0") + row for i, row in enumerate(rows))
-        x = 2 + sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in self.text[lines[on][0]:self.at])
+        in_view = 3 if self.low else self.IN_VIEW
+        top = max(0, min(on - 2, len(lines) - in_view))
+        # (words it knows have a colour of their own, a command behind another's name too)
+        typed = [re.sub("(?<=.)/model|^/model$" if self.text[:1] == "/" else "ultracode", "\x1b[38;5;153m\\g<0>\x1b[39m", self.text[start:end])
+                 for start, end in lines[top:top + in_view]]
+        rows = self.completed(typed)
+        shell = self.text[:1] == "!"   # (its mark then, in place of the ❯)
+        box = "\x1b[39m" + "\n".join("  " + row if top or i else ("!\xa0" + row[1:] if shell else "❯\xa0" + row) for i, row in enumerate(rows[:self.low or None]))
+        x = 2 - (shell and on == 0) + sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in self.text[lines[on][0]:self.at])
         rule = "─" * self.COLUMNS
-        if self.top_out and len(rows) > 1:
-            return box + "\n\x1b[38;5;244m" + rule + "\n" + AUTO + "%d %d\n" % (x, on - top)
-        return dark(box, (x, on - top), above="───\x1b[39m \x1b[38;5;248m↑ %d more\x1b[39m \x1b[38;5;244m%s" % (top, "─" * 27) if top else rule).replace(RULE + "\n" + AUTO, rule + "\n" + AUTO)
+        above = "───\x1b[39m \x1b[38;5;248m↑ %d more\x1b[39m \x1b[38;5;244m%s" % (top, "─" * 27) if top else rule
+        if self.low:
+            screen = "\x1b[38;5;244m%s\n%s\n%d %d\n" % (above, box, x, min(on - top, self.low - 1) + 1)
+        elif self.top_out and len(rows) > 1:
+            screen = box + "\n\x1b[38;5;244m" + rule + "\n" + AUTO + "%d %d\n" % (x, on - top)
+        else:
+            screen = dark(box, (x, on - top), above=above).replace(RULE + "\n" + AUTO, rule + "\n" + AUTO)
+        return re.sub(r"\x1b\[(?![07]m)[\d;]*m", "", screen) if self.look == "no colours" else screen
 
     def tmux(self, base, args, data=None):
         if args[0] == "load-buffer":
             self.buffer = data.decode()
         elif args[0] == "paste-buffer":
-            self.put(self.buffer)
+            before = self.screen()
+            self.reads("paste", lambda text=self.buffer: self.put(text))
             for key in args[args.index(";") + 4:] if ";" in args else ():
-                self.key(key)
+                self.reads(key, lambda key=key: self.key(key))
+            self.put_at(self.by_hand_then)
+            if self.stuck:
+                self.left, self.undrawn = self.stuck, before
         elif args[0] == "send-keys":
             self.drawn = [self.screen()] * self.lag
             for key in args[3:]:
-                self.key(key)
+                self.reads(key, lambda key=key: self.key(key))
         elif args[0] == "capture-pane":
-            return True, self.drawn.pop() if self.drawn else self.screen()
+            return True, self.drawn.pop() if self.drawn else self.undrawn if self.stuck and self.left > 0 else self.screen()
         return True, ""
 
 
@@ -1764,6 +1841,216 @@ class StoppedMessageTests(unittest.TestCase):
         self.assertEqual((prompt.sent, "C-u" in prompt.keys), ([], False))
 
 
+class EnterTakenTests(unittest.TestCase):
+    """A message's Enter comes once Claude's prompt holds that message and nothing else; a Claude that stands still for
+    seconds is waited for."""
+
+    WAITS = "Your message waits in its prompt, unsent"
+    TEXTS = dict(StoppedMessageTests.STOPPED, command="/config", **{
+        "only pictures of words": "👍 🎉", "accents": "déjà vu, naïve Ångström, e\u0301", "signs": "a ≤ b, 5 € `x^2` ~ 3 · … — «no»", "Korean": "테스트를 실행",
+        "a backslash at its end": "copy it to C:\\temp\\", "a backslash and a blank": "C:\\temp\\ ", "tabs": "a\tb\n\tc", "a command of the shell's": "!echo hi", "a signature": "ok ™ ❤️ 1️⃣"})
+
+    def prompt(self, **how):
+        prompt = ClaudePrompt(self)
+        prompt.turn([{"type": "text", "text": "Done."}], "assistant")
+        for name, value in how.items():
+            setattr(prompt, name, value)
+        return prompt
+
+    def test_what_was_typed_stands_there(self):
+        compact = dark("\x1b[39m❯\xa0\x1b[38;5;153m/compact\x1b[39m\n  \x1b[7m \x1b[0m", (2, 1))
+        pictures = dark("\x1b[39m❯\xa0[Image #2] [Image #3]\x1b[7m \x1b[0m", (23, 0))
+        two, cut = PROMPT_TYPED["two lines"], PROMPT_TYPED["so long that its start is out of view"]
+        twelve = "\n".join("line %d" % i for i in range(12))
+        for screen, typed, there in (
+                (two, "one\ntwo", "all"), (two, "one two ", "all"), (two, "one", "start"), (two, "one two three", "start"), (two, "two", ""), (two, "and one\ntwo", ""),
+                (compact, "/compact \n", "all"), (compact, "/compact keep the plan", "start"),
+                (PROMPT_SHELL["a command begun"], "!echo", "all"), (PROMPT_SHELL["a command begun"], "!ls", ""),
+                (PROMPT_TYPED["a long paste"], "a line\n" * 30, "all"), (PROMPT_TYPED["a long paste"], "yes", ""),
+                (dark("\x1b[39m❯\xa0[Pasted text #1 +29 lines] and\x1b[7m \x1b[0m", (32, 0)), "a line\n" * 30, "start"),
+                (dark("\x1b[39m❯\xa0my [Pasted text #1 +29 lines]\x1b[7m \x1b[0m", (31, 0)), "a line\n" * 30, ""),
+                (pictures, "/tmp/a.png '/tmp/b c.JPG'", "all"), (pictures, "/tmp/a.png\n", "all"), (pictures, "see /tmp/a.pdf", ""), (pictures, "see\n/tmp/a.png", ""),
+                (cut, twelve, "all"), (cut, twelve + "\nline 12", "start"), (cut, "line 5", ""),
+                (dark("\x1b[39m❯\xa0déjà a  b\x1b[7m \x1b[0m", (11, 0)), "de\u0301ja\u0300 a\u3164b", "all"),
+                (dark("\x1b[39m❯\xa0ok \x1b[7m \x1b[0m", (5, 0)), "ok 👍", "all"), (dark("\x1b[39m❯\xa0ok\x1b[7m \x1b[0m", (4, 0)), "👍", "")):
+            with self.subTest(typed=typed, there=there):
+                self.assertEqual(pane.prompt_has(pane.prompt_box(pane.with_cursor(screen)[0]), typed), there)
+        # (the first lines of three, in a low window)
+        for above, shown, there in ((0, "run", "all"), (0, "tests", ""), (0, "run the tests, please", ""), (3, "tests", "all"), (3, "test it", ""), (3, "", "")):
+            screen = "%s%s\n%s%s\n" % ("───", " ↑ %d more ───" % above if above else "─" * 40, "  " if above else "❯\xa0", shown)
+            with self.subTest(above=above, shown=shown):
+                self.assertEqual(pane.prompt_has(pane.prompt_box(screen), "run the tests\nof the pane"), there)
+
+    def test_one_enter_and_its_gone(self):
+        for name, text in self.TEXTS.items():
+            with self.subTest(text=name):
+                prompt = self.prompt()
+                self.assertEqual(prompt.type(text), (True, ""))
+                self.assertEqual(([said.strip() for said in prompt.sent], prompt.keys), ([text.strip()], ["Enter"]))
+                self.assertLess(prompt.waited, 0.4)
+
+    def test_a_claude_that_stands_still_is_waited_for(self):
+        for still in (0.5, 2.6, 4, 14):
+            for proc in (True, False)[:1 + (still < 5)]:   # (where nothing says that it hasn't read it, not as long)
+                with self.subTest(still=still, proc=proc):
+                    prompt = self.prompt(still={"paste": still}, proc=proc)
+                    self.assertEqual((prompt.type("run the tests"), prompt.sent, prompt.keys), ((True, ""), ["run the tests"], ["Enter"]))
+                    self.assertLess(prompt.waited, still + 1)
+        # (its paste unread for too long: there's no Enter behind it, so it stays)
+        prompt = self.prompt(still={"paste": 60})
+        self.assertEqual(prompt.type("run the tests"), (False, pane.NOT_READ))
+        self.assertTrue(pane.NOT_READ.endswith(self.WAITS))
+        self.assertLess(prompt.waited, 17)
+        prompt.wait(60)
+        self.assertEqual((prompt.sent, prompt.text), ([], "run the tests"))
+
+    def test_one_that_claude_draws_late_is_waited_for(self):
+        # (one picture's mark is there before the other's)
+        prompt = self.prompt()
+
+        def put(text):
+            prompt.text, prompt.at = "[Image #1] [Image #2]", 21
+            prompt.drawn = [dark("\x1b[39m❯\xa0[Image #1] /tmp/b.png\x1b[7m \x1b[0m", (23, 0))] * 3
+        prompt.put = put
+        self.assertEqual((prompt.type("/tmp/a.png /tmp/b.png"), prompt.keys), ((True, ""), ["Enter"]))
+
+    BEFORE = ["ls -la", "git status -s", "kubectl get pods", "echo 漢字 one"]   # (shell commands sent before)
+
+    def test_what_claude_completes_isnt_anybodys_words(self):
+        for look in ClaudePrompt.LOOKS:
+            for text in ("!ls", "!git st", "!kubectl get pod", "!kubectl get pods", "!echo 漢字", "/config", "/effort"):
+                for low in (0, 1, 2):
+                    with self.subTest(look=look, text=text, low=low):
+                        prompt = self.prompt(before=self.BEFORE, look=look, low=low)
+                        self.assertEqual((prompt.type(text), [said.strip() for said in prompt.sent]), ((True, ""), [text]))
+                        # (where its style tells, there's no other key, and it goes at once)
+                        told = text[0] == "/" or text == "!kubectl get pods" or text in ("!ls", "!echo 漢字") and look in ("dark", "a theme of one's own")
+                        self.assertEqual(prompt.keys, ["Enter"] if told else ["End", "Enter"])
+                        self.assertLess(prompt.waited, 0.4 if told else 1.6)
+
+    def test_somebodys_words_where_claude_completes(self):
+        # (behind it, the cursor before them again; also in a colour of Claude's, one letter, and beside its completion)
+        for look in ClaudePrompt.LOOKS:
+            for text, mine in (("!ls", " -la"), ("!ls", "s"), ("!ls", " ultracode"), ("!git", " st"), ("run the tests", " now"), ("run the tests", "s"),
+                               ("run the tests", " ultracode"), ("run the tests\nand the docs", "\nultracode"), ("docs/usage.md", " now"), ("/config", "x"), ("/config", "/model"), ("/effort", "ultracode")):
+                for back in (0, len(mine)):
+                    with self.subTest(look=look, text=text, mine=mine, back=back):
+                        prompt = self.prompt(before=self.BEFORE, look=look)
+                        put_at = prompt.put_at
+
+                        def beside(typed):
+                            put_at(typed + mine * (text[0] != "/" or typed == "\n"))
+                            prompt.at -= back if prompt.text.endswith(mine) else 0
+                        prompt.put_at = beside
+                        self.assertEqual((prompt.type(text), prompt.sent, "Enter" in prompt.keys), ((False, pane.BESIDE), [], False))
+                        self.assertLess(prompt.waited, 3)
+
+    def test_a_cursor_moved_back_late(self):
+        # (words typed beside it first, their cursor moved back before them just before it's told; the End key drawn late)
+        prompt = self.prompt()
+        prompt.put = lambda typed: prompt.put_at(typed + " now")
+        wait = pane.time.sleep.side_effect
+
+        def meanwhile(seconds):
+            wait(seconds)
+            if prompt.waited > 1 and not prompt.lag:
+                prompt.at, prompt.lag = len("run the tests"), 3
+        pane.time.sleep.side_effect = meanwhile
+        self.assertEqual((prompt.type("run the tests"), prompt.keys), ((False, pane.BESIDE), ["End"]))
+
+    def test_words_that_come_before_a_commands_new_line(self):
+        for look in ("dark", "light", "a theme of one's own"):
+            prompt = self.prompt(look=look)
+            prompt.put = lambda typed: prompt.put_at(typed + "low")
+            self.assertEqual((prompt.type("/effort"), prompt.sent), ((False, pane.BESIDE), []))
+
+    def test_a_commands_new_line_comes_with_its_name(self):
+        # (nobody's words come between the two, on the line where Claude names the command's arguments)
+        for look in ClaudePrompt.LOOKS:
+            prompt = self.prompt(look=look, by_hand_then="low")
+            self.assertEqual((prompt.type("/effort"), prompt.sent), ((False, pane.BESIDE), []))
+        # (nor the name alone, in a mode of tmux's that can't be left: it would take the key)
+        prompt = self.prompt()
+        with mock.patch.object(td, "leave_tmux_mode", return_value=(False, td.TMUX_MODE)):
+            self.assertEqual((prompt.type("/effort"), prompt.text), ((False, td.TMUX_MODE), ""))
+
+    def test_a_prompt_in_vims_modes(self):
+        for mode in ("normal", "visual"):
+            for text in ("/effort", "/contex", "/dir\n"):
+                with self.subTest(mode=mode, text=text):
+                    prompt = self.prompt(mode=mode)
+                    self.assertEqual((prompt.type(text), [sent.rstrip("\n") for sent in prompt.sent], prompt.keys), ((True, ""), [text.strip() + " "], ["Enter"]))
+                    self.assertIn("\n", prompt.sent[0])
+        self.assertEqual((self.prompt(mode="normal").type("run the tests")), (True, ""))
+
+    def test_a_command_without_its_new_line(self):
+        # (its keys are bound to something else: an Enter would run what Claude's list marks)
+        for low, answer in ((0, (False, pane.LISTED)), (1, (True, ""))):   # (a low window doesn't show it)
+            prompt = self.prompt(low=low)
+            prompt.key = lambda key, press=prompt.key: key == "M-Enter" or press(key)
+            self.assertEqual(prompt.type("/effort"), answer)
+            self.assertEqual(prompt.keys, ["Enter"] * low)
+
+    def test_a_window_too_low_for_the_message(self):
+        # (it shows three lines of the prompt, the last ones out of view under it, without a sign of that)
+        for low in (1, 2):
+            for lines in range(1, 7):
+                for text in (" ".join("word%02d" % i for i in range(5 * lines)), "!echo " + "漢字の " * 6 * lines + "end"):
+                    with self.subTest(low=low, text=text):
+                        prompt = self.prompt(low=low)
+                        self.assertEqual((prompt.type(text), prompt.sent, prompt.keys), ((True, ""), [text], ["Enter"]))
+                        self.assertLess(prompt.waited, 0.4)
+                    # (words before it, or where the window shows them)
+                    prompt = self.prompt(low=low)
+                    prompt.put = lambda typed, put=prompt.put: put(typed[:1] * (text[0] == "!") + "mine " + typed)
+                    if lines < 3:
+                        self.assertEqual((prompt.type(text), prompt.keys), ((False, pane.BESIDE), []))
+            prompt = self.prompt(low=low)
+            self.assertEqual((prompt.type("run the tests\nand the docs"), prompt.sent), ((True, ""), ["run the tests\nand the docs"]))
+            prompt = self.prompt(low=low, stuck=60)   # (read, and not drawn)
+            self.assertEqual((prompt.type(text), prompt.keys), ((False, pane.NOT_READ), []))
+        # (words in view, behind the place that the cursor out of view under it has there)
+        text, mine = " ".join("word%02d" % i for i in range(20)) + " the-end", lambda prompt: setattr(prompt, "text", prompt.text.replace(" the", " mine the"))
+        prompt = self.prompt(low=2)
+        prompt.put = lambda typed: (prompt.put_at(typed), mine(prompt), setattr(prompt, "at", len(prompt.text)))
+        self.assertEqual((prompt.type(text), "Enter" in prompt.keys), ((False, pane.BESIDE), False))
+
+    def test_no_enter_with_other_words_beside_it(self):
+        long = "\n".join("line %d" % i for i in range(20))
+        for text in ("run the tests", "run the tests\nand the docs", LONG_TEXT, long, "/config", "👍"):
+            for where, how in (("before", "paste-buffer"), ("behind", "leave"), ("in the middle", "leave")):
+                if text == LONG_TEXT and where == "before":
+                    continue   # (a prompt cut at its start shows only its end)
+                with self.subTest(text=text[:20], where=where):
+                    prompt = self.prompt()
+                    tmux, typed = prompt.tmux, []
+
+                    def meanwhile(base, args, data=None):
+                        if (args[0] == "paste-buffer" if how == "paste-buffer" else args[0] == "display-message" and prompt.text) and not typed:
+                            typed.append(1)
+                            prompt.at = len(prompt.text) - (2 if where == "in the middle" and len(prompt.text) > 2 else 0)
+                            prompt.put("mine ")
+                        return tmux(base, args, data)
+                    with mock.patch.object(pane, "tmux_run", side_effect=meanwhile):
+                        self.assertEqual(prompt.type(text), (False, pane.BESIDE))
+                    self.assertEqual((prompt.sent, prompt.keys, "mine " in prompt.text), ([], [], True))
+                    self.assertLess(prompt.waited, 2.5)
+
+    def test_a_hint_with_the_same_words_isnt_the_message(self):
+        # (its paste isn't read yet, and Claude suggests just that)
+        prompt = self.prompt(still={"paste": 2})
+        screen = prompt.screen
+        prompt.screen = lambda: screen() if prompt.text else PROMPT_EMPTY["a reply it suggests"]
+        self.assertEqual((prompt.type("run the tests"), prompt.sent), ((True, ""), ["run the tests"]))
+        self.assertGreater(prompt.waited, 2)
+
+    def test_a_lone_exclamation_mark(self):
+        for text in ("!", " !\n", "\u200b!"):
+            for enter in (True, False):
+                prompt = self.prompt()
+                self.assertEqual((prompt.type(text, enter), prompt.text, prompt.keys), ((False, "Write the command behind the !"), "", []))
+
+
 class KeysElsewhereTests(unittest.TestCase):
     """Claude suspended in its terminal (Ctrl+Z), or its prompt open in an editor (Ctrl+G): what's typed goes to the shell or
     into the draft there. Its screen can't tell, the system does."""
@@ -1798,6 +2085,7 @@ class KeysElsewhereTests(unittest.TestCase):
             with self.subTest(**how):
                 self.assertEqual(self.claude(**how), why)
         self.assertIsNone(pane.keys_elsewhere(None))
+        self.assertIsNone(pane.unread(None))
 
     def test_without_proc_ps_tells_who_is_suspended(self):
         # (macOS: in its terminal's front group, or not; one stopped from outside still is; ps that finds or says nothing)
@@ -1849,7 +2137,7 @@ class KeysElsewhereTests(unittest.TestCase):
         key(f"{shlex.quote(sys.executable)} -I claude.py", "Enter")
         becomes(lambda: (Path(tmp.name) / "pid").exists() and (Path(tmp.name) / "pid").read_text().isdigit(), True)
         pid = int((Path(tmp.name) / "pid").read_text())
-        self.assertIsNone(pane.keys_elsewhere(pid))
+        self.assertEqual((pane.keys_elsewhere(pid), pane.unread(pid)), (None, False))
         by_ps = mock.patch.object(pane, "PROC", os.path.join(tmp.name, "no-proc-here"))
         with by_ps:
             self.assertIsNone(pane.keys_elsewhere(pid))
@@ -1861,6 +2149,8 @@ class KeysElsewhereTests(unittest.TestCase):
         becomes(lambda: pane.keys_elsewhere(pid), None)
         key("g", "Enter")   # (bash gave it its terminal back in lines)
         becomes(lambda: pane.keys_elsewhere(pid), pane.IN_EDITOR)
+        key("x", "Enter")   # (nobody reads it: it waits in the terminal)
+        becomes(lambda: pane.unread(pid), True)
 
 
 class AnswerOverWordsTests(unittest.TestCase):

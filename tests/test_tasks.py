@@ -3933,7 +3933,7 @@ class PlanFeedbackTests(TaskFixture):
         self.assertEqual((answer["ok"], answer["how"]), (True, "typed"))
         self.assertIn("Do it first", paste.call_args[0][1])
         # in its prompt, unsent: that's said, nothing to paste behind it
-        for why in (pane.ASKS_FIRST, pane.UNSENT % pane.SUSPENDED, pane.AGENT_VIEW_FIRST):
+        for why in (pane.ASKS_FIRST, pane.BESIDE, pane.NOT_READ, pane.UNSENT % pane.SUSPENDED, pane.AGENT_VIEW_FIRST):
             with mock.patch.object(jump, "tmux_paste", return_value=(False, why)), mock.patch.object(jump, "copy_to_clipboard") as copy, \
                     mock.patch.object(jump, "jump") as up:
                 answer = self.send()
