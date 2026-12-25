@@ -78,6 +78,13 @@ async function show(query: string, width = 720, height = 800, ready = ".pane-lis
   await page.locator(ready).first().waitFor({ timeout: 20000 });
 }
 const awhile = (ms: number) => page.evaluate((t) => new Promise<void>((done) => setTimeout(done, t)), ms);
+// Its frames counted from here on are its own: Chromium draws every page once more about four seconds after it's loaded,
+// an empty one too
+const atRest = () => page.waitForFunction(() => performance.now() > 5500, null, { timeout: 20000 });
+// A chat's page grows into its place as it opens: places are measured once that's over
+const grown = () => page.evaluate(async () => {
+  await Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished));
+});
 
 describe("Show Earlier", () => {
   // (the first row in the list's view, and a row's top from the list's top, to the hundredth of a pixel)
@@ -658,12 +665,10 @@ describe("a message nobody knows the end of", () => {
 
   test("chats side by side, narrow: the box stays level with the others, whatever is said over it", skip, async () => {
     const long = "The connection to workstation-12 broke: your message may have been sent there, so look at the chat before you send it again";
-    const box = () => page.evaluate(async () => {
-      // (the page grows into its place as it opens: measured once that's over)
-      await Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished));
+    const box = async () => (await grown(), page.evaluate(() => {
       const reply = document.querySelector(".pane-reply")!.getBoundingClientRect(), said = document.querySelector(".pane-info");
       return { under: Math.round(innerHeight - reply.bottom), over: said && reply.top - said.getBoundingClientRect().bottom, cut: !!said && said.scrollWidth > said.clientWidth };
-    });
+    }));
     for (const width of [340, 460]) {
       await show("ask=none&agent=acp:gemini", width);
       const { under } = await box();
@@ -2104,6 +2109,7 @@ describe("another coding agent's chat", () => {
     const later = page.locator(".pane-buttons .btn", { has: page.locator(".pane-later-label") });
     const under = async (query: string, width: number) => {
       await show(`theme=dark&ask=none&${query}`, width);
+      await grown();
       return page.evaluate(() => Math.round(innerHeight - document.querySelector(".pane-reply")!.getBoundingClientRect().bottom));
     };
     for (const width of [340, 460]) {
@@ -2651,11 +2657,14 @@ describe("what a chat's page draws", () => {
   test("a chat that waits for you, one whose turn is over and one nobody sees draw nothing", skip, async (t) => {
     const seen: Record<string, number> = {};
     await show("theme=dark&ask=keys");
+    await atRest();
     seen.waiting = await paintsIn(2000);
     await show("theme=dark&chips=yesno");
+    await atRest();
     seen.idle = await paintsIn(2000);
     // (at work, its host saying nobody sees it: a window hidden or minimized, its tab behind another)
     await show("theme=dark&tab=steps");
+    await atRest();
     await page.locator(".pane-tool.going .pane-dot").first().waitFor({ timeout: 10000 });
     await say({ type: "visible", visible: false });
     seen.hidden = await paintsIn(2000);
@@ -3018,7 +3027,7 @@ describe("a spinner on the dashboard's page", () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 800));
     await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=700&theme=dark&banner=0&loading=1`);
     await page.locator(".spinner[role=status]").first().waitFor({ timeout: 20000 });
-    await awhile(1500);
+    await atRest();
     assert.ok((await turning()).every((n) => n === 1), "each spinner turns");
     assert.deepEqual([...new Set(await page.evaluate(() => [...document.querySelectorAll(".spinner[role=status]")]
       .map((e) => e.getAnimations()[0]?.effect?.getTiming().easing)))], ["linear"], "smoothly, not in steps");
